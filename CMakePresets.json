@@ -11,7 +11,8 @@
       "displayName": "Configure Homegrowh Harness (Release)",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "HH_PACKAGE_RUNTIME_TOOLS": "ON"
       }
     }
   ],
@@ -28,8 +29,8 @@
   "workflowPresets": [
     {
       "name": "setup",
-      "displayName": "Build all C++ packages and runtime executables",
-      "description": "Configure one build tree, prepare dependencies and tools, then build every C++ package and runtime executable.",
+      "displayName": "Build complete Homegrowh runtime",
+      "description": "Configure one build tree, install tool dependencies, build TypeScript tools and C++ targets, then package all runtime artifacts into executable/.",
       "steps": [
         {
           "type": "configure",

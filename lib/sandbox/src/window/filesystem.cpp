@@ -5,6 +5,7 @@
 #include "state.h"
 #include "../error_schema.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <stdexcept>
@@ -251,6 +252,32 @@ namespace sandbox::detail::filesystem::windows
                 path.c_str()) == 0;
         }
 
+        struct registry_key
+        {
+            std::wstring canonical_path;
+            std::string access;
+        };
+
+        bool same_registry_key(
+            const registry_entry& entry,
+            const registry_key& key)
+        {
+            return _wcsicmp(
+                       entry.canonical_path.c_str(),
+                       key.canonical_path.c_str()) == 0
+                && entry.access == key.access;
+        }
+
+        bool same_registry_key(
+            const registry_key& left,
+            const registry_key& right)
+        {
+            return _wcsicmp(
+                       left.canonical_path.c_str(),
+                       right.canonical_path.c_str()) == 0
+                && left.access == right.access;
+        }
+
         template <typename Predicate>
         bool release_matching_entries(
             const std::filesystem::path& state_path,
@@ -300,39 +327,55 @@ namespace sandbox::detail::filesystem::windows
         if (requests.empty())
             return registry_result{};
 
-        registry_state_lock lock;
         const std::filesystem::path state_path = registry_state_path();
-        registry_state state = load_registry_state(state_path);
-
         registry_result result;
         result.permissions.reserve(requests.size());
         for (const registry_request& request : requests)
         {
             try
             {
-                auto permission = refresh_one(
-                    request,
-                    state_path,
-                    state,
-                    result.path_errors,
-                    result.final_error);
-                if (permission)
-                    result.permissions.push_back(std::move(*permission));
-                if (result.final_error)
-                    break;
+                registry_state_lock lock;
+                try
+                {
+                    registry_state state = load_registry_state(state_path);
+                    auto permission = refresh_one(
+                        request,
+                        state_path,
+                        state,
+                        result.path_errors,
+                        result.final_error);
+                    if (permission)
+                        result.permissions.push_back(std::move(*permission));
+                }
+                catch (...)
+                {
+                    result.path_errors.push_back({
+                        request.path,
+                        sandbox::detail::capture_exception(
+                            "filesystem",
+                            std::current_exception())});
+                }
+
+                if (auto close_error = lock.close())
+                {
+                    merge_final_error(
+                        result.final_error,
+                        std::move(*close_error),
+                        "refresh_permissions",
+                        "filesystem refresh failed and registry lock cleanup also failed");
+                }
             }
             catch (...)
             {
-                result.path_errors.push_back({request.path, sandbox::detail::capture_exception("filesystem", std::current_exception())});
+                result.path_errors.push_back({
+                    request.path,
+                    sandbox::detail::capture_exception(
+                        "filesystem",
+                        std::current_exception())});
             }
-        }
-        if (auto close_error = lock.close())
-        {
-            merge_final_error(
-                result.final_error,
-                std::move(*close_error),
-                "refresh_permissions",
-                "filesystem refresh failed and registry lock cleanup also failed");
+
+            if (result.final_error)
+                break;
         }
         return result;
     }
@@ -343,32 +386,53 @@ namespace sandbox::detail::filesystem::windows
         if (requests.empty())
             return registry_result{};
 
-        registry_state_lock lock;
         const std::filesystem::path state_path = registry_state_path();
-        registry_state state = load_registry_state(state_path);
-
         registry_result result;
         result.permissions.reserve(requests.size());
         for (const registry_request& request : requests)
         {
             try
             {
-                auto permission = reuse_one(request, state, result.path_errors);
-                if (permission)
-                    result.permissions.push_back(std::move(*permission));
+                registry_state_lock lock;
+                try
+                {
+                    registry_state state = load_registry_state(state_path);
+                    auto permission = reuse_one(
+                        request,
+                        state,
+                        result.path_errors);
+                    if (permission)
+                        result.permissions.push_back(std::move(*permission));
+                }
+                catch (...)
+                {
+                    result.path_errors.push_back({
+                        request.path,
+                        sandbox::detail::capture_exception(
+                            "filesystem",
+                            std::current_exception())});
+                }
+
+                if (auto close_error = lock.close())
+                {
+                    merge_final_error(
+                        result.final_error,
+                        std::move(*close_error),
+                        "reuse_permissions",
+                        "filesystem reuse failed and registry lock cleanup also failed");
+                }
             }
             catch (...)
             {
-                result.path_errors.push_back({request.path, sandbox::detail::capture_exception("filesystem", std::current_exception())});
+                result.path_errors.push_back({
+                    request.path,
+                    sandbox::detail::capture_exception(
+                        "filesystem",
+                        std::current_exception())});
             }
-        }
-        if (auto close_error = lock.close())
-        {
-            merge_final_error(
-                result.final_error,
-                std::move(*close_error),
-                "reuse_permissions",
-                "filesystem reuse failed and registry lock cleanup also failed");
+
+            if (result.final_error)
+                break;
         }
         return result;
     }
@@ -387,49 +451,166 @@ namespace sandbox::detail::filesystem::windows
             return result;
         }
 
-        registry_state_lock lock;
         const std::filesystem::path state_path = registry_state_path();
-        registry_state state = load_registry_state(state_path);
-
-        release_matching_entries(
-            state_path,
-            state,
-            [&](const registry_entry& entry) {
-                return same_registered_path(entry, canonical_path);
-            },
-            result);
-        if (auto close_error = lock.close())
+        for (;;)
         {
-            merge_final_error(
-                result.final_error,
-                std::move(*close_error),
-                "release_permissions",
-                "filesystem release failed and registry lock cleanup also failed");
+            bool found = false;
+            const std::size_t path_error_count = result.path_errors.size();
+            try
+            {
+                registry_state_lock lock;
+                try
+                {
+                    registry_state state = load_registry_state(state_path);
+                    const auto entry = std::find_if(
+                        state.entries.begin(),
+                        state.entries.end(),
+                        [&](const registry_entry& item)
+                        {
+                            return same_registered_path(item, canonical_path);
+                        });
+                    if (entry != state.entries.end())
+                    {
+                        found = true;
+                        const registry_key key{
+                            entry->canonical_path,
+                            entry->access,
+                        };
+                        release_matching_entries(
+                            state_path,
+                            state,
+                            [&](const registry_entry& item)
+                            {
+                                return same_registry_key(item, key);
+                            },
+                            result);
+                    }
+                }
+                catch (...)
+                {
+                    result.path_errors.push_back({
+                        canonical_path,
+                        sandbox::detail::capture_exception(
+                            "filesystem",
+                            std::current_exception())});
+                }
+
+                if (auto close_error = lock.close())
+                {
+                    merge_final_error(
+                        result.final_error,
+                        std::move(*close_error),
+                        "release_permissions",
+                        "filesystem release failed and registry lock cleanup also failed");
+                }
+            }
+            catch (...)
+            {
+                result.path_errors.push_back({
+                    canonical_path,
+                    sandbox::detail::capture_exception(
+                        "filesystem",
+                        std::current_exception())});
+            }
+
+            if (!found
+                || result.final_error
+                || result.path_errors.size() != path_error_count)
+            {
+                break;
+            }
         }
         return result;
     }
 
     release_result release_all_permissions()
     {
-        registry_state_lock lock;
         const std::filesystem::path state_path = registry_state_path();
-        registry_state state = load_registry_state(state_path);
-
         release_result result;
-        release_matching_entries(
-            state_path,
-            state,
-            [](const registry_entry&) {
-                return true;
-            },
-            result);
-        if (auto close_error = lock.close())
+        std::vector<registry_key> failed;
+        for (;;)
         {
-            merge_final_error(
-                result.final_error,
-                std::move(*close_error),
-                "release_all_permissions",
-                "filesystem release-all failed and registry lock cleanup also failed");
+            bool found = false;
+            registry_key key;
+            const std::size_t path_error_count = result.path_errors.size();
+            try
+            {
+                registry_state_lock lock;
+                try
+                {
+                    registry_state state = load_registry_state(state_path);
+                    const auto entry = std::find_if(
+                        state.entries.begin(),
+                        state.entries.end(),
+                        [&](const registry_entry& item)
+                        {
+                            const registry_key candidate{
+                                item.canonical_path,
+                                item.access,
+                            };
+                            return std::none_of(
+                                failed.begin(),
+                                failed.end(),
+                                [&](const registry_key& failed_key)
+                                {
+                                    return same_registry_key(
+                                        candidate,
+                                        failed_key);
+                                });
+                        });
+                    if (entry != state.entries.end())
+                    {
+                        found = true;
+                        key = {
+                            entry->canonical_path,
+                            entry->access,
+                        };
+                        release_matching_entries(
+                            state_path,
+                            state,
+                            [&](const registry_entry& item)
+                            {
+                                return same_registry_key(item, key);
+                            },
+                            result);
+                    }
+                }
+                catch (...)
+                {
+                    merge_final_error(
+                        result.final_error,
+                        sandbox::detail::capture_exception(
+                            "filesystem",
+                            std::current_exception()),
+                        "release_all_permissions",
+                        "filesystem release-all failed");
+                }
+
+                if (auto close_error = lock.close())
+                {
+                    merge_final_error(
+                        result.final_error,
+                        std::move(*close_error),
+                        "release_all_permissions",
+                        "filesystem release-all failed and registry lock cleanup also failed");
+                }
+            }
+            catch (...)
+            {
+                merge_final_error(
+                    result.final_error,
+                    sandbox::detail::capture_exception(
+                        "filesystem",
+                        std::current_exception()),
+                    "release_all_permissions",
+                    "filesystem release-all failed");
+            }
+
+            if (!found || result.final_error)
+                break;
+
+            if (result.path_errors.size() != path_error_count)
+                failed.push_back(std::move(key));
         }
         return result;
     }

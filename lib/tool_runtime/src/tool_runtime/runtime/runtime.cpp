@@ -109,11 +109,8 @@ namespace tool_runtime::detail
             if (!regular)
                 return Result<std::filesystem::path>::failure(make_error(
                     operation, "validation_error", "Path is not a regular file", {{"path", path_text(path)}}));
-            auto canonical = std::filesystem::canonical(path, code);
-            if (code)
-                return Result<std::filesystem::path>::failure(make_system_error(
-                    operation, "std::filesystem::canonical", code, {{"path", path_text(path)}}));
-            return Result<std::filesystem::path>::success(std::move(canonical));
+            return Result<std::filesystem::path>::success(
+                path.lexically_normal());
         }
 
         nlohmann::json process_details(const process_result_view& result)

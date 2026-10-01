@@ -20,6 +20,20 @@ test("startup forwards the original IPC error unchanged", async () => {
     assert.equal(errorOf(await host.openRuntime("executable")), original);
 });
 
+test("independent runtime hosts always allocate distinct pipe names", async () => {
+    const first = fakeHost();
+    const second = fakeHost();
+    const firstOpened = valueOf(await first.host.openRuntime("executable"));
+    const secondOpened = valueOf(await second.host.openRuntime("executable"));
+
+    assert.notEqual(first.child.pipeName, second.child.pipeName);
+    assert.match(first.child.pipeName, /^hh-session-runtime-[0-9a-f-]{36}$/);
+    assert.match(second.child.pipeName, /^hh-session-runtime-[0-9a-f-]{36}$/);
+
+    valueOf(await first.host.closeRuntime(firstOpened.runtime_id));
+    valueOf(await second.host.closeRuntime(secondOpened.runtime_id));
+});
+
 test("startup retains spawn and listener cleanup failures as independent causes", async () => {
     const original = hhError("spawn failure", "process");
     const cleanup = hhError("listener cleanup", "ipc_client");

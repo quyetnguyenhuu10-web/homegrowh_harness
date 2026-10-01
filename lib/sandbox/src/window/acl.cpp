@@ -4,6 +4,7 @@
 
 #include "acl.h"
 
+#include "acl_update.h"
 #include "error.h"
 
 #include <Aclapi.h>
@@ -157,7 +158,8 @@ namespace sandbox::detail::filesystem::windows
 
         bool revoke_acl(
             const std::filesystem::path& path,
-            PSID sid)
+            PSID sid,
+            acl_update_scope scope = acl_update_scope::tree)
         {
             PACL old_dacl = nullptr;
             PSECURITY_DESCRIPTOR descriptor = nullptr;
@@ -195,16 +197,8 @@ namespace sandbox::detail::filesystem::windows
                 throw_win32("SetEntriesInAclW(REVOKE_ACCESS)", acl_result, path);
             local_memory acl_memory(updated_dacl);
 
-            const DWORD write_result = SetNamedSecurityInfoW(
-                const_cast<LPWSTR>(path.c_str()),
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION,
-                nullptr,
-                nullptr,
-                updated_dacl,
-                nullptr);
-            if (write_result != ERROR_SUCCESS)
-                throw_win32("SetNamedSecurityInfoW(REVOKE_ACCESS)", write_result, path);
+            if (auto error = update_dacl(path, updated_dacl, scope))
+                sandbox::detail::throw_error(std::move(*error));
 
             if (has_capability_sid(path, sid))
             {
@@ -222,7 +216,8 @@ namespace sandbox::detail::filesystem::windows
             const std::filesystem::path& path,
             PSID sid,
             ACCESS_MASK mask,
-            bool directory)
+            DWORD inheritance,
+            acl_update_scope scope = acl_update_scope::tree)
         {
             PACL old_dacl = nullptr;
             PSECURITY_DESCRIPTOR descriptor = nullptr;
@@ -242,9 +237,7 @@ namespace sandbox::detail::filesystem::windows
             EXPLICIT_ACCESSW entry{};
             entry.grfAccessPermissions = mask;
             entry.grfAccessMode = SET_ACCESS;
-            entry.grfInheritance = directory
-                ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
-                : NO_INHERITANCE;
+            entry.grfInheritance = inheritance;
             entry.Trustee.pMultipleTrustee = nullptr;
             entry.Trustee.MultipleTrusteeOperation = NO_MULTIPLE_TRUSTEE;
             entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
@@ -261,16 +254,128 @@ namespace sandbox::detail::filesystem::windows
                 throw_win32("SetEntriesInAclW", acl_result, path);
             local_memory acl_memory(updated_dacl);
 
-            const DWORD write_result = SetNamedSecurityInfoW(
+            if (auto error = update_dacl(path, updated_dacl, scope))
+                sandbox::detail::throw_error(std::move(*error));
+        }
+
+        bool compatible_parent_acl(
+            const std::filesystem::path& path,
+            PSID sid,
+            permission access)
+        {
+            PACL dacl = nullptr;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            const DWORD result = GetNamedSecurityInfoW(
                 const_cast<LPWSTR>(path.c_str()),
                 SE_FILE_OBJECT,
                 DACL_SECURITY_INFORMATION,
                 nullptr,
                 nullptr,
-                updated_dacl,
-                nullptr);
-            if (write_result != ERROR_SUCCESS)
-                throw_win32("SetNamedSecurityInfoW", write_result, path);
+                &dacl,
+                nullptr,
+                &descriptor);
+            if (result != ERROR_SUCCESS)
+                throw_win32("GetNamedSecurityInfoW", result, path);
+            local_memory descriptor_memory(descriptor);
+
+            if (dacl == nullptr)
+                return false;
+
+            const ACCESS_MASK required = access_mask(access, true);
+            const ACCESS_MASK forbidden = forbidden_access_mask(access);
+            for (DWORD index = 0; index < dacl->AceCount; ++index)
+            {
+                void* raw_ace = nullptr;
+                if (!GetAce(dacl, index, &raw_ace))
+                    throw_win32("GetAce", GetLastError(), path);
+
+                auto* header = static_cast<ACE_HEADER*>(raw_ace);
+                if (header->AceType != ACCESS_ALLOWED_ACE_TYPE
+                    && header->AceType != ACCESS_DENIED_ACE_TYPE)
+                {
+                    continue;
+                }
+
+                auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw_ace);
+                PSID ace_sid = reinterpret_cast<PSID>(&ace->SidStart);
+                if (!EqualSid(ace_sid, sid))
+                    continue;
+
+                if (header->AceType == ACCESS_DENIED_ACE_TYPE
+                    && (ace->Mask & required) != 0)
+                {
+                    return false;
+                }
+
+                if (header->AceType == ACCESS_ALLOWED_ACE_TYPE
+                    && (ace->Mask & required) == required
+                    && (ace->Mask & forbidden) == 0
+                    && (header->AceFlags
+                        & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)) == 0)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool reconcile_parent_access(
+            const std::filesystem::path& file,
+            PSID sid,
+            permission access,
+            std::vector<registry_path_error>& path_errors)
+        {
+            const std::filesystem::path parent = file.parent_path();
+            if (parent.empty() || parent == file || parent == parent.parent_path())
+                return false;
+
+            // File access is checked against the file's own descriptor. The
+            // immediate parent grant supports directory queries by runtimes;
+            // granting every ancestor would require WRITE_DAC on unrelated
+            // system directories and is not needed for path traversal.
+            try
+            {
+                const DWORD attributes = GetFileAttributesW(parent.c_str());
+                if (attributes == INVALID_FILE_ATTRIBUTES)
+                    throw_win32("GetFileAttributesW", GetLastError(), parent);
+                if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+                {
+                    sandbox::detail::throw_error(
+                        sandbox::detail::make_error(
+                            "reconcile_parent_access",
+                            "invalid_path",
+                            "file ancestor is not a directory",
+                            {{"path", sandbox::detail::error_path_text(parent)}}));
+                }
+                if (!compatible_parent_acl(parent, sid, access))
+                {
+                    apply_acl(
+                        parent,
+                        sid,
+                        access_mask(access, true),
+                        NO_INHERITANCE,
+                        acl_update_scope::object_only);
+                    if (!compatible_parent_acl(parent, sid, access))
+                    {
+                        sandbox::detail::throw_error(
+                            sandbox::detail::make_error(
+                                "verify_parent_acl",
+                                "acl_verification_error",
+                                "sandbox file capability parent ACL verification failed",
+                                {{"path", sandbox::detail::error_path_text(parent)}}));
+                    }
+                    return true;
+                }
+            }
+            catch (...)
+            {
+                path_errors.push_back({
+                    parent,
+                    sandbox::detail::capture_exception(
+                        "filesystem",
+                        std::current_exception())});
+            }
+            return false;
         }
 
         bool reconcile_acl(
@@ -293,7 +398,13 @@ namespace sandbox::detail::filesystem::windows
             if (compatible_acl(path, sid, access, directory))
                 return false;
 
-            apply_acl(path, sid, mask, directory);
+            apply_acl(
+                path,
+                sid,
+                mask,
+                directory
+                    ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+                    : NO_INHERITANCE);
             if (!compatible_acl(path, sid, access, directory))
             {
                 sandbox::detail::throw_error(
@@ -501,17 +612,6 @@ namespace sandbox::detail::filesystem::windows
          * FILE_NOTIFY_CHANGE_SECURITY, USN Journal, or any other automatic
          * change detector here. Post-registration ACL changes may be deliberate.
          */
-        bool updated = false;
-        try
-        {
-            updated = reconcile_acl(root, sid, access);
-        }
-        catch (...)
-        {
-            path_errors.push_back({root, sandbox::detail::capture_exception("filesystem", std::current_exception())});
-            return false;
-        }
-
         std::error_code error;
         const bool directory = std::filesystem::is_directory(root, error);
         if (error)
@@ -523,7 +623,39 @@ namespace sandbox::detail::filesystem::windows
                     root));
         }
         if (!directory)
-            return updated;
+        {
+            bool updated = false;
+            try
+            {
+                updated = reconcile_acl(root, sid, access);
+            }
+            catch (...)
+            {
+                path_errors.push_back({
+                    root,
+                    sandbox::detail::capture_exception(
+                        "filesystem",
+                        std::current_exception())});
+                return false;
+            }
+
+            return reconcile_parent_access(
+                root,
+                sid,
+                access,
+                path_errors) || updated;
+        }
+
+        bool updated = false;
+        try
+        {
+            updated = reconcile_acl(root, sid, access);
+        }
+        catch (...)
+        {
+            path_errors.push_back({root, sandbox::detail::capture_exception("filesystem", std::current_exception())});
+            return false;
+        }
 
         std::error_code iterator_error;
         std::filesystem::recursive_directory_iterator iterator(root, iterator_error);
@@ -642,7 +774,29 @@ namespace sandbox::detail::filesystem::windows
         }
 
         if ((root_attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+        {
+            std::filesystem::path parent = root.parent_path();
+            while (!parent.empty() && parent != root)
+            {
+                const std::filesystem::path next = parent.parent_path();
+                if (next.empty() || next == parent)
+                    break;
+                try
+                {
+                    revoke_acl(parent, sid, acl_update_scope::object_only);
+                }
+                catch (...)
+                {
+                    return registry_path_error{
+                        parent,
+                        sandbox::detail::capture_exception(
+                            "filesystem",
+                            std::current_exception())};
+                }
+                parent = next;
+            }
             return std::nullopt;
+        }
 
         std::error_code iterator_error;
         std::filesystem::recursive_directory_iterator iterator(root, iterator_error);

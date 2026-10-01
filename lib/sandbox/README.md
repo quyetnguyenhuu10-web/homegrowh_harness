@@ -46,6 +46,17 @@ Linux child-setup packets transport native facts to the parent, where they
 are converted to the same `Error` schema. Output-worker exceptions are
 captured and returned without escaping the worker thread.
 
+On Windows, file capabilities grant non-inheritable access to the immediate
+parent directory for runtime directory queries. Higher ancestors are not granted
+access; Windows normally bypasses directory traversal checks. This avoids
+requiring DACL modification rights on system ancestors of user-owned files.
+Granting and revoking those parent ACEs updates only the parent object with
+`SetFileSecurityW`, preserving its DACL inheritance controls. This legacy API is
+intentional here: `SetNamedSecurityInfoW` and `SetSecurityInfo` can propagate
+existing inheritable ACEs through unrelated descendant trees even when the new
+ACE is non-inheritable. Directory registrations still reconcile the requested
+tree and preserve inheritance for future children.
+
 ## Validation
 
 Configure from the repository root with `HH_BUILD_TESTS=ON`, then run:
@@ -58,3 +69,9 @@ ctest --test-dir build/lib/sandbox -C Release --output-on-failure
 Windows process integration tests require permission to create an
 AppContainer profile. Fixtures use dedicated temporary directories and a
 registry-state override.
+
+On Windows, also build `sandbox_acl_scope_test`. It proves that file
+registration, refresh/reuse, and release leave unrelated descendant ACLs intact,
+that future children still inherit normally, and that native failures retain
+their original API, code, and path. Its control reproduces the propagation of
+the previous named ancestor update.

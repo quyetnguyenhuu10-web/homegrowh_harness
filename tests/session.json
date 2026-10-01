@@ -7,10 +7,10 @@
   "session_current": "D:/homegrowh_harness/tests/session_current.review_tool.json",
   "workspace_path": "D:/tools",
   "tool_definitions": "D:/homegrowh_harness/lib/tools/src/tool_definitions.json",
-  "compaction_prompt_path": "D:/homegrowh_harness/lib/provider/src/compaction/COMPACTION.md",
+  "compaction_prompt_path": "D:/homegrowh_harness/COMPACTION.md",
   "tool_result_timeout_ms": -1,
   "session_timeout_ms": -1,
-  "refresh_workspace": false,
+  "refresh_workspace": true,
   "sandbox_config": {
     "read_only": [],
     "read_write": [

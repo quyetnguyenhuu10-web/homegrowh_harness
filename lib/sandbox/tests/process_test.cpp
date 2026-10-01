@@ -3,9 +3,11 @@
 #include "error_schema.h"
 
 #include <chrono>
+#include <array>
 #include <cerrno>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
@@ -86,6 +88,44 @@ int run_test(int argc, char* argv[])
                 std::this_thread::sleep_for(std::chrono::seconds(5));
                 return 0;
             }
+            if (mode == "read_files")
+            {
+                const auto paths = argument.find("paths");
+                if (paths == argument.end() || !paths->is_array())
+                    return 3;
+                for (const nlohmann::json& value : *paths)
+                {
+                    if (!value.is_string())
+                        return 4;
+                    const std::filesystem::path path = value.get<std::string>();
+                    std::ifstream input(path, std::ios::binary);
+                    if (!input)
+                    {
+#ifdef _WIN32
+                        std::cerr
+                            << "read_files failed path="
+                            << path.string()
+                            << " win32="
+                            << GetLastError()
+                            << " errno="
+                            << errno
+                            << '\n';
+#else
+                        std::cerr
+                            << "read_files failed path="
+                            << path.string()
+                            << " errno="
+                            << errno
+                            << '\n';
+#endif
+                        return 5;
+                    }
+                    std::cout << std::string{
+                        std::istreambuf_iterator<char>(input),
+                        std::istreambuf_iterator<char>()};
+                }
+                return 0;
+            }
         }
     }
 
@@ -128,6 +168,30 @@ int run_test(int argc, char* argv[])
     }
 #endif
     std::filesystem::create_directories(root);
+    const std::filesystem::path file_only_parent =
+        root / "file-only" / "nested";
+    const std::array<std::filesystem::path, 4> file_only_targets{
+        file_only_parent / "one.txt",
+        file_only_parent / "two.txt",
+        file_only_parent / "three.txt",
+        file_only_parent / "four.txt",
+    };
+    std::filesystem::create_directories(file_only_parent);
+    std::string expected_file_only_output;
+    for (std::size_t index = 0; index < file_only_targets.size(); ++index)
+    {
+        const std::string content =
+            "file-capability-" + std::to_string(index) + "\n";
+        std::ofstream output(file_only_targets[index], std::ios::binary);
+        output << content;
+#ifdef _WIN32
+        // The child writes through text-mode std::cout on Windows.
+        expected_file_only_output +=
+            "file-capability-" + std::to_string(index) + "\r\n";
+#else
+        expected_file_only_output += content;
+#endif
+    }
 
     const auto registration = sandbox::registry({
         {executable, sandbox::permission::read_only},
@@ -162,6 +226,50 @@ int run_test(int argc, char* argv[])
     require(
         normal_result.stdout_text == "sandbox-process-ok",
         "normal sandbox process stdout mismatch");
+
+#ifdef _WIN32
+    sandbox::process_request file_only;
+    file_only.executable = executable;
+    nlohmann::json file_paths = nlohmann::json::array();
+    sandbox::config file_only_config;
+    require(
+        !file_only_config.add(sandbox::read_only(executable)).error,
+        "file-only executable permission config failed");
+    for (const std::filesystem::path& path : file_only_targets)
+    {
+        file_paths.push_back(path.string());
+        require(
+            !file_only_config.add(sandbox::read_only(path)).error,
+            "file-only path permission config failed");
+    }
+    require(
+        !file_only_config.add(
+            sandbox::network(sandbox::network_access::none)).error,
+        "file-only network config failed");
+    file_only.stdin_data = nlohmann::json{
+        {"mode", "read_files"},
+        {"paths", std::move(file_paths)},
+    }.dump();
+    file_only.working_directory = root;
+    file_only.config = std::move(file_only_config);
+    file_only.refresh = true;
+    file_only.timeout = std::chrono::seconds(5);
+
+    const auto file_only_status = sandbox::process(file_only);
+    if (file_only_status.error)
+        std::cerr << nlohmann::json(*file_only_status.error).dump(2) << '\n';
+    require(
+        file_only_status.value.has_value() && !file_only_status.error,
+        "file-only sandbox process Result");
+    require(
+        file_only.results.state.exit_code == 0,
+        file_only.results.stderr_text.empty()
+            ? "file-only sandbox process could not read the granted file"
+            : file_only.results.stderr_text.c_str());
+    require(
+        file_only.results.stdout_text == expected_file_only_output,
+        "file-only sandbox process did not read every individually granted file");
+#endif
 
 #ifdef _WIN32
     sandbox::process_request start_failure = normal;

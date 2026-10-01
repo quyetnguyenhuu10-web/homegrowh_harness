@@ -14,11 +14,7 @@ if(NOT TARGET tomlplusplus::tomlplusplus)
 endif()
 find_package(Threads REQUIRED)
 option(TOOL_RUNTIME_BUILD_TESTS "Build isolated tool_runtime tests" ${TOOL_RUNTIME_TESTS_DEFAULT})
-if(TARGET edit_file)
-    set(TOOL_RUNTIME_PACKAGE_DEFAULT ON)
-else()
-    set(TOOL_RUNTIME_PACKAGE_DEFAULT OFF)
-endif()
+set(TOOL_RUNTIME_PACKAGE_DEFAULT OFF)
 option(TOOL_RUNTIME_PACKAGE_WORKERS "Build and package external tool workers" ${TOOL_RUNTIME_PACKAGE_DEFAULT})
 
 add_library(tool_runtime_core STATIC
@@ -74,17 +70,20 @@ if(TOOL_RUNTIME_PACKAGE_WORKERS)
         COMMENT "Building TypeScript tool worker"
         VERBATIM
     )
-    add_dependencies(tool_runtime tool_runtime_typescript_tools edit_file)
-    add_custom_command(TARGET tool_runtime POST_BUILD
+    add_dependencies(tool_runtime edit_file)
+    add_custom_target(tool_runtime_package
+        DEPENDS tool_runtime tool_runtime_typescript_tools edit_file
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${TOOLS_PACKAGE_DIR}/dist" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/package.json" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools/package.json"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_definitions.json" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools/tool_definitions.json"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:edit_file>" "$<TARGET_FILE_DIR:tool_runtime>/$<TARGET_FILE_NAME:edit_file>"
+        COMMENT "Packaging tool runtime workers"
         VERBATIM
     )
 else()
     add_custom_target(tool_runtime_typescript_tools)
+    add_custom_target(tool_runtime_package DEPENDS tool_runtime)
 endif()
 
 if(TOOL_RUNTIME_BUILD_TESTS)

@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { combineFailures, failure, makeError, normalizeError, success, type HHError, type Result } from "../error.js";
+import { combineFailures, failure, isHHError, makeError, normalizeError, success, type HHError, type Result } from "../error.js";
 
 export type RuntimeCloseResult = {
     code: number | null;
@@ -21,6 +21,7 @@ export class RuntimeProcess {
     #closed = false;
     #exit: RuntimeCloseResult | null = null;
     #error: HHError | null = null;
+    #stderr = "";
 
     constructor(child: ChildProcess) {
         this.child = child;
@@ -33,6 +34,7 @@ export class RuntimeProcess {
         child.on("error", this.#onError);
         child.on("exit", this.#onExit);
         child.once("close", this.#onClose);
+        child.stderr?.on("data", this.#onStderr);
         if (child.exitCode !== null || child.signalCode !== null) {
             this.#onExit(child.exitCode, child.signalCode);
         }
@@ -90,28 +92,51 @@ export class RuntimeProcess {
     readonly #onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
         this.#exit = { code, signal };
         this.#finishTermination();
-        if (!this.#connected && !this.#terminating) {
-            const error = makeError("open_runtime", "state_error",
-                "Session runtime exited before IPC connection",
-                [{ api: "ChildProcess", event: "exit", exit_code: code, signal }]);
-            this.#remember(error);
-            this.#startupFailure(failure(error));
-        } else if (!this.#terminating && (code !== 0 || signal !== null)) {
-            this.#remember(makeError("runtime_process", "process_error",
-                "Session runtime exited unsuccessfully",
-                [{ api: "ChildProcess", event: "exit", exit_code: code, signal }]));
-        }
-        this.#finishExitWaiters(this.#error === null ? success(this.#exit) : failure(this.#error));
+    };
+
+    readonly #onStderr = (chunk: Buffer | string): void => {
+        const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+        this.#stderr += text;
+        process.stderr.write(text);
     };
 
     readonly #onClose = (code: number | null, signal: NodeJS.Signals | null): void => {
         this.#closed = true;
-        if (this.#exit === null && this.#error === null) this.#onExit(code, signal);
+        if (this.#exit === null) this.#onExit(code, signal);
+        const lower = this.#stderrError();
+        if (!this.#terminating && this.#error === null) {
+            if (!this.#connected) {
+                const error = makeError("open_runtime", "state_error",
+                    "Session runtime exited before IPC connection",
+                    [{ api: "ChildProcess", event: "exit", exit_code: code, signal }],
+                    lower === null ? [] : [lower]);
+                this.#remember(error);
+                this.#startupFailure(failure(error));
+            } else if (code !== 0 || signal !== null) {
+                this.#remember(makeError("runtime_process", "process_error",
+                    "Session runtime exited unsuccessfully",
+                    [{ api: "ChildProcess", event: "exit", exit_code: code, signal }],
+                    lower === null ? [] : [lower]));
+            }
+        }
+        this.#finishExitWaiters(this.#error === null ? success(this.#exit!) : failure(this.#error));
         this.#finishTermination();
+        this.child.stderr?.off("data", this.#onStderr);
         this.child.off("error", this.#onError);
         this.child.off("exit", this.#onExit);
         this.#observers.clear();
     };
+
+    #stderrError(): HHError | null {
+        const text = this.#stderr.trim();
+        if (text.length === 0) return null;
+        try {
+            const parsed: unknown = JSON.parse(text);
+            return isHHError(parsed) ? parsed : null;
+        } catch {
+            return null;
+        }
+    }
 
     #remember(error: HHError): void {
         if (this.#errors.includes(error)) return;

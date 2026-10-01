@@ -34,7 +34,7 @@ namespace
         }
         catch (const sessions_runtime::IpcFailure& failure)
         {
-            std::cerr << nlohmann::json(failure.error()).dump() << '\n';
+            std::cerr << nlohmann::json(failure.error()).dump(4) << '\n';
         }
         catch (const std::exception& exception)
         {

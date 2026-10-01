@@ -4,8 +4,12 @@ import { fileURLToPath } from "node:url";
 
 import {
     type PluginHandle,
+    type HHError,
     PluginRegistry,
+    normalize_error,
 } from "@hh/plugin-loader";
+
+import { runWithStreams } from "./session_runtime_cli/lifecycle.ts";
 
 type SessionState =
     | "request"
@@ -27,6 +31,12 @@ type CommandResult = {
 type RuntimeCloseResult = {
     code: number | null;
     signal: string | null;
+};
+
+type DisplayEvent = {
+    source?: unknown;
+    type?: unknown;
+    data?: unknown;
 };
 
 type CliConfig = {
@@ -59,6 +69,9 @@ const sessionApiManifest = resolve(
 );
 const configPath = resolve(testsDirectory, "session.json");
 
+// Reproduce the pre-UUID named-pipe behavior in this test only.
+process.env.HH_TEST_LEGACY_SESSION_PIPE = "1";
+
 type CredentialArguments = {
     settings_path: string;
     credential_signature: string;
@@ -74,7 +87,7 @@ function credentialArguments(): CredentialArguments {
         || typeof rawApiKey !== "string" || rawApiKey.length === 0
     ) {
         throw new Error(
-            "usage: session_runtime_cli.ts <settings_path> <credential_signature> <raw_api_key>",
+            "usage: bun tests/session_runtime_cli.ts <settings_path> <credential_signature> <raw_api_key>",
         );
     }
 
@@ -104,6 +117,155 @@ function dumpJson(value: unknown): string {
         },
         4,
     );
+}
+
+function objectValue(value: unknown): Record<string, unknown> | null {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+        ? value as Record<string, unknown>
+        : null;
+}
+
+function wrapLines(text: string, width: number): string[] {
+    if (width <= 0) return [""];
+    const lines: string[] = [];
+    for (const sourceLine of text.replace(/\r/g, "").split("\n")) {
+        const characters = Array.from(sourceLine);
+        if (characters.length === 0) {
+            lines.push("");
+            continue;
+        }
+        for (let offset = 0; offset < characters.length; offset += width) {
+            lines.push(characters.slice(offset, offset + width).join(""));
+        }
+    }
+    return lines;
+}
+
+class SplitTerminal {
+    #model = "";
+    #rawEntries: string[] = [];
+    #modelMode: "reasoning" | "content" | null = null;
+    #active = false;
+    readonly #onResize = (): void => this.#render();
+
+    start(): void {
+        if (this.#active) return;
+        this.#active = true;
+        if (process.stdout.isTTY) {
+            process.stdout.write("\u001b[?1049h\u001b[?25l\u001b[2J\u001b[H");
+            process.stdout.on("resize", this.#onResize);
+            this.#render();
+        }
+    }
+
+    stop(): void {
+        if (!this.#active) return;
+        if (process.stdout.isTTY) {
+            process.stdout.off("resize", this.#onResize);
+            process.stdout.write("\u001b[?25h\u001b[?1049l");
+        }
+        this.#active = false;
+    }
+
+    reasoning(text: string): void {
+        this.#appendModel("reasoning", text);
+    }
+
+    content(text: string): void {
+        this.#appendModel("content", text);
+    }
+
+    tool(toolCall: unknown): void {
+        const call = objectValue(toolCall);
+        const fn = objectValue(call?.function);
+        const name = typeof fn?.name === "string" ? fn.name : "unknown";
+        const args = typeof fn?.arguments === "string"
+            ? fn.arguments
+            : fn?.arguments === undefined
+                ? ""
+                : dumpJson(fn.arguments);
+        if (this.#model.length !== 0 && !this.#model.endsWith("\n")) this.#model += "\n";
+        this.#model += `[tool] ${name}`;
+        if (args.length !== 0) this.#model += ` ${args}`;
+        this.#model += "\n";
+        this.#modelMode = null;
+        this.#render();
+    }
+
+    raw(value: unknown, label?: string): void {
+        const body = typeof value === "string" ? value : dumpJson(value);
+        this.#rawEntries.push(label === undefined ? body : `${label}\n${body}`);
+        if (this.#rawEntries.length > 200) {
+            this.#rawEntries.splice(0, this.#rawEntries.length - 200);
+        }
+        this.#render();
+    }
+
+    #appendModel(mode: "reasoning" | "content", text: string): void {
+        if (text.length === 0) return;
+        if (this.#modelMode !== mode) {
+            if (this.#model.length !== 0 && !this.#model.endsWith("\n")) this.#model += "\n";
+            this.#model += mode === "reasoning" ? "[reasoning] " : "[content] ";
+            this.#modelMode = mode;
+        }
+        this.#model += text;
+        this.#render();
+    }
+
+    #render(): void {
+        if (!this.#active) return;
+        if (!process.stdout.isTTY) return;
+
+        const columns = Math.max(process.stdout.columns ?? 120, 40);
+        const rows = Math.max(process.stdout.rows ?? 30, 8);
+        const leftWidth = Math.max(20, Math.floor((columns - 1) * 0.6));
+        const rightWidth = Math.max(12, columns - leftWidth - 1);
+        const bodyRows = rows - 2;
+
+        const leftLines = wrapLines(this.#model, leftWidth);
+        const rightLines = wrapLines(this.#rawEntries.join("\n\n"), rightWidth);
+        const visibleLeft = leftLines.slice(-bodyRows);
+        const visibleRight = rightLines.slice(-bodyRows);
+
+        let frame = "\u001b[H";
+        frame += `${"MODEL / TOOL".padEnd(leftWidth)}│${"RAW EVENTS".padEnd(rightWidth)}\n`;
+        frame += `${"─".repeat(leftWidth)}┼${"─".repeat(rightWidth)}\n`;
+        for (let row = 0; row < bodyRows; ++row) {
+            const left = visibleLeft[row] ?? "";
+            const right = visibleRight[row] ?? "";
+            frame += `\u001b[2K${left.padEnd(leftWidth)}│${right.padEnd(rightWidth)}`;
+            if (row + 1 < bodyRows) frame += "\n";
+        }
+        process.stdout.write(frame);
+    }
+}
+
+function projectModelEvent(terminal: SplitTerminal, event: DisplayEvent): void {
+    if (event.source === "provider" && event.type === "data") {
+        const data = objectValue(event.data);
+        if (data?.phase !== "request" || typeof data.raw !== "string" || data.raw === "[DONE]") return;
+        let payload: unknown;
+        try {
+            payload = JSON.parse(data.raw);
+        } catch {
+            return;
+        }
+        const root = objectValue(payload);
+        if (!Array.isArray(root?.choices)) return;
+        for (const choiceValue of root.choices) {
+            const choice = objectValue(choiceValue);
+            const delta = objectValue(choice?.delta);
+            if (delta === null) continue;
+            if (typeof delta.reasoning_content === "string") terminal.reasoning(delta.reasoning_content);
+            if (typeof delta.content === "string") terminal.content(delta.content);
+        }
+        return;
+    }
+
+    if (event.source === "sessions" && event.type === "tool_call") {
+        const data = objectValue(event.data);
+        if (data !== null && Object.hasOwn(data, "tool_call")) terminal.tool(data.tool_call);
+    }
 }
 
 async function loadJson(path: string): Promise<unknown> {
@@ -193,6 +355,7 @@ async function loadRuntimeConfig(
 
 async function pluginCall<T>(
     plugin: PluginHandle,
+    terminal: SplitTerminal,
     name: string,
     ...args: unknown[]
 ): Promise<T> {
@@ -201,7 +364,7 @@ async function pluginCall<T>(
         const queued = await plugin.call("get_error");
         if (queued.error === null && Array.isArray(queued.value)) {
             for (const error of queued.value) {
-                console.error("[plugin_error]", error);
+                terminal.raw(error, "[plugin_error]");
             }
         }
         throw invoked.error;
@@ -215,7 +378,7 @@ async function pluginCall<T>(
         const queued = await plugin.call("get_error");
         if (queued.error === null && Array.isArray(queued.value)) {
             for (const error of queued.value) {
-                console.error("[plugin_error]", error);
+                terminal.raw(error, "[plugin_error]");
             }
         }
         throw result.error;
@@ -226,10 +389,12 @@ async function pluginCall<T>(
 async function streamEvents(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
+    terminal: SplitTerminal,
 ): Promise<void> {
     for (; ;) {
         const raw = await pluginCall<unknown | null>(
             sessionApi,
+            terminal,
             "stream_event",
             runtimeId,
         );
@@ -237,22 +402,26 @@ async function streamEvents(
             return;
         }
 
-        const event = await pluginCall<unknown>(
+        const event = await pluginCall<DisplayEvent>(
             sessionApi,
+            terminal,
             "parse_event",
             raw,
         );
-        console.log(dumpJson(event));
+        projectModelEvent(terminal, event);
+        terminal.raw(event);
     }
 }
 
 async function streamErrors(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
+    terminal: SplitTerminal,
 ): Promise<void> {
     for (; ;) {
         const raw = await pluginCall<unknown | null>(
             sessionApi,
+            terminal,
             "stream_error",
             runtimeId,
         );
@@ -262,10 +431,11 @@ async function streamErrors(
 
         const event = await pluginCall<unknown>(
             sessionApi,
+            terminal,
             "parse_event",
             raw,
         );
-        console.error("[runtime_error]", dumpJson(event));
+        terminal.raw(event, "[runtime_error]");
     }
 }
 
@@ -273,6 +443,7 @@ async function runSession(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
     config: Record<string, unknown>,
+    terminal: SplitTerminal,
 ): Promise<void> {
     let nextCommandId = 1;
 
@@ -283,6 +454,7 @@ async function runSession(
         const commandId = nextCommandId++;
         const result = await pluginCall<CommandResult>(
             sessionApi,
+            terminal,
             apiName,
             runtimeId,
             commandId,
@@ -327,47 +499,70 @@ async function runSession(
     }
 }
 
-const pluginRegistry = new PluginRegistry();
-const loadedSessionApi = await pluginRegistry.load(sessionApiManifest);
-if (loadedSessionApi.error !== null) {
-    throw loadedSessionApi.error;
+async function main(): Promise<void> {
+    const terminal = new SplitTerminal();
+    let failure: HHError | null = null;
+    terminal.start();
+    try {
+        const pluginRegistry = new PluginRegistry();
+        const loadedSessionApi = await pluginRegistry.load(sessionApiManifest);
+        if (loadedSessionApi.error !== null) {
+            terminal.raw(loadedSessionApi.error, "[plugin_load_error]");
+            throw loadedSessionApi.error;
+        }
+
+        const sessionApi = loadedSessionApi.value;
+        const credential = credentialArguments();
+        await pluginCall<true>(
+            sessionApi,
+            terminal,
+            "set_credential",
+            credential.settings_path,
+            credential.credential_signature,
+            credential.raw_api_key,
+        );
+        const opened = await pluginCall<RuntimeHandle>(
+            sessionApi,
+            terminal,
+            "open_runtime",
+            credential.settings_path,
+        );
+        const eventStream = streamEvents(sessionApi, opened.runtime_id, terminal);
+        const errorStream = streamErrors(sessionApi, opened.runtime_id, terminal);
+
+        const completed = await runWithStreams(
+            [eventStream, errorStream],
+            async () => {
+                const config = await loadRuntimeConfig(credential);
+                await runSession(sessionApi, opened.runtime_id, config, terminal);
+            },
+            () => pluginCall<RuntimeCloseResult>(
+                sessionApi,
+                terminal,
+                "close_runtime",
+                opened.runtime_id,
+            ),
+        );
+        if (completed.error !== null) throw completed.error;
+        const exit = completed.value!;
+
+        terminal.raw(
+            `runtime exited: code=${exit.code} signal=${exit.signal}`,
+            "[runtime]",
+        );
+        if (exit.code !== 0) {
+            process.exitCode = exit.code ?? 1;
+        }
+    } catch (error) {
+        failure = normalize_error(error, {
+            source: "session_runtime_cli", operation: "main",
+        });
+        process.exitCode = 1;
+        terminal.raw(failure, "[cli_error]");
+    } finally {
+        terminal.stop();
+    }
+    if (failure !== null) process.stderr.write(`[cli_error]\n${dumpJson(failure)}\n`);
 }
 
-const sessionApi = loadedSessionApi.value;
-const credential = credentialArguments();
-await pluginCall<true>(
-    sessionApi,
-    "set_credential",
-    credential.settings_path,
-    credential.credential_signature,
-    credential.raw_api_key,
-);
-const opened = await pluginCall<RuntimeHandle>(
-    sessionApi,
-    "open_runtime",
-    credential.settings_path,
-);
-const eventStream = streamEvents(sessionApi, opened.runtime_id);
-const errorStream = streamErrors(sessionApi, opened.runtime_id);
-
-let exit: RuntimeCloseResult;
-try {
-    const config = await loadRuntimeConfig(credential);
-    await runSession(sessionApi, opened.runtime_id, config);
-} finally {
-    exit = await pluginCall<RuntimeCloseResult>(
-        sessionApi,
-        "close_runtime",
-        opened.runtime_id,
-    );
-}
-await eventStream;
-await errorStream;
-
-console.error(
-    `runtime exited: code=${exit.code} signal=${exit.signal}`,
-);
-
-if (exit.code !== 0) {
-    process.exitCode = exit.code ?? 1;
-}
+await main();

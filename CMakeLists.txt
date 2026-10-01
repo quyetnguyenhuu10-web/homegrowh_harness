@@ -12,11 +12,13 @@ hh_add_dependencies()
 hh_require_all_dependencies()
 
 option(HH_BUILD_TESTS "Build package tests" OFF)
+option(HH_PACKAGE_RUNTIME_TOOLS "Build and package TypeScript runtime tools" ON)
 set(EVENT_PORT_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
 set(SECRETS_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
 set(SANDBOX_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
 set(FILESYSTEMS_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
 set(SESSIONS_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
+set(TOOL_RUNTIME_PACKAGE_WORKERS ${HH_PACKAGE_RUNTIME_TOOLS} CACHE BOOL "" FORCE)
 
 # Each package declares its own target; all dependencies are shared here.
 add_subdirectory(lib/context_usage)
@@ -45,7 +47,55 @@ if(NOT HH_NPM_EXECUTABLE)
 endif()
 
 set(HH_TOOLS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/tools")
-set(HH_TOOLS_NPM_STAMP "${CMAKE_CURRENT_BINARY_DIR}/tools-npm-install.stamp")
+set(HH_TOOLS_NPM_STAMP "${HH_TOOLS_DIR}/node_modules/.hh-npm-ci.stamp")
+
+function(hh_add_node_package TARGET_NAME PACKAGE_DIR)
+    set(PACKAGE_STAMP "${PACKAGE_DIR}/node_modules/.hh-npm-ci.stamp")
+
+    add_custom_command(
+        OUTPUT "${PACKAGE_STAMP}"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DHH_NPM_EXECUTABLE=${HH_NPM_EXECUTABLE}"
+            "-DHH_TOOLS_DIR=${PACKAGE_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/npm_ci.cmake"
+        DEPENDS
+            "${PACKAGE_DIR}/package.json"
+            "${PACKAGE_DIR}/package-lock.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/npm_ci.cmake"
+        COMMENT "Installing ${TARGET_NAME} Node dependencies"
+        VERBATIM
+    )
+
+    add_custom_target(${TARGET_NAME}_node_modules
+        DEPENDS "${PACKAGE_STAMP}"
+    )
+
+    add_custom_target(${TARGET_NAME}
+        COMMAND "${HH_NPM_EXECUTABLE}" run build
+        WORKING_DIRECTORY "${PACKAGE_DIR}"
+        COMMENT "Building ${TARGET_NAME}"
+        VERBATIM
+    )
+    add_dependencies(${TARGET_NAME} ${TARGET_NAME}_node_modules)
+endfunction()
+
+hh_add_node_package(
+    ipc_client_typescript
+    "${CMAKE_CURRENT_SOURCE_DIR}/lib/ipc-client"
+)
+hh_add_node_package(
+    plugin_loader_typescript
+    "${CMAKE_CURRENT_SOURCE_DIR}/package/plugin_loader"
+)
+hh_add_node_package(
+    session_api_typescript
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/session-api"
+)
+
+add_dependencies(session_api_typescript_node_modules
+    ipc_client_typescript
+    plugin_loader_typescript
+)
 
 add_custom_command(
     OUTPUT "${HH_TOOLS_NPM_STAMP}"
@@ -53,7 +103,6 @@ add_custom_command(
         "-DHH_NPM_EXECUTABLE=${HH_NPM_EXECUTABLE}"
         "-DHH_TOOLS_DIR=${HH_TOOLS_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/npm_ci.cmake"
-    COMMAND "${CMAKE_COMMAND}" -E touch "${HH_TOOLS_NPM_STAMP}"
     DEPENDS
         "${HH_TOOLS_DIR}/package.json"
         "${HH_TOOLS_DIR}/package-lock.json"
@@ -75,7 +124,7 @@ add_custom_target(executable
         credential
         sessions_loop
         session_runtime
-        tool_runtime
+        tool_runtime_package
         edit_file
     COMMAND "${CMAKE_COMMAND}" -E make_directory
         "${HH_EXECUTABLE_DIR}"
@@ -94,5 +143,6 @@ add_custom_target(executable
 add_custom_target(harness_all
     DEPENDS
         context_usage event_port ipc provider secrets sandbox
-        filesystems tool_runtime sessions executable
+        filesystems tool_runtime sessions tool_runtime_package executable
+        session_api_typescript
 )

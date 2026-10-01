@@ -27,6 +27,7 @@ namespace sandbox::detail::filesystem::windows
             L"Local\\HomegrowphHarness.Sandbox.Registry";
         constexpr std::wstring_view registry_state_override =
             L"HOMEGROWPH_SANDBOX_REGISTRY_STATE";
+        constexpr DWORD registry_lock_timeout_ms = 5000;
 
         std::string utf8(std::wstring_view input)
         {
@@ -137,25 +138,57 @@ namespace sandbox::detail::filesystem::windows
         if (handle == nullptr)
             throw_win32("CreateMutexW(sandbox registry)", GetLastError());
 
-        const DWORD wait = WaitForSingleObject(handle, INFINITE);
+        const DWORD wait = WaitForSingleObject(
+            handle,
+            registry_lock_timeout_ms);
         if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED)
         {
-            const DWORD error = wait == WAIT_FAILED
-                ? GetLastError()
-                : ERROR_GEN_FAILURE;
-            Error primary = sandbox::detail::make_native_error(
-                "WaitForSingleObject(sandbox registry)",
-                error);
+            Error primary;
+            if (wait == WAIT_TIMEOUT)
+            {
+                primary = sandbox::detail::make_error(
+                    "acquire_registry_lock",
+                    "timeout",
+                    "sandbox registry lock acquisition timed out",
+                    {
+                        {"api", "WaitForSingleObject"},
+                        {"mutex", utf8(registry_mutex_name)},
+                        {"timeout_ms", registry_lock_timeout_ms},
+                    });
+            }
+            else if (wait == WAIT_FAILED)
+            {
+                primary = sandbox::detail::make_native_error(
+                    "WaitForSingleObject(sandbox registry)",
+                    GetLastError());
+                primary.data.front()["mutex"] = utf8(registry_mutex_name);
+                primary.data.front()["timeout_ms"] = registry_lock_timeout_ms;
+            }
+            else
+            {
+                primary = sandbox::detail::make_error(
+                    "acquire_registry_lock",
+                    "operation_failed",
+                    "sandbox registry lock wait returned an unexpected result",
+                    {
+                        {"api", "WaitForSingleObject"},
+                        {"mutex", utf8(registry_mutex_name)},
+                        {"timeout_ms", registry_lock_timeout_ms},
+                        {"wait_result", wait},
+                    });
+            }
+
             if (!CloseHandle(handle))
             {
                 Error cleanup = sandbox::detail::make_native_error(
                     "CloseHandle(sandbox registry mutex)",
                     GetLastError());
+                cleanup.data.front()["mutex"] = utf8(registry_mutex_name);
                 sandbox::detail::throw_error(
                     sandbox::detail::make_error(
                         "acquire_registry_lock",
                         "operation_failed",
-                        "registry lock acquisition failed and mutex cleanup also failed",
+                        "sandbox registry lock acquisition failed and mutex cleanup also failed",
                         nullptr,
                         {std::move(primary), std::move(cleanup)}));
             }

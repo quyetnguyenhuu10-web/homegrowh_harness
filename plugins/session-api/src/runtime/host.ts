@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { listen, type IpcConnection, type IpcServer } from "@hh/ipc-client";
 import { uint64, type UInt64 } from "../commands.js";
 import { parseEvent, type RuntimeEvent } from "../events.js";
@@ -18,7 +19,7 @@ const defaultDependencies: RuntimeDependencies = {
     spawn(executable, pipeName) {
         try {
             return success(spawn(executable, [pipeName], {
-                stdio: ["ignore", "inherit", "inherit"],
+                stdio: ["ignore", "inherit", "pipe"],
                 windowsHide: true,
             }));
         } catch (error) {
@@ -50,7 +51,9 @@ export class RuntimeHost {
             return failure(makeError("open_runtime", "validation_error", "Runtime executable path is invalid", [{ path: executable }]));
         }
         const id = this.#nextRuntimeId++;
-        const pipeName = `hh-session-runtime-${process.pid}-${id}`;
+        const pipeName = process.env.HH_TEST_LEGACY_SESSION_PIPE === "1"
+            ? `hh-session-runtime-${process.pid}-${id}`
+            : `hh-session-runtime-${randomUUID()}`;
         let server: IpcServer | undefined;
         let processMonitor: RuntimeProcess | undefined;
         let connection: IpcConnection | undefined;

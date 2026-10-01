@@ -188,14 +188,44 @@ namespace ipc
             path = pipe_path(name, "connect");
             if (path.error)
                 return {{}, std::move(path.error)};
-            const HANDLE created = CreateFileW(path.wide.c_str(),
-                GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
-            if (created == INVALID_HANDLE_VALUE)
+
+            for (;;)
             {
-                const DWORD code = GetLastError();
-                return {{}, detail::win32_error("connect", code, "CreateFileW", {{"path", path.value}})};
+                const HANDLE created = CreateFileW(path.wide.c_str(),
+                    GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED, nullptr);
+                if (created != INVALID_HANDLE_VALUE)
+                {
+                    handle = detail::unique_handle(created);
+                    break;
+                }
+
+                const DWORD create_code = GetLastError();
+                if (create_code != ERROR_PIPE_BUSY)
+                {
+                    return {{}, detail::win32_error(
+                        "connect", create_code, "CreateFileW",
+                        {{"path", path.value}})};
+                }
+
+                Error busy = detail::win32_error(
+                    "connect", create_code, "CreateFileW",
+                    {{"path", path.value}});
+                if (!WaitNamedPipeW(path.wide.c_str(), NMPWAIT_USE_DEFAULT_WAIT))
+                {
+                    const DWORD wait_code = GetLastError();
+                    Error wait = detail::win32_error(
+                        "connect", wait_code, "WaitNamedPipeW",
+                        {{"path", path.value}});
+                    Error combined = detail::make_error(
+                        "connect", "dependency_error",
+                        "Named pipe was busy and waiting for an available instance failed");
+                    combined.causes.push_back(std::move(busy));
+                    combined.causes.push_back(std::move(wait));
+                    return {{}, std::move(combined)};
+                }
             }
-            handle = detail::unique_handle(created);
+
             result.value = connection(std::make_unique<connection::impl>(
                 std::move(handle), std::move(path.value), true));
         }

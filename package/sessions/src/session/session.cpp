@@ -37,6 +37,7 @@ namespace sessions::detail
             std::filesystem::path node_executable;
             std::filesystem::path edit_file_executable;
             std::filesystem::path tool_host;
+            std::filesystem::path tool_runtime_tools;
             sandbox::config permissions;
             bool refresh = false;
         };
@@ -143,6 +144,65 @@ namespace sessions::detail
             };
         }
 
+        RuntimeEntry load_runtime_directory_entry(
+            const toml::table& settings,
+            const std::filesystem::path& settings_path,
+            const char* field)
+        {
+            auto configured = settings["runtime"][field]["path"]
+                .value<std::string>();
+            if (!configured || configured->empty())
+            {
+                throw ErrorException(Error{
+                    "sessions",
+                    "load_runtime_requirements",
+                    "configuration_error",
+                    std::string("runtime.") + field + ".path is required",
+                    {{{"path", path_text(settings_path)},
+                      {"field", std::string("runtime.") + field + ".path"}}},
+                    {}});
+            }
+
+            std::filesystem::path runtime_path(*configured);
+            if (runtime_path.is_relative())
+                runtime_path = settings_path.parent_path() / runtime_path;
+
+            std::error_code code;
+            if (!std::filesystem::is_directory(runtime_path, code))
+            {
+                if (code)
+                {
+                    throw std::filesystem::filesystem_error(
+                        "runtime requirement directory could not be inspected",
+                        runtime_path,
+                        code);
+                }
+                throw std::filesystem::filesystem_error(
+                    std::string("runtime.") + field + ".path is not a directory",
+                    runtime_path,
+                    std::make_error_code(std::errc::not_a_directory));
+            }
+
+            auto canonical = std::filesystem::canonical(runtime_path, code);
+            if (code)
+            {
+                throw std::filesystem::filesystem_error(
+                    "runtime requirement directory could not be canonicalized",
+                    runtime_path,
+                    code);
+            }
+
+            auto permission = load_runtime_permission(
+                settings,
+                settings_path,
+                field,
+                canonical);
+            return {
+                std::move(canonical),
+                std::move(permission)
+            };
+        }
+
         RuntimeRequirements load_runtime_requirements(
             const std::filesystem::path& settings_path)
         {
@@ -223,6 +283,12 @@ namespace sessions::detail
             add_entry(
                 load_runtime_entry(settings, settings_path, "tool_host"),
                 result.tool_host);
+            add_entry(
+                load_runtime_directory_entry(
+                    settings,
+                    settings_path,
+                    "tool_runtime_tools"),
+                result.tool_runtime_tools);
 
             auto settings_permission = result.permissions.add(
                 load_runtime_permission(

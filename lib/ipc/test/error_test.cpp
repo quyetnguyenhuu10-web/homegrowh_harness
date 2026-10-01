@@ -1,5 +1,6 @@
 #include "test_support.h"
 
+#include <chrono>
 #include <iostream>
 #include <system_error>
 #include <thread>
@@ -109,6 +110,50 @@ namespace
 #endif
     }
 
+#ifdef _WIN32
+    void busy_pipe_waits_for_available_instance()
+    {
+        const std::string name = endpoint_name();
+        const std::wstring path = L"\\\\.\\pipe\\" + std::wstring(name.begin(), name.end());
+        const HANDLE server = CreateNamedPipeW(
+            path.c_str(),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+            1, 4096, 4096, 2000, nullptr);
+        require(server != INVALID_HANDLE_VALUE, "Busy-pipe fixture could not create server");
+
+        const HANDLE first = CreateFileW(
+            path.c_str(), GENERIC_READ | GENERIC_WRITE,
+            0, nullptr, OPEN_EXISTING, 0, nullptr);
+        require(first != INVALID_HANDLE_VALUE, "Busy-pipe fixture could not occupy the pipe instance");
+        if (!ConnectNamedPipe(server, nullptr))
+        {
+            const DWORD code = GetLastError();
+            require(code == ERROR_PIPE_CONNECTED, "Busy-pipe fixture could not establish the first connection");
+        }
+
+        ipc::connection_result second;
+        std::thread connector([&]
+        {
+            second = ipc::connect(name);
+        });
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        require(CloseHandle(first) != 0, "Busy-pipe fixture could not release first client");
+        require(DisconnectNamedPipe(server) != 0, "Busy-pipe fixture could not disconnect first client");
+        if (!ConnectNamedPipe(server, nullptr))
+        {
+            const DWORD code = GetLastError();
+            require(code == ERROR_PIPE_CONNECTED, "Busy-pipe fixture could not accept waiting client");
+        }
+
+        connector.join();
+        require(!second.error, "ipc::connect returned ERROR_PIPE_BUSY instead of waiting for an available instance");
+        second.value = ipc::connection{};
+        require(CloseHandle(server) != 0, "Busy-pipe fixture could not close server");
+    }
+#endif
+
     void error_payload_roundtrip()
     {
         auto pair = open_endpoints(endpoint_name());
@@ -173,6 +218,9 @@ int main()
     {
         validation_errors();
         native_errors();
+#ifdef _WIN32
+        busy_pipe_waits_for_available_instance();
+#endif
         error_payload_roundtrip();
         large_payloads_and_cleanup();
         std::cout << "ipc schema and native error tests passed\n";

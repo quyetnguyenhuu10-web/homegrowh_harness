@@ -53,4 +53,5 @@ tool_runtime_executable = { path = "D:/homegrowh_harness/executable/tool_runtime
 node_executable = { path = "C:/nvm4w/nodejs/node.exe", access = "read_only" }
 edit_file_executable = { path = "D:/homegrowh_harness/executable/edit_file.exe", access = "read_only" }
 tool_host = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/_runtime/tool_host.js", access = "read_only" }
+tool_runtime_tools = { path = "D:/homegrowh_harness/executable/tool_runtime_tools", access = "read_only" }
 tool_definitions = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/tool_definitions.json" }

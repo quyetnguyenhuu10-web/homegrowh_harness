@@ -4,12 +4,17 @@
 #include "process/io_failure.h"
 
 #if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
 #include "window/state.h"
 #elif defined(__linux__)
 #include "linux/state.h"
 #endif
 
 #include <cerrno>
+#include <atomic>
 #include <iostream>
 #include <fstream>
 #include <memory>
@@ -246,6 +251,115 @@ namespace
                     "registry wire changed payload");
         }
     }
+
+#if defined(_WIN32)
+    void registry_lock_timeout_schema()
+    {
+        constexpr wchar_t mutex_name[] =
+            L"Local\\HomegrowphHarness.Sandbox.Registry";
+
+        HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (ready == nullptr)
+            throw std::system_error(
+                static_cast<int>(GetLastError()),
+                std::system_category(),
+                "CreateEventW(ready)");
+
+        HANDLE release = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (release == nullptr)
+        {
+            const DWORD error = GetLastError();
+            CloseHandle(ready);
+            throw std::system_error(
+                static_cast<int>(error),
+                std::system_category(),
+                "CreateEventW(release)");
+        }
+
+        std::atomic<DWORD> owner_wait{WAIT_FAILED};
+        std::atomic<DWORD> owner_error{ERROR_SUCCESS};
+        std::thread owner([&]
+        {
+            HANDLE mutex = CreateMutexW(nullptr, FALSE, mutex_name);
+            if (mutex == nullptr)
+            {
+                owner_error.store(GetLastError(), std::memory_order_release);
+                SetEvent(ready);
+                return;
+            }
+
+            const DWORD wait = WaitForSingleObject(mutex, 5000);
+            owner_wait.store(wait, std::memory_order_release);
+            if (wait == WAIT_FAILED)
+                owner_error.store(GetLastError(), std::memory_order_release);
+            SetEvent(ready);
+
+            if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED)
+            {
+                WaitForSingleObject(release, INFINITE);
+                ReleaseMutex(mutex);
+            }
+            CloseHandle(mutex);
+        });
+
+        const DWORD ready_wait = WaitForSingleObject(ready, 6000);
+        std::optional<sandbox::Error> timeout_error;
+        if (ready_wait == WAIT_OBJECT_0
+            && (owner_wait.load(std::memory_order_acquire) == WAIT_OBJECT_0
+                || owner_wait.load(std::memory_order_acquire) == WAIT_ABANDONED))
+        {
+            try
+            {
+                sandbox::detail::filesystem::windows::registry_state_lock lock;
+                static_cast<void>(lock);
+            }
+            catch (const sandbox::detail::error_exception& exception)
+            {
+                timeout_error = exception.error();
+            }
+        }
+
+        SetEvent(release);
+        owner.join();
+        CloseHandle(release);
+        CloseHandle(ready);
+
+        require(ready_wait == WAIT_OBJECT_0, "registry lock owner did not become ready");
+        require(
+            owner_error.load(std::memory_order_acquire) == ERROR_SUCCESS,
+            "registry lock owner failed");
+        require(timeout_error.has_value(), "registry lock contention did not time out");
+        require(timeout_error->source == "sandbox", "registry timeout source mismatch");
+        require(
+            timeout_error->operation == "acquire_registry_lock",
+            "registry timeout operation mismatch");
+        require(timeout_error->type == "timeout", "registry timeout type mismatch");
+        require(
+            timeout_error->message == "sandbox registry lock acquisition timed out",
+            "registry timeout message mismatch");
+        require(timeout_error->data.size() == 1, "registry timeout data shape mismatch");
+        require(
+            timeout_error->data.at(0).at("api") == "WaitForSingleObject",
+            "registry timeout API missing");
+        require(
+            timeout_error->data.at(0).at("mutex")
+                == "Local\\HomegrowphHarness.Sandbox.Registry",
+            "registry timeout mutex missing");
+        require(
+            timeout_error->data.at(0).at("timeout_ms") == 5000,
+            "registry timeout duration missing");
+        require(timeout_error->causes.empty(), "registry timeout has unexpected causes");
+
+        const auto encoded = sandbox::serialize_error(*timeout_error);
+        require(encoded.value.has_value() && !encoded.error, "registry timeout serialization failed");
+        require(encoded.value->size() == 6, "registry timeout schema field count mismatch");
+        const auto decoded = sandbox::deserialize_error(*encoded.value);
+        require(decoded.value.has_value() && !decoded.error, "registry timeout deserialization failed");
+        require(
+            nlohmann::json(*decoded.value) == nlohmann::json(*timeout_error),
+            "registry timeout round trip changed the error");
+    }
+#endif
 }
 
 int main()
@@ -257,6 +371,9 @@ int main()
         result_and_config();
         io_failure_details();
         malformed_registry_payload();
+#if defined(_WIN32)
+        registry_lock_timeout_schema();
+#endif
         std::cout << "Sandbox error schema tests passed\n";
         return 0;
     }
