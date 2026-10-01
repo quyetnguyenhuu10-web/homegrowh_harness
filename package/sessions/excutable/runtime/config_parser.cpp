@@ -151,12 +151,18 @@ namespace sessions_runtime
 
                     std::filesystem::path path =
                         item.get<std::string>();
-                    result.add(
+                    auto added = result.add(
                         write
                             ? sandbox::config_option(
                                 sandbox::read_write(std::move(path)))
                             : sandbox::config_option(
                                 sandbox::read_only(std::move(path))));
+                    if (added.error)
+                    {
+                        throw sessions::ErrorException(
+                            sessions::detail::convert_error<sessions::Error>(
+                                std::move(*added.error)));
+                    }
                 }
             };
 
@@ -167,13 +173,25 @@ namespace sessions_runtime
                 required_string(input, "network");
             if (network == "none")
             {
-                result.add(sandbox::network(
+                auto added = result.add(sandbox::network(
                     sandbox::network_access::none));
+                if (added.error)
+                {
+                    throw sessions::ErrorException(
+                        sessions::detail::convert_error<sessions::Error>(
+                            std::move(*added.error)));
+                }
             }
             else if (network == "internet_client")
             {
-                result.add(sandbox::network(
+                auto added = result.add(sandbox::network(
                     sandbox::network_access::internet_client));
+                if (added.error)
+                {
+                    throw sessions::ErrorException(
+                        sessions::detail::convert_error<sessions::Error>(
+                            std::move(*added.error)));
+                }
             }
             else
             {
@@ -189,7 +207,7 @@ namespace sessions_runtime
         nlohmann::json&& input)
     {
         sessions::SessionConfig config;
-        config.api_key_raw = required_string(input, "api_key_raw");
+        config.credential_signature = required_string(input, "credential_signature");
         config.history = required_array(input, "history");
         config.session_current = required_field(input, "session_current");
         config.tool_definitions = required_array(input, "tool_definitions");
@@ -218,9 +236,9 @@ namespace sessions_runtime
             "compaction_prompt",
             true);
         config.workspace_path = required_string(input, "workspace_path");
-        config.tool_runtime_executable = required_string(
+        config.settings_path = required_string(
             input,
-            "tool_runtime_executable");
+            "settings_path");
         config.sandbox_config = parse_sandbox_config(
             required_field(input, "sandbox_config"));
         config.refresh_workspace = required_bool(

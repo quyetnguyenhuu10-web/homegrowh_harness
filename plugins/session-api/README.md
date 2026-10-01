@@ -31,6 +31,10 @@ type Result<T> =
 | `stream_error`                                                                                                                | Original HHError from an error event, or `null` at EOF        |
 | `get_error`                                                                                                                   | A direct `HHError[]` array of queued API failures             |
 
+`open_runtime` nhận `settings_path` và đọc
+`runtime.session_runtime_executable.path`; caller không truyền executable
+trực tiếp.
+
 `get_error` retains the direct array return contract required by the current
 plugin loader. Its schema additionally validates each entry as HHError, and
 draining the queue returns the same objects reported by failed invocations.

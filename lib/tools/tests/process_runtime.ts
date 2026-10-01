@@ -16,41 +16,27 @@ const timeoutResult: ProcessRunResult = {
   code: 1460,
   stdout: "",
   stderr: "",
-  started: true,
   timedOut: true,
   terminated: true,
-  osErrorBeforeTermination: {
-    code: 0,
-    message: "The operation completed successfully.",
-  },
-  finalError: null,
-  registryFinalError: null,
-  pathErrors: [],
 };
 
 const failure = processFailure(timeoutResult);
 assert.ok(failure);
 assert.equal(failure.code, "process_timeout");
-assert.deepEqual(failure.osError, timeoutResult.osErrorBeforeTermination);
 
 const message = toolResult(
   "call-timeout",
-  errorPayload("read", "call-timeout", failure.code, failure.message, {
-    os_error: failure.osError,
-    path_errors: failure.pathErrors,
-  }),
+  errorPayload("read", "call-timeout", failure.code, failure.message),
 );
 const content = JSON.parse(message.content) as {
   ok: boolean;
   error: {
     code: string;
-    os_error: { code: number; message: string };
   };
 };
 
 assert.equal(content.ok, false);
 assert.equal(content.error.code, "process_timeout");
-assert.deepEqual(content.error.os_error, timeoutResult.osErrorBeforeTermination);
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceRoot = join(packageRoot, "src");
@@ -86,7 +72,7 @@ const editFileIndex = await readFile(
 assert.match(
   editFileIndex,
   /runOpenAIExecutableTool/,
-  "edit_file must execute through the sandboxed executable adapter",
+  "edit_file must execute through the executable adapter",
 );
 
 const todowriteIndex = await readFile(
@@ -96,7 +82,7 @@ const todowriteIndex = await readFile(
 assert.match(
   todowriteIndex,
   /runOpenAITypeScriptTool/,
-  "todowrite must execute through the sandboxed TypeScript adapter",
+  "todowrite must execute through the TypeScript process adapter",
 );
 
 const toolHost = await readFile(
@@ -106,5 +92,5 @@ const toolHost = await readFile(
 assert.match(
   toolHost,
   /todowrite.*todowrite\/logic\.js/s,
-  "tool_host must load todowrite logic inside the sandbox child",
+  "tool_host must load todowrite logic inside the child process",
 );

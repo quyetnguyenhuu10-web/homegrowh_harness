@@ -49,14 +49,18 @@ lib/tools/src/tool_definitions.json
 TypeScript toolDefinition(name) đọc file JSON này và trả structured clone.
 
 Build tổng đóng gói file này cạnh executable `tool_runtime` tại
-`executable/tool_runtime_tools/tool_definitions.json`. Runtime có thể đọc file
-khác qua:
+`executable/tool_runtime_tools/tool_definitions.json`. App/host có thể lấy path
+explicit từ:
 
-~~~text
-HOMEGROWPH_TOOL_DEFINITIONS
+~~~toml
+[runtime]
+tool_definitions = { path = "..." }
 ~~~
 
-Không có provider-side bản sao schema cần đồng bộ thủ công.
+Host nạp schema rồi truyền vào `SessionConfig::tool_definitions`. Khi chạy tool,
+Sessions gửi chính JSON này cho `tool_runtime` qua stdin. `tool_runtime` không mở
+file definitions bên trong sandbox. Không có provider-side bản sao schema cần
+đồng bộ thủ công.
 
 ## 4. Runtime registry
 
@@ -125,20 +129,12 @@ executable/edit_file[.exe]
 --toolcall-stdin
 ~~~
 
-Runtime tìm edit_file cạnh executable tool_runtime:
+Runtime lấy executable từ settings:
 
-~~~text
-<repo>/executable/edit_file.exe    Windows
-<repo>/executable/edit_file        Linux
+~~~toml
+[runtime]
+edit_file_executable = { path = "...", access = "read_only" }
 ~~~
-
-Có thể override bằng:
-
-~~~text
-HOMEGROWPH_EDIT_FILE
-~~~
-
-TypeScript facade cũng dùng stable executable/edit_file path thay vì build/Debug hoặc build/Release.
 
 ## 7. Sandbox process boundary
 
@@ -155,6 +151,8 @@ stdin
 timeout
 config gồm filesystem và network
 refresh
+runtime_config
+runtime_refresh
 ~~~
 
 `request.results` giữ:
@@ -178,13 +176,50 @@ result. Không còn executable broker `sandbox_process`.
 
 refresh không có nghĩa tạo capability identity mới.
 
-Trong Sessions, refresh_workspace được consume khi chạy tool call đầu tiên:
+Trong Sessions có hai nhóm config độc lập:
 
-~~~cpp
-const bool refresh = std::exchange(refresh_pending_, false);
+~~~text
+config          -> sandbox config do caller truyền vào
+refresh         -> refresh_workspace
+
+runtime_config  -> quyền cho runtime artifacts
+runtime_refresh -> [runtime].refresh
 ~~~
 
-Sau đó các tool execution còn lại dùng refresh=false.
+`runtime_config` chứa quyền cho file `tool_runtime`, `settings.toml`, Node,
+`edit_file` và tool host. Mỗi artifact thuộc sandbox runtime khai báo path và access
+ngay tại một entry trong `[runtime]`:
+
+~~~toml
+[runtime]
+refresh = true
+settings = { access = "read_only" }
+tool_runtime_executable = { path = "...", access = "read_write" }
+node_executable = { path = "...", access = "read_only" }
+edit_file_executable = { path = "...", access = "read_only" }
+tool_host = { path = "...", access = "read_only" }
+~~~
+
+`tool_definitions` nằm ngoài runtime sandbox permission:
+
+~~~toml
+tool_definitions = { path = "..." }
+~~~
+
+Path này dành cho app/host nạp schema. Agent nhận definitions qua stdin của
+`tool_runtime`, không được grant filesystem access tới file definitions.
+
+Session không hardcode access mode cho các mục này. Giá trị hợp lệ là
+`read_only` hoặc `read_write`; giá trị khác fail với `configuration_error`.
+
+Hai cờ refresh đều được consume riêng khi chạy tool call đầu tiên:
+
+~~~cpp
+process.refresh = std::exchange(refresh_pending_, false);
+process.runtime_refresh = std::exchange(runtime_refresh_pending_, false);
+~~~
+
+Sau đó các tool execution còn lại dùng `false` cho đúng nhóm tương ứng.
 
 ### Windows refresh=true
 

@@ -9,6 +9,9 @@ endif()
 if(NOT TARGET nlohmann_json::nlohmann_json)
     find_package(nlohmann_json CONFIG REQUIRED)
 endif()
+if(NOT TARGET tomlplusplus::tomlplusplus)
+    find_package(tomlplusplus CONFIG REQUIRED)
+endif()
 find_package(Threads REQUIRED)
 option(TOOL_RUNTIME_BUILD_TESTS "Build isolated tool_runtime tests" ${TOOL_RUNTIME_TESTS_DEFAULT})
 if(TARGET edit_file)
@@ -21,7 +24,6 @@ option(TOOL_RUNTIME_PACKAGE_WORKERS "Build and package external tool workers" ${
 add_library(tool_runtime_core STATIC
     src/tool_runtime/error/error.cpp
     src/tool_runtime/error/error.h
-    src/tool_runtime/platform/environment.cpp
     src/tool_runtime/platform/platform.cpp
     src/tool_runtime/platform/platform.h
     src/tool_runtime/process/process.cpp
@@ -42,7 +44,7 @@ else()
 endif()
 target_compile_features(tool_runtime_core PUBLIC cxx_std_20)
 target_include_directories(tool_runtime_core PUBLIC include PRIVATE src)
-target_link_libraries(tool_runtime_core PUBLIC nlohmann_json::nlohmann_json PRIVATE Threads::Threads)
+target_link_libraries(tool_runtime_core PUBLIC nlohmann_json::nlohmann_json PRIVATE Threads::Threads tomlplusplus::tomlplusplus)
 if(MSVC)
     target_compile_options(tool_runtime_core PRIVATE /utf-8)
 endif()

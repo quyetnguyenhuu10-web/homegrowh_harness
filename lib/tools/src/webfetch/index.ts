@@ -18,7 +18,6 @@ export function executeWebfetchToolCall(
     toolName: WEBFETCH_TOOL_NAME,
     toolCall,
     context,
-    networkAccess: "internet_client",
   });
 }
 

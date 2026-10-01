@@ -2,6 +2,7 @@
 
 #include <registry.h>
 
+#include <iterator>
 #include <utility>
 
 namespace sandbox::detail
@@ -55,5 +56,44 @@ namespace sandbox::detail
         }
         applied.network = config_access::network(config);
         return applied;
+    }
+
+    applied_config apply_process_config(
+        const sandbox::process_request& request)
+    {
+        applied_config runtime = apply_config(
+            request.runtime_config,
+            request.runtime_refresh);
+        if (runtime.results.final_error
+            || runtime.filesystem.permissions.size()
+                != runtime.filesystem_count)
+        {
+            return runtime;
+        }
+
+        applied_config caller = apply_config(
+            request.config,
+            request.refresh);
+        if (caller.results.final_error
+            || caller.filesystem.permissions.size()
+                != caller.filesystem_count)
+        {
+            caller.filesystem.permissions.insert(
+                caller.filesystem.permissions.begin(),
+                std::make_move_iterator(runtime.filesystem.permissions.begin()),
+                std::make_move_iterator(runtime.filesystem.permissions.end()));
+            caller.filesystem_count += runtime.filesystem_count;
+            return caller;
+        }
+
+        runtime.filesystem.permissions.insert(
+            runtime.filesystem.permissions.end(),
+            std::make_move_iterator(caller.filesystem.permissions.begin()),
+            std::make_move_iterator(caller.filesystem.permissions.end()));
+        runtime.filesystem_count += caller.filesystem_count;
+        runtime.network = caller.network == network_access::internet_client
+            ? caller.network
+            : runtime.network;
+        return runtime;
     }
 }

@@ -18,7 +18,6 @@ export function executeWriteFileToolCall(
     toolName: WRITE_FILE_TOOL_NAME,
     toolCall,
     context,
-    filesystemAccess: "read_write",
   });
 }
 

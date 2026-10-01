@@ -2,10 +2,20 @@ import { RuntimeHost } from "./runtime/host.js";
 export type { CommandResult } from "./runtime/entry.js";
 export type { RuntimeCloseResult } from "./runtime/process.js";
 import type { UInt64 } from "./commands.js";
+import { failure } from "./error.js";
+import { runtimeRequirement } from "./settings.js";
 
 const host = new RuntimeHost();
 
-export function openRuntime(executable: string) { return host.openRuntime(executable); }
+export async function openRuntime(settingsPath: string) {
+    const executable = await runtimeRequirement(
+        settingsPath,
+        "session_runtime_executable",
+    );
+    return executable.error === null
+        ? host.openRuntime(executable.value)
+        : failure(executable.error);
+}
 export function sendRuntime(runtimeId: UInt64, message: unknown) { return host.sendRuntime(runtimeId, message); }
 export function receiveRuntime(runtimeId: UInt64) { return host.receiveRuntime(runtimeId); }
 export function streamRuntimeEvent(runtimeId: UInt64) { return host.streamRuntimeEvent(runtimeId); }

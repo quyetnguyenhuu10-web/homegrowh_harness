@@ -27,7 +27,6 @@ export function executeEditFileToolCall(
     moduleUrl: import.meta.url,
     toolCall,
     context,
-    filesystemAccess: "read_write",
   });
 }
 

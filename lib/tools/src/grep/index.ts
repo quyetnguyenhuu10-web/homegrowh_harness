@@ -18,7 +18,6 @@ export function executeGrepToolCall(
     toolName: GREP_TOOL_NAME,
     toolCall,
     context,
-    filesystemAccess: "read_only",
   });
 }
 

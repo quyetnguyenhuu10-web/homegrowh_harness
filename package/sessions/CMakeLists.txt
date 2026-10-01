@@ -15,8 +15,6 @@ add_library(sessions
     src/request/request.h
     src/request/turn.cpp
     src/request/turn.h
-    src/session/credential_owner.cpp
-    src/session/credential_owner.h
     src/error/error.h
     src/error/event_port.h
     src/session/request.cpp
@@ -47,7 +45,7 @@ target_include_directories(sessions
 )
 target_link_libraries(sessions
     PUBLIC nlohmann_json::nlohmann_json provider event_port sandbox secrets
-    PRIVATE context_usage
+    PRIVATE context_usage tomlplusplus::tomlplusplus
 )
 
 add_executable(sessions_loop

@@ -165,7 +165,7 @@ namespace sessions::detail
     }
 
     TurnResult run_turn(
-        const std::string& api_key_signature,
+        const std::string& credential_signature,
         const std::string& endpoint,
         const std::string& model_id,
         provider::Provider selected_provider,
@@ -210,7 +210,7 @@ namespace sessions::detail
             try
             {
                 return sessions::request(
-                    api_key_signature,
+                    credential_signature,
                     selected_provider,
                     endpoint,
                     model_id,

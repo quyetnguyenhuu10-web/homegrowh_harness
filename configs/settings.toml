@@ -1,0 +1,56 @@
+[[model]]
+provider = "openai"
+endpoint = "https://api.openai.com/v1/chat/completions"
+model_id = "gpt-5.6-sol"
+name = "GPT-5.6 Sol"
+credential_id = "openai/default"
+context_limit = 1050000
+compact_threshold = 840000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+provider = "deepseek"
+endpoint = "https://api.deepseek.com/chat/completions"
+model_id = "deepseek-flash"
+name = "DeepSeek V4.1 Flash"
+credential_id = "deepseek/default"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+provider = "deepseek"
+endpoint = "https://api.deepseek.com/chat/completions"
+model_id = "deepseek-v4-pro"
+name = "DeepSeek V4 Pro"
+credential_id = "deepseek/default"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+provider = "bonsai"
+endpoint = "https://steersman-devoutly-repent.ngrok-free.dev/v1/chat/completions"
+model_id = "bonsai2"
+name = "Bonsai 2"
+credential_id = "bonsai/default"
+context_limit = 64000
+compact_threshold = 50000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[storage]
+conversation_db_directory = "D:/hhdatabse"
+
+[conversation]
+active_id = ""
+
+[runtime]
+refresh = true
+settings = { access = "read_only" }
+session_runtime_executable = { path = "D:/homegrowh_harness/executable/session_runtime.exe" }
+credential_executable = { path = "D:/homegrowh_harness/executable/credential.exe" }
+tool_runtime_executable = { path = "D:/homegrowh_harness/executable/tool_runtime.exe", access = "read_write" }
+node_executable = { path = "C:/nvm4w/nodejs/node.exe", access = "read_only" }
+edit_file_executable = { path = "D:/homegrowh_harness/executable/edit_file.exe", access = "read_only" }
+tool_host = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/_runtime/tool_host.js", access = "read_only" }
+tool_definitions = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/tool_definitions.json" }

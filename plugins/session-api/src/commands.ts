@@ -10,7 +10,7 @@ export type SandboxConfig = {
 };
 
 export type SessionConfig = {
-    api_key_raw: string;
+    credential_signature: string;
     history: unknown[];
     session_current: unknown;
     tool_definitions: unknown[];
@@ -23,7 +23,7 @@ export type SessionConfig = {
     session_timeout_ms: number;
     compaction_prompt: string;
     workspace_path: string;
-    tool_runtime_executable: string;
+    settings_path: string;
     sandbox_config: SandboxConfig;
     refresh_workspace: boolean;
 };

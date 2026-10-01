@@ -4,10 +4,10 @@
 #include "../error/error.h"
 #include "../platform/platform.h"
 
-#include <cstdlib>
 #include <map>
 #include <mutex>
 #include <set>
+#include <toml++/toml.hpp>
 #include <utility>
 
 namespace tool_runtime::detail
@@ -97,14 +97,6 @@ namespace tool_runtime::detail
                 std::move(parsed_arguments), std::move(normalized)});
         }
 
-        Result<std::filesystem::path> environment_path(const char* name)
-        {
-            auto text = environment_text(name);
-            if (text.error)
-                return Result<std::filesystem::path>::failure(std::move(*text.error));
-            return Result<std::filesystem::path>::success(std::filesystem::path(std::move(*text.value)));
-        }
-
         Result<std::filesystem::path> regular_file(
             const std::filesystem::path& path,
             std::string_view operation)
@@ -122,107 +114,6 @@ namespace tool_runtime::detail
                 return Result<std::filesystem::path>::failure(make_system_error(
                     operation, "std::filesystem::canonical", code, {{"path", path_text(path)}}));
             return Result<std::filesystem::path>::success(std::move(canonical));
-        }
-
-        Result<std::filesystem::path> find_on_path(std::string_view executable)
-        {
-            auto raw_path = environment_text("PATH");
-            if (raw_path.error)
-                return Result<std::filesystem::path>::failure(std::move(*raw_path.error));
-            if (raw_path.value->empty())
-                return Result<std::filesystem::path>::failure(make_error(
-                    "find_executable", "configuration_error", "PATH is empty or not set",
-                    {{"environment_variable", "PATH"}, {"executable", executable}}));
-#if defined(_WIN32)
-            constexpr char separator = ';';
-#else
-            constexpr char separator = ':';
-#endif
-            const auto& search_path = *raw_path.value;
-            std::vector<Error> causes;
-            std::size_t begin = 0;
-            while (begin <= search_path.size())
-            {
-                const std::size_t end = search_path.find(separator, begin);
-                const auto directory = search_path.substr(
-                    begin, end == std::string::npos ? std::string::npos : end - begin);
-                if (!directory.empty())
-                {
-                    auto candidate = regular_file(std::filesystem::path(directory) / executable, "find_executable");
-                    if (candidate.value)
-                        return candidate;
-                    causes.push_back(std::move(*candidate.error));
-                }
-                if (end == std::string::npos)
-                    break;
-                begin = end + 1;
-            }
-            return Result<std::filesystem::path>::failure(dependency_error(
-                "find_executable", "Executable was not found on PATH", std::move(causes),
-                {{"executable", executable}}));
-        }
-
-        Result<std::filesystem::path> node_executable()
-        {
-            auto executable = current_executable();
-            if (executable.error)
-                return Result<std::filesystem::path>::failure(std::move(*executable.error));
-            auto bundled = regular_file(executable.value->parent_path()
-#if defined(_WIN32)
-                / "node.exe",
-#else
-                / "node",
-#endif
-                "resolve_node");
-            if (bundled.value)
-                return bundled;
-            auto override_path = environment_path("HOMEGROWPH_NODE");
-            if (override_path.error)
-                return Result<std::filesystem::path>::failure(std::move(*override_path.error));
-            if (!override_path.value->empty())
-            {
-                auto override_result = regular_file(*override_path.value, "resolve_node");
-                if (override_result.error)
-                    override_result.error->data.push_back({{"environment_variable", "HOMEGROWPH_NODE"}});
-                return override_result;
-            }
-            auto path_result = find_on_path(
-#if defined(_WIN32)
-                "node.exe"
-#else
-                "node"
-#endif
-            );
-            if (path_result.value)
-                return path_result;
-            std::vector<Error> causes;
-            causes.push_back(std::move(*bundled.error));
-            causes.push_back(std::move(*path_result.error));
-            return Result<std::filesystem::path>::failure(dependency_error(
-                "resolve_node", "Node executable resolution failed", std::move(causes)));
-        }
-
-        Result<std::filesystem::path> runtime_file(
-            const char* override_variable,
-            const std::filesystem::path& relative_path,
-            std::string_view operation)
-        {
-            auto configured_path = environment_path(override_variable);
-            if (configured_path.error)
-                return Result<std::filesystem::path>::failure(std::move(*configured_path.error));
-            auto path = std::move(*configured_path.value);
-            const bool configured = !path.empty();
-            if (!configured)
-            {
-                auto executable = current_executable();
-                if (executable.error)
-                    return Result<std::filesystem::path>::failure(std::move(*executable.error));
-                path = executable.value->parent_path() / relative_path;
-            }
-            auto result = regular_file(path, operation);
-            if (result.error && configured)
-                result.error->data.push_back({{"environment_variable", override_variable}});
-            return result;
         }
 
         nlohmann::json process_details(const process_result_view& result)
@@ -262,15 +153,11 @@ namespace tool_runtime::detail
             return std::nullopt;
         }
 
-        Result<process_plan> dispatch_typescript(const ToolCall& call, const std::filesystem::path& workspace)
+        Result<process_plan> dispatch_typescript(
+            const ToolCall& call,
+            const std::filesystem::path& workspace,
+            const runtime_requirements& requirements)
         {
-            auto host = runtime_file("HOMEGROWPH_TOOL_HOST",
-                std::filesystem::path("tool_runtime_tools") / "src" / "_runtime" / "tool_host.js", "resolve_tool_host");
-            if (host.error)
-                return Result<process_plan>::failure(std::move(*host.error));
-            auto node = node_executable();
-            if (node.error)
-                return Result<process_plan>::failure(std::move(*node.error));
             const std::string workspace_key = path_text(workspace);
             nlohmann::json request = {
                 {"version", 1}, {"tool", call.name}, {"toolCall", call.normalized},
@@ -278,8 +165,8 @@ namespace tool_runtime::detail
                 {"readFiles", read_files(workspace_key)}
             };
             process_plan plan;
-            plan.executable = std::move(*node.value);
-            plan.arguments = {"--preserve-symlinks", "--preserve-symlinks-main", path_text(*host.value)};
+            plan.executable = requirements.node_executable;
+            plan.arguments = {"--preserve-symlinks", "--preserve-symlinks-main", path_text(requirements.tool_host)};
             plan.working_directory = workspace;
             plan.stdin_data = request.dump();
             return Result<process_plan>::success(std::move(plan));
@@ -335,7 +222,10 @@ namespace tool_runtime::detail
             return Result<nlohmann::json>::success(nlohmann::json(*message));
         }
 
-        Result<process_plan> dispatch_native(const ToolCall& call, const std::filesystem::path& workspace)
+        Result<process_plan> dispatch_native(
+            const ToolCall& call,
+            const std::filesystem::path& workspace,
+            const runtime_requirements& requirements)
         {
             if (call.name != "edit_file")
                 return Result<process_plan>::failure(make_error(
@@ -361,17 +251,8 @@ namespace tool_runtime::detail
                 {"version", 1}, {"tool", call.name}, {"call_id", call.id},
                 {"arguments", {{"requests", std::move(requests)}}}
             };
-            auto executable = runtime_file("HOMEGROWPH_EDIT_FILE",
-#if defined(_WIN32)
-                "edit_file.exe",
-#else
-                "edit_file",
-#endif
-                "resolve_native_tool");
-            if (executable.error)
-                return Result<process_plan>::failure(std::move(*executable.error));
             process_plan plan;
-            plan.executable = std::move(*executable.value);
+            plan.executable = requirements.edit_file_executable;
             plan.arguments = {"--toolcall-stdin"};
             plan.working_directory = workspace;
             plan.stdin_data = envelope.dump();
@@ -390,7 +271,77 @@ namespace tool_runtime::detail
         }
     }
 
-    Result<process_plan> dispatch_tool(const nlohmann::json& input)
+    Result<runtime_requirements> load_runtime_requirements(
+        const std::filesystem::path& settings_path)
+    {
+        try
+        {
+            auto settings_file = regular_file(settings_path, "load_runtime_requirements");
+            if (settings_file.error)
+                return Result<runtime_requirements>::failure(std::move(*settings_file.error));
+
+            toml::table settings;
+            try
+            {
+                settings = toml::parse_file(path_text(*settings_file.value));
+            }
+            catch (const toml::parse_error& error)
+            {
+                return Result<runtime_requirements>::failure(make_error(
+                    "load_runtime_requirements",
+                    "configuration_error",
+                    error.what(),
+                    {{"path", path_text(*settings_file.value)}}));
+            }
+
+            const auto requirement = [&](const char* field) -> Result<std::filesystem::path>
+            {
+                auto configured = settings["runtime"][field]["path"].value<std::string>();
+                if (!configured || configured->empty())
+                {
+                    return Result<std::filesystem::path>::failure(make_error(
+                        "load_runtime_requirements",
+                        "configuration_error",
+                        std::string("runtime.") + field + ".path is required",
+                        {{"path", path_text(*settings_file.value)},
+                         {"field", std::string("runtime.") + field + ".path"}}));
+                }
+                std::filesystem::path path(*configured);
+                if (path.is_relative())
+                    path = settings_file.value->parent_path() / path;
+                auto resolved = regular_file(path, "load_runtime_requirements");
+                if (resolved.error)
+                {
+                    resolved.error->data.push_back({
+                        {"settings_path", path_text(*settings_file.value)},
+                        {"field", std::string("runtime.") + field + ".path"}
+                    });
+                }
+                return resolved;
+            };
+
+            runtime_requirements result;
+            auto node = requirement("node_executable");
+            if (node.error) return Result<runtime_requirements>::failure(std::move(*node.error));
+            result.node_executable = std::move(*node.value);
+            auto edit_file = requirement("edit_file_executable");
+            if (edit_file.error) return Result<runtime_requirements>::failure(std::move(*edit_file.error));
+            result.edit_file_executable = std::move(*edit_file.value);
+            auto tool_host = requirement("tool_host");
+            if (tool_host.error) return Result<runtime_requirements>::failure(std::move(*tool_host.error));
+            result.tool_host = std::move(*tool_host.value);
+            return Result<runtime_requirements>::success(std::move(result));
+        }
+        catch (...)
+        {
+            return Result<runtime_requirements>::failure(
+                current_exception_error("load_runtime_requirements"));
+        }
+    }
+
+    Result<process_plan> dispatch_tool(
+        const nlohmann::json& input,
+        const runtime_requirements& requirements)
     {
         try
         {
@@ -406,8 +357,8 @@ namespace tool_runtime::detail
                 return Result<process_plan>::failure(make_error(
                     "dispatch_tool", "configuration_error", "Tool is not registered", {{"tool", call.name}}));
             return spec->second.runtime == Runtime::typescript
-                ? dispatch_typescript(call, *workspace.value)
-                : dispatch_native(call, *workspace.value);
+                ? dispatch_typescript(call, *workspace.value, requirements)
+                : dispatch_native(call, *workspace.value, requirements);
         }
         catch (...)
         {

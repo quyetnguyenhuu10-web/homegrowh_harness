@@ -97,7 +97,7 @@ Input invariant:
 - session_current phải là object có messages array không rỗng;
 - session_current không được chứa tools;
 - tool_definitions phải là array;
-- model_id, endpoint và API key không được rỗng;
+- model_id, endpoint và credential_signature không được rỗng;
 - context_limit phải lớn hơn 0;
 - workspace_path được tool runtime yêu cầu là directory tồn tại và canonical được.
 
@@ -307,18 +307,23 @@ boundary. Watchdog bắt đầu cùng Session; nếu deadline hết trước khi
 Session chạy trong một process riêng, request Provider, EventPort callback hoặc
 tool orchestration có đang block cũng bị OS thu hồi cùng process.
 
-State `finished` chưa cancel watchdog. Timeout chỉ được cancel sau cleanup trong
-`fail_session()` hoặc sau credential cleanup thành công trong `close_session()`;
-như vậy cleanup bị kẹt vẫn nằm dưới session timeout.
+State `finished` chưa cancel watchdog. Timeout được cancel trong
+`fail_session()` hoặc `close_session()`.
 
-## 9. Workspace refresh
+## 9. Workspace/runtime refresh
 
-ToolCallHandler giữ refresh_pending từ refresh_workspace.
+ToolCallHandler giữ hai cờ độc lập:
 
-Tool call đầu tiên được đưa tới sandbox::process consume cờ này:
+~~~text
+refresh_pending_         <- SessionConfig::refresh_workspace
+runtime_refresh_pending_ <- [runtime].refresh
+~~~
+
+Tool call đầu tiên được đưa tới sandbox::process consume riêng từng cờ:
 
 ~~~cpp
-const bool refresh = std::exchange(refresh_pending_, false);
+process.refresh = std::exchange(refresh_pending_, false);
+process.runtime_refresh = std::exchange(runtime_refresh_pending_, false);
 ~~~
 
 Runtime kiểm tra definition và arguments sau khi process đã bắt đầu, vì vậy
@@ -326,29 +331,20 @@ những call sai schema cũng consume refresh.
 
 Sau lần runtime đầu tiên, mọi tool execution còn lại trong cùng Session dùng refresh=false.
 
-## 10. Credential ownership
+## 10. Credential reference
 
-register_session() nhận ownership raw API key qua SessionConfig.
+`register_session()` nhận `credential_signature` qua `SessionConfig`. Session
+không nhận hoặc persist raw API key.
 
-Đầu vòng đời:
+Mỗi request resolve persistent credential bằng:
 
-~~~text
-raw key
-  ↓
-Secrets::set_session(random session signature)
-  ↓
-wipe raw string
+~~~cpp
+secrets::resolve_secure(credential_signature)
 ~~~
 
-Signature có dạng:
-
-~~~text
-HomegrowphHarness/Session/<random hex>
-~~~
-
-Mỗi request resolve key thành SecureString rồi chỉ truyền view xuống Provider.
-
-Khi loop kết thúc, credential session được erase. Nếu đang xử lý primary exception, cleanup failure được giữ như secondary error và không được phép thay thế lỗi chính.
+Secret được giữ trong `SecureString` trong phạm vi request rồi chỉ truyền view
+xuống Provider. Credential persistent thuộc app/user nên `close_session()` không
+erase credential.
 
 ## 10. Stream contract
 
@@ -415,7 +411,7 @@ context usage accounting + caller-provided threshold comparison
 assistant stream projection
 Provider-to-EventPort adapter và registration lifecycle
 tool-call canonicalization
-per-loop credential lifetime
+credential signature ownership; raw secret chỉ được resolve trong request
 workspace-refresh consumption
 ~~~
 

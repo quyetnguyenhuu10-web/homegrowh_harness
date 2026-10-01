@@ -1,5 +1,12 @@
 # Homegrowh Harness
 
+## Contract kiến trúc
+
+Trước khi sửa code, đọc [`CONTRACT.md`](CONTRACT.md). File này khóa ba boundary
+chính của repo: Session là owner của orchestration qua public lib API, Error /
+HHError phải đối xứng qua C++/TypeScript/process, và mọi plugin phải tuân thủ
+`plugin.json` + plugin loader protocol.
+
 ## Build chung
 
 Yêu cầu: CMake >= 3.25, compiler C++20, Node.js >= 22.5, npm và kết nối
@@ -26,8 +33,10 @@ Các executable dùng để chạy local được sao chép vào `executable/`:
 
 ```text
 executable/
+├── credential.exe
 ├── sessions_loop.exe
-├── sandbox_process.exe
+├── session_runtime.exe
+├── tool_runtime.exe
 └── edit_file.exe
 ```
 
@@ -46,7 +55,6 @@ target_link_libraries(my_cli PRIVATE homegrowh_harness::homegrowh_harness)
 ```
 
 CLI vẫn có thể include một header package riêng và link đúng package khi không
-cần toàn bộ API. `tool_runtime` cần Node.js, TypeScript tool host và `edit_file`
-lúc chạy. Nó hỗ trợ các biến môi trường `HOMEGROWPH_NODE`,
-`HOMEGROWPH_TOOL_HOST` và `HOMEGROWPH_EDIT_FILE` để chọn đường dẫn cho các file
-đó khi CLI được đặt bên ngoài repository.
+cần toàn bộ API. Các path runtime được khai báo explicit trong
+`configs/settings.toml` dưới `[runtime]`; runtime không tự tìm qua
+PATH, environment variable hoặc vị trí tương đối cạnh executable.

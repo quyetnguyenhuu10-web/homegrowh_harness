@@ -6,7 +6,6 @@ import {
   DEFAULT_TOOL_PROCESS_TIMEOUT_MS,
   processFailure,
   runProcess,
-  type SandboxFilesystemAccess,
 } from "../_runtime/process_runner.js";
 import type { ToolExecutionContext } from "./native_tool.js";
 
@@ -41,7 +40,6 @@ interface RunExecutableToolOptions {
   moduleUrl: string;
   toolCall: OpenAIFunctionToolCall;
   context: ToolExecutionContext;
-  filesystemAccess: SandboxFilesystemAccess;
 }
 
 export function errorPayload(
@@ -212,14 +210,6 @@ export async function runOpenAIExecutableTool(
       cwd: options.context.repositoryPath,
       stdin: envelope,
       timeoutMs: DEFAULT_TOOL_PROCESS_TIMEOUT_MS,
-      refresh: false,
-      sandbox: {
-        filesystem: [
-          { path: options.context.repositoryPath, access: options.filesystemAccess },
-          { path: executablePath, access: "read_only" },
-        ],
-        network: "none",
-      },
       signal: options.context.signal,
     });
   } catch (error) {
@@ -238,10 +228,7 @@ export async function runOpenAIExecutableTool(
   if (failure) {
     return toolResult(
       toolCall.id,
-      errorPayload(toolName, toolCall.id, failure.code, failure.message, {
-        os_error: failure.osError,
-        path_errors: failure.pathErrors,
-      }),
+      errorPayload(toolName, toolCall.id, failure.code, failure.message),
     );
   }
 

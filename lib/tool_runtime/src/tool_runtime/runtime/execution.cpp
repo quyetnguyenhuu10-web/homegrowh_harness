@@ -24,7 +24,7 @@ namespace tool_runtime::detail
         struct prepared_call
         {
             nlohmann::json canonical;
-            const nlohmann::json* definition = nullptr;
+            std::optional<nlohmann::json> definition;
             std::optional<Error> error;
         };
 
@@ -39,79 +39,61 @@ namespace tool_runtime::detail
             return "hh_tool_call_" + std::to_string(process_id) + "_" + std::to_string(stamp);
         }
 
-        Result<std::filesystem::path> tool_definitions_path()
+        std::optional<Error> validate_tool_definitions(
+            const nlohmann::json& definitions)
         {
-            auto path = environment_text("HOMEGROWPH_TOOL_DEFINITIONS");
-            if (path.error)
-                return Result<std::filesystem::path>::failure(std::move(*path.error));
-            if (!path.value->empty())
-                return Result<std::filesystem::path>::success(std::filesystem::path(std::move(*path.value)));
-            auto executable = current_executable();
-            if (executable.error)
-                return Result<std::filesystem::path>::failure(std::move(*executable.error));
-            return Result<std::filesystem::path>::success(
-                executable.value->parent_path() / "tool_runtime_tools" / "tool_definitions.json");
-        }
-
-        const Result<nlohmann::json>& tool_definitions()
-        {
-            static const Result<nlohmann::json> definitions = []
+            try
             {
-                try
+                if (!definitions.is_array())
+                    return make_error(
+                        "load_tool_definitions", "protocol_error", "Tool definitions must be an array",
+                        {{"value", definitions}});
+                for (std::size_t index = 0; index < definitions.size(); ++index)
                 {
-                    auto path = tool_definitions_path();
-                    if (path.error)
-                        return Result<nlohmann::json>::failure(std::move(*path.error));
-                    auto parsed = read_json_file(*path.value, "load_tool_definitions");
-                    if (parsed.error)
-                        return parsed;
-                    if (!parsed.value->is_array())
-                        return Result<nlohmann::json>::failure(make_error(
-                            "load_tool_definitions", "protocol_error", "Tool definitions must be an array",
-                            {{"path", path_text(*path.value)}, {"value", *parsed.value}}));
-                    for (std::size_t index = 0; index < parsed.value->size(); ++index)
+                    const auto& item = definitions.at(index);
+                    const auto invalid = [&]
                     {
-                        const auto& item = parsed.value->at(index);
-                        const auto invalid = [&]
-                        {
-                            return Result<nlohmann::json>::failure(make_error(
-                                "load_tool_definitions", "protocol_error", "Tool definition must contain a function name and parameters schema",
-                                {{"path", path_text(*path.value)}, {"index", index}, {"value", item}}));
-                        };
-                        if (!item.is_object())
-                            return invalid();
-                        const auto function = item.find("function");
-                        if (function == item.end() || !function->is_object())
-                            return invalid();
-                        const auto name = function->find("name");
-                        const auto parameters = function->find("parameters");
-                        if (name == function->end() || !name->is_string()
-                            || name->get_ref<const std::string&>().empty()
-                            || parameters == function->end() || !parameters->is_object())
-                            return invalid();
-                    }
-                    return parsed;
+                        return make_error(
+                            "load_tool_definitions", "protocol_error", "Tool definition must contain a function name and parameters schema",
+                            {{"index", index}, {"value", item}});
+                    };
+                    if (!item.is_object())
+                        return invalid();
+                    const auto function = item.find("function");
+                    if (function == item.end() || !function->is_object())
+                        return invalid();
+                    const auto name = function->find("name");
+                    const auto parameters = function->find("parameters");
+                    if (name == function->end() || !name->is_string()
+                        || name->get_ref<const std::string&>().empty()
+                        || parameters == function->end() || !parameters->is_object())
+                        return invalid();
                 }
-                catch (...)
-                {
-                    return Result<nlohmann::json>::failure(current_exception_error("load_tool_definitions"));
-                }
-            }();
-            return definitions;
+                return std::nullopt;
+            }
+            catch (...)
+            {
+                return current_exception_error("load_tool_definitions");
+            }
         }
 
-        Result<const nlohmann::json*> find_definition(std::string_view name)
+        Result<nlohmann::json> find_definition(
+            std::string_view name,
+            const nlohmann::json& definitions_input)
         {
-            const auto& definitions = tool_definitions();
-            if (definitions.error)
-                return Result<const nlohmann::json*>::failure(Error(*definitions.error));
-            for (const auto& item : *definitions.value)
+            auto definitions_error = validate_tool_definitions(definitions_input);
+            if (definitions_error)
+                return Result<nlohmann::json>::failure(std::move(*definitions_error));
+            for (const auto& item : definitions_input)
             {
                 const auto& function = item.at("function");
                 if (function.at("name").get_ref<const std::string&>() == name)
-                    return Result<const nlohmann::json*>::success(&item);
+                {
+                    nlohmann::json definition = item;
+                    return Result<nlohmann::json>::success(std::move(definition));
+                }
             }
-            return Result<const nlohmann::json*>::failure(make_error(
+            return Result<nlohmann::json>::failure(make_error(
                 "find_tool_definition", "configuration_error", "Tool is not present in tool definitions", {{"tool", name}}));
         }
 
@@ -249,7 +231,9 @@ namespace tool_runtime::detail
             };
         }
 
-        prepared_call prepare_call(const nlohmann::json& source)
+        prepared_call prepare_call(
+            const nlohmann::json& source,
+            const nlohmann::json& tool_definitions)
         {
             prepared_call prepared;
             prepared.canonical = canonical_fallback(source);
@@ -275,13 +259,15 @@ namespace tool_runtime::detail
                 invalid("function.name", "Tool call must contain a function name");
                 return prepared;
             }
-            auto definition = find_definition(name->get_ref<const std::string&>());
+            auto definition = find_definition(
+                name->get_ref<const std::string&>(),
+                tool_definitions);
             if (definition.error)
             {
                 prepared.error = std::move(definition.error);
                 return prepared;
             }
-            prepared.definition = *definition.value;
+            prepared.definition = std::move(*definition.value);
             const auto type = source.find("type");
             if (type == source.end() || !type->is_string() || *type != "function")
             {
@@ -334,7 +320,7 @@ namespace tool_runtime::detail
             nlohmann::json results = nlohmann::json::array();
             results.push_back(std::move(item));
             const nlohmann::json envelope = {
-                {"version", 1}, {"tool", prepared.definition == nullptr ? nlohmann::json(nullptr) : *prepared.definition},
+                {"version", 1}, {"tool", prepared.definition ? *prepared.definition : nlohmann::json(nullptr)},
                 {"call_id", call_id}, {"results", std::move(results)}
             };
             nlohmann::json result = {
@@ -356,18 +342,62 @@ namespace tool_runtime::detail
         auto parsed = parse_json(raw, "parse_input", {{"api", "nlohmann::json::parse"}});
         if (parsed.error)
             return execute_error(nlohmann::json::object(), std::move(*parsed.error));
-        return execute_tool(*parsed.value);
+
+        if (!parsed.value->is_object())
+        {
+            return execute_error(nlohmann::json::object(), make_error(
+                "parse_input", "validation_error", "Tool runtime input must be an object",
+                {{"input", *parsed.value}}));
+        }
+
+        const auto tool_call = parsed.value->find("tool_call");
+        const auto settings_path = parsed.value->find("settings_path");
+        const auto tool_definitions = parsed.value->find("tool_definitions");
+        if (tool_call == parsed.value->end())
+        {
+            return execute_error(nlohmann::json::object(), make_error(
+                "parse_input", "validation_error", "tool_call is required",
+                {{"path", "tool_call"}, {"input", *parsed.value}}));
+        }
+        if (settings_path == parsed.value->end() || !settings_path->is_string()
+            || settings_path->get_ref<const std::string&>().empty())
+        {
+            return execute_error(*tool_call, make_error(
+                "parse_input", "validation_error", "settings_path must be a non-empty string",
+                {{"path", "settings_path"}, {"input", *parsed.value}}));
+        }
+        if (tool_definitions == parsed.value->end())
+        {
+            return execute_error(*tool_call, make_error(
+                "parse_input", "validation_error", "tool_definitions is required",
+                {{"path", "tool_definitions"}, {"input", *parsed.value}}));
+        }
+        return execute_tool(
+            *tool_call,
+            std::filesystem::path(settings_path->get<std::string>()),
+            *tool_definitions);
     }
 
-    execution_result execute_tool(const nlohmann::json& input)
+    execution_result execute_tool(
+        const nlohmann::json& input,
+        const std::filesystem::path& settings_path,
+        const nlohmann::json& tool_definitions)
     {
         prepared_call prepared;
         try
         {
-            prepared = prepare_call(input);
+            auto requirements = load_runtime_requirements(settings_path);
+            if (requirements.error)
+            {
+                prepared.canonical = canonical_fallback(input);
+                return make_execution_result(
+                    std::move(prepared),
+                    error_item(std::move(*requirements.error)));
+            }
+            prepared = prepare_call(input, tool_definitions);
             if (prepared.error)
                 return make_execution_result(std::move(prepared), error_item(std::move(*prepared.error)));
-            auto plan = dispatch_tool(prepared.canonical);
+            auto plan = dispatch_tool(prepared.canonical, *requirements.value);
             if (plan.error)
                 return make_execution_result(std::move(prepared), error_item(std::move(*plan.error)));
             process::result child = process::run(

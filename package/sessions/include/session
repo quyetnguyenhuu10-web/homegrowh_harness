@@ -51,7 +51,7 @@ namespace sessions
 
     struct SessionConfig
     {
-        std::string api_key_raw;
+        std::string credential_signature;
         nlohmann::json history = nlohmann::json::array();
         nlohmann::json session_current;
         nlohmann::json tool_definitions = nlohmann::json::array();
@@ -64,7 +64,7 @@ namespace sessions
         int session_timeout_ms = -1;
         std::string compaction_prompt;
         std::filesystem::path workspace_path;
-        std::filesystem::path tool_runtime_executable;
+        std::filesystem::path settings_path;
         sandbox::config sandbox_config;
         bool refresh_workspace = false;
     };

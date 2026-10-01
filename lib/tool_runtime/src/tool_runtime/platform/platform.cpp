@@ -5,15 +5,6 @@
 #include <array>
 #include <cerrno>
 #include <fstream>
-#include <limits>
-
-#if defined(_WIN32)
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <Windows.h>
-#elif defined(__linux__)
-#include <unistd.h>
-#endif
 
 namespace tool_runtime::detail
 {
@@ -21,65 +12,6 @@ namespace tool_runtime::detail
     {
         const std::u8string text = path.u8string();
         return {reinterpret_cast<const char*>(text.data()), text.size()};
-    }
-
-    Result<std::filesystem::path> current_executable()
-    {
-        try
-        {
-#if defined(_WIN32)
-            std::wstring buffer(256, L'\0');
-            for (;;)
-            {
-                const DWORD written = GetModuleFileNameW(
-                    nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-                if (written == 0)
-                {
-                    const DWORD code = GetLastError();
-                    return Result<std::filesystem::path>::failure(make_system_error(
-                        "current_executable", "GetModuleFileNameW",
-                        {static_cast<int>(code), std::system_category()}));
-                }
-                if (written < buffer.size())
-                {
-                    buffer.resize(written);
-                    return Result<std::filesystem::path>::success(std::filesystem::path(std::move(buffer)));
-                }
-                const DWORD code = GetLastError();
-                if (buffer.size() > (std::numeric_limits<DWORD>::max)() / 2)
-                {
-                    return Result<std::filesystem::path>::failure(make_system_error(
-                        "current_executable", "GetModuleFileNameW",
-                        {static_cast<int>(code), std::system_category()}, {{"buffer_size", buffer.size()}}));
-                }
-                buffer.resize(buffer.size() * 2);
-            }
-#elif defined(__linux__)
-            std::string buffer(256, '\0');
-            for (;;)
-            {
-                const ssize_t written = ::readlink("/proc/self/exe", buffer.data(), buffer.size());
-                if (written < 0)
-                {
-                    const int code = errno;
-                    return Result<std::filesystem::path>::failure(make_system_error(
-                        "current_executable", "readlink", {code, std::generic_category()}, {{"path", "/proc/self/exe"}}));
-                }
-                if (static_cast<std::size_t>(written) < buffer.size())
-                {
-                    buffer.resize(static_cast<std::size_t>(written));
-                    return Result<std::filesystem::path>::success(std::filesystem::path(std::move(buffer)));
-                }
-                buffer.resize(buffer.size() * 2);
-            }
-#else
-#error "Unsupported operating system"
-#endif
-        }
-        catch (...)
-        {
-            return Result<std::filesystem::path>::failure(current_exception_error("current_executable"));
-        }
     }
 
     Result<std::filesystem::path> current_workspace()

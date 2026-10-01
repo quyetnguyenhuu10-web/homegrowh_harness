@@ -4,6 +4,7 @@ import {
     runRequest, runResponse, runTool, type CommandId, type SessionCommand,
     type SessionConfig, type UInt64,
 } from "./commands.js";
+import { setCredential } from "./credential.js";
 import { failure, makeError, normalizeError, success, type HHError, type Result } from "./error.js";
 import { parseEvent } from "./events.js";
 import {
@@ -17,7 +18,7 @@ const Api = {
     register: 1, declareRequest: 2, runRequest: 3, declareResponse: 4,
     runResponse: 5, declareTool: 6, runTool: 7, close: 8, openRuntime: 9,
     send: 10, receive: 11, closeRuntime: 12, parseEvent: 13,
-    streamEvent: 14, getError: 15, streamError: 16,
+    streamEvent: 14, getError: 15, streamError: 16, setCredential: 17,
 } as const;
 
 const errors: HHError[] = [];
@@ -27,7 +28,12 @@ type RegisterInput = CommandInput & { config: SessionConfig };
 type RuntimeInput = { runtime_id: UInt64 };
 type SendInput = RuntimeInput & { message: unknown };
 type ParseEventInput = { raw: unknown };
-type OpenRuntimeInput = { executable: string };
+type OpenRuntimeInput = { settings_path: string };
+type SetCredentialInput = {
+    settings_path: string;
+    credential_signature: string;
+    raw_api_key: string;
+};
 
 function inputObject(request: PluginRequest): Result<Record<string, unknown>> {
     if (typeof request.input !== "object" || request.input === null || Array.isArray(request.input)) {
@@ -84,7 +90,7 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             return execute(command, closeSession(command.command_id));
         }
         case Api.openRuntime:
-            return openRuntime((input as OpenRuntimeInput).executable);
+            return openRuntime((input as OpenRuntimeInput).settings_path);
         case Api.send: {
             const send = input as SendInput;
             return sendRuntime(send.runtime_id, send.message);
@@ -99,6 +105,14 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             return streamRuntimeEvent((input as RuntimeInput).runtime_id);
         case Api.streamError:
             return streamRuntimeError((input as RuntimeInput).runtime_id);
+        case Api.setCredential: {
+            const credential = input as SetCredentialInput;
+            return setCredential(
+                credential.settings_path,
+                credential.credential_signature,
+                credential.raw_api_key,
+            );
+        }
         default:
             return failure(makeError("invoke", "validation_error", "Session API is unsupported", [{ api_id: request.api }]));
     }

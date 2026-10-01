@@ -2,7 +2,6 @@
 #include <event_port>
 #include <request/request.h>
 #include <request/turn.h>
-#include <session/credential_owner.h>
 #include <error/error.h>
 #include <error/event_port.h>
 #include "wire_json.h"
@@ -25,7 +24,7 @@ int main()
 {
     try
     {
-        const auto native = secrets::resolve_secure_session("");
+        const auto native = secrets::resolve_secure("");
         require(native.error.has_value(), "Expected a credential validation error");
         std::exception_ptr failure;
         try
@@ -70,12 +69,6 @@ int main()
                 "IPC changed the EventPort error schema");
         }
 
-        std::string empty;
-        const auto stored = sessions::detail::persist_session_credential(empty);
-        require(stored.error && !stored.value, "Credential owner must return a Result failure");
-        require(stored.error->data.front().at("field") == "raw_api_key",
-            "Credential owner lost validation context");
-
         const auto invalid = secrets::set("", "");
         sessions::Error grouped = *invalid.error;
         const auto grouped_wire = sessions_runtime::error_json(std::make_exception_ptr(
@@ -97,15 +90,7 @@ int main()
         require(nlohmann::json(imported_provider) == *original_provider.value,
             "Session adapter changed provider identity, payload or causes");
 
-        sessions::detail::CredentialOwner invalid_owner(std::string("prefix\0suffix", 13));
-        invalid_owner.close_after_primary_error();
-        const auto* secondary = invalid_owner.secondary_cleanup_error();
-        require(secondary != nullptr && secondary->causes.size() == 1,
-            "Secondary credential cleanup lost the native cause");
-        require(nlohmann::json(secondary->causes.front()) ==
-            nlohmann::json(*secrets::erase_session(std::string("prefix\0suffix", 13)).error),
-            "Secondary credential cleanup changed the original failure");
-        std::cout << "session credential propagation, EventPort and IPC tests passed\n";
+        std::cout << "session credential resolution, EventPort and IPC tests passed\n";
         return 0;
     }
     catch (const std::exception& exception)

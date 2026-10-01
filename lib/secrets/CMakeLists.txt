@@ -24,6 +24,21 @@ target_include_directories(secrets
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
+add_executable(credential
+    executable/credential.cpp
+)
+target_compile_features(credential PRIVATE cxx_std_20)
+target_link_libraries(credential PRIVATE secrets)
+if(DEFINED HH_EXECUTABLE_DIR)
+    set_target_properties(credential PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${HH_EXECUTABLE_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${HH_EXECUTABLE_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${HH_EXECUTABLE_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${HH_EXECUTABLE_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${HH_EXECUTABLE_DIR}"
+    )
+endif()
+
 if(WIN32)
     target_sources(secrets PRIVATE
         src/platform/windows/credential/windows_credential.cpp
@@ -74,4 +89,12 @@ if(SECRETS_BUILD_TESTS)
         unlink_failure grow_read optional_fallback library_fallback)
         add_test(NAME secrets_linux_${scenario} COMMAND secrets_linux_api_test ${scenario})
     endforeach()
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME secrets_credential_protocol
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/credential_protocol_test.py"
+                "$<TARGET_FILE:credential>")
+    endif()
 endif()

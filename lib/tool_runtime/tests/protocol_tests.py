@@ -32,14 +32,13 @@ class ProtocolTests(unittest.TestCase):
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory(prefix="tool-runtime-test-", dir=RUNTIME.parent)
         cls.path = Path(cls.directory.name)
-        cls.definitions = cls.path / "definitions.json"
-        cls.definitions.write_text(json.dumps([
+        cls.definitions = [
             {"type": "function", "function": {"name": "read", "parameters": {
                 "type": "object", "properties": {"path": {"type": "string"}},
                 "required": ["path"], "additionalProperties": False,
             }}},
             {"type": "function", "function": {"name": "edit_file", "parameters": {"type": "object"}}},
-        ]), encoding="utf-8")
+        ]
         cls.worker = cls.path / "worker.mjs"
         cls.worker.write_text(
             "process.stdin.resume(); process.stdin.on('end', () => {"
@@ -47,20 +46,32 @@ class ProtocolTests(unittest.TestCase):
             "process.exitCode = Number(process.env.TOOL_RUNTIME_FIXTURE_EXIT_CODE || '0');"
             "});", encoding="utf-8")
         cls.node = shutil.which("node")
+        cls.settings = cls.path / "settings.toml"
+        cls.write_settings(cls.settings)
         cls.env = os.environ.copy()
-        cls.env.update({
-            "HOMEGROWPH_TOOL_DEFINITIONS": str(cls.definitions),
-            "HOMEGROWPH_EDIT_FILE": str(FIXTURE),
-            "HOMEGROWPH_TOOL_HOST": str(cls.worker),
-        })
-        if cls.node:
-            cls.env["HOMEGROWPH_NODE"] = cls.node
+
+    @classmethod
+    def write_settings(cls, path, *, node=None, edit_file=None, tool_host=None):
+        node_path = node or (Path(cls.node) if cls.node else cls.path / "missing-node")
+        values = {
+            "node_executable": Path(node_path).as_posix(),
+            "edit_file_executable": Path(edit_file or FIXTURE).as_posix(),
+            "tool_host": Path(tool_host or cls.worker).as_posix(),
+        }
+        path.write_text(
+            "[runtime]\n" + "".join(
+                f'{key} = {{ path = {json.dumps(value)} }}\n' for key, value in values.items()
+            ),
+            encoding="utf-8",
+        )
+        return path
 
     @classmethod
     def tearDownClass(cls):
         cls.directory.cleanup()
 
-    def invoke(self, tool="edit_file", arguments=None, response=None, raw=None, overrides=None, exit_code=0):
+    def invoke(self, tool="edit_file", arguments=None, response=None, raw=None, overrides=None,
+               exit_code=0, settings=None, definitions=None):
         env = self.env.copy()
         env["TOOL_RUNTIME_FIXTURE_RESPONSE"] = json.dumps(response if response is not None else {"ok": True, "result": "success"})
         env["TOOL_RUNTIME_FIXTURE_EXIT_CODE"] = str(exit_code)
@@ -69,9 +80,14 @@ class ProtocolTests(unittest.TestCase):
         if raw is None:
             if arguments is None:
                 arguments = {"path": "file.txt"} if tool == "read" else {}
-            raw = json.dumps({"id": "test-call", "type": "function", "function": {
+            tool_call = {"id": "test-call", "type": "function", "function": {
                 "name": tool, "arguments": json.dumps(arguments) if not isinstance(arguments, str) else arguments,
-            }}).encode()
+            }}
+            raw = json.dumps({
+                "tool_call": tool_call,
+                "tool_definitions": self.definitions if definitions is None else definitions,
+                "settings_path": str(settings or self.settings),
+            }).encode()
         process = subprocess.run([str(RUNTIME)], input=raw, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  cwd=self.path, env=env, timeout=15)
         self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
@@ -118,7 +134,7 @@ class ProtocolTests(unittest.TestCase):
     def test_tool_call_validation(self):
         error = self.invoke(raw=b'17')["error"]
         self.assertEqual(error["type"], "validation_error")
-        self.assertEqual(error["data"][0]["tool_call"], 17)
+        self.assertEqual(error["data"][0]["input"], 17)
 
     def test_unknown_tool_retains_name(self):
         error = self.invoke(tool="unregistered")["error"]
@@ -191,33 +207,41 @@ class ProtocolTests(unittest.TestCase):
 
     def test_missing_native_executable_preserves_path(self):
         missing = self.path / "missing-executable"
-        error = self.invoke(overrides={"HOMEGROWPH_EDIT_FILE": str(missing)})["error"]
+        settings = self.write_settings(self.path / "missing-native.toml", edit_file=missing)
+        error = self.invoke(settings=settings)["error"]
         self.assertTrue(any(data.get("path") == str(missing) for data in error["data"] if isinstance(data, dict)))
         self.assertEqual(error["type"], "system_error")
         self.assertIn("code", error["data"][0])
 
-    def test_missing_definitions_preserves_native_error(self):
-        missing = self.path / "missing-definitions.json"
-        error = self.invoke(overrides={"HOMEGROWPH_TOOL_DEFINITIONS": str(missing)})["error"]
-        self.assertEqual(error["operation"], "load_tool_definitions")
-        self.assertEqual(error["type"], "system_error")
-        self.assertEqual(error["data"][0]["path"], str(missing))
-        self.assertIn("code", error["data"][0])
+    def test_missing_definitions_is_protocol_error(self):
+        tool_call = {"id": "test-call", "type": "function", "function": {
+            "name": "edit_file", "arguments": "{}",
+        }}
+        raw = json.dumps({
+            "tool_call": tool_call,
+            "settings_path": str(self.settings),
+        }).encode()
+        error = self.invoke(raw=raw)["error"]
+        self.assertEqual(error["operation"], "parse_input")
+        self.assertEqual(error["type"], "validation_error")
+        self.assertEqual(error["data"][0]["path"], "tool_definitions")
 
-    def test_malformed_definitions_preserves_path_and_parser(self):
-        definitions = self.path / "malformed.json"
-        definitions.write_text('[{"broken":', encoding="utf-8")
-        error = self.invoke(overrides={"HOMEGROWPH_TOOL_DEFINITIONS": str(definitions)})["error"]
-        self.assertEqual(error["data"][0]["path"], str(definitions))
-        self.assertEqual(error["data"][0]["id"], 101)
+    def test_malformed_definitions_preserve_original_value(self):
+        definitions = [{"broken": True}]
+        error = self.invoke(definitions=definitions)["error"]
+        self.assertEqual(error["operation"], "load_tool_definitions")
+        self.assertEqual(error["type"], "protocol_error")
+        self.assertEqual(error["data"][0]["index"], 0)
+        self.assertEqual(error["data"][0]["value"], definitions[0])
 
     def test_unicode_definition_and_executable_paths(self):
-        definitions = self.path / "định nghĩa.json"
         executable = self.path / ("công cụ" + FIXTURE.suffix)
-        shutil.copy2(self.definitions, definitions)
         shutil.copy2(FIXTURE, executable)
-        item = self.invoke(overrides={"HOMEGROWPH_TOOL_DEFINITIONS": str(definitions),
-                                     "HOMEGROWPH_EDIT_FILE": str(executable)})
+        settings = self.write_settings(
+            self.path / "unicode-paths.toml",
+            edit_file=executable,
+        )
+        item = self.invoke(settings=settings)
         self.assertIsNone(item["error"])
 
     def test_worker_error_identity(self):

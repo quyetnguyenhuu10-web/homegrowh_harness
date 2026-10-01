@@ -1,0 +1,538 @@
+{
+  "id": "database",
+  "version": "1.0.0",
+  "api_version": 1,
+  "execution": {
+    "mode": "module",
+    "runtimes": [
+      "node",
+      "bun"
+    ],
+    "entry": "./dist/index.js"
+  },
+  "lifecycle": {
+    "scope": "host"
+  },
+  "sandbox": {
+    "enabled": false,
+    "filesystem": [],
+    "network": "none"
+  },
+  "references": [],
+  "apis": [
+    {
+      "id": 1,
+      "name": "append",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "directory",
+          "file",
+          "event"
+        ],
+        "properties": {
+          "directory": {
+            "type": "string",
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "event": {
+            "$ref": "#/$defs/runtime_event"
+          }
+        },
+        "$defs": {
+          "runtime_event": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "sequence",
+              "timestamp_ms",
+              "source",
+              "level",
+              "type",
+              "references",
+              "data"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "event",
+                  "ready",
+                  "protocol_error",
+                  "runtime_failed",
+                  "command_finished",
+                  "command_failed",
+                  "provider_http_error",
+                  "provider_failed",
+                  "session_failed",
+                  "session_secondary_error"
+                ]
+              },
+              "sequence": {
+                "x-hh-type": "uint64"
+              },
+              "timestamp_ms": {
+                "x-hh-type": "uint64"
+              },
+              "source": {
+                "type": "string"
+              },
+              "level": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              },
+              "references": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "data": {},
+              "command_id": {
+                "x-hh-type": "uint64-positive"
+              },
+              "state": {
+                "type": "string"
+              },
+              "result": {},
+              "protocol_version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "exit_code": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row_position"
+                ],
+                "properties": {
+                  "row_position": {
+                    "x-hh-type": "uint64-positive"
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/failure"
+          }
+        ],
+        "$defs": {
+          "failure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          },
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "delete",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "directory",
+          "file",
+          "row_position"
+        ],
+        "properties": {
+          "directory": {
+            "type": "string",
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "row_position": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row_position"
+                ],
+                "properties": {
+                  "row_position": {
+                    "x-hh-type": "uint64-positive"
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/failure"
+          }
+        ],
+        "$defs": {
+          "failure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          },
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": { "type": "string" },
+              "operation": { "type": "string" },
+              "type": { "type": "string" },
+              "message": { "type": "string" },
+              "data": { "type": "array", "items": true },
+              "causes": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/hh_error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "insert_after",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "directory",
+          "file",
+          "row_position",
+          "event"
+        ],
+        "properties": {
+          "directory": {
+            "type": "string",
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "row_position": {
+            "x-hh-type": "uint64-positive"
+          },
+          "event": {
+            "$ref": "#/$defs/runtime_event"
+          }
+        },
+        "$defs": {
+          "runtime_event": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "sequence",
+              "timestamp_ms",
+              "source",
+              "level",
+              "type",
+              "references",
+              "data"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "event",
+                  "ready",
+                  "protocol_error",
+                  "runtime_failed",
+                  "command_finished",
+                  "command_failed",
+                  "provider_http_error",
+                  "provider_failed",
+                  "session_failed",
+                  "session_secondary_error"
+                ]
+              },
+              "sequence": {
+                "x-hh-type": "uint64"
+              },
+              "timestamp_ms": {
+                "x-hh-type": "uint64"
+              },
+              "source": {
+                "type": "string"
+              },
+              "level": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              },
+              "references": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": { "type": "string" },
+                    "value": { "type": "string" }
+                  }
+                }
+              },
+              "data": {},
+              "command_id": {
+                "x-hh-type": "uint64-positive"
+              },
+              "state": {
+                "type": "string"
+              },
+              "result": {},
+              "protocol_version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "exit_code": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row_position"
+                ],
+                "properties": {
+                  "row_position": {
+                    "x-hh-type": "uint64-positive"
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/failure"
+          }
+        ],
+        "$defs": {
+          "failure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          },
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": { "type": "string" },
+              "operation": { "type": "string" },
+              "type": { "type": "string" },
+              "message": { "type": "string" },
+              "data": { "type": "array", "items": true },
+              "causes": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/hh_error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 4,
+      "name": "get_error",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/hh_error"
+        },
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": { "type": "string" },
+              "operation": { "type": "string" },
+              "type": { "type": "string" },
+              "message": { "type": "string" },
+              "data": { "type": "array", "items": true },
+              "causes": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/hh_error" }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "data": {}
+}

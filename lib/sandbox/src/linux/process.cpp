@@ -734,7 +734,7 @@ namespace sandbox::detail::process::linux
         int child_guard_wait_error = 0;
         try
         {
-            applied_config applied = apply_config(request.config, request.refresh);
+            applied_config applied = apply_process_config(request);
             result.state.config = std::move(applied.results);
             if (result.state.config.final_error
                 || applied.filesystem.permissions.size()

@@ -8,7 +8,7 @@
 namespace sessions
 {
     provider::CompactionResult request(
-        const std::string& api_key_signature,
+        const std::string& credential_signature,
         provider::Provider selected_provider,
         const std::string& endpoint,
         const std::string& model_id,
@@ -22,11 +22,11 @@ namespace sessions
         provider::CompactionResponse* compaction_response)
     {
         secrets::SecureSecretResult api_key =
-            secrets::resolve_secure_session(api_key_signature);
+            secrets::resolve_secure(credential_signature);
         if (api_key.error)
         {
             throw ErrorException(detail::dependency_error(
-                "request", "Session credential could not be resolved",
+                "request", "Credential could not be resolved",
                 std::move(*api_key.error)));
         }
 

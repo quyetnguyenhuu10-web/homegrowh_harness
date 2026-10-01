@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@hh/ipc-client": "file:../../lib/ipc-client",
-    "@hh/plugin-loader": "file:../../package/plugin_loader"
+    "@hh/plugin-loader": "file:../../package/plugin_loader",
+    "smol-toml": "^1.9.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.3",

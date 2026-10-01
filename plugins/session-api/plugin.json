@@ -1,6 +1,6 @@
 {
   "id": "session-api",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api_version": 1,
   "execution": {
     "mode": "module",
@@ -51,7 +51,7 @@
           "session_config": {
             "type": "object",
             "required": [
-              "api_key_raw",
+              "credential_signature",
               "history",
               "session_current",
               "tool_definitions",
@@ -64,12 +64,12 @@
               "session_timeout_ms",
               "compaction_prompt",
               "workspace_path",
-              "tool_runtime_executable",
+              "settings_path",
               "sandbox_config",
               "refresh_workspace"
             ],
             "properties": {
-              "api_key_raw": {
+              "credential_signature": {
                 "type": "string",
                 "minLength": 1
               },
@@ -144,7 +144,7 @@
                 "type": "string",
                 "minLength": 1
               },
-              "tool_runtime_executable": {
+              "settings_path": {
                 "type": "string",
                 "minLength": 1
               },
@@ -1043,10 +1043,10 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "executable"
+          "settings_path"
         ],
         "properties": {
-          "executable": {
+          "settings_path": {
             "type": "string",
             "minLength": 1
           }
@@ -2036,6 +2036,107 @@
                     "$ref": "#/$defs/hh_error"
                   }
                 ]
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 17,
+      "name": "set_credential",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "settings_path",
+          "credential_signature",
+          "raw_api_key"
+        ],
+        "properties": {
+          "settings_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "credential_signature": {
+            "type": "string",
+            "minLength": 1
+          },
+          "raw_api_key": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "const": true
               },
               "error": {
                 "type": "null"

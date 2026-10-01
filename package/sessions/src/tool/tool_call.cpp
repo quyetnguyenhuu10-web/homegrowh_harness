@@ -2,6 +2,7 @@
 
 #include <sandbox>
 #include <event_port>
+#include <error/error.h>
 #include <error/event_port.h>
 
 #include <chrono>
@@ -142,14 +143,22 @@ namespace sessions::detail
     ToolCallHandler::ToolCallHandler(
         const std::filesystem::path& workspace_path,
         const std::filesystem::path& tool_runtime_executable,
+        const std::filesystem::path& settings_path,
+        const nlohmann::json& tool_definitions,
         const sandbox::config& sandbox_config,
+        const sandbox::config& runtime_config,
         std::uint32_t tool_result_timeout_ms,
-        bool refresh_workspace)
+        bool refresh_workspace,
+        bool refresh_runtime)
         : workspace_path_(workspace_path),
           tool_runtime_executable_(tool_runtime_executable),
+          settings_path_(settings_path),
+          tool_definitions_(tool_definitions),
           sandbox_config_(sandbox_config),
+          runtime_config_(runtime_config),
           tool_result_timeout_ms_(tool_result_timeout_ms),
-          refresh_pending_(refresh_workspace)
+          refresh_pending_(refresh_workspace),
+          runtime_refresh_pending_(refresh_runtime)
     {
     }
 
@@ -187,13 +196,28 @@ namespace sessions::detail
         sandbox::process_request process;
         process.executable = tool_runtime_executable_;
         process.working_directory = workspace_path_;
-        process.stdin_data = raw_tool_call.dump();
+        const std::u8string settings_text = settings_path_.u8string();
+        process.stdin_data = nlohmann::json{
+            {"tool_call", std::move(raw_tool_call)},
+            {"tool_definitions", tool_definitions_},
+            {"settings_path", std::string(
+                reinterpret_cast<const char*>(settings_text.data()),
+                settings_text.size())}
+        }.dump();
         process.timeout =
             std::chrono::milliseconds(tool_result_timeout_ms_);
         process.refresh = std::exchange(refresh_pending_, false);
         process.config = sandbox_config_;
+        process.runtime_refresh =
+            std::exchange(runtime_refresh_pending_, false);
+        process.runtime_config = runtime_config_;
 
-        sandbox::process(process);
+        auto process_result = sandbox::process(process);
+        if (process_result.error)
+        {
+            throw ErrorException(convert_error<Error>(
+                std::move(*process_result.error)));
+        }
         require_process_success(process.results);
 
         return finish(parse_runtime_response(

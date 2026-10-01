@@ -10,7 +10,7 @@
 namespace sessions
 {
     provider::CompactionResult request(
-        const std::string& api_key_signature,
+        const std::string& credential_signature,
         provider::Provider selected_provider,
         const std::string& endpoint,
         const std::string& model_id,

@@ -6,8 +6,9 @@
 
 #include <context_usage>
 #include <event_port>
+#include <error/error.h>
 #include <error/event_port.h>
-#include <secrets>
+#include <toml++/toml.hpp>
 
 #include <cstdint>
 #include <exception>
@@ -21,6 +22,223 @@ namespace sessions::detail
 {
     namespace
     {
+        std::string path_text(const std::filesystem::path& path)
+        {
+            const std::u8string text = path.u8string();
+            return {
+                reinterpret_cast<const char*>(text.data()),
+                text.size()
+            };
+        }
+
+        struct RuntimeRequirements
+        {
+            std::filesystem::path tool_runtime_executable;
+            std::filesystem::path node_executable;
+            std::filesystem::path edit_file_executable;
+            std::filesystem::path tool_host;
+            sandbox::config permissions;
+            bool refresh = false;
+        };
+
+        sandbox::config_option load_runtime_permission(
+            const toml::table& settings,
+            const std::filesystem::path& settings_path,
+            const char* field,
+            const std::filesystem::path& path)
+        {
+            auto access = settings["runtime"][field]["access"]
+                .value<std::string>();
+            if (!access || access->empty())
+            {
+                throw ErrorException(Error{
+                    "sessions",
+                    "load_runtime_permissions",
+                    "configuration_error",
+                    std::string("runtime.") + field + ".access is required",
+                    {{{"path", path_text(settings_path)},
+                      {"field", std::string("runtime.") + field + ".access"}}},
+                    {}});
+            }
+
+            if (*access == "read_only")
+                return sandbox::read_only(path);
+            if (*access == "read_write")
+                return sandbox::read_write(path);
+
+            throw ErrorException(Error{
+                "sessions",
+                "load_runtime_permissions",
+                "configuration_error",
+                std::string("runtime.") + field
+                    + ".access must be read_only or read_write",
+                {{{"path", path_text(settings_path)},
+                  {"field", std::string("runtime.") + field + ".access"},
+                  {"value", *access}}},
+                {}});
+        }
+
+        struct RuntimeEntry
+        {
+            std::filesystem::path path;
+            sandbox::config_option permission;
+        };
+
+        RuntimeEntry load_runtime_entry(
+            const toml::table& settings,
+            const std::filesystem::path& settings_path,
+            const char* field)
+        {
+            auto configured = settings["runtime"][field]["path"]
+                .value<std::string>();
+            if (!configured || configured->empty())
+            {
+                throw ErrorException(Error{
+                    "sessions",
+                    "load_runtime_requirements",
+                    "configuration_error",
+                    std::string("runtime.") + field + ".path is required",
+                    {{{"path", path_text(settings_path)},
+                      {"field", std::string("runtime.") + field + ".path"}}},
+                    {}});
+            }
+
+            std::filesystem::path runtime_path(*configured);
+            if (runtime_path.is_relative())
+                runtime_path = settings_path.parent_path() / runtime_path;
+
+            std::error_code code;
+            if (!std::filesystem::is_regular_file(runtime_path, code))
+            {
+                if (code)
+                {
+                    throw std::filesystem::filesystem_error(
+                        "runtime requirement could not be inspected",
+                        runtime_path,
+                        code);
+                }
+                throw std::filesystem::filesystem_error(
+                    std::string("runtime.") + field + ".path is not a regular file",
+                    runtime_path,
+                    std::make_error_code(std::errc::no_such_file_or_directory));
+            }
+
+            auto canonical = std::filesystem::canonical(runtime_path, code);
+            if (code)
+            {
+                throw std::filesystem::filesystem_error(
+                    "runtime requirement could not be canonicalized",
+                    runtime_path,
+                    code);
+            }
+
+            auto permission = load_runtime_permission(
+                settings,
+                settings_path,
+                field,
+                canonical);
+            return {
+                std::move(canonical),
+                std::move(permission)
+            };
+        }
+
+        RuntimeRequirements load_runtime_requirements(
+            const std::filesystem::path& settings_path)
+        {
+            if (settings_path.empty())
+                throw std::invalid_argument("settings_path must not be empty");
+
+            std::error_code code;
+            if (!std::filesystem::is_regular_file(settings_path, code))
+            {
+                if (code)
+                {
+                    throw std::filesystem::filesystem_error(
+                        "settings_path could not be inspected",
+                        settings_path,
+                        code);
+                }
+                throw std::filesystem::filesystem_error(
+                    "settings_path is not a regular file",
+                    settings_path,
+                    std::make_error_code(std::errc::no_such_file_or_directory));
+            }
+
+            toml::table settings;
+            try
+            {
+                settings = toml::parse_file(path_text(settings_path));
+            }
+            catch (const toml::parse_error& error)
+            {
+                throw ErrorException(Error{
+                    "sessions",
+                    "load_runtime_requirements",
+                    "configuration_error",
+                    error.what(),
+                    {{{"path", path_text(settings_path)}}},
+                    {}});
+            }
+
+            auto refresh = settings["runtime"]["refresh"]
+                .value<bool>();
+            if (!refresh)
+            {
+                throw ErrorException(Error{
+                    "sessions",
+                    "load_runtime_permissions",
+                    "configuration_error",
+                    "runtime.refresh is required",
+                    {{{"path", path_text(settings_path)},
+                      {"field", "runtime.refresh"}}},
+                    {}});
+            }
+
+            RuntimeRequirements result;
+            result.refresh = *refresh;
+
+            const auto add_entry = [&result](
+                RuntimeEntry&& entry,
+                std::filesystem::path& destination)
+            {
+                destination = std::move(entry.path);
+                auto added = result.permissions.add(entry.permission);
+                if (added.error)
+                {
+                    throw ErrorException(convert_error<Error>(
+                        std::move(*added.error)));
+                }
+            };
+
+            add_entry(
+                load_runtime_entry(settings, settings_path, "tool_runtime_executable"),
+                result.tool_runtime_executable);
+            add_entry(
+                load_runtime_entry(settings, settings_path, "node_executable"),
+                result.node_executable);
+            add_entry(
+                load_runtime_entry(settings, settings_path, "edit_file_executable"),
+                result.edit_file_executable);
+            add_entry(
+                load_runtime_entry(settings, settings_path, "tool_host"),
+                result.tool_host);
+
+            auto settings_permission = result.permissions.add(
+                load_runtime_permission(
+                    settings,
+                    settings_path,
+                    "settings",
+                    settings_path));
+            if (settings_permission.error)
+            {
+                throw ErrorException(convert_error<Error>(
+                    std::move(*settings_permission.error)));
+            }
+
+            return result;
+        }
+
         const char* state_name(SessionState state) noexcept
         {
             switch (state)
@@ -50,29 +268,6 @@ namespace sessions::detail
             return static_cast<std::uint32_t>(timeout);
         }
 
-        void emit_secondary_cleanup_error(SessionData& data) noexcept
-        {
-            const Error* secondary =
-                data.credential.secondary_cleanup_error();
-            if (secondary == nullptr)
-                return;
-
-            try
-            {
-                nlohmann::json payload = {{"error", *secondary}};
-
-                sessions::detail::checked_port(event_port::Emit{
-                    "sessions",
-                    event_port::Level::error,
-                    "secondary_error",
-                    {},
-                    std::move(payload)
-                });
-            }
-            catch (...)
-            {
-            }
-        }
     }
 
     void require_state(SessionData& data, SessionState expected)
@@ -124,8 +319,6 @@ namespace sessions::detail
             data.state
         };
 
-        data.credential.close_after_primary_error();
-        emit_secondary_cleanup_error(data);
         data.session_timeout.cancel();
         data.active_stage_token = 0;
         ++data.generation;
@@ -166,21 +359,21 @@ namespace sessions
             throw std::invalid_argument("endpoint must not be empty");
         if (config.context_limit == 0)
             throw std::invalid_argument("context_limit must be positive");
-        if (config.api_key_raw.empty())
-            throw std::invalid_argument("api_key_raw must not be empty");
-        if (config.tool_runtime_executable.empty())
-            throw std::invalid_argument("tool_runtime_executable must not be empty");
-        if (!std::filesystem::is_regular_file(config.tool_runtime_executable))
+        if (config.credential_signature.empty())
+            throw std::invalid_argument("credential_signature must not be empty");
+
+        std::error_code settings_code;
+        std::filesystem::path settings_path =
+            std::filesystem::canonical(config.settings_path, settings_code);
+        if (settings_code)
         {
             throw std::filesystem::filesystem_error(
-                "tool_runtime_executable is not a regular file",
-                config.tool_runtime_executable,
-                std::make_error_code(std::errc::no_such_file_or_directory));
+                "settings_path could not be canonicalized",
+                config.settings_path,
+                settings_code);
         }
-
-        config.sandbox_config.add(
-            sandbox::read_write(
-                config.tool_runtime_executable.parent_path()));
+        detail::RuntimeRequirements runtime_requirements =
+            detail::load_runtime_requirements(settings_path);
 
         const std::uint32_t tool_result_timeout_ms = detail::normalize_timeout_ms(
             config.tool_result_timeout_ms,
@@ -190,11 +383,6 @@ namespace sessions
             "session_timeout_ms");
 
         (void)detail::current_messages(config.session_current);
-
-        auto credential =
-            detail::persist_session_credential(config.api_key_raw);
-        if (credential.error)
-            throw ErrorException(std::move(*credential.error));
 
         const std::uint64_t tools_estimate =
             detail::tool_definition_estimate(config.tool_definitions);
@@ -215,12 +403,15 @@ namespace sessions
             session_timeout_ms,
             std::move(config.compaction_prompt),
             std::move(config.workspace_path),
-            std::move(config.tool_runtime_executable),
+            std::move(runtime_requirements.tool_runtime_executable),
+            std::move(settings_path),
             std::move(config.sandbox_config),
-            std::move(*credential.value),
+            std::move(runtime_requirements.permissions),
+            std::move(config.credential_signature),
             tools_estimate,
             usage_checkpoint,
-            config.refresh_workspace));
+            config.refresh_workspace,
+            runtime_requirements.refresh));
     }
 
     SessionResult close_session(Session&& session)
@@ -231,10 +422,6 @@ namespace sessions
         detail::SessionData& data = *session.data_;
         if (data.state == SessionState::closed)
             throw std::logic_error("session is already closed");
-
-        auto cleanup = data.credential.close();
-        if (cleanup.error)
-            throw ErrorException(std::move(*cleanup.error));
 
         data.session_timeout.cancel();
         data.state = SessionState::closed;

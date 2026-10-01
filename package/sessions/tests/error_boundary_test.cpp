@@ -216,12 +216,12 @@ namespace
         require(logic->data.at("error").at("operation") == "declare_request",
             "Command error operation was lost");
 
-        json config = {{"api_key_raw", "fixture"}, {"history", json::array()},
+        json config = {{"credential_signature", "fixture"}, {"history", json::array()},
             {"session_current", json{{"messages", json::array()}}}, {"tool_definitions", json::array()},
             {"provider", "openai"}, {"endpoint", "unused"}, {"model_id", "fixture"},
             {"context_limit", 10}, {"compact_threshold", 8}, {"tool_result_timeout_ms", -1},
             {"session_timeout_ms", -1}, {"compaction_prompt", ""}, {"workspace_path", "."},
-            {"tool_runtime_executable", "missing-error-boundary-fixture/tool.exe"},
+            {"settings_path", "unused-settings.toml"},
             {"sandbox_config", {{"read_only", json::array()}, {"read_write", json::array()}, {"network", "none"}}},
             {"refresh_workspace", false}};
         require(!runtime.execute({3, sessions_runtime::CommandOpcode::register_session, std::move(config)}),
@@ -230,7 +230,7 @@ namespace
         require(filesystem->data.at("error").at("type") == "filesystem_error",
             "Registration filesystem failure did not reach the boundary");
         require(filesystem->data.at("error").at("data").at(0).at("path1") ==
-            "missing-error-boundary-fixture/tool.exe", "Registration filesystem path was lost");
+            "unused-settings.toml", "Registration filesystem path was lost");
     }
 }
 

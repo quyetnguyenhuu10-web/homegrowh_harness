@@ -250,7 +250,9 @@ int main(int argc, char** argv)
         if (!input.is_object())
             throw std::invalid_argument("session config root must be an object");
 
-        std::string api_key = required_string(input, "api_key");
+        std::string credential_signature = required_string(
+            input,
+            "credential_signature");
         auto provider_result =
             provider::provider_from_name(required_string(input, "provider"));
         if (provider_result.error)
@@ -279,8 +281,8 @@ int main(int argc, char** argv)
 
         const std::filesystem::path workspace_path =
             load_workspace_path(required_string(input, "workspace_path"));
-        const std::filesystem::path tool_runtime_executable =
-            required_string(input, "tool_runtime_executable");
+        const std::filesystem::path settings_path =
+            required_string(input, "settings_path");
 
         std::string compaction_prompt = load_text_file(
             required_string(input, "compaction_prompt_path"));
@@ -296,7 +298,7 @@ int main(int argc, char** argv)
         sessions_loop::util::TerminalEventUi terminal(selected_provider);
 
         sessions::SessionConfig config;
-        config.api_key_raw = std::move(api_key);
+        config.credential_signature = std::move(credential_signature);
         config.history = std::move(history);
         config.session_current = std::move(session_current);
         config.tool_definitions = std::move(tool_definitions);
@@ -309,7 +311,7 @@ int main(int argc, char** argv)
         config.session_timeout_ms = session_timeout_ms;
         config.compaction_prompt = std::move(compaction_prompt);
         config.workspace_path = workspace_path;
-        config.tool_runtime_executable = tool_runtime_executable;
+        config.settings_path = settings_path;
         config.sandbox_config = std::move(sandbox_config);
         config.refresh_workspace = refresh_workspace;
         (void)sessions::loop(std::move(config));

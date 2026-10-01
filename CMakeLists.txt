@@ -72,6 +72,7 @@ add_dependencies(tool_runtime_typescript_tools tools_node_modules)
 # implementation details; consumers use only files copied into executable/.
 add_custom_target(executable
     DEPENDS
+        credential
         sessions_loop
         session_runtime
         tool_runtime

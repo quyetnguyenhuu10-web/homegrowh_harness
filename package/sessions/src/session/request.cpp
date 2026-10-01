@@ -101,7 +101,7 @@ namespace sessions
         try
         {
             data.pending_turn = detail::run_turn(
-                data.credential.signature(),
+                data.credential_signature,
                 data.endpoint,
                 data.model_id,
                 data.selected_provider,

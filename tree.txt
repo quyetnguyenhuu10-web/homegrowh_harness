@@ -5,9 +5,10 @@ homegrowh_harness/
 ├── cmake
 │   ├── dependencies.cmake
 │   └── npm_ci.cmake
+├── configs
+│   └── settings.toml
 ├── docs
 │   ├── API_REFERENCE.md
-│   ├── BLOCK_CHAT_THREAD.md
 │   ├── BLOCK_COMPACTION.md
 │   ├── BLOCK_PROVIDER.md
 │   ├── BLOCK_SESSION.md
@@ -351,6 +352,7 @@ homegrowh_harness/
 │   │   ├── tests
 │   │   │   ├── fakes
 │   │   │   │   └── dlfcn.h
+│   │   │   ├── credential_protocol_test.py
 │   │   │   ├── credential_test.cpp
 │   │   │   └── linux_api_test.cpp
 │   │   └── CMakeLists.txt
@@ -364,7 +366,6 @@ homegrowh_harness/
 │   │   │       │   ├── error.cpp
 │   │   │       │   └── error.h
 │   │   │       ├── platform
-│   │   │       │   ├── environment.cpp
 │   │   │       │   ├── platform.cpp
 │   │   │       │   └── platform.h
 │   │   │       ├── process
@@ -391,7 +392,6 @@ homegrowh_harness/
 │       ├── src
 │       │   ├── _runtime
 │       │   │   ├── process_runner.ts
-│       │   │   ├── sandbox_protocol.ts
 │       │   │   └── tool_host.ts
 │       │   ├── _shared
 │       │   │   ├── file_search.ts
@@ -505,8 +505,6 @@ homegrowh_harness/
 │       │   │   ├── turn.cpp
 │       │   │   └── turn.h
 │       │   ├── session
-│       │   │   ├── credential_owner.cpp
-│       │   │   ├── credential_owner.h
 │       │   │   ├── request.cpp
 │       │   │   ├── request.h
 │       │   │   ├── response.cpp
@@ -528,13 +526,27 @@ homegrowh_harness/
 │       │       └── tool_stream_parser.h
 │       ├── tests
 │       │   ├── context_usage_test.cpp
+│       │   ├── error_boundary_consumer_test.mjs
+│       │   ├── error_boundary_test.cpp
 │       │   ├── request_test.cpp
 │       │   ├── secret_error_test.cpp
 │       │   ├── stage_api_test.cpp
 │       │   ├── tool_call_test.cpp
-│       │   └── tool_stream_parser_test.cpp
+│       │   ├── tool_stream_parser_test.cpp
+│       │   └── turn_failure_test.cpp
 │       └── CMakeLists.txt
 ├── plugins
+│   ├── database
+│   │   ├── src
+│   │   │   ├── index.ts
+│   │   │   ├── store.ts
+│   │   │   └── types.ts
+│   │   ├── tests
+│   │   │   └── database.test.mjs
+│   │   ├── package-lock.json
+│   │   ├── package.json
+│   │   ├── plugin.json
+│   │   └── tsconfig.json
 │   └── session-api
 │       ├── src
 │       │   ├── runtime
@@ -543,10 +555,12 @@ homegrowh_harness/
 │       │   │   ├── process.ts
 │       │   │   └── reader.ts
 │       │   ├── commands.ts
+│       │   ├── credential.ts
 │       │   ├── error.ts
 │       │   ├── events.ts
 │       │   ├── index.ts
-│       │   └── runtime.ts
+│       │   ├── runtime.ts
+│       │   └── settings.ts
 │       ├── test
 │       │   ├── fixtures
 │       │   │   └── runtime.mjs
@@ -559,6 +573,7 @@ homegrowh_harness/
 │       ├── package-lock.json
 │       ├── package.json
 │       ├── plugin.json
+│       ├── README.md
 │       └── tsconfig.json
 ├── tests
 │   ├── session.json
@@ -570,7 +585,9 @@ homegrowh_harness/
 ├── AGENTS.md
 ├── CMakeLists.txt
 ├── CMakePresets.json
+├── COMPACTION.md
+├── CONTRACT.md
+├── LICENSE
 ├── package-lock.json
 ├── package.json
-├── README.md
-└── tree.txt
+└── README.md

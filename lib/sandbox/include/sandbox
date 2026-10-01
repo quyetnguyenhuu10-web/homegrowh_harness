@@ -126,9 +126,11 @@ namespace sandbox
         std::filesystem::path executable;
         std::filesystem::path working_directory;
         sandbox::config config;
+        sandbox::config runtime_config;
         std::string stdin_data;
         std::chrono::milliseconds timeout{120000};
         bool refresh = false;
+        bool runtime_refresh = false;
         process_results results;
     };
 

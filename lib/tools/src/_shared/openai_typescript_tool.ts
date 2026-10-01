@@ -1,13 +1,10 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
 
 import {
   DEFAULT_TOOL_PROCESS_TIMEOUT_MS,
   processFailure,
   runProcess,
-  type SandboxFilesystemAccess,
-  type SandboxNetworkAccess,
 } from "../_runtime/process_runner.js";
 import { mergeReadFiles, readFilesFor } from "./read_state.js";
 import type {
@@ -54,20 +51,10 @@ interface RunOpenAITypeScriptToolOptions {
   toolName: string;
   toolCall: OpenAIFunctionToolCall;
   context: ToolExecutionContext;
-  filesystemAccess?: SandboxFilesystemAccess;
-  networkAccess?: SandboxNetworkAccess;
 }
 
 function toolHostPath(): string {
   return fileURLToPath(new URL("../_runtime/tool_host.js", import.meta.url));
-}
-
-function toolRuntimeRoot(): string {
-  return resolve(dirname(toolHostPath()), "..");
-}
-
-function toolPackageJsonPath(): string {
-  return resolve(toolRuntimeRoot(), "../..", "package.json");
 }
 
 /**
@@ -95,32 +82,18 @@ export async function runOpenAITypeScriptTool(
     readFiles: readFilesFor(context.conversationId, context.requestId),
   };
 
-  const runtimeRoot = toolRuntimeRoot();
   const runtimeExecutable = realpathSync.native(process.execPath);
-  const filesystem = [
-    { path: runtimeRoot, access: "read_only" as const },
-    { path: toolPackageJsonPath(), access: "read_only" as const },
-    { path: dirname(runtimeExecutable), access: "read_only" as const },
-    ...(options.filesystemAccess === undefined
-      ? []
-      : [{ path: context.repositoryPath, access: options.filesystemAccess }]),
-  ];
 
   let processResult;
   try {
     processResult = await runProcess({
       executable: runtimeExecutable,
       args: [toolHostPath()],
-      cwd: options.filesystemAccess === undefined ? runtimeRoot : context.repositoryPath,
+      cwd: context.repositoryPath,
       stdin: JSON.stringify(request),
       env: process.env,
       signal: context.signal,
       timeoutMs: DEFAULT_TOOL_PROCESS_TIMEOUT_MS,
-      refresh: false,
-      sandbox: {
-        filesystem,
-        network: options.networkAccess ?? "none",
-      },
     });
   } catch (error) {
     return toolResult(
@@ -128,7 +101,7 @@ export async function runOpenAITypeScriptTool(
       errorPayload(
         toolName,
         toolCall.id,
-        "sandbox_start_failed",
+        "process_start_failed",
         error instanceof Error ? error.message : String(error),
       ),
     );
@@ -138,10 +111,7 @@ export async function runOpenAITypeScriptTool(
   if (failure) {
     return toolResult(
       toolCall.id,
-      errorPayload(toolName, toolCall.id, failure.code, failure.message, {
-        os_error: failure.osError,
-        path_errors: failure.pathErrors,
-      }),
+      errorPayload(toolName, toolCall.id, failure.code, failure.message),
     );
   }
 

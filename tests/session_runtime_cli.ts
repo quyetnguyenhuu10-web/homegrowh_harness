@@ -30,9 +30,7 @@ type RuntimeCloseResult = {
 };
 
 type CliConfig = {
-    api_key: string;
     provider: string;
-    endpoint: string;
     model_id: string;
     context_limit: number;
     compact_threshold: number;
@@ -41,8 +39,6 @@ type CliConfig = {
     tool_definitions: unknown[] | string;
     compaction_prompt_path: string;
     workspace_path: string;
-    session_runtime_executable: string;
-    tool_runtime_executable: string;
     tool_result_timeout_ms?: number;
     session_timeout_ms?: number;
     refresh_workspace?: boolean;
@@ -62,6 +58,32 @@ const sessionApiManifest = resolve(
     "plugin.json",
 );
 const configPath = resolve(testsDirectory, "session.json");
+
+type CredentialArguments = {
+    settings_path: string;
+    credential_signature: string;
+    raw_api_key: string;
+};
+
+function credentialArguments(): CredentialArguments {
+    const [settingsPath, credentialSignature, rawApiKey, ...extra] = process.argv.slice(2);
+    if (
+        extra.length !== 0
+        || typeof settingsPath !== "string" || settingsPath.length === 0
+        || typeof credentialSignature !== "string" || credentialSignature.length === 0
+        || typeof rawApiKey !== "string" || rawApiKey.length === 0
+    ) {
+        throw new Error(
+            "usage: session_runtime_cli.ts <settings_path> <credential_signature> <raw_api_key>",
+        );
+    }
+
+    return {
+        settings_path: settingsPath,
+        credential_signature: credentialSignature,
+        raw_api_key: rawApiKey,
+    };
+}
 
 function dumpJson(value: unknown): string {
     return JSON.stringify(
@@ -96,16 +118,59 @@ async function jsonValueOrFile(value: unknown): Promise<unknown> {
     return loadJson(value);
 }
 
-async function loadRuntimeConfig(): Promise<Record<string, unknown>> {
+function tomlString(block: string, field: string): string | null {
+    const match = block.match(new RegExp(
+        `^[ \\t]*${field}[ \\t]*=[ \\t]*"((?:[^"\\\\]|\\\\.)*)"[ \\t]*$`,
+        "m",
+    ));
+    return match === null ? null : JSON.parse(`"${match[1]}"`) as string;
+}
+
+async function loadEndpoint(
+    settingsPath: string,
+    modelId: string,
+): Promise<string> {
+    const source = await readFile(settingsPath, "utf8");
+    let endpoint: string | null = null;
+    for (const block of source.split(/^[ \t]*\[\[model\]\][ \t]*$/m).slice(1)) {
+        if (tomlString(block, "model_id") === modelId) {
+            if (endpoint !== null) {
+                throw new Error(
+                    `model_id is duplicated in settings: ${modelId}`,
+                );
+            }
+            endpoint = tomlString(block, "endpoint");
+            if (endpoint === null) {
+                throw new Error(
+                    `model endpoint is missing in settings: model_id=${modelId}`,
+                );
+            }
+        }
+    }
+
+    if (endpoint === null) {
+        throw new Error(
+            `model_id was not found in settings: ${modelId}`,
+        );
+    }
+    return endpoint;
+}
+
+async function loadRuntimeConfig(
+    credential: CredentialArguments,
+): Promise<Record<string, unknown>> {
     const input = await loadJson(configPath) as CliConfig;
 
     return {
-        api_key_raw: input.api_key,
+        credential_signature: credential.credential_signature,
         history: await jsonValueOrFile(input.history ?? []),
         session_current: await jsonValueOrFile(input.session_current),
         tool_definitions: await jsonValueOrFile(input.tool_definitions),
         provider: input.provider,
-        endpoint: input.endpoint,
+        endpoint: await loadEndpoint(
+            credential.settings_path,
+            input.model_id,
+        ),
         model_id: input.model_id,
         context_limit: input.context_limit,
         compact_threshold: input.compact_threshold,
@@ -116,7 +181,7 @@ async function loadRuntimeConfig(): Promise<Record<string, unknown>> {
             "utf8",
         ),
         workspace_path: input.workspace_path,
-        tool_runtime_executable: input.tool_runtime_executable,
+        settings_path: credential.settings_path,
         sandbox_config: {
             read_only: input.sandbox_config.read_only ?? [],
             read_write: input.sandbox_config.read_write ?? [],
@@ -131,7 +196,21 @@ async function pluginCall<T>(
     name: string,
     ...args: unknown[]
 ): Promise<T> {
-    const result = await plugin.call(name, ...args);
+    const invoked = await plugin.call(name, ...args);
+    if (invoked.error !== null) {
+        const queued = await plugin.call("get_error");
+        if (queued.error === null && Array.isArray(queued.value)) {
+            for (const error of queued.value) {
+                console.error("[plugin_error]", error);
+            }
+        }
+        throw invoked.error;
+    }
+
+    const result = invoked.value as {
+        value: T | null;
+        error: unknown | null;
+    };
     if (result.error !== null) {
         const queued = await plugin.call("get_error");
         if (queued.error === null && Array.isArray(queued.value)) {
@@ -148,7 +227,7 @@ async function streamEvents(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
 ): Promise<void> {
-    for (;;) {
+    for (; ;) {
         const raw = await pluginCall<unknown | null>(
             sessionApi,
             "stream_event",
@@ -171,7 +250,7 @@ async function streamErrors(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
 ): Promise<void> {
-    for (;;) {
+    for (; ;) {
         const raw = await pluginCall<unknown | null>(
             sessionApi,
             "stream_error",
@@ -255,18 +334,25 @@ if (loadedSessionApi.error !== null) {
 }
 
 const sessionApi = loadedSessionApi.value;
-const cliConfig = await loadJson(configPath) as CliConfig;
+const credential = credentialArguments();
+await pluginCall<true>(
+    sessionApi,
+    "set_credential",
+    credential.settings_path,
+    credential.credential_signature,
+    credential.raw_api_key,
+);
 const opened = await pluginCall<RuntimeHandle>(
     sessionApi,
     "open_runtime",
-    cliConfig.session_runtime_executable,
+    credential.settings_path,
 );
 const eventStream = streamEvents(sessionApi, opened.runtime_id);
 const errorStream = streamErrors(sessionApi, opened.runtime_id);
 
 let exit: RuntimeCloseResult;
 try {
-    const config = await loadRuntimeConfig();
+    const config = await loadRuntimeConfig(credential);
     await runSession(sessionApi, opened.runtime_id, config);
 } finally {
     exit = await pluginCall<RuntimeCloseResult>(

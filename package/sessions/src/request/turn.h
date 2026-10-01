@@ -17,7 +17,7 @@ namespace sessions::detail
     };
 
     TurnResult run_turn(
-        const std::string& api_key_signature,
+        const std::string& credential_signature,
         const std::string& endpoint,
         const std::string& model_id,
         provider::Provider selected_provider,

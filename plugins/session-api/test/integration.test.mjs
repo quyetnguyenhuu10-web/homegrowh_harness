@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import childProcess from "node:child_process";
+import { writeFile, unlink } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -10,6 +11,29 @@ import { plugin } from "../dist/index.js";
 import { errorOf, valueOf } from "./support.mjs";
 
 const fixturePath = fileURLToPath(new URL("./fixtures/runtime.mjs", import.meta.url));
+const repositorySettings = fileURLToPath(new URL("../../../configs/settings.toml", import.meta.url));
+
+async function settingsFor(t, executable) {
+    const settings = path.join(path.dirname(fixturePath), `settings-${randomUUID()}.toml`);
+    await writeFile(
+        settings,
+        `[runtime]\nsession_runtime_executable = { path = ${JSON.stringify(executable.replaceAll("\\", "/"))} }\n`,
+        "utf8",
+    );
+    t.after(() => unlink(settings).catch(() => {}));
+    return settings;
+}
+
+async function credentialSettingsFor(t, executable) {
+    const settings = path.join(path.dirname(fixturePath), `credential-settings-${randomUUID()}.toml`);
+    await writeFile(
+        settings,
+        `[runtime]\ncredential_executable = { path = ${JSON.stringify(executable.replaceAll("\\", "/"))} }\n`,
+        "utf8",
+    );
+    t.after(() => unlink(settings).catch(() => {}));
+    return settings;
+}
 
 function fixtureSpawn(t, args) {
     const spawn = childProcess.spawn;
@@ -27,7 +51,7 @@ test("real child process and IPC preserve command errors, get_error identity and
     fixtureSpawn(t, args => [fixturePath, ...args]);
     const loaded = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
     await loaded.call("get_error");
-    const opened = valueOf(valueOf(await loaded.call("open_runtime", "fixture-runtime")));
+    const opened = valueOf(valueOf(await loaded.call("open_runtime", repositorySettings)));
     const id = opened.runtime_id;
     let closed = false;
     t.after(async () => {
@@ -35,11 +59,11 @@ test("real child process and IPC preserve command errors, get_error identity and
     });
     assert.equal(valueOf(valueOf(await loaded.call("receive", id))).kind, "ready");
     const config = {
-        api_key_raw: "fixture-key", history: [], session_current: { messages: [{ role: "user", content: "fixture" }] }, tool_definitions: [],
+        credential_signature: "fixture-key", history: [], session_current: { messages: [{ role: "user", content: "fixture" }] }, tool_definitions: [],
         provider: "openai", endpoint: "https://example.test", model_id: "fixture-model",
         context_limit: 100n, compact_threshold: 60n, tool_result_timeout_ms: 1000,
         session_timeout_ms: 1000, compaction_prompt: "", workspace_path: process.cwd(),
-        tool_runtime_executable: process.execPath,
+        settings_path: repositorySettings,
         sandbox_config: { read_only: [], read_write: [], network: "none" }, refresh_workspace: false,
     };
     assert.equal(valueOf(valueOf(await loaded.call("register_session", id, 1n, config))).result.kind, 1);
@@ -89,10 +113,11 @@ test("real child process and IPC preserve command errors, get_error identity and
     closed = true;
 });
 
-test("real missing executable returns original spawn code, path and arguments through Result/get_error", { timeout: 10000 }, async () => {
+test("real missing executable returns original spawn code, path and arguments through Result/get_error", { timeout: 10000 }, async (t) => {
     await plugin.invoke({ api: 15 });
     const executable = path.join(path.dirname(fixturePath), `missing-${randomUUID()}.exe`);
-    const error = errorOf(await plugin.invoke({ api: 9, input: { executable } }));
+    const settings = await settingsFor(t, executable);
+    const error = errorOf(await plugin.invoke({ api: 9, input: { settings_path: settings } }));
     assert.equal(error.source, "session_api");
     assert.equal(error.operation, "open_runtime");
     assert.equal(error.type, "system_error");
@@ -109,9 +134,66 @@ test("real missing executable returns original spawn code, path and arguments th
 
 test("real exit before IPC connection reports its exact exit status and releases the listener", { timeout: 10000 }, async (t) => {
     fixtureSpawn(t, () => ["-e", "process.exitCode = 23"]);
-    const error = errorOf(await plugin.invoke({ api: 9, input: { executable: "exit-fixture" } }));
+    const settings = await settingsFor(t, "exit-fixture");
+    const error = errorOf(await plugin.invoke({ api: 9, input: { settings_path: settings } }));
     assert.equal(error.operation, "open_runtime");
     assert.equal(error.type, "state_error");
     assert.equal(error.data[0].exit_code, 23);
     await plugin.invoke({ api: 15 });
+});
+
+test("set_credential sends the secret only through stdin and preserves credential errors", { timeout: 10000 }, async (t) => {
+    const originalSpawn = childProcess.spawn;
+    const executable = path.join(path.dirname(fixturePath), "credential-fixture.exe");
+    const settings = await credentialSettingsFor(t, executable);
+    let requestedExecutable = null;
+    let requestedArgs = null;
+    const nativeError = {
+        source: "secrets",
+        operation: "set",
+        type: "validation_error",
+        message: "fixture failure",
+        data: [{ code: 7 }],
+        causes: [],
+    };
+    const script = `
+let raw = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", chunk => raw += chunk);
+process.stdin.on("end", () => {
+    const input = JSON.parse(raw);
+    if (input.operation !== "set" || input.signature !== "openai/default" || input.value !== "fixture-secret") {
+        process.stdout.write(JSON.stringify({value:null,error:${JSON.stringify(nativeError)}}));
+        return;
+    }
+    process.stdout.write(JSON.stringify({value:true,error:null}));
+});`;
+    t.mock.method(childProcess, "spawn", (target, args, options) => {
+        requestedExecutable = target;
+        requestedArgs = args;
+        return originalSpawn(process.execPath, ["-e", script], options);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+    });
+
+    const loaded = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
+    assert.equal(
+        valueOf(valueOf(await loaded.call("set_credential", settings, "openai/default", "fixture-secret"))),
+        true,
+    );
+    assert.equal(requestedExecutable, executable);
+    assert.deepEqual(requestedArgs, []);
+    assert.equal(JSON.stringify(requestedArgs).includes("fixture-secret"), false);
+
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    const failureScript = `process.stdin.resume(); process.stdin.on("end", () => process.stdout.write(${JSON.stringify(JSON.stringify({ value: null, error: nativeError }))}));`;
+    t.mock.method(childProcess, "spawn", (_target, _args, options) =>
+        originalSpawn(process.execPath, ["-e", failureScript], options));
+    syncBuiltinESMExports();
+    const failed = valueOf(await loaded.call("set_credential", settings, "openai/default", "fixture-secret"));
+    assert.deepEqual(errorOf(failed), nativeError);
 });

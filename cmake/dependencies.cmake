@@ -5,6 +5,7 @@ set(HH_NLOHMANN_JSON_VERSION 3.12.0)
 set(HH_CLI11_VERSION 2.6.1)
 set(HH_CURL_GIT_TAG curl-8_16_0)
 set(HH_CPR_VERSION 1.14.2)
+set(HH_TOMLPLUSPLUS_VERSION 3.4.0)
 
 get_filename_component(HH_REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(HH_EXECUTABLE_DIR "${HH_REPOSITORY_ROOT}/executable"
@@ -54,8 +55,12 @@ function(hh_add_dependencies)
         GIT_REPOSITORY https://github.com/libcpr/cpr.git
         GIT_TAG "${HH_CPR_VERSION}"
         GIT_SHALLOW TRUE)
+    FetchContent_Declare(tomlplusplus
+        GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
+        GIT_TAG "v${HH_TOMLPLUSPLUS_VERSION}"
+        GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(
-        nlohmann_json cli11 curl cpr)
+        nlohmann_json cli11 curl cpr tomlplusplus)
 endfunction()
 
 function(hh_require_target name)
@@ -87,4 +92,5 @@ function(hh_require_all_dependencies)
     hh_require_nlohmann_json()
     hh_require_cli11()
     hh_require_http()
+    hh_require_target(tomlplusplus::tomlplusplus)
 endfunction()

@@ -28,4 +28,7 @@ namespace sandbox::detail
     applied_config apply_config(
         const sandbox::config& config,
         bool refresh);
+
+    applied_config apply_process_config(
+        const sandbox::process_request& request);
 }

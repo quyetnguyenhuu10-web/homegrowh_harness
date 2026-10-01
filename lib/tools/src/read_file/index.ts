@@ -18,7 +18,6 @@ export function executeReadFileToolCall(
     toolName: READ_FILE_TOOL_NAME,
     toolCall,
     context,
-    filesystemAccess: "read_only",
   });
 }
 

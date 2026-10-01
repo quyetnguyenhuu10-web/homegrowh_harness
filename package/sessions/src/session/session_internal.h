@@ -3,7 +3,6 @@
 #include "session.h"
 
 #include <request/turn.h>
-#include <session/credential_owner.h>
 #include <session/session_failure.h>
 #include <session/session_timeout.h>
 #include <tool/tool_call.h>
@@ -33,11 +32,14 @@ namespace sessions::detail
             std::string&& compaction_prompt_value,
             std::filesystem::path&& workspace_path_value,
             std::filesystem::path&& tool_runtime_executable_value,
+            std::filesystem::path&& settings_path_value,
             sandbox::config&& sandbox_config_value,
-            CredentialOwner&& credential_value,
+            sandbox::config&& runtime_config_value,
+            std::string&& credential_signature_value,
             std::uint64_t tools_estimate_value,
             std::uint64_t usage_checkpoint_value,
-            bool refresh_workspace)
+            bool refresh_workspace,
+            bool refresh_runtime)
             : history(std::move(history_value)),
               session_current(std::move(session_current_value)),
               tool_definitions(std::move(tool_definitions_value)),
@@ -51,16 +53,22 @@ namespace sessions::detail
               compaction_prompt(std::move(compaction_prompt_value)),
               workspace_path(std::move(workspace_path_value)),
               tool_runtime_executable(std::move(tool_runtime_executable_value)),
+              settings_path(std::move(settings_path_value)),
               sandbox_config(std::move(sandbox_config_value)),
-              credential(std::move(credential_value)),
+              runtime_config(std::move(runtime_config_value)),
+              credential_signature(std::move(credential_signature_value)),
               tools_estimate(tools_estimate_value),
               usage_checkpoint(usage_checkpoint_value),
               tool_handler(
                   workspace_path,
                   tool_runtime_executable,
+                  settings_path,
+                  tool_definitions,
                   sandbox_config,
+                  runtime_config,
                   tool_result_timeout_ms,
-                  refresh_workspace),
+                  refresh_workspace,
+                  refresh_runtime),
               session_timeout(session_timeout_ms)
         {
         }
@@ -83,8 +91,10 @@ namespace sessions::detail
         std::string compaction_prompt;
         std::filesystem::path workspace_path;
         std::filesystem::path tool_runtime_executable;
+        std::filesystem::path settings_path;
         sandbox::config sandbox_config;
-        CredentialOwner credential;
+        sandbox::config runtime_config;
+        std::string credential_signature;
         std::uint64_t tools_estimate = 0;
         std::uint64_t usage_checkpoint = 0;
         provider::RequestUsage last_usage = provider::UsageState::unavailable;
