@@ -1,4 +1,5 @@
 #include <tool/tool_call.h>
+#include <error/error.h>
 
 #include <nlohmann/json.hpp>
 
@@ -20,14 +21,21 @@ int main()
     try
     {
         const std::filesystem::path workspace = ".";
-        const std::filesystem::path runtime = "tool_runtime";
+        const std::filesystem::path runtime = __FILE__;
+        const std::filesystem::path settings = "settings.toml";
+        const nlohmann::json definitions = nlohmann::json::array();
         const sandbox::config sandbox_config;
+        const sandbox::config runtime_config{sandbox::read_only(runtime)};
 
         sessions::detail::ToolCallHandler handler(
             workspace,
             runtime,
+            settings,
+            definitions,
             sandbox_config,
+            runtime_config,
             120000,
+            false,
             false);
 
         const nlohmann::json raw = {
@@ -38,12 +46,30 @@ int main()
             }}
         };
 
+        bool rejected = false;
+        try { (void)handler.handle(raw); }
+        catch (const sessions::ErrorException& exception)
+        {
+            rejected = true;
+            const auto& error = exception.error();
+            require(error.source == "sandbox", "Session changed the original error source");
+            require(error.operation == "registry", "Session changed the original error operation");
+            require(error.type == "unsupported_path", "Session changed the file-root error type");
+            require(error.data.front().at("reason") == "not_directory", "Session lost the file-root reason");
+            require(error.causes.empty(), "Session wrapped an independent file-root error");
+            const nlohmann::json packet(error);
+            require(packet.size() == 6 && packet.at("data").is_array()
+                && packet.at("causes").is_array(), "Session error contract changed");
+        }
+        require(rejected, "Session accepted a file as a runtime permission root");
+
         std::cout << "sessions tool call tests passed\n";
         return 0;
     }
-    catch (const std::exception& error)
+    catch (...)
     {
-        std::cerr << error.what() << '\n';
+        std::cerr << nlohmann::json(sessions::detail::exception_error(
+            "tool_call_test", std::current_exception())).dump() << '\n';
         return 1;
     }
 }

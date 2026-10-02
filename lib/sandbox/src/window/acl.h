@@ -24,13 +24,10 @@ namespace sandbox::detail::filesystem::windows
         permission access,
         bool directory);
 
-    bool reconcile_tree(
-        const std::filesystem::path& root,
+    bool reconcile_acl(
+        const std::filesystem::path& path,
         PSID sid,
-        permission access,
-        std::vector<registry_path_error>& path_errors);
+        permission access);
 
-    std::optional<registry_path_error> release_tree(
-        const std::filesystem::path& root,
-        const std::wstring& sid);
+    bool revoke_acl(const std::filesystem::path& path, PSID sid);
 }

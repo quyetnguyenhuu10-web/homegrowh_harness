@@ -64,7 +64,7 @@ test("CLI reports a structured startup error with a failing exit status", () => 
     const error = JSON.parse(child.stderr.slice(child.stderr.indexOf("\n") + 1));
     assert.deepEqual(Object.keys(error).sort(), ["causes", "data", "message", "operation", "source", "type"]);
     assert.equal(error.source, "session_runtime_cli");
-    assert.match(error.message, /usage:/);
+    assert.match(error.data[0].usage, /session_runtime_cli\.ts/);
 });
 
 test("CLI preserves a tool failure when its event stream rejects first", () => {

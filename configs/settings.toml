@@ -30,7 +30,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 
 [[model]]
 provider = "bonsai"
-endpoint = "https://steersman-devoutly-repent.ngrok-free.dev/v1/chat/completions"
+endpoint = "https://flanking-strategic-murkiness.ngrok-free.dev/v1/chat/completions"
 model_id = "bonsai2"
 name = "Bonsai 2"
 credential_id = "bonsai/default"
@@ -46,12 +46,13 @@ active_id = ""
 
 [runtime]
 refresh = true
-settings = { access = "read_only" }
+executable_directory = { path = "D:/homegrowh_harness/executable", access = "read_only" }
+config_directory = { path = "D:/homegrowh_harness/configs", access = "read_only" }
 session_runtime_executable = { path = "D:/homegrowh_harness/executable/session_runtime.exe" }
 credential_executable = { path = "D:/homegrowh_harness/executable/credential.exe" }
-tool_runtime_executable = { path = "D:/homegrowh_harness/executable/tool_runtime.exe", access = "read_write" }
-node_executable = { path = "C:/nvm4w/nodejs/node.exe", access = "read_only" }
-edit_file_executable = { path = "D:/homegrowh_harness/executable/edit_file.exe", access = "read_only" }
-tool_host = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/_runtime/tool_host.js", access = "read_only" }
-tool_runtime_tools = { path = "D:/homegrowh_harness/executable/tool_runtime_tools", access = "read_only" }
+tool_runtime_executable = { path = "D:/homegrowh_harness/executable/tool_runtime.exe" }
+node_executable = { path = "D:/homegrowh_harness/executable/node/node.exe" }
+edit_file_executable = { path = "D:/homegrowh_harness/executable/edit_file.exe" }
+tool_host = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/_runtime/tool_host.js" }
+tool_runtime_tools = { path = "D:/homegrowh_harness/executable/tool_runtime_tools" }
 tool_definitions = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/tool_definitions.json" }

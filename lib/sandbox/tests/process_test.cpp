@@ -129,13 +129,14 @@ int run_test(int argc, char* argv[])
         }
     }
 
-    const std::filesystem::path executable = current_executable();
+    const std::filesystem::path source_executable = current_executable();
     const std::filesystem::path root =
         std::filesystem::temp_directory_path()
         / "homegrowph-harness-sandbox-process-test";
     const std::filesystem::path state_path =
         std::filesystem::temp_directory_path()
         / "homegrowph-harness-sandbox-process-test.state";
+    const std::filesystem::path executable = root / "runtime" / source_executable.filename();
     std::error_code cleanup_error;
     std::filesystem::remove_all(root, cleanup_error);
     std::filesystem::remove(state_path, cleanup_error);
@@ -168,36 +169,41 @@ int run_test(int argc, char* argv[])
     }
 #endif
     std::filesystem::create_directories(root);
-    const std::filesystem::path file_only_parent =
-        root / "file-only" / "nested";
-    const std::array<std::filesystem::path, 4> file_only_targets{
-        file_only_parent / "one.txt",
-        file_only_parent / "two.txt",
-        file_only_parent / "three.txt",
-        file_only_parent / "four.txt",
+    std::filesystem::create_directories(executable.parent_path());
+    std::filesystem::copy_file(source_executable, executable);
+    const std::filesystem::path directory_parent =
+        root / "directory-tree" / "nested";
+    const std::array<std::filesystem::path, 4> directory_targets{
+        directory_parent / "one.txt",
+        directory_parent / "two.txt",
+        directory_parent / "three.txt",
+        directory_parent / "four.txt",
     };
-    std::filesystem::create_directories(file_only_parent);
-    std::string expected_file_only_output;
-    for (std::size_t index = 0; index < file_only_targets.size(); ++index)
+    std::filesystem::create_directories(directory_parent);
+    std::string expected_directory_output;
+    for (std::size_t index = 0; index < directory_targets.size(); ++index)
     {
         const std::string content =
-            "file-capability-" + std::to_string(index) + "\n";
-        std::ofstream output(file_only_targets[index], std::ios::binary);
+            "directory-capability-" + std::to_string(index) + "\n";
+        std::ofstream output(directory_targets[index], std::ios::binary);
         output << content;
 #ifdef _WIN32
         // The child writes through text-mode std::cout on Windows.
-        expected_file_only_output +=
-            "file-capability-" + std::to_string(index) + "\r\n";
+        expected_directory_output +=
+            "directory-capability-" + std::to_string(index) + "\r\n";
 #else
-        expected_file_only_output += content;
+        expected_directory_output += content;
 #endif
     }
 
     const auto registration = sandbox::registry({
-        {executable, sandbox::permission::read_only},
+        {executable.parent_path(), sandbox::permission::read_only},
         {root, sandbox::permission::read_write},
     }, true);
     require(!registration.final_error, "process test registry final error");
+    for (const auto& failure : registration.path_errors)
+        std::cerr << nlohmann::json(failure.error).dump() << '\n';
+    require(registration.path_errors.empty(), "process test registry path error");
     require(
         registration.permissions.size() == 2,
         "process test registry permission count mismatch");
@@ -207,7 +213,7 @@ int run_test(int argc, char* argv[])
     normal.stdin_data = nlohmann::json{{"mode", "echo"}}.dump();
     normal.working_directory = root;
     normal.config = sandbox::config{
-        sandbox::read_only(executable),
+        sandbox::read_only(executable.parent_path()),
         sandbox::read_write(root),
         sandbox::network(sandbox::network_access::none),
     };
@@ -227,48 +233,58 @@ int run_test(int argc, char* argv[])
         normal_result.stdout_text == "sandbox-process-ok",
         "normal sandbox process stdout mismatch");
 
+    sandbox::process_request file_root;
+    file_root.executable = executable;
+    file_root.working_directory = root;
+    file_root.runtime_config = sandbox::config{sandbox::read_only(executable)};
+    file_root.runtime_refresh = true;
+    const auto file_root_status = sandbox::process(file_root);
+    require(file_root_status.error.has_value(), "file runtime root was accepted");
+    require(!file_root.results.state.started, "file runtime root started a process");
+    require(file_root.results.state.config.path_errors.size() == 1,
+        "file runtime root rejection was lost");
+    require(file_root.results.state.config.path_errors.front().error.type == "unsupported_path",
+        "file runtime root rejection type changed");
+
 #ifdef _WIN32
-    sandbox::process_request file_only;
-    file_only.executable = executable;
+    sandbox::process_request directory;
+    directory.executable = executable;
     nlohmann::json file_paths = nlohmann::json::array();
-    sandbox::config file_only_config;
+    sandbox::config directory_config;
     require(
-        !file_only_config.add(sandbox::read_only(executable)).error,
-        "file-only executable permission config failed");
-    for (const std::filesystem::path& path : file_only_targets)
-    {
+        !directory_config.add(sandbox::read_only(executable.parent_path())).error,
+        "directory-tree executable permission config failed");
+    for (const std::filesystem::path& path : directory_targets)
         file_paths.push_back(path.string());
-        require(
-            !file_only_config.add(sandbox::read_only(path)).error,
-            "file-only path permission config failed");
-    }
+    require(!directory_config.add(sandbox::read_only(directory_parent)).error,
+        "directory permission config failed");
     require(
-        !file_only_config.add(
+        !directory_config.add(
             sandbox::network(sandbox::network_access::none)).error,
-        "file-only network config failed");
-    file_only.stdin_data = nlohmann::json{
+        "directory-tree network config failed");
+    directory.stdin_data = nlohmann::json{
         {"mode", "read_files"},
         {"paths", std::move(file_paths)},
     }.dump();
-    file_only.working_directory = root;
-    file_only.config = std::move(file_only_config);
-    file_only.refresh = true;
-    file_only.timeout = std::chrono::seconds(5);
+    directory.working_directory = root;
+    directory.config = std::move(directory_config);
+    directory.refresh = true;
+    directory.timeout = std::chrono::seconds(5);
 
-    const auto file_only_status = sandbox::process(file_only);
-    if (file_only_status.error)
-        std::cerr << nlohmann::json(*file_only_status.error).dump(2) << '\n';
+    const auto directory_status = sandbox::process(directory);
+    if (directory_status.error)
+        std::cerr << nlohmann::json(*directory_status.error).dump(2) << '\n';
     require(
-        file_only_status.value.has_value() && !file_only_status.error,
-        "file-only sandbox process Result");
+        directory_status.value.has_value() && !directory_status.error,
+        "directory-tree sandbox process Result");
     require(
-        file_only.results.state.exit_code == 0,
-        file_only.results.stderr_text.empty()
-            ? "file-only sandbox process could not read the granted file"
-            : file_only.results.stderr_text.c_str());
+        directory.results.state.exit_code == 0,
+        directory.results.stderr_text.empty()
+            ? "directory-tree sandbox process could not read the granted file"
+            : directory.results.stderr_text.c_str());
     require(
-        file_only.results.stdout_text == expected_file_only_output,
-        "file-only sandbox process did not read every individually granted file");
+        directory.results.stdout_text == expected_directory_output,
+        "directory-tree sandbox process did not read every file beneath the granted directory");
 #endif
 
 #ifdef _WIN32
@@ -354,14 +370,10 @@ int main(int argc, char* argv[])
     {
         return run_test(argc, argv);
     }
-    catch (const sandbox::detail::error_exception& exception)
+    catch (...)
     {
-        std::cerr << nlohmann::json(exception.error()).dump(2) << '\n';
-        return 1;
-    }
-    catch (const std::exception& exception)
-    {
-        std::cerr << exception.what() << '\n';
+        std::cerr << nlohmann::json(sandbox::detail::capture_exception(
+            "process_test", std::current_exception())).dump(2) << '\n';
         return 1;
     }
 }

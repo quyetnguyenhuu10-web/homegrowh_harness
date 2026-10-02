@@ -64,7 +64,9 @@ namespace sandbox
     };
 
     /**
-     * Register durable filesystem capabilities for the supplied paths.
+     * Register durable filesystem capabilities for directory trees.
+     * Regular-file roots are rejected with unsupported_path; files beneath a
+     * registered directory receive its configured tree permission.
      *
      * Each canonical path + permission pair maps to a deterministic platform
      * identity. refresh=true explicitly refreshes platform registration state

@@ -9,14 +9,19 @@ HHError phải đối xứng qua C++/TypeScript/process, và mọi plugin phải
 
 ## Build chung
 
-Yêu cầu: CMake >= 3.25, compiler C++20, Node.js >= 22.5, npm và kết nối
-Internet cho lần lấy dependency đầu tiên.
+Yêu cầu: CMake >= 3.25, compiler C++20 và kết nối Internet cho lần lấy
+dependency đầu tiên. Setup tự tải Node.js và npm; không cần cài trên máy.
 
 Từ thư mục gốc:
 
 ```powershell
 cmake --workflow --preset setup
 ```
+
+CMake đọc phiên bản Node.js **24.19.0** và SHA-256 từ
+`configs/node-runtime.json`, tải archive chính thức, xác minh checksum và giải
+nén vào `executable/node/` trước khi cài dependency hoặc build TypeScript.
+Chạy lại setup dùng bản đã cài nếu đúng phiên bản và checksum archive đã ghim.
 
 CMake cấu hình và build tất cả package C++, dependency bên thứ ba, công cụ
 TypeScript và các executable trong một build tree `build/`. Source của dependency
@@ -37,8 +42,16 @@ executable/
 ├── sessions_loop.exe
 ├── session_runtime.exe
 ├── tool_runtime.exe
-└── edit_file.exe
+├── edit_file.exe
+└── node/
+    ├── node.exe
+    └── node_modules/npm/
 ```
+
+Để chỉ chuẩn bị Node, chạy `cmake -P cmake/setup_node.cmake`.
+Trên Linux, Node nằm ở `executable/node/bin/node`. Khi đổi phiên bản, cập nhật
+version và checksum từng archive trong `configs/node-runtime.json` cùng path
+Node phù hợp với hệ điều hành trong `configs/settings.toml`.
 
 Các test của package tắt theo mặc định. Cấu hình với `-DHH_BUILD_TESTS=ON`
 nếu muốn tạo các target test.
@@ -58,3 +71,8 @@ CLI vẫn có thể include một header package riêng và link đúng package 
 cần toàn bộ API. Các path runtime được khai báo explicit trong
 `configs/settings.toml` dưới `[runtime]`; runtime không tự tìm qua
 PATH, environment variable hoặc vị trí tương đối cạnh executable.
+
+Session lấy quyền runtime từ hai entry `runtime.executable_directory` và
+`runtime.config_directory`. Cấu hình hiện tại cấp `read_only` cho toàn bộ cây
+`executable/` và `configs/`, bao gồm file con hiện có và file con tạo sau đó.
+Các entry artifact chỉ khai báo path; sandbox từ chối cấp quyền riêng cho file.

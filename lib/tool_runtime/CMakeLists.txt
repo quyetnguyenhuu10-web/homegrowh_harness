@@ -63,13 +63,25 @@ if(TOOL_RUNTIME_PACKAGE_WORKERS)
         message(FATAL_ERROR "Worker packaging requires the edit_file target")
     endif()
     set(TOOLS_PACKAGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tools")
-    find_program(NPM_EXECUTABLE NAMES npm npm.cmd REQUIRED)
-    add_custom_target(tool_runtime_typescript_tools
-        COMMAND "${NPM_EXECUTABLE}" run build
-        WORKING_DIRECTORY "${TOOLS_PACKAGE_DIR}"
-        COMMENT "Building TypeScript tool worker"
-        VERBATIM
-    )
+    if(DEFINED TOOL_RUNTIME_NODE_EXECUTABLE AND DEFINED TOOL_RUNTIME_NPM_CLI)
+        get_filename_component(TOOLS_NODE_BIN "${TOOL_RUNTIME_NODE_EXECUTABLE}" DIRECTORY)
+        if(CMAKE_VERSION VERSION_LESS 3.25)
+            message(FATAL_ERROR "Explicit Node worker builds require CMake 3.25 or newer")
+        endif()
+        add_custom_target(tool_runtime_typescript_tools
+            COMMAND "${CMAKE_COMMAND}" -E env --modify "PATH=path_list_prepend:${TOOLS_NODE_BIN}" --
+                "${TOOL_RUNTIME_NODE_EXECUTABLE}" "${TOOL_RUNTIME_NPM_CLI}" run build
+            WORKING_DIRECTORY "${TOOLS_PACKAGE_DIR}"
+            COMMENT "Building TypeScript tool worker with pinned Node"
+            VERBATIM)
+    else()
+        find_program(NPM_EXECUTABLE NAMES npm npm.cmd REQUIRED)
+        add_custom_target(tool_runtime_typescript_tools
+            COMMAND "${NPM_EXECUTABLE}" run build
+            WORKING_DIRECTORY "${TOOLS_PACKAGE_DIR}"
+            COMMENT "Building TypeScript tool worker"
+            VERBATIM)
+    endif()
     add_dependencies(tool_runtime edit_file)
     add_custom_target(tool_runtime_package
         DEPENDS tool_runtime tool_runtime_typescript_tools edit_file
@@ -105,4 +117,3 @@ if(TOOL_RUNTIME_BUILD_TESTS)
         set_tests_properties(tool_runtime_protocol PROPERTIES TIMEOUT 60)
     endif()
 endif()
-

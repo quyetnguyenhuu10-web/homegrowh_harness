@@ -59,6 +59,8 @@ namespace sandbox
         detail::read_write_config,
         detail::network_config>;
 
+    // Filesystem permissions name directory trees; individual file roots are
+    // rejected during registration, before a sandbox process is created.
     [[nodiscard]] detail::read_only_config read_only(
         std::filesystem::path path);
     [[nodiscard]] detail::read_write_config read_write(

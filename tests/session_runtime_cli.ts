@@ -79,16 +79,30 @@ type CredentialArguments = {
 };
 
 function credentialArguments(): CredentialArguments {
-    const [settingsPath, credentialSignature, rawApiKey, ...extra] = process.argv.slice(2);
+    const args = process.argv.slice(2);
+    const [settingsPath, credentialSignature, rawApiKey, ...extra] = args;
     if (
         extra.length !== 0
         || typeof settingsPath !== "string" || settingsPath.length === 0
         || typeof credentialSignature !== "string" || credentialSignature.length === 0
         || typeof rawApiKey !== "string" || rawApiKey.length === 0
     ) {
-        throw new Error(
-            "usage: bun tests/session_runtime_cli.ts <settings_path> <credential_signature> <raw_api_key>",
-        );
+        const safeArgv = args.map((value, index) => index < 2
+            ? value
+            : `<redacted:${value.length} chars>`);
+        const error: HHError = {
+            source: "session_runtime_cli",
+            operation: "credential_arguments",
+            type: "configuration_error",
+            message: "Expected exactly 3 non-empty credential arguments",
+            data: [{
+                usage: "node --experimental-strip-types tests/session_runtime_cli.ts <settings_path> <credential_signature> <raw_api_key>",
+                argc: args.length,
+                argv: safeArgv,
+            }],
+            causes: [],
+        };
+        throw error;
     }
 
     return {

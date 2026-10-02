@@ -185,70 +185,6 @@ namespace
         return false;
     }
 
-    bool has_direct_parent_acl(
-        const std::filesystem::path& path,
-        const std::wstring& sid_text,
-        sandbox::permission access)
-    {
-        PSID sid = nullptr;
-        if (!ConvertStringSidToSidW(sid_text.c_str(), &sid))
-        {
-            throw std::system_error(
-                static_cast<int>(GetLastError()),
-                std::system_category(),
-                "ConvertStringSidToSidW(parent)");
-        }
-        local_memory sid_memory(sid);
-
-        PACL dacl = nullptr;
-        PSECURITY_DESCRIPTOR descriptor = nullptr;
-        const DWORD result = GetNamedSecurityInfoW(
-            const_cast<LPWSTR>(path.c_str()),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            nullptr,
-            nullptr,
-            &dacl,
-            nullptr,
-            &descriptor);
-        if (result != ERROR_SUCCESS)
-        {
-            throw std::system_error(
-                static_cast<int>(result),
-                std::system_category(),
-                "GetNamedSecurityInfoW(parent)");
-        }
-        local_memory descriptor_memory(descriptor);
-
-        const ACCESS_MASK mask = required_mask(access, true);
-        for (DWORD index = 0; dacl != nullptr && index < dacl->AceCount; ++index)
-        {
-            void* raw_ace = nullptr;
-            if (!GetAce(dacl, index, &raw_ace))
-            {
-                throw std::system_error(
-                    static_cast<int>(GetLastError()),
-                    std::system_category(),
-                    "GetAce(parent)");
-            }
-
-            auto* header = static_cast<ACE_HEADER*>(raw_ace);
-            if (header->AceType != ACCESS_ALLOWED_ACE_TYPE)
-                continue;
-
-            auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw_ace);
-            PSID ace_sid = reinterpret_cast<PSID>(&ace->SidStart);
-            if (EqualSid(ace_sid, sid)
-                && (ace->Mask & mask) == mask
-                && (header->AceFlags
-                    & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)) == 0)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
     void protect_dacl(const std::filesystem::path& path)
     {
         PACL dacl = nullptr;
@@ -414,38 +350,17 @@ int main()
 
     try
     {
-        const auto file_only = sandbox::registry({
-            {existing_file, sandbox::permission::read_only},
-        }, true);
-        require(
-            file_only.permissions.size() == 1,
-            "file-only registration result size mismatch");
-        require(
-            has_capability_acl(
-                existing_file,
-                file_only.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "file-only capability did not grant read access to the file");
-        require(
-            has_direct_parent_acl(
-                existing_directory,
-                file_only.permissions[0].sid,
-                sandbox::permission::read_only),
-            "file-only capability did not grant direct read-only access to its parent");
-
-        const auto file_only_release = sandbox::release(existing_file);
-        require(
-            !file_only_release.final_error
-                && file_only_release.path_errors.empty(),
-            "file-only capability release failed");
-        require(
-            !has_direct_parent_acl(
-                existing_directory,
-                file_only.permissions[0].sid,
-                sandbox::permission::read_only),
-            "file-only capability release left parent ACL behind");
-
+        for (const bool refresh : {true, false})
+        {
+            const auto file_request = sandbox::registry({
+                {existing_file, sandbox::permission::read_only},
+            }, refresh);
+            require(file_request.permissions.empty(), "file root unexpectedly received a capability");
+            require(file_request.path_errors.size() == 1, "file root rejection was not reported");
+            const auto& error = file_request.path_errors.front().error;
+            require(error.type == "unsupported_path", "file root rejection type changed");
+            require(error.data.front().at("reason") == "not_directory", "file root rejection reason missing");
+        }
         const auto first = sandbox::registry({
             {root, sandbox::permission::read_only},
         }, true);

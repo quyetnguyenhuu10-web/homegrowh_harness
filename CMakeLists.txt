@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 
 project(homegrowh_harness LANGUAGES C CXX)
 
@@ -11,8 +11,18 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/dependencies.cmake")
 hh_add_dependencies()
 hh_require_all_dependencies()
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/setup_node.cmake")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/configs/node-runtime.json")
+
 option(HH_BUILD_TESTS "Build package tests" OFF)
 option(HH_PACKAGE_RUNTIME_TOOLS "Build and package TypeScript runtime tools" ON)
+if(HH_BUILD_TESTS)
+    enable_testing()
+    add_test(NAME setup_node
+        COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/setup_node_test.cmake")
+    set_tests_properties(setup_node PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+endif()
 set(EVENT_PORT_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
 set(SECRETS_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
 set(SANDBOX_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
@@ -27,6 +37,8 @@ add_subdirectory(lib/ipc)
 add_subdirectory(lib/provider)
 add_subdirectory(lib/secrets)
 add_subdirectory(lib/filesystems)
+set(TOOL_RUNTIME_NODE_EXECUTABLE "${HH_NODE_EXECUTABLE}")
+set(TOOL_RUNTIME_NPM_CLI "${HH_NPM_CLI}")
 add_subdirectory(lib/tool_runtime)
 add_subdirectory(lib/sandbox)
 add_subdirectory(package/sessions)
@@ -41,11 +53,6 @@ target_link_libraries(homegrowh_harness INTERFACE
     filesystems sessions)
 
 # A fresh checkout should not require a separate manual `npm ci` step.
-find_program(HH_NPM_EXECUTABLE NAMES npm npm.cmd)
-if(NOT HH_NPM_EXECUTABLE)
-    message(FATAL_ERROR "npm is required to prepare lib/tools")
-endif()
-
 set(HH_TOOLS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/tools")
 set(HH_TOOLS_NPM_STAMP "${HH_TOOLS_DIR}/node_modules/.hh-npm-ci.stamp")
 
@@ -55,13 +62,16 @@ function(hh_add_node_package TARGET_NAME PACKAGE_DIR)
     add_custom_command(
         OUTPUT "${PACKAGE_STAMP}"
         COMMAND "${CMAKE_COMMAND}"
-            "-DHH_NPM_EXECUTABLE=${HH_NPM_EXECUTABLE}"
+            "-DHH_NODE_EXECUTABLE=${HH_NODE_EXECUTABLE}"
+            "-DHH_NPM_CLI=${HH_NPM_CLI}"
             "-DHH_TOOLS_DIR=${PACKAGE_DIR}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/npm_ci.cmake"
         DEPENDS
             "${PACKAGE_DIR}/package.json"
             "${PACKAGE_DIR}/package-lock.json"
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/npm_ci.cmake"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_npm.cmake"
+            "${CMAKE_CURRENT_SOURCE_DIR}/configs/node-runtime.json"
         COMMENT "Installing ${TARGET_NAME} Node dependencies"
         VERBATIM
     )
@@ -71,8 +81,12 @@ function(hh_add_node_package TARGET_NAME PACKAGE_DIR)
     )
 
     add_custom_target(${TARGET_NAME}
-        COMMAND "${HH_NPM_EXECUTABLE}" run build
-        WORKING_DIRECTORY "${PACKAGE_DIR}"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DHH_NODE_EXECUTABLE=${HH_NODE_EXECUTABLE}"
+            "-DHH_NPM_CLI=${HH_NPM_CLI}"
+            "-DHH_TOOLS_DIR=${PACKAGE_DIR}"
+            "-DHH_NPM_ARGS=run;build"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_npm.cmake"
         COMMENT "Building ${TARGET_NAME}"
         VERBATIM
     )
@@ -100,13 +114,16 @@ add_dependencies(session_api_typescript_node_modules
 add_custom_command(
     OUTPUT "${HH_TOOLS_NPM_STAMP}"
     COMMAND "${CMAKE_COMMAND}"
-        "-DHH_NPM_EXECUTABLE=${HH_NPM_EXECUTABLE}"
+        "-DHH_NODE_EXECUTABLE=${HH_NODE_EXECUTABLE}"
+        "-DHH_NPM_CLI=${HH_NPM_CLI}"
         "-DHH_TOOLS_DIR=${HH_TOOLS_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/npm_ci.cmake"
     DEPENDS
         "${HH_TOOLS_DIR}/package.json"
         "${HH_TOOLS_DIR}/package-lock.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/npm_ci.cmake"
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_npm.cmake"
+        "${CMAKE_CURRENT_SOURCE_DIR}/configs/node-runtime.json"
     COMMENT "Installing lib/tools Node dependencies"
     VERBATIM
 )

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sandbox::detail::filesystem::windows
@@ -31,6 +32,7 @@ namespace sandbox::detail::filesystem::windows
     {
     public:
         registry_state_lock();
+        explicit registry_state_lock(std::wstring_view capability_sid);
         registry_state_lock(const registry_state_lock&) = delete;
         registry_state_lock& operator=(const registry_state_lock&) = delete;
         ~registry_state_lock();
@@ -40,6 +42,7 @@ namespace sandbox::detail::filesystem::windows
     private:
         void* handle_ = nullptr;
         bool locked_ = false;
+        std::wstring mutex_name_;
     };
 
     std::filesystem::path registry_state_path();

@@ -186,31 +186,36 @@ runtime_config  -> quyền cho runtime artifacts
 runtime_refresh -> [runtime].refresh
 ~~~
 
-`runtime_config` chứa quyền cho file `tool_runtime`, `settings.toml`, Node,
-`edit_file` và tool host. Mỗi artifact thuộc sandbox runtime khai báo path và access
-ngay tại một entry trong `[runtime]`:
+`runtime_config` chứa quyền cho toàn bộ hai cây thư mục `executable` và `configs`.
+Session lấy path và access từ hai entry thư mục trong `[runtime]`; sandbox không
+chấp nhận file làm root quyền. Node được setup tải theo phiên bản và checksum
+ghim trong `configs/node-runtime.json`, đặt tại `executable/node`.
 
 ~~~toml
 [runtime]
 refresh = true
-settings = { access = "read_only" }
-tool_runtime_executable = { path = "...", access = "read_write" }
-node_executable = { path = "...", access = "read_only" }
-edit_file_executable = { path = "...", access = "read_only" }
-tool_host = { path = "...", access = "read_only" }
+executable_directory = { path = "D:/homegrowh_harness/executable", access = "read_only" }
+config_directory = { path = "D:/homegrowh_harness/configs", access = "read_only" }
+tool_runtime_executable = { path = "D:/homegrowh_harness/executable/tool_runtime.exe" }
+node_executable = { path = "D:/homegrowh_harness/executable/node/node.exe" }
+edit_file_executable = { path = "D:/homegrowh_harness/executable/edit_file.exe" }
+tool_host = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/_runtime/tool_host.js" }
+tool_runtime_tools = { path = "D:/homegrowh_harness/executable/tool_runtime_tools" }
 ~~~
 
-`tool_definitions` nằm ngoài runtime sandbox permission:
+`tool_definitions` vẫn là path dành cho app/host nạp schema:
 
 ~~~toml
 tool_definitions = { path = "..." }
 ~~~
 
-Path này dành cho app/host nạp schema. Agent nhận definitions qua stdin của
-`tool_runtime`, không được grant filesystem access tới file definitions.
+Agent nhận definitions qua stdin của `tool_runtime`. File definitions nằm trong
+`executable` cũng nhận quyền đọc từ cây thư mục này.
 
-Session không hardcode access mode cho các mục này. Giá trị hợp lệ là
+Session không hardcode access mode cho hai thư mục. Giá trị hợp lệ là
 `read_only` hoặc `read_write`; giá trị khác fail với `configuration_error`.
+Các path runtime chạy trong sandbox phải nằm trong `executable_directory`, và
+settings TOML phải nằm trong `config_directory`; path nằm ngoài fail khi nạp config.
 
 Hai cờ refresh đều được consume riêng khi chạy tool call đầu tiên:
 
@@ -228,8 +233,12 @@ Registry:
 1. canonicalize path;
 2. derive deterministic capability name/SID từ capability signature + canonical path + access mode;
 3. nếu registry đã có entry thì kiểm tra name/SID phải khớp;
-4. chạy reconcile_tree trên root và descendants;
-5. ghi lại durable registry state.
+4. giữ mutex riêng của capability, ghi durable marker `acl_ready=false`;
+5. duyệt root và descendants ngoài mutex chung, cấp ACL theo batch đã cấu hình
+   (mặc định tối đa 1.000 đối tượng, tính cả root, thư mục và file); mỗi batch giữ mutex chung và đọc lại
+   registry state;
+6. nhả mutex chung giữa các batch; chỉ commit `acl_ready=true` sau khi toàn bộ cây
+   hoàn tất và không có lỗi nghiêm trọng.
 
 reconcile_acl chỉ bỏ qua khi ACL hiện tại đã compatible. Nếu ACE của capability đã bị xóa bên ngoài, refresh=true sẽ apply lại ACL cho cùng deterministic SID rồi verify lại.
 
@@ -268,6 +277,24 @@ Registry state được khóa bằng mutex:
 ~~~text
 Local\HomegrowphHarness.Sandbox.Registry
 ~~~
+
+Mặc định batch là 1.000 đối tượng và thời gian chờ mutex là 5.000 ms; cấu hình
+build nằm trong `lib/sandbox/src/configs/registry.cmake`, qua các biến CMake
+`SANDBOX_ACL_BATCH_LIMIT` và `SANDBOX_REGISTRY_LOCK_TIMEOUT_MS`. CMake sinh header
+private từ `registry_config.h.in`; thay đổi cấu hình cần configure/build lại.
+
+Mutex chung chỉ được giữ khi đọc/commit state hoặc xử lý một batch theo giới hạn
+đã cấu hình. Mỗi capability SID có mutex riêng dưới tên
+`Local\HomegrowphHarness.Sandbox.Registry.Capability.<SID>` để refresh và release
+của cùng capability không chạy chồng nhau. Không chờ mutex capability trong lúc
+giữ mutex chung; các capability khác có thể tiếp tục giữa các batch.
+
+`SetFileSecurityW` cập nhật từng đối tượng, giữ trạng thái bảo vệ DACL và cờ
+kế thừa cho đối tượng mới. Không gọi API tự lan ACL xuống toàn cây vì sẽ vượt
+giới hạn batch. Release cũng dùng batch và xóa cả ACE explicit lẫn inherited
+đúng SID của entry; chỉ xóa durable entry khi dọn cả cây thành công. Marker
+`acl_ready=false` vẫn tồn tại nếu lỗi hoặc tiến trình dừng giữa chừng; reuse trả
+`incomplete_registration` cho tới khi explicit refresh/release hoàn tất.
 
 ## 10. Tool result contract
 

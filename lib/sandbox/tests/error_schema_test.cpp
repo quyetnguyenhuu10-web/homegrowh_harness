@@ -9,6 +9,7 @@
 #endif
 #include <Windows.h>
 #include "window/state.h"
+#include "configs/registry_config.h"
 #elif defined(__linux__)
 #include "linux/state.h"
 #endif
@@ -257,6 +258,7 @@ namespace
     {
         constexpr wchar_t mutex_name[] =
             L"Local\\HomegrowphHarness.Sandbox.Registry";
+        constexpr DWORD timeout_ms = sandbox::detail::configs::registry_lock_timeout_ms;
 
         HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (ready == nullptr)
@@ -288,7 +290,7 @@ namespace
                 return;
             }
 
-            const DWORD wait = WaitForSingleObject(mutex, 5000);
+            const DWORD wait = WaitForSingleObject(mutex, timeout_ms);
             owner_wait.store(wait, std::memory_order_release);
             if (wait == WAIT_FAILED)
                 owner_error.store(GetLastError(), std::memory_order_release);
@@ -346,7 +348,7 @@ namespace
                 == "Local\\HomegrowphHarness.Sandbox.Registry",
             "registry timeout mutex missing");
         require(
-            timeout_error->data.at(0).at("timeout_ms") == 5000,
+            timeout_error->data.at(0).at("timeout_ms") == timeout_ms,
             "registry timeout duration missing");
         require(timeout_error->causes.empty(), "registry timeout has unexpected causes");
 

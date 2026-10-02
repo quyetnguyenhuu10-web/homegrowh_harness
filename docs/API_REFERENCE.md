@@ -491,6 +491,10 @@ public:
 config no_filesystem() noexcept;
 ```
 
+`read_only` và `read_write` nhận root thư mục, áp dụng cho toàn bộ cây bên dưới.
+Truyền một file riêng bị từ chối khi registration với `unsupported_path` và
+`reason = not_directory`, trước khi sửa ACL hoặc tạo process.
+
 Ví dụ:
 
 ```cpp

@@ -2,7 +2,16 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     message(FATAL_ERROR "Configure from the repository root")
 endif()
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/src/configs/registry.cmake")
+set(sandbox_generated_config_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/configs/registry_config.h.in"
+    "${sandbox_generated_config_dir}/configs/registry_config.h"
+    @ONLY
+)
+
 add_library(sandbox STATIC
+    "${sandbox_generated_config_dir}/configs/registry_config.h"
     src/config.cpp
     src/apply_config.cpp
     src/apply_config.h
@@ -22,6 +31,7 @@ target_include_directories(sandbox
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${sandbox_generated_config_dir}
 )
 
 target_compile_features(sandbox PUBLIC cxx_std_20)
@@ -42,8 +52,14 @@ if(WIN32)
         src/window/filesystem.h
         src/window/acl.cpp
         src/window/acl.h
-        src/window/acl_update.cpp
-        src/window/acl_update.h
+        src/window/acl_tree.cpp
+        src/window/acl_tree.h
+        src/window/dacl.cpp
+        src/window/dacl.h
+        src/window/filesystem_operations.h
+        src/window/filesystem_refresh.cpp
+        src/window/filesystem_release.cpp
+        src/window/registry_transaction.h
         src/window/identity.cpp
         src/window/identity.h
         src/window/state.cpp
@@ -79,6 +95,7 @@ if(SANDBOX_BUILD_TESTS)
     target_link_libraries(sandbox_error_schema_test PRIVATE sandbox)
     target_include_directories(sandbox_error_schema_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${sandbox_generated_config_dir}
     )
     add_test(NAME sandbox_error_schema COMMAND sandbox_error_schema_test)
     add_executable(sandbox_registry_test
@@ -87,6 +104,7 @@ if(SANDBOX_BUILD_TESTS)
     target_link_libraries(sandbox_registry_test PRIVATE sandbox)
     target_include_directories(sandbox_registry_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${sandbox_generated_config_dir}
     )
 
     add_executable(sandbox_process_test
@@ -95,6 +113,7 @@ if(SANDBOX_BUILD_TESTS)
     target_link_libraries(sandbox_process_test PRIVATE sandbox)
     target_include_directories(sandbox_process_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${sandbox_generated_config_dir}
     )
 
     add_test(NAME sandbox_registry COMMAND sandbox_registry_test)
@@ -102,12 +121,21 @@ if(SANDBOX_BUILD_TESTS)
     set_tests_properties(sandbox_registry sandbox_process PROPERTIES RUN_SERIAL TRUE)
 
     if(WIN32)
-        add_executable(sandbox_acl_scope_test tests/acl_scope_test.cpp)
-        target_link_libraries(sandbox_acl_scope_test PRIVATE sandbox)
-        target_include_directories(sandbox_acl_scope_test PRIVATE
+        add_executable(sandbox_directory_scope_test tests/directory_scope_test.cpp)
+        target_link_libraries(sandbox_directory_scope_test PRIVATE sandbox)
+        target_include_directories(sandbox_directory_scope_test PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src
+            ${sandbox_generated_config_dir}
         )
-        add_test(NAME sandbox_acl_scope COMMAND sandbox_acl_scope_test)
-        set_tests_properties(sandbox_acl_scope PROPERTIES RUN_SERIAL TRUE TIMEOUT 30)
+        add_test(NAME sandbox_directory_scope COMMAND sandbox_directory_scope_test)
+        set_tests_properties(sandbox_directory_scope PROPERTIES RUN_SERIAL TRUE TIMEOUT 30)
+        add_executable(sandbox_registry_batch_test tests/registry_batch_test.cpp)
+        target_link_libraries(sandbox_registry_batch_test PRIVATE sandbox)
+        target_include_directories(sandbox_registry_batch_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+            ${sandbox_generated_config_dir}
+        )
+        add_test(NAME sandbox_registry_batch COMMAND sandbox_registry_batch_test)
+        set_tests_properties(sandbox_registry_batch PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
     endif()
 endif()

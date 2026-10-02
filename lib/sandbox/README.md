@@ -46,18 +46,54 @@ Linux child-setup packets transport native facts to the parent, where they
 are converted to the same `Error` schema. Output-worker exceptions are
 captured and returned without escaping the worker thread.
 
-On Windows, file capabilities grant non-inheritable access to the immediate
-parent directory for runtime directory queries. Higher ancestors are not granted
-access; Windows normally bypasses directory traversal checks. This avoids
-requiring DACL modification rights on system ancestors of user-owned files.
-Granting and revoking those parent ACEs updates only the parent object with
-`SetFileSecurityW`, preserving its DACL inheritance controls. This legacy API is
-intentional here: `SetNamedSecurityInfoW` and `SetSecurityInfo` can propagate
-existing inheritable ACEs through unrelated descendant trees even when the new
-ACE is non-inheritable. Directory registrations still reconcile the requested
-tree and preserve inheritance for future children.
+Filesystem permission roots must be directories. A regular file passed to
+registration fails with `unsupported_path` and `reason: not_directory`, before
+ACL changes or process creation. Files beneath a registered directory receive
+that directory's permission; they do not have separate capability identities.
+
+On Windows, directory registration and release use configurable batches of
+objects (the root, directories and files) per shared registry mutex acquisition;
+the default limit is 1,000.
+Traversal happens outside that mutex; each batch reloads durable state so it
+preserves concurrent registrations of other capabilities. A separate mutex for
+each capability SID serializes its refresh/release across the complete operation.
+It is always acquired before the shared mutex, never while holding the shared one.
+
+ACL writes use `SetFileSecurityW` on each object to avoid the automatic recursive
+propagation performed by `SetNamedSecurityInfoW`/`SetSecurityInfo`. Directory
+ACEs still permit inheritance for future children; existing DACL protection is
+preserved. No parent or higher ancestor is granted a capability. Reparse points
+and hard links retain the existing validation rules. See Microsoft's
+[object ACL API](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-setfilesecurityw)
+and [propagation rules](https://learn.microsoft.com/en-us/windows/win32/secauthz/automatic-propagation-of-inheritable-aces).
+
+The pending `acl_ready=false` marker is committed before the first ACL change
+and remains pending between batches. Reuse rejects it until the entire refresh
+succeeds. Release removes the entry only after every batch succeeds, including
+explicit and inherited copies of its SID. Crashes and failures leave that marker
+for a later explicit refresh/release; the persisted schema and public API stay
+compatible. Linux uses Landlock and does not modify host ACL trees.
 
 ## Validation
+
+Registry build settings live in
+[`src/configs/registry.cmake`](src/configs/registry.cmake):
+`SANDBOX_ACL_BATCH_LIMIT` defaults to `1000` and
+`SANDBOX_REGISTRY_LOCK_TIMEOUT_MS` defaults to `5000`. Edit those defaults in
+the configuration file or pass a CMake `-D` override; explicit overrides take
+precedence until removed from the build cache. Both must be positive decimal
+integers, for example:
+
+```powershell
+cmake -S . -B build -DSANDBOX_ACL_BATCH_LIMIT=1000 -DSANDBOX_REGISTRY_LOCK_TIMEOUT_MS=5000
+```
+
+CMake validates the settings and generates a private
+`build/lib/sandbox/generated/configs/registry_config.h` from
+`src/configs/registry_config.h.in`. Code and tests read the generated values;
+reconfigure/rebuild after changing them. Invalid settings fail configuration with
+the six-field error schema, retaining the setting and its original `value_bytes`.
+Directory ACL batching is Windows-only.
 
 Configure from the repository root with `HH_BUILD_TESTS=ON`, then run:
 
@@ -70,8 +106,13 @@ Windows process integration tests require permission to create an
 AppContainer profile. Fixtures use dedicated temporary directories and a
 registry-state override.
 
-On Windows, also build `sandbox_acl_scope_test`. It proves that file
-registration, refresh/reuse, and release leave unrelated descendant ACLs intact,
-that future children still inherit normally, and that native failures retain
-their original API, code, and path. Its control reproduces the propagation of
-the previous named ancestor update.
+On Windows, also build `sandbox_directory_scope_test`. It proves that file
+roots are rejected without changing ACLs, directory registration, refresh/reuse,
+and release leave parents and siblings unchanged, and future children inherit
+the directory capability.
+
+Also build `sandbox_registry_batch_test`. With default settings, its 2,005-file fixture checks the
+1,000/1,000/6 traversal batches and observes actual ACLs while acquiring the
+shared mutex between grant/release batches. It verifies pending reuse rejection,
+concurrent registration preservation, future-child cleanup, and concurrent
+refresh/release of the same capability.

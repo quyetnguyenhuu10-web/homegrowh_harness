@@ -27,6 +27,8 @@ add_library(sessions
     src/session/session_timeout.cpp
     src/session/session_timeout.h
     src/session/session.cpp
+    src/session/runtime_requirements.cpp
+    src/session/runtime_requirements.h
     src/session/session.h
     src/session/session_internal.h
     src/session/tool.cpp
@@ -82,6 +84,12 @@ add_dependencies(session_runtime tool_runtime)
 
 option(SESSIONS_BUILD_TESTS "Build sessions tests" OFF)
 if(SESSIONS_BUILD_TESTS)
+    enable_testing()
+    add_executable(sessions_runtime_requirements_test tests/runtime_requirements_test.cpp)
+    target_include_directories(sessions_runtime_requirements_test PRIVATE src)
+    target_link_libraries(sessions_runtime_requirements_test PRIVATE sessions)
+    add_test(NAME sessions_runtime_requirements COMMAND sessions_runtime_requirements_test)
+
     add_executable(sessions_error_boundary_test
         tests/error_boundary_test.cpp
         excutable/runtime/command.cpp
@@ -126,6 +134,7 @@ if(SESSIONS_BUILD_TESTS)
     add_executable(sessions_tool_call_test tests/tool_call_test.cpp)
     target_include_directories(sessions_tool_call_test PRIVATE src)
     target_link_libraries(sessions_tool_call_test PRIVATE sessions)
+    add_test(NAME sessions_tool_call COMMAND sessions_tool_call_test)
 
     add_executable(sessions_stage_api_test tests/stage_api_test.cpp)
     target_link_libraries(sessions_stage_api_test PRIVATE sessions)
