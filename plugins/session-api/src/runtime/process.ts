@@ -134,6 +134,20 @@ export class RuntimeProcess {
             const parsed: unknown = JSON.parse(text);
             return isHHError(parsed) ? parsed : null;
         } catch {
+            // Runtime watchdogs write one compact HHError line before exiting.
+            // Preserve that structured cause even if stderr also contains other
+            // diagnostics emitted earlier in the process lifetime.
+            const lines = text.split(/\r?\n/);
+            for (let index = lines.length - 1; index >= 0; index--) {
+                const line = lines[index].trim();
+                if (line.length === 0) continue;
+                try {
+                    const parsed: unknown = JSON.parse(line);
+                    if (isHHError(parsed)) return parsed;
+                } catch {
+                    // Keep scanning older lines for the last structured error.
+                }
+            }
             return null;
         }
     }

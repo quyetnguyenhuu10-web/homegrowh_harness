@@ -25,16 +25,38 @@ namespace sessions_runtime
         };
     }
 
-    nlohmann::json Runtime::run_request()
+    nlohmann::json Runtime::start_request()
     {
         require_session();
-        if (!request_stage_.has_value())
-            throw std::logic_error("no declared request stage");
-
-        sessions::RequestStage stage =
-            std::move(*request_stage_);
+        if (!request_stage_) throw std::logic_error("no declared request stage");
+        auto stage = std::move(*request_stage_);
         request_stage_.reset();
-        sessions::run_request(*session_, std::move(stage));
+        return {{"turn_id", sessions::start_request(*session_, std::move(stage))}};
+    }
+
+    nlohmann::json Runtime::request_status()
+    {
+        require_session();
+        const auto status = sessions::request_status(*session_);
+        return {{"turn_id", status.turn_id}, {"model_finished", status.model_finished},
+            {"tools_seen", status.tools_seen}, {"tools_completed", status.tools_completed},
+            {"next_tool", status.next_tool ? *status.next_tool : nlohmann::json(nullptr)},
+            {"context_usage", status.context_usage}, {"context_limit", status.context_limit},
+            {"checkpoint_exact", status.checkpoint_exact}};
+    }
+
+    nlohmann::json Runtime::approve_tool(const nlohmann::json& payload)
+    {
+        require_session();
+        sessions::approve_tool(*session_, payload.at("turn_id").get<std::uint64_t>(),
+            payload.at("tool_index").get<std::uint64_t>());
+        return request_status();
+    }
+
+    nlohmann::json Runtime::complete_request(const nlohmann::json& payload)
+    {
+        require_session();
+        sessions::complete_request(*session_, payload.at("turn_id").get<std::uint64_t>());
         return nlohmann::json::object();
     }
 }

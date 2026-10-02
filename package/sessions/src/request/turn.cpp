@@ -35,6 +35,7 @@ namespace sessions::detail
             bool* finished = nullptr;
             ToolStreamParser* tool_parser = nullptr;
             std::uint64_t delta_sequence = 0;
+            const std::function<void(const nlohmann::json&)>* on_tools = nullptr;
         };
 
         event_port::EventPtr publish_port_event(
@@ -74,6 +75,8 @@ namespace sessions::detail
                 {
                     context->tool_parser->append(
                         emitted->data.at("raw").get_ref<const std::string&>());
+                    if (context->on_tools != nullptr && *context->on_tools)
+                        (*context->on_tools)(context->tool_parser->snapshot());
                 }
                 return provider::Result<void>::success();
             }
@@ -119,12 +122,13 @@ namespace sessions::detail
             }
         }
 
-        provider::EventSink provider_sink(PortSinkContext* context) noexcept
+        provider::EventSink provider_sink(PortSinkContext* context, std::stop_token stop) noexcept
         {
             return provider::EventSink{
                 context,
                 &receive_provider_event,
-                &finish_provider_stream
+                &finish_provider_stream,
+                stop
             };
         }
 
@@ -133,10 +137,11 @@ namespace sessions::detail
             switch (state)
             {
                 case SessionState::request: return "request";
-                case SessionState::response: return "response";
-                case SessionState::tool: return "tool";
+
+
                 case SessionState::finished: return "finished";
                 case SessionState::closed: return "closed";
+                case SessionState::streaming: return "streaming";
             }
             return "unknown";
         }
@@ -173,10 +178,12 @@ namespace sessions::detail
         const nlohmann::json& session_current,
         const nlohmann::json& tool_definitions,
         bool compact,
-        const nlohmann::json& history)
+        const nlohmann::json& history,
+        const std::function<void(const nlohmann::json&)>& on_tools,
+        std::stop_token stop)
     {
         const bool has_summary = compact && !history.empty();
-        ToolStreamParser tool_parser;
+        ToolStreamParser tool_parser(selected_provider);
 
         const std::string stream_id =
             "provider-" + std::to_string(
@@ -195,6 +202,7 @@ namespace sessions::detail
             &summary_finished,
             nullptr
         };
+        request_context.on_tools = &on_tools;
 
         if (has_summary)
         {
@@ -219,9 +227,9 @@ namespace sessions::detail
                     tool_definitions,
                     compact,
                     history,
-                    provider_sink(&request_context),
+                    provider_sink(&request_context, stop),
                     has_summary
-                        ? provider_sink(&summary_context)
+                        ? provider_sink(&summary_context, stop)
                         : provider::EventSink{},
                     nullptr);
             }
@@ -264,6 +272,7 @@ namespace sessions::detail
             }
         }();
 
+        if (on_tools) on_tools(tool_parser.snapshot(true));
         return TurnResult{
             std::move(request_result),
             tool_parser.finish()

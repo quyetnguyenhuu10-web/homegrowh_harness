@@ -23,6 +23,7 @@ add_library(sandbox STATIC
     src/error/error.cpp
     src/error/capture.cpp
     src/process/io_failure.h
+    src/process/stream_io.h
     src/registry.cpp
 )
 

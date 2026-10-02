@@ -34,7 +34,7 @@ struct Error
 ## Y nghia field
 
 - `source`: module/domain sinh ra loi, vi du `provider`, `sandbox`, `sessions`, `plugin_loader`.
-- `operation`: thao tac dang thuc hien khi loi xay ra, vi du `request`, `run_tool`, `grant_filesystem`, `invoke`.
+- `operation`: thao tac dang thuc hien khi loi xay ra, vi du `request`, `approve_tool`, `grant_filesystem`, `invoke`.
 - `type`: loai loi semantic de machine phan nhanh, vi du `system_error`, `http_error`, `protocol_error`, `dependency_error`.
 - `message`: mo ta ngan gon cho nguoi doc.
 - `data`: bat buoc la mang. Moi phan tu co the la bat ky JSON value nao; thong thuong dung object de chua nhom du lieu dac thu nhu OS code, path, API name, HTTP body, stack, plugin id, schema errors...
@@ -100,7 +100,7 @@ struct Error
 ```json
 {
   "source": "sessions",
-  "operation": "run_request",
+  "operation": "start_request",
   "type": "dependency_error",
   "message": "Provider request failed",
   "data": [],
@@ -147,7 +147,7 @@ C++ co the dung cung semantic: mot trong hai nhanh `value` hoac `error` la autho
   "data": {
     "error": {
       "source": "sessions",
-      "operation": "run_request",
+      "operation": "start_request",
       "type": "dependency_error",
       "message": "Provider request failed",
       "data": [],

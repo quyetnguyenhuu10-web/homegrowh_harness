@@ -1,24 +1,16 @@
 #pragma once
-
-#include <cstddef>
-#include <map>
+#include <provider>
 #include <string_view>
-#include <vector>
-
-#include <nlohmann/json.hpp>
-
 namespace sessions::detail
 {
     class ToolStreamParser final
     {
     public:
-        void append(std::string_view event) noexcept;
+        explicit ToolStreamParser(provider::Provider selected);
+        void append(std::string_view event);
         nlohmann::json finish();
-
+        nlohmann::json snapshot(bool final = false);
     private:
-        void append_impl(std::string_view event) noexcept;
-
-        std::map<std::size_t, nlohmann::json> tool_calls_;
-        std::vector<nlohmann::json> unindexed_calls_;
+        provider::ToolCallStream stream_;
     };
 }

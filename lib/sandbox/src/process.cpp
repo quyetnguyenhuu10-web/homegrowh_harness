@@ -14,6 +14,8 @@ namespace sandbox
 {
     Result<void> process(process_request& request)
     {
+        if (request.stop_token.stop_requested())
+            return Result<void>::failure(detail::make_error("run_process", "cancelled", "Process was cancelled before startup"));
         try
         {
 #if defined(_WIN32)
@@ -45,6 +47,9 @@ namespace sandbox
                 "run_process", "timeout", "Sandbox process exceeded its timeout",
                 {{"timeout_ms", request.timeout.count()}}, std::move(errors)));
         }
+        if (state.cancelled)
+            return Result<void>::failure(detail::make_error(
+                "run_process", "cancelled", "Sandbox process was cancelled", nullptr, std::move(errors)));
         if (errors.empty())
             return Result<void>::success();
         if (errors.size() == 1)

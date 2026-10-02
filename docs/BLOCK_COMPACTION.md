@@ -196,7 +196,7 @@ total_usage > compact_threshold
 `compact_threshold` là số token tuyệt đối do caller truyền khi đăng ký Session.
 Nếu caller muốn 80%, 70% hoặc ngưỡng theo model thì caller tự tính trước.
 Sessions không có safety cutoff 95%; caller có thể đọc usage ở RequestStage và
-tự approve/reject trước `run_request()`.
+tự approve/reject trước `start_request()`.
 
 Cold start dùng estimate(history) + estimate(tool definitions) làm checkpoint. Sau request đầu, Sessions dùng usage thật của provider làm checkpoint cho vòng sau.
 

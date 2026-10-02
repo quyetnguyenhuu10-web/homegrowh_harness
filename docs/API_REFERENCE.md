@@ -231,6 +231,23 @@ Chỉ dùng `value`/`data` khi `error == std::nullopt`.
 #include <provider>
 ```
 
+### Tool call stream từ JSON
+
+Public facade `provider::ToolCallStream` là move-only:
+
+~~~cpp
+Result<ToolCallStream> ToolCallStream::create(Provider selected);
+Result<void> ToolCallStream::append(std::string_view event);
+Result<nlohmann::json> ToolCallStream::snapshot(bool final = false);
+Result<nlohmann::json> ToolCallStream::finish();
+~~~
+
+Provider chọn profile trong `provider_types.json`. Codegen sinh rule C++ có kiểu
+cho selector, identity, field mapping/merge và complete_json/explicit_end.
+Snapshot có `{tool_index, tool_call, ready}`; finish consume call đã ghép.
+Lỗi giữ nguyên Error sáu field; Session dùng public facade và không parse format
+provider. Chi tiết/schema/ví dụ: [PROVIDER_TOOL_PROTOCOL.md](PROVIDER_TOOL_PROTOCOL.md).
+
 ### Provider và usage
 
 Public types gồm:
@@ -573,61 +590,52 @@ SessionResult close_session(Session&& session);
 
 ```cpp
 enum class SessionState {
-    request,
-    response,
-    tool,
-    finished,
-    closed,
+    request = 0,
+    finished = 3,
+    closed = 4,
+    streaming = 5,
 };
 
 SessionState Session::state() const noexcept;
 bool Session::finished() const noexcept;
 ```
 
-### Stage API
+### Request stage
 
 ```cpp
 RequestStage declare_request(Session& session);
-void run_request(Session& session, RequestStage&& stage);
-
-ResponseStage declare_response(Session& session);
-void run_response(Session& session, ResponseStage&& stage);
-
-ToolStage declare_tool(Session& session);
-void run_tool(Session& session, ToolStage&& stage);
 ```
 
-Thông tin đọc được từ stage:
+RequestStage là move-only, mang generation/token và thông tin request sắp gửi:
+`compact()`, `context_usage()`, `context_limit()`, `model()`, `selected_provider()`.
+`start_request` consume đúng stage đang active. Lỗi structured trong Session được
+giữ qua `sessions::ErrorException`.
 
-```cpp
-// RequestStage
-bool compact() const noexcept;
-std::uint64_t context_usage() const noexcept;
-std::uint64_t context_limit() const noexcept;
-const std::string& model() const noexcept;
-provider::Provider selected_provider() const noexcept;
-
-// ResponseStage
-bool has_tool_calls() const noexcept;
-std::size_t tool_count() const noexcept;
-const provider::RequestUsage& usage() const noexcept;
-
-// ToolStage
-std::string_view call_id() const;
-std::string_view name() const;
-std::string_view arguments() const;
-const nlohmann::json& raw_call() const noexcept;
-```
-
-State flow:
+State flow duy nhất:
 
 ```text
-request -> response -> finished
-                  -> tool -> [tool ...] -> request
+request -> streaming -> request / finished
 ```
 
-Stage object là move-only và phải dùng đúng generation/state. Lỗi structured
-trong Session được giữ qua `sessions::ErrorException`.
+### Streaming API
+
+Flow streaming dùng stage request được declare rồi trả quyền điều khiển cho
+caller ngay khi Provider bắt đầu stream:
+
+```cpp
+std::uint64_t start_request(Session&, RequestStage&&);
+StreamingRequestStatus request_status(Session&);
+StreamingRequestStatus wait_request(Session&);
+void approve_tool(Session&, std::uint64_t turn_id, std::uint64_t tool_index);
+void complete_request(Session&, std::uint64_t turn_id);
+```
+
+`approve_tool` trả về sau khi nhận kết quả của đúng một tool. Provider tiếp tục
+stream trên thread riêng. Caller C++ dùng `wait_request` để chờ condition
+variable tới head ready, model kết thúc hoặc lỗi; `request_status` chỉ đọc
+snapshot tức thời. Caller IPC chờ `stream_event`, không hỏi status định kỳ.
+Các thao tác chờ/đọc này không cấp quyền chạy. Hết model và
+hết result mới được `complete_request` để chuyển sang lượt kế tiếp.
 
 ### Default loop
 
@@ -635,8 +643,9 @@ trong Session được giữ qua `sessions::ErrorException`.
 LoopResult loop(SessionConfig&& config);
 ```
 
-`loop()` là driver mặc định trên cùng Session API; consumer cần điều phối riêng
-có thể dùng trực tiếp `register_session`, `declare_*`, `run_*`, `close_session`.
+`loop()` là caller tự động của cùng flow streaming: declare/start request, chờ
+`wait_request` và gọi `approve_tool` riêng cho mỗi tool, rồi complete khi đủ kết quả.
+Consumer cần approval riêng dùng trực tiếp Session API hoặc Session runtime IPC.
 
 ---
 
@@ -817,11 +826,6 @@ qua manifest thay vì import trực tiếp file trong `src/`.
 | ---: | --- | --- |
 | 1 | `register_session` | `runtime_id`, `command_id`, `config` |
 | 2 | `declare_request` | `runtime_id`, `command_id` |
-| 3 | `run_request` | `runtime_id`, `command_id` |
-| 4 | `declare_response` | `runtime_id`, `command_id` |
-| 5 | `run_response` | `runtime_id`, `command_id` |
-| 6 | `declare_tool` | `runtime_id`, `command_id` |
-| 7 | `run_tool` | `runtime_id`, `command_id` |
 | 8 | `close` | `runtime_id`, `command_id` |
 | 9 | `open_runtime` | `settings_path` |
 | 10 | `send` | `runtime_id`, `message` |
@@ -831,6 +835,33 @@ qua manifest thay vì import trực tiếp file trong `src/`.
 | 14 | `stream_event` | `runtime_id` |
 | 15 | `get_error` | `{}` |
 | 16 | `stream_error` | `runtime_id` |
+| 17 | `set_credential` | `settings_path`, `credential_signature`, `raw_api_key` |
+| 18 | `start_request` | `runtime_id`, `command_id` |
+| 19 | `request_status` | `runtime_id`, `command_id` |
+| 20 | `approve_tool` | `runtime_id`, `command_id`, `turn_id`, `tool_index` |
+| 21 | `complete_request` | `runtime_id`, `command_id`, `turn_id` |
+
+Plugin version 2.0.0 dùng runtime protocol version 2.
+
+Flow streaming: `declare_request` → `start_request` → `request_status` /
+`approve_tool` → `complete_request`. Runtime opcode tương ứng là 9, 10, 11, 12;
+plugin API ID khác opcode. `start_request` trả `turn_id` và state `streaming`.
+Status trả `model_finished`, `tools_seen`, `tools_completed`, `next_tool`
+(`null` hoặc `{tool_index, tool_call, ready}`), `context_usage`, `context_limit`,
+`checkpoint_exact`. Không gọi `approve_tool` thì tool không chạy, kể cả model
+đã stream xong. Mỗi lệnh chỉ cấp phép tool đầu hàng đợi; phải dùng turn id hiện
+tại và index đúng. `complete_request` chỉ thành công khi caller xử lý hết tool
+và model xong, đóng worker rồi chuyển state `request` nếu có tool, `finished`
+nếu không có tool.
+
+`stream_event` chờ event bằng blocking read. Event `sessions/tool_ready` chứa
+`{turn_id, tool_index, tool_call}`; `sessions/request_finished` chứa `{turn_id}`;
+`sessions/request_failed` chứa `{turn_id, error}` và giữ nguyên Error sáu field.
+Caller nhận thông báo rồi inspect status hoặc cấp phép; event của command đọc
+status không kích hoạt việc hỏi lại. API IPC hiện tại giữ nguyên opcode.
+Event `sessions/context_usage` chứa checkpoint, cờ `checkpoint_exact`
+và tổng `used` bao gồm estimate của các result mới. Cờ này chỉ nói checkpoint
+là usage thực; token của tool result vẫn là estimate tới request tiếp theo.
 
 Các API operation trả contract đã khai báo trong manifest; lỗi dùng `HHError`.
 `get_error` drain hàng đợi lỗi của plugin. `stream_event` và `stream_error` là

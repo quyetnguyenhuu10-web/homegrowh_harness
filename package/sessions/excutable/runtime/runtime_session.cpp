@@ -28,8 +28,6 @@ namespace sessions_runtime
         require_session();
 
         request_stage_.reset();
-        response_stage_.reset();
-        tool_stage_.reset();
 
         sessions::SessionResult result =
             sessions::close_session(std::move(*session_));

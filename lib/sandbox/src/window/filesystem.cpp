@@ -38,6 +38,13 @@ namespace sandbox::detail::filesystem::windows
                     "reuse_filesystem_capability", "incomplete_registration",
                     "sandbox filesystem capability transaction is incomplete",
                     {{"path", sandbox::detail::error_path_text(root)}}));
+            if (entry->tree_version != tree_acl_version)
+                sandbox::detail::throw_error(sandbox::detail::make_error(
+                    "reuse_filesystem_capability", "stale_registration",
+                    "sandbox filesystem capability ACL version requires refresh",
+                    {{"path", sandbox::detail::error_path_text(root)},
+                     {"stored_tree_version", entry->tree_version},
+                     {"supported_tree_version", tree_acl_version}}));
             // Reuse never probes/repairs ACLs or changes the durable registry.
             return registered_permission{
                 root, request.access, entry->capability_name, entry->sid, true};

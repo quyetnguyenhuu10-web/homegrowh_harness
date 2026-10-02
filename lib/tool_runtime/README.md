@@ -1,5 +1,13 @@
 # tool_runtime errors
 
+The executable also accepts a persistent newline-delimited protocol. Its first
+line is `{ "mode": "stream", "version": 1, "settings_path": "...",
+"tool_definitions": [...] }`. Each subsequent line is
+`{ "command_id": 1, "tool_call": {...} }`, with strictly increasing positive
+IDs. Each result is flushed as one JSON line containing `command_id`,
+`tool_call`, and `result`. No input command means no tool execution. EOF exits
+the broker. The existing one-shot JSON input remains supported.
+
 The sole error envelope is `tool_runtime::Error`, declared in the umbrella header
 `include/tool_runtime/tool_runtime.h`:
 

@@ -1,433 +1,212 @@
-# BLOCK SESSION
+# Khối Sessions
 
-## 1. Public boundary
+## 1. Trách nhiệm và boundary
 
-Session runtime hiện tại là C++ package package/sessions.
+`package/sessions` sở hữu vòng đời Session và điều phối Provider, context,
+credential, sandbox, tool runtime và EventPort. Session gọi public facade của
+các library; library không biết Session hay policy cấp phép của caller.
 
-Public header:
+Public C++ facade là `package/sessions/include/session`. Executable
+`session_runtime` chuyển command IPC thành lời gọi facade này. Plugin
+`plugins/session-api` chuyển API TypeScript thành command và giữ nguyên lỗi
+có cấu trúc ở hai chiều.
 
-~~~cpp
-#include <session>
-~~~
-
-Source được chia theo trách nhiệm, không gom implementation vào `src/loop`:
-
-~~~text
-src/
-├─ context/         context estimate, usage accounting, threshold comparison
-├─ convert_history/ history conversion theo provider
-├─ loop/            optional full-loop driver
-├─ request/         provider request adapter + request turn/EventPort bridge
-├─ response/        SSE response projection + reasoning extraction
-├─ session/         Session ownership, lifecycle state, stage APIs, credential owner
-├─ stream/          StreamType + StreamCallback contract
-└─ tool/            tool-call preparation/canonicalization/execution adapter
-~~~
-
-`src/loop` không sở hữu config/context/credential/response/tool logic. Nó chỉ ghép các stage API thành chế độ chạy tự động.
-
-Public surface chính:
-
-~~~text
-sessions::register_session(...)
-sessions::declare_request(...) / sessions::run_request(...)
-sessions::declare_response(...) / sessions::run_response(...)
-sessions::declare_tool(...) / sessions::run_tool(...)
-sessions::close_session(...)
-sessions::loop(...)
-sessions::convert_history(...)
-sessions::convert_all_history(...)
-~~~
-
-Không còn public TypeScript API session.send/cancel/active/subscribe/close trong package hiện tại.
-
-`Session` giữ toàn bộ state xuyên suốt lifecycle. Mỗi stage được khai báo riêng và chỉ chạy khi caller gọi hàm `run_*` tương ứng. Khoảng giữa `declare_*` và `run_*` là điểm chèn tự nhiên cho CLI/UI/approval/debug.
-
-`sessions::request(...)` không còn nằm trên umbrella public surface; request transport là implementation của request stage.
-
-## 2. Stage API
-
-State machine public:
-
-~~~text
-request -> response -> finished
-                 \-> tool -> tool -> ... -> request
-~~~
-
-Ba stage có type riêng:
-
-~~~cpp
-RequestStage  declare_request(Session&);
-void          run_request(Session&, RequestStage&&);
-
-ResponseStage declare_response(Session&);
-void          run_response(Session&, ResponseStage&&);
-
-ToolStage     declare_tool(Session&);
-void          run_tool(Session&, ToolStage&&);
-~~~
-
-`declare_request()` chỉ tính context/compact và mô tả request sắp chạy. `run_request()` mới gọi Provider.
-
-`declare_response()` chỉ inspect pending TurnResult. `run_response()` mới commit history/usage và quyết định finished hay tool.
-
-`declare_tool()` chỉ chuẩn hóa một tool call và tạo metadata cho caller inspect. Nó không emit tool event, không consume refresh flag và không gọi runtime. `run_tool()` mới execute đúng một tool.
-
-Mỗi declaration mang generation + token. Declaration mới làm declaration cũ stale; stage đã run không thể reuse.
-
-## 3. Optional full loop
-
-~~~cpp
-sessions::LoopResult sessions::loop(
-    sessions::SessionConfig&& config);
-~~~
-
-LoopResult:
-
-~~~cpp
-struct LoopResult {
-    nlohmann::json history;
-    provider::RequestUsage usage;
-};
-~~~
-
-Input invariant:
-
-- history phải là array;
-- session_current phải là object có messages array không rỗng;
-- session_current không được chứa tools;
-- tool_definitions phải là array;
-- model_id, endpoint và credential_signature không được rỗng;
-- context_limit phải lớn hơn 0;
-- workspace_path được tool runtime yêu cầu là directory tồn tại và canonical được.
-
-`src/loop/full_loop.cpp` chỉ là automatic driver ghép đúng ba cặp API stage. Nó không chứa một thuật toán orchestration thứ hai.
+## 2. Flow công khai
 
 ~~~text
 register_session
-  ↓
-while !finished
-  request  -> declare_request  -> run_request
-  response -> declare_response -> run_response
-  tool     -> declare_tool     -> run_tool
-  ↓
-close_session
+  -> request
+  -> declare_request
+  -> start_request
+  -> streaming
+       request_status
+       approve_tool(turn_id, tool_index), từng tool theo thứ tự
+       complete_request(turn_id)
+  -> request nếu model có tool, hoặc finished nếu không có tool
+  -> close_session
+  -> closed
 ~~~
 
-## 4. Vòng đời orchestration
+`declare_request` chỉ chuẩn bị metadata: compact, context usage, context limit,
+model và provider. `start_request` consume RequestStage, tạo snapshot input,
+khởi chạy model ở background và trả turn id ngay.
 
-Một `Session` giữ toàn bộ agent/tool cycle trong RAM:
+Trong state `streaming`, model tiếp tục stream trong khi caller inspect queue
+và cấp phép từng tool. Việc parse xong, phát event hoặc model kết thúc không tự
+cấp phép cho tool.
 
-~~~text
-history + session_current
-  ↓
-declare_request: context facts + threshold comparison
-  ↓
-run_request: request turn
-  ↓
-declare/run_response: assistant response commit
-  ├─ không có tool_calls -> return LoopResult
-  └─ có tool_calls
-       ↓
-     declare/run_tool từng call
-       ↓
-     session_current = tool-result messages
-       ↓
-     request turn tiếp theo
-~~~
+`complete_request` là barrier: model phải kết thúc và mọi tool phải có result.
+Nó đóng tool worker của lượt, commit history/usage và chuyển state. Caller chỉ
+được bắt đầu request kế tiếp sau barrier này.
 
-Sau mỗi provider turn:
-
-~~~text
-history = messages thực tế của request
-history.push_back(assistant)
-~~~
-
-Vì vậy request sau tool result mang theo assistant của request trước, bao gồm reasoning_content và tool_calls đã dựng được, rồi thêm tool-result messages của cycle mới.
-
-Sessions không duy trì một database-backed request state map trong runtime hiện tại. Persistence ra SQLite không nằm trong stage API.
-
-## 5. Context và compaction
-
-Sessions so sánh usage với `compact_threshold` do caller truyền; nó không sở hữu
-policy phần trăm cố định.
-
-Cold start:
-
-~~~text
-usage_checkpoint =
-    estimate(history)
-    + estimate(tool_definitions)
-~~~
-
-Mỗi vòng:
-
-~~~text
-total_usage =
-    usage_checkpoint
-    + estimate(session_current)
-~~~
-
-Decision:
-
-~~~text
-total_usage > compact_threshold -> compact
-~~~
-
-Không có hardcoded safety policy 95%. `RequestStage` expose `context_usage()` và
-`context_limit()` trước khi request chạy, nên caller có thể tự chèn approval,
-reject hoặc policy khác giữa `declare_request()` và `run_request()`.
-
-Sau provider response đầu tiên, usage_checkpoint chuyển sang usage thật của request vừa hoàn tất.
-
-Sessions yêu cầu usage thật sau mỗi request. UsageState::unavailable ở vị trí này là lỗi.
-
-Context usage theo provider:
-
-~~~text
-OpenAI   -> prompt_tokens + completion_tokens
-DeepSeek -> cache_hit + cache_miss + completion_tokens
-Bonsai   -> cache_n + prompt_n + predicted_n
-~~~
-
-`provider`, `endpoint`, `model_id`, `context_limit`, `compact_threshold`,
-`tool_result_timeout_ms`, `session_timeout_ms` và `compaction_prompt` đều được
-caller truyền qua `SessionConfig`. Sessions không đọc `catalog.json` và không tự
-đọc compaction prompt từ file.
-
-Timeout config dùng milliseconds. Public type là `int`: `-1` nghĩa là max,
-số dương là hữu hạn, còn `0` hoặc số nhỏ hơn `-1` là input lỗi. Sau validation,
-Sessions normalize sang `std::uint32_t`, nên runtime bên trong không giữ giá trị
-âm.
-
-## 6. Request turn
-
-run_turn() tạo:
-
-~~~text
-EventPort registration theo stream_id
-Provider EventSink adapter cho final request
-Provider EventSink adapter cho summary nếu cần
-ResponseBuilder
-~~~
-
-Request thật chạy trên thread riêng. Provider chỉ gọi callback với từng raw SSE event và không biết EventPort tồn tại.
-
-Callback adapter ở Sessions phát các event `data`, `finished`, `failed` vào EventPort. Thread orchestration block trên `event_port::Read`. Ngay sau mỗi Read, nếu caller truyền `SessionConfig::event_log`, Sessions gọi observer đó với `const event_port::Event&`, rồi mới đưa raw SSE data tương ứng vào ResponseBuilder. Caller không sở hữu Registration và không cần tự Register/Read/Close. Registration nội bộ được tạo trước khi request thread chạy nên event đầu tiên không bị bỏ lỡ.
-
-EventPort dùng single-slot backpressure cho registration này: nếu event trước chưa được orchestration đọc thì callback của Provider block tại Emit; do đó Provider không cần queue/buffer transport riêng mà stream vẫn giữ đúng nhịp consumer.
-
-`event_log` nằm trên cùng execution path sau Read. Vì vậy logger chậm cũng làm chậm việc consume event tiếp theo thay vì biến logging thành fire-and-forget; event quan sát được là chính object EventPort mà turn vừa đọc, không phải payload được serialize/copy lại.
-
-Nếu compact=true và history không rỗng:
-
-~~~text
-summary_start
-summary_reasoning / summary_content
-summary_end
-final reasoning / content
-~~~
-
-Provider giữ `HttpError` như request error bình thường và không biết EventPort. Sessions không parse raw SSE để đoán lỗi HTTP; nó bắt trực tiếp `provider::HttpError`, đọc các field Provider đã điền rồi emit `EventPort` event `http_error` với `Level::error`, phase summary/request và status_code/status_line/reason/body. Consumer chỉ đọc event `http_error` và forward payload ra `StreamType::http_error`, không phân tích lại nội dung lỗi; exception gốc vẫn được propagate sau khi request thread kết thúc.
-
-Các `std::exception` khác từ Provider, bao gồm transport/network error hiện được
-Provider ném dưới dạng `std::runtime_error`, không bị Sessions đổi sang một error
-type mới. Sessions emit EventPort event `failed` với `Level::error`, giữ nguyên
-`error.what()` trong `data.raw`, rồi vẫn propagate chính exception gốc sau khi
-request thread kết thúc. Caller tự quyết định cách phân loại/hiển thị `raw`.
-
-Khi một stage làm Session fail, `fail_session()` không emit EventPort. Nó nhận
-`std::exception_ptr`, lưu exception gốc cùng state nơi lỗi xảy ra vào
-`SessionData::failure`, rồi thực hiện lifecycle cleanup/close. Tầng `turn` sở hữu
-việc publish: `emit_session_failure()` đọc `SessionFailure` và emit
-`package="sessions"`, `type="failed"`, `Level::error` với `phase` và `raw`.
-Event trả về từ `EventPort::Emit` được chuyển tiếp cho `event_log`; lỗi của
-observer không được phép thay thế exception gốc đang propagate.
-
-## 7. Assistant response
-
-ResponseBuilder dựng một assistant message từ stream:
-
-~~~text
-role
-content
-reasoning_content
-tool_calls
-~~~
-
-Chỉ choices[0] được project vào linear history.
-
-Reasoning:
-
-- DeepSeek: đọc reasoning_content;
-- Bonsai: đọc reasoning_content;
-- OpenAI Chat Completions: không expose hidden reasoning text nên parser không tự tạo reasoning.
-
-Tool-call arguments dạng string được nối qua các delta. Nếu representation đổi giữa stream thì request lỗi thay vì đoán.
-
-## 8. Tool stage
-
-Nếu assistant có tool_calls, Sessions xử lý tuần tự từng call, nhưng mỗi call là một stage riêng.
-
-`declare_tool()`:
-
-- chọn raw tool call tiếp theo từ assistant history;
-- trả `ToolStage` để CLI/UI inspect bằng call_id(), name(), arguments()
-  và raw_call();
-- không emit `tool_call`;
-- không chạy runtime;
-- không consume `refresh_pending`.
-
-`run_tool()`:
-
-- chạy executable tool_runtime qua sandbox::process với timeout do caller cấu
-  hình;
-- nhận canonical tool call và tool result từ stdout; lỗi schema được runtime
-  trả trong tool result;
-- phát StreamType::tool_call và StreamType::tool_result sau khi nhận kết quả;
-- lỗi sandbox, timeout hoặc JSON output sai khiến Session chuyển sang closed và
-  exception được trả cho caller;
-- thay assistant.tool_calls bằng canonical calls sau tool cuối cùng, trước request tiếp theo.
-
-Tool results của một cycle trở thành:
-
-~~~json
-{
-  "messages": [
-    { "role": "tool", "tool_call_id": "...", "content": "..." }
-  ]
-}
-~~~
-
-và được dùng làm session_current cho vòng kế tiếp.
-
-Session timeout là watchdog thuộc `SessionData`, không phải polling ở stage
-boundary. Watchdog bắt đầu cùng Session; nếu deadline hết trước khi lifecycle
-được đóng, nó gọi `std::abort()` để hard-stop process Session hiện tại. Vì mỗi
-Session chạy trong một process riêng, request Provider, EventPort callback hoặc
-tool orchestration có đang block cũng bị OS thu hồi cùng process.
-
-State `finished` chưa cancel watchdog. Timeout được cancel trong
-`fail_session()` hoặc `close_session()`.
-
-## 9. Workspace/runtime refresh
-
-ToolCallHandler giữ hai cờ độc lập:
-
-~~~text
-refresh_pending_         <- SessionConfig::refresh_workspace
-runtime_refresh_pending_ <- [runtime].refresh
-~~~
-
-Tool call đầu tiên được đưa tới sandbox::process consume riêng từng cờ:
+## 3. API và ownership
 
 ~~~cpp
-process.refresh = std::exchange(refresh_pending_, false);
-process.runtime_refresh = std::exchange(runtime_refresh_pending_, false);
+Session register_session(SessionConfig&& config);
+SessionResult close_session(Session&& session);
+
+RequestStage declare_request(Session& session);
+std::uint64_t start_request(Session& session, RequestStage&& stage);
+StreamingRequestStatus request_status(Session& session);
+StreamingRequestStatus wait_request(Session& session);
+void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+void complete_request(Session& session, std::uint64_t turn_id);
+
+LoopResult loop(SessionConfig&& config);
 ~~~
 
-Runtime kiểm tra definition và arguments sau khi process đã bắt đầu, vì vậy
-những call sai schema cũng consume refresh.
+Session và RequestStage không copy được. Config được move vào Session; stage
+được move vào `start_request`; `close_session` consume Session và chuyển quyền
+sở hữu history/usage cho caller.
 
-Sau lần runtime đầu tiên, mọi tool execution còn lại trong cùng Session dùng refresh=false.
+RequestStage mang generation và token. Session kiểm tra state, generation và
+token trước khi bắt đầu request. Stage đã consume hoặc thuộc generation khác
+không thể khởi chạy thêm request.
 
-## 10. Credential reference
+`SessionData` sở hữu config, context, checkpoint, timeout, ToolCallHandler và
+StreamingTurn. StreamingTurn sở hữu model thread, snapshot input, queue, result
+và mutex. Thread dừng và join trước khi các dependency của Session bị hủy.
+ToolWorker sở hữu tiến trình tool và stream qua RAII.
 
-`register_session()` nhận `credential_signature` qua `SessionConfig`. Session
-không nhận hoặc persist raw API key.
+## 4. Provider và hàng đợi tool
 
-Mỗi request resolve persistent credential bằng:
+Provider lấy từ SessionConfig: OpenAI, DeepSeek hoặc Bonsai. Policy parse tool
+stream được codegen từ profile JSON. Session gọi public facade
+`provider::ToolCallStream` qua adapter mỏng; không chứa selector hay merge logic.
+Xem [PROVIDER_TOOL_PROTOCOL.md](PROVIDER_TOOL_PROTOCOL.md) để sửa cách parse.
 
-~~~cpp
-secrets::resolve_secure(credential_signature)
-~~~
+Với policy `complete_json`, call có id/type/name đầy đủ và arguments JSON
+object/array hoàn chỉnh trở thành ready. Với `explicit_end`, cần thêm rule end
+cho call đó; EOF không thay thế end của call hợp lệ. Call ready được chốt semantic một lần;
+thay đổi id, name hoặc arguments sau đó là protocol error. Thay đổi whitespace
+không làm đổi semantic arguments.
 
-Secret được giữ trong `SecureString` trong phạm vi request rồi chỉ truyền view
-xuống Provider. Credential persistent thuộc app/user nên `close_session()` không
-erase credential.
+Các fragment đang stream cập nhật queue. Queue giữ thứ tự index; một tool đến
+trước không được vượt qua head còn thiếu. Call chưa hợp lệ khi model kết thúc
+được đưa cho tool runtime để trả tool result lỗi theo contract của runtime.
 
-## 10. Stream contract
+Status có các field:
 
-StreamType hiện có:
+| Field | Ý nghĩa |
+| --- | --- |
+| turn_id | Lượt model hiện tại |
+| model_finished | Model đã kết thúc |
+| tools_seen | Số call đã thấy |
+| tools_completed | Số call đã có result |
+| next_tool | Head với tool_index, tool_call, ready; hoặc null |
+| context_usage | Checkpoint cộng estimate result mới |
+| context_limit | Giới hạn context |
+| checkpoint_exact | Baseline đã được thay bằng usage thực |
+
+`approve_tool` cấp phép đúng một head ready. Turn id stale, index sai thứ tự,
+call chưa ready hoặc call đã chạy không được thực thi. Lỗi kiểm tra quyền này
+giữ Session streaming để caller có thể gửi lại lệnh hợp lệ.
+
+## 5. Tiến trình tool sống lâu
+
+ToolCallHandler chỉ khởi tạo ToolWorker khi caller approve tool đầu tiên.
+Worker chạy một `tool_runtime` qua API stream của sandbox. Bootstrap mang
+settings path và tool definitions. Sau bootstrap, mỗi lần approve gửi đúng một
+frame tool call và chờ một result tương ứng.
 
 ~~~text
-reasoning
-content
-summary_start
-summary_reasoning
-summary_content
-summary_end
-http_error
-secondary_error
-tool_call
-tool_result
-context_usage
+approve_tool đầu tiên -> khởi tạo broker -> gửi tool 0 -> nhận result 0
+                                       -> chờ
+approve_tool tiếp theo -----------------> gửi tool 1 -> nhận result 1
+                                       -> chờ
+complete_request -----------------------> kết thúc broker
 ~~~
 
-context_usage mang JSON:
+Broker sống trong cả lượt model. Các worker Node/native do broker dispatch có
+vòng đời của từng tool. Tool chạy tuần tự; giữ broker sống không tự cho phép
+tool tiếp theo chạy.
 
-~~~json
-{
-  "used": 123,
-  "limit": 456
-}
-~~~
+Refresh workspace/runtime được consume lúc khởi tạo broker. Sandbox filesystem,
+network và timeout lấy từ config của caller. Library không chọn quyền theo tên
+tool. Close hoặc lỗi request/tool sẽ hủy worker và dừng model stream.
 
-Session stream là observer callback; history hoàn chỉnh vẫn được trả bằng LoopResult.
+## 6. Context, usage và compaction
 
-## 11. CLI
+Trước request, `declare_request` trả checkpoint của history/tool definitions
+cộng estimate `session_current`. Model thread sở hữu snapshot input; result
+mới không sửa input của request đang gửi.
 
-Executable hiện tại:
+Ngay khi một tool trả result, StreamingTurn ghi result theo call id và Session
+cập nhật `session_current`. Status/event context usage được cập nhật theo từng
+tool, kể cả khi model vẫn stream.
+
+Baseline trước khi usage về là estimate. Khi Provider trả usage thực, Session
+thay baseline bằng checkpoint và tính lại estimate của toàn bộ result đã nhận.
+Checkpoint không bị cộng nhiều lần và result đã nhận không bị xóa.
+
+Checkpoint theo provider:
+
+| Provider | Context usage |
+| --- | --- |
+| OpenAI | total_tokens |
+| DeepSeek | total_tokens |
+| Bonsai | cache_n + prompt_n + predicted_n |
+
+Compaction được quyết định khi declare request và chạy trong lượt model trước
+request chính. Session sở hữu policy và việc chuẩn bị messages. Công thức,
+context boundary và điều kiện compaction nằm trong `docs/BLOCK_COMPACTION.md`.
+
+## 7. Credential, timeout và lỗi
+
+SessionConfig mang credential signature. Session resolve credential qua public
+facade của secrets tại request boundary; raw API key không nằm trong config
+công khai và không được đưa vào command line của tool worker.
+
+Timeout nhận `-1` hoặc số nguyên dương và được normalize khi register Session.
+Tool timeout giới hạn việc chờ result/đóng worker. Close và lỗi thực thi hủy
+tiến trình tool cùng các child, đồng thời dừng model thread.
+
+Lỗi có đúng sáu field theo `docs/ERROR_SCHEMA.md`:
 
 ~~~text
-sessions_loop.exe <session_current> <id> <workspace_path>
-sessions_loop.exe <history> <session_current> <id> <workspace_path>
+source, operation, type, message, data[], causes[]
 ~~~
 
-history và session_current có thể là inline JSON hoặc path tới JSON file.
+Boundary bảo toàn lỗi gốc, gồm native code/category/path và cây causes.
+`ErrorException` giữ Error có cấu trúc khi đi qua C++ exception API. Runtime,
+plugin và CLI giữ nguyên error này trong Result và error event. Lỗi cleanup
+độc lập được giữ riêng hoặc trong causes theo contract, không ghi đè lỗi chính.
 
-Environment:
+## 8. Runtime IPC và caller
 
-~~~text
-HH_API_KEY=<raw api key>
-HH_PROVIDER=<openai|deepseek|bonsai>
-HH_ENDPOINT=<request endpoint>
-HH_CONTEXT_LIMIT=<tokens>
-HH_COMPACT_THRESHOLD=<tokens>
-PROVIDER_COMPACTION_PROMPT=<prompt file path>
-HH_REFRESH_WORKSPACE=<true|false>     default false
-TOOLS_DEFINITIONS=<optional path>
-~~~
+Runtime protocol version là 2. Command CBOR và plugin API có mã riêng:
 
-Nếu TOOLS_DEFINITIONS không set, CLI tìm tool_definitions.json từ working directory đi lên.
+| Thao tác | Runtime opcode | Plugin API ID |
+| --- | --- | --- |
+| register_session | 1 | 1 |
+| declare_request | 2 | 2 |
+| start_request | 9 | 18 |
+| request_status | 10 | 19 |
+| approve_tool | 11 | 20 |
+| complete_request | 12 | 21 |
+| close | 8 | 8 |
 
-## 12. Boundary
+Command id tăng dần. Payload approve chứa `turn_id` và `tool_index`; complete
+chứa `turn_id`. Mỗi approve là một lần cấp phép riêng.
 
-Sessions hiện sở hữu:
+Caller IPC chờ `stream_event` bằng blocking read. Session phát `tool_ready`
+cho mỗi tool ready, `request_finished` khi model xong và `request_failed`
+với `{turn_id, error}` khi request lỗi. `request_status` chỉ đọc snapshot khi
+có thông báo cần xử lý, không polling. Caller theo dõi event liên tục trước
+khi inspect status để không bỏ lỡ thay đổi xảy ra trong lúc gửi command.
 
-~~~text
-request/tool loop
-context usage accounting + caller-provided threshold comparison
-assistant stream projection
-Provider-to-EventPort adapter và registration lifecycle
-tool-call canonicalization
-credential signature ownership; raw secret chỉ được resolve trong request
-workspace-refresh consumption
-~~~
+`loop()` là caller tự động: nó dùng `wait_request` để chờ condition variable,
+rồi gọi `approve_tool` riêng cho từng head. `wait_request` chỉ dành cho caller
+C++ sở hữu Session; IPC dùng luồng event để vẫn gửi close/approve khi chờ.
 
-Sessions hiện không sở hữu:
+CLI test `tests/session_runtime_cli.ts` chờ nhập `approve` cho mỗi tool.
+Caller test có thể đặt `HH_TEST_AUTO_APPROVE_TOOLS=1` để tự cấp phép; Session
+runtime vẫn nhận một command approve riêng cho mỗi tool.
 
-~~~text
-SQLite persistence trong loop
-Electron/UI state
-selected-model UI registry
-provider/model/endpoint resolution
-context safety/approval policy
-compaction prompt loading
-transport implementation
-EventPort queue/wakeup primitive
-tool implementation
-sandbox ACL implementation
-~~~
+## 9. Kiểm chứng
 
-> Sessions là C++ orchestration state machine; Provider làm HTTP/SSE, EventPort cung cấp registration/read/backpressure, Tool Runtime chạy tool và Secrets giữ credential.
+- Stage API test kiểm tra ownership và các facade công khai.
+- Streaming integration chạy cả ba provider, kiểm tra queue, quyền từng tool,
+  một broker cho nhiều tool, usage cập nhật ngay, complete barrier và close.
+- Tool/error boundary test kiểm tra lỗi gốc giữ nguyên qua sandbox và IPC.
+- CLI test kiểm tra gating, lifecycle và lỗi tool/stream/cleanup.

@@ -10,22 +10,12 @@ import {
 } from "@hh/plugin-loader";
 
 import { runWithStreams } from "./session_runtime_cli/lifecycle.ts";
-
-type SessionState =
-    | "request"
-    | "response"
-    | "tool"
-    | "finished"
-    | "closed";
+import { ToolApprovalGate } from "./session_runtime_cli/approval.ts";
+import { RuntimeActivity } from "./session_runtime_cli/activity.ts";
+import { driveSession, type CommandResult } from "./session_runtime_cli/driver.ts";
 
 type RuntimeHandle = {
     runtime_id: number | bigint;
-};
-
-type CommandResult = {
-    command_id: number | bigint;
-    state: SessionState | "unregistered";
-    result: unknown;
 };
 
 type RuntimeCloseResult = {
@@ -69,8 +59,6 @@ const sessionApiManifest = resolve(
 );
 const configPath = resolve(testsDirectory, "session.json");
 
-// Reproduce the pre-UUID named-pipe behavior in this test only.
-process.env.HH_TEST_LEGACY_SESSION_PIPE = "1";
 
 type CredentialArguments = {
     settings_path: string;
@@ -404,6 +392,7 @@ async function streamEvents(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
     terminal: SplitTerminal,
+    activity: RuntimeActivity,
 ): Promise<void> {
     for (; ;) {
         const raw = await pluginCall<unknown | null>(
@@ -413,6 +402,7 @@ async function streamEvents(
             runtimeId,
         );
         if (raw === null) {
+            activity.close();
             return;
         }
 
@@ -422,6 +412,7 @@ async function streamEvents(
             "parse_event",
             raw,
         );
+        activity.event(event);
         projectModelEvent(terminal, event);
         terminal.raw(event);
     }
@@ -443,13 +434,7 @@ async function streamErrors(
             return;
         }
 
-        const event = await pluginCall<unknown>(
-            sessionApi,
-            terminal,
-            "parse_event",
-            raw,
-        );
-        terminal.raw(event, "[runtime_error]");
+        terminal.raw(raw, "[runtime_error]");
     }
 }
 
@@ -458,59 +443,16 @@ async function runSession(
     runtimeId: number | bigint,
     config: Record<string, unknown>,
     terminal: SplitTerminal,
+    activity: RuntimeActivity,
 ): Promise<void> {
     let nextCommandId = 1;
-
-    const command = async (
-        apiName: string,
-        ...args: unknown[]
-    ): Promise<CommandResult> => {
-        const commandId = nextCommandId++;
-        const result = await pluginCall<CommandResult>(
-            sessionApi,
-            terminal,
-            apiName,
-            runtimeId,
-            commandId,
-            ...args,
-        );
-        return result;
-    };
-
-    let state = (
-        await command("register_session", config)
-    ).state as SessionState;
-
-    while (state !== "finished") {
-        switch (state) {
-            case "request":
-                await command("declare_request");
-                state = (await command("run_request")).state as SessionState;
-                break;
-
-            case "response":
-                await command("declare_response");
-                state = (await command("run_response")).state as SessionState;
-                break;
-
-            case "tool":
-                await command("declare_tool");
-                state = (await command("run_tool")).state as SessionState;
-                break;
-
-            case "closed":
-                throw new Error(
-                    "runtime entered closed state before finished",
-                );
-        }
-    }
-
-    const closed = await command("close");
-    if (closed.state !== "closed") {
-        throw new Error(
-            `close returned unexpected state: ${closed.state}`,
-        );
-    }
+    const command = (apiName: string, ...args: unknown[]): Promise<CommandResult> =>
+        pluginCall<CommandResult>(sessionApi, terminal, apiName, runtimeId, nextCommandId++, ...args);
+    const approvals = new ToolApprovalGate(process.stdin, process.env.HH_TEST_AUTO_APPROVE_TOOLS === "1",
+        value => terminal.raw(value, "[waiting_for_approval]"), () => activity.notify());
+    try {
+        await driveSession(command, config, activity, approvals);
+    } finally { approvals.close(); }
 }
 
 async function main(): Promise<void> {
@@ -541,14 +483,16 @@ async function main(): Promise<void> {
             "open_runtime",
             credential.settings_path,
         );
-        const eventStream = streamEvents(sessionApi, opened.runtime_id, terminal);
-        const errorStream = streamErrors(sessionApi, opened.runtime_id, terminal);
+        const activity = new RuntimeActivity();
+        const observeFailure = (error: unknown): never => { activity.fail(error); throw error; };
+        const eventStream = streamEvents(sessionApi, opened.runtime_id, terminal, activity).catch(observeFailure);
+        const errorStream = streamErrors(sessionApi, opened.runtime_id, terminal).catch(observeFailure);
 
         const completed = await runWithStreams(
             [eventStream, errorStream],
             async () => {
                 const config = await loadRuntimeConfig(credential);
-                await runSession(sessionApi, opened.runtime_id, config, terminal);
+                await runSession(sessionApi, opened.runtime_id, config, terminal, activity);
             },
             () => pluginCall<RuntimeCloseResult>(
                 sessionApi,

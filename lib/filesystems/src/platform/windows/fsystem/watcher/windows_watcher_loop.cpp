@@ -125,6 +125,11 @@ namespace fsystem::windows::watcher_common::detail
                 if (entries_removed == 0)
                     continue;
 
+                std::array<
+                    directory_watch*,
+                    max_completion_entries
+                > dequeued_directories{};
+
                 std::size_t cancellation_index =
                     entries_removed;
 
@@ -148,11 +153,34 @@ namespace fsystem::windows::watcher_common::detail
 
                     if (
                         completions[index].lpCompletionKey !=
-                            cancellation_completion_key &&
-                        first_directory_index == entries_removed
+                            cancellation_completion_key
                     )
                     {
-                        first_directory_index = index;
+                        auto* directory =
+                            reinterpret_cast<directory_watch*>(
+                                completions[index].lpCompletionKey
+                            );
+
+                        if (
+                            directory != nullptr &&
+                            completions[index].lpOverlapped ==
+                                &directory->operation.overlapped &&
+                            directory->pending
+                        )
+                        {
+                            /*
+                             * GetQueuedCompletionStatusEx has already removed
+                             * this completion from the IOCP.  Clear pending
+                             * now, before any cancellation/early-return path,
+                             * so finish_pending_io() never waits for a packet
+                             * that is already present in this batch.
+                             */
+                            directory->pending = false;
+                            dequeued_directories[index] = directory;
+
+                            if (first_directory_index == entries_removed)
+                                first_directory_index = index;
+                        }
                     }
                 }
 
@@ -191,21 +219,12 @@ namespace fsystem::windows::watcher_common::detail
                     }
 
                     auto* directory =
-                        reinterpret_cast<directory_watch*>(
-                            completion.lpCompletionKey
-                        );
+                        dequeued_directories[index];
 
-                    if (
-                        directory == nullptr ||
-                        completion.lpOverlapped !=
-                            &directory->operation.overlapped ||
-                        !directory->pending
-                    )
+                    if (directory == nullptr)
                     {
                         continue;
                     }
-
-                    directory->pending = false;
 
                     const DWORD bytes_transferred =
                         static_cast<DWORD>(

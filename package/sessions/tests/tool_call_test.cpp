@@ -47,7 +47,7 @@ int main()
         };
 
         bool rejected = false;
-        try { (void)handler.handle(raw); }
+        try { (void)handler.execute(raw); }
         catch (const sessions::ErrorException& exception)
         {
             rejected = true;

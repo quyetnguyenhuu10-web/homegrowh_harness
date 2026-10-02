@@ -7,6 +7,7 @@
 #include "../apply_config.h"
 #include "../error_schema.h"
 #include "../process/io_failure.h"
+#include "../process/stream_io.h"
 #include "landlock.h"
 
 #include <array>
@@ -282,8 +283,16 @@ namespace sandbox::detail::process::linux
             ~joining_thread()
             {
                 if (thread_.joinable())
+                {
+                    if (input_stop_ != nullptr) input_stop_->request_stop();
+                    if (pid_ > 0 && kill(-pid_, SIGKILL) < 0 && errno != ESRCH && cleanup_error_ != nullptr
+                        && *cleanup_error_ == 0) *cleanup_error_ = errno;
                     thread_.join();
+                }
             }
+
+            void protect_on_unwind(std::stop_source& source, pid_t pid, int& error) noexcept
+            { input_stop_ = &source; pid_ = pid; cleanup_error_ = &error; }
 
             void join()
             {
@@ -292,6 +301,9 @@ namespace sandbox::detail::process::linux
             }
 
         private:
+            std::stop_source* input_stop_ = nullptr;
+            pid_t pid_ = -1;
+            int* cleanup_error_ = nullptr;
             std::thread thread_;
         };
 
@@ -450,7 +462,8 @@ namespace sandbox::detail::process::linux
         void read_pipe(
             unique_fd descriptor,
             std::string& output,
-            sandbox::detail::io_failure<int>& io_error) noexcept
+            sandbox::detail::io_failure<int>& io_error,
+            const process_request::output_sink& sink) noexcept
         {
             std::array<char, 8192> buffer{};
             for (;;)
@@ -463,7 +476,7 @@ namespace sandbox::detail::process::linux
                 {
                     try
                     {
-                        output.append(buffer.data(), static_cast<std::size_t>(bytes));
+                        sandbox::detail::deliver_process_output(sink, output, {buffer.data(), static_cast<std::size_t>(bytes)});
                     }
                     catch (...)
                     {
@@ -483,9 +496,16 @@ namespace sandbox::detail::process::linux
 
         void write_pipe(
             unique_fd descriptor,
-            const std::string& input,
-            sandbox::detail::io_failure<int>& io_error) noexcept
+            const process_request& request,
+            sandbox::detail::io_failure<int>& io_error,
+            std::stop_token stop) noexcept
         {
+            try
+            {
+            bool initial = true;
+            while (auto chunk = sandbox::detail::next_process_input(request, stop, initial))
+            {
+            const auto& input = *chunk;
             std::size_t offset = 0;
             while (offset < input.size())
             {
@@ -506,6 +526,9 @@ namespace sandbox::detail::process::linux
                     io_error.store(errno, std::memory_order_relaxed);
                 return;
             }
+            }
+            }
+            catch (...) { io_error.record_exception(); }
         }
 
         std::optional<Error> observed_io_error(
@@ -743,6 +766,12 @@ namespace sandbox::detail::process::linux
                 return result;
             }
 
+            if (request.stop_token.stop_requested())
+            {
+                result.state.cancelled = true;
+                return result;
+            }
+
             pipe_pair stdin_pipe = create_pipe();
             pipe_pair stdout_pipe = create_pipe();
             pipe_pair stderr_pipe = create_pipe();
@@ -846,21 +875,25 @@ namespace sandbox::detail::process::linux
             sandbox::detail::io_failure<int> stdin_error{0};
             sandbox::detail::io_failure<int> stdout_error{0};
             sandbox::detail::io_failure<int> stderr_error{0};
+            std::stop_source input_stop;
             joining_thread stdin_writer(
                 write_pipe,
                 std::move(stdin_pipe.write),
-                std::cref(request.stdin_data),
-                std::ref(stdin_error));
+                std::cref(request),
+                std::ref(stdin_error), input_stop.get_token());
+            stdin_writer.protect_on_unwind(input_stop, pid, child_guard_kill_error);
             joining_thread stdout_reader(
                 read_pipe,
                 std::move(stdout_pipe.read),
                 std::ref(result.stdout_text),
-                std::ref(stdout_error));
+                std::ref(stdout_error), std::cref(request.stdout_sink));
+            stdout_reader.protect_on_unwind(input_stop, pid, child_guard_kill_error);
             joining_thread stderr_reader(
                 read_pipe,
                 std::move(stderr_pipe.read),
                 std::ref(result.stderr_text),
-                std::ref(stderr_error));
+                std::ref(stderr_error), process_request::output_sink{});
+            stderr_reader.protect_on_unwind(input_stop, pid, child_guard_kill_error);
 
             child_error_packet child_setup_failure{};
             bool child_setup_error_received = false;
@@ -963,6 +996,16 @@ namespace sandbox::detail::process::linux
                     break;
                 }
 
+                const bool io_failed = stdin_error.failed() || stdout_error.failed() || stderr_error.failed();
+                if (request.stop_token.stop_requested() || io_failed)
+                {
+                    result.state.cancelled = request.stop_token.stop_requested();
+                    result.state.os_error_before_termination = collect_io_errors(stdin_error, stdout_error, stderr_error);
+                    terminate_child();
+                    exit_status_available = wait_for_child(status);
+                    break;
+                }
+
                 if (stop_requested != 0)
                 {
                     const auto signal = stop_requested;
@@ -994,6 +1037,7 @@ namespace sandbox::detail::process::linux
             error_pipe.read.reset();
             if (exit_status_available)
                 result.state.exit_code = child_exit_code(status);
+            input_stop.request_stop();
             stdin_writer.join();
             stdout_reader.join();
             stderr_reader.join();

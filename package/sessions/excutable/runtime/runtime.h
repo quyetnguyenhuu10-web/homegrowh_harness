@@ -31,11 +31,10 @@ namespace sessions_runtime
     private:
         nlohmann::json register_session(nlohmann::json&& payload);
         nlohmann::json declare_request();
-        nlohmann::json run_request();
-        nlohmann::json declare_response();
-        nlohmann::json run_response();
-        nlohmann::json declare_tool();
-        nlohmann::json run_tool();
+        nlohmann::json start_request();
+        nlohmann::json request_status();
+        nlohmann::json approve_tool(const nlohmann::json& payload);
+        nlohmann::json complete_request(const nlohmann::json& payload);
         nlohmann::json close();
 
         void require_session() const;
@@ -52,8 +51,6 @@ namespace sessions_runtime
 
         std::optional<sessions::Session> session_;
         std::optional<sessions::RequestStage> request_stage_;
-        std::optional<sessions::ResponseStage> response_stage_;
-        std::optional<sessions::ToolStage> tool_stage_;
         std::uint64_t last_command_id_ = 0;
     };
 }

@@ -179,6 +179,25 @@ test("late native process errors fail consumers with the original properties", a
     assert.equal(errorOf(await host.closeRuntime(id)), error);
 });
 
+test("runtime exit preserves the last structured HHError line from stderr", async () => {
+    const { host, id, child } = await opened();
+    const timeout = {
+        source: "sessions",
+        operation: "session_timeout",
+        type: "timeout",
+        message: "Session exceeded its timeout",
+        data: [{ timeout_ms: 25 }],
+        causes: [],
+    };
+    const pending = host.streamRuntimeError(id);
+    child.stderr.emit("data", `diagnostic before timeout\n${JSON.stringify(timeout)}\n`);
+    child.exit(1);
+    const error = errorOf(await pending);
+    assert.equal(error.operation, "runtime_process");
+    assert.equal(error.type, "process_error");
+    assert.deepEqual(error.causes, [timeout]);
+});
+
 test("shutdown preserves graceful-close, kill and listener failures and permits cleanup retry", async () => {
     const { host, id, child, connection, server } = await opened();
     const closeError = hhError("graceful close failed", "ipc_client");

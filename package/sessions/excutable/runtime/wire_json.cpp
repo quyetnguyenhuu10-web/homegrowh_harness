@@ -71,14 +71,12 @@ namespace sessions_runtime
         {
             case sessions::SessionState::request:
                 return "request";
-            case sessions::SessionState::response:
-                return "response";
-            case sessions::SessionState::tool:
-                return "tool";
             case sessions::SessionState::finished:
                 return "finished";
             case sessions::SessionState::closed:
                 return "closed";
+            case sessions::SessionState::streaming:
+                return "streaming";
         }
         return "unknown";
     }

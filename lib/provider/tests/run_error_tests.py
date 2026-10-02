@@ -87,6 +87,46 @@ def check_codegen(executable):
                 assert "byte" in error["data"][-1]
                 assert error["data"][0]["contents"] == content
         valid_schema = Path(__file__).resolve().parents[1] / "src/request/provider_types.json"
+        original = json.loads(valid_schema.read_text(encoding="utf-8"))
+        from copy import deepcopy
+        changes = [
+            ("unsupported_version", lambda data: data["tool_stream_profiles"]["chat_delta"].update(version=99), ".version"),
+            ("unknown_merge", lambda data: data["tool_stream_profiles"]["chat_delta"]["rules"][0]["fields"]["arguments"].update(merge="run_code"), ".merge"),
+            ("bad_path", lambda data: data["tool_stream_profiles"]["chat_delta"]["rules"][0]["fields"]["name"].update(path=["*"]), ".path"),
+            ("unknown_reference", lambda data: data["providers"][0].update(tool_stream_protocol="missing"), "providers.tool_stream_protocol"),
+            ("missing_end", lambda data: data["tool_stream_profiles"]["chat_delta"]["completion"].update(policy="explicit_end"), ".completion"),
+            ("missing_required", lambda data: data["tool_stream_profiles"]["chat_delta"]["completion"].update(required=["name", "arguments"]), ".completion.required"),
+            ("unknown_property", lambda data: data["tool_stream_profiles"]["chat_delta"].update(cpp="untrusted"), ".cpp"),
+            ("ambiguous_field", lambda data: data["tool_stream_profiles"]["chat_delta"]["rules"][0]["fields"]["id"].update(value="constant"), ".fields.id"),
+            ("negative_index", lambda data: data["tool_stream_profiles"]["chat_delta"]["rules"][0].update(select=["choices", -1]), ".select"),
+        ]
+        for label, change, location in changes:
+            data = deepcopy(original)
+            change(data)
+            schema = folder / f"{label}.json"
+            header = folder / f"{label}.h"
+            source = folder / f"{label}.cpp"
+            schema.write_text(json.dumps(data), encoding="utf-8")
+            result = subprocess.run([executable, str(schema), str(header), str(source)],
+                                    capture_output=True, text=True, timeout=30)
+            error = json.loads(result.stderr)
+            assert result.returncode != 0 and set(error) == fields, result.stderr
+            assert error["operation"] == "validate_schema" and error["type"] == "schema_error", error
+            assert error["data"][0]["path"].endswith(location), error
+            assert "payload" in error["data"][0], error
+            assert not header.exists() and not source.exists(), "Invalid schema produced generated files"
+        first_h, first_cpp = folder / "first.h", folder / "first.cpp"
+        second_h, second_cpp = folder / "second.h", folder / "second.cpp"
+        for header, source in ((first_h, first_cpp), (second_h, second_cpp)):
+            result = subprocess.run([executable, str(valid_schema), str(header), str(source)],
+                                    capture_output=True, text=True, timeout=30)
+            assert result.returncode == 0, result.stderr
+        assert first_h.read_bytes() == second_h.read_bytes()
+        assert first_cpp.read_bytes() == second_cpp.read_bytes()
+        generated = first_cpp.read_text(encoding="utf-8")
+        assert "static const Protocol profile_0" in generated
+        assert "static const Protocol profile_1" not in generated, "Shared provider profile was duplicated"
+        assert "Result<nlohmann::json> tool_stream_protocol" not in generated
         blocked = subprocess.run(
             [executable, str(valid_schema), str(folder), str(folder / "generated.cpp")],
             capture_output=True, text=True, timeout=30)

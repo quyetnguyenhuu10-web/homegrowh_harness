@@ -1,6 +1,6 @@
 #include "command.h"
 
-#include <limits>
+#include <session>
 #include <stdexcept>
 
 namespace sessions_runtime
@@ -28,19 +28,21 @@ namespace sessions_runtime
 
         CommandOpcode opcode_from_integer(std::uint64_t value)
         {
-            if (
-                value <
-                    static_cast<std::uint64_t>(
-                        CommandOpcode::register_session) ||
-                value >
-                    static_cast<std::uint64_t>(
-                        CommandOpcode::close))
+            switch (value)
             {
-                throw std::invalid_argument("command opcode is invalid");
+                case 1:
+                case 2:
+                case 8:
+                case 9:
+                case 10:
+                case 11:
+                case 12:
+                    return static_cast<CommandOpcode>(value);
+                default:
+                    throw sessions::ErrorException(sessions::Error{
+                        "session_runtime", "decode_command", "protocol_error",
+                        "Command opcode is unsupported", {{{"opcode", value}}}, {}});
             }
-
-            return static_cast<CommandOpcode>(
-                static_cast<std::uint8_t>(value));
         }
     }
 
@@ -66,14 +68,27 @@ namespace sessions_runtime
         command.opcode = opcode_from_integer(
             unsigned_integer(decoded.at(1), "command opcode"));
 
-        if (command.opcode == CommandOpcode::register_session)
+        if (command.opcode == CommandOpcode::register_session
+            || command.opcode == CommandOpcode::approve_tool
+            || command.opcode == CommandOpcode::complete_request)
         {
             if (decoded.size() != 3)
             {
                 throw std::invalid_argument(
-                    "RegisterSession command requires config payload");
+                    "command requires a payload");
             }
             command.payload = std::move(decoded.at(2));
+            if (command.opcode != CommandOpcode::register_session)
+            {
+                const auto& payload = command.payload;
+                const bool approve = command.opcode == CommandOpcode::approve_tool;
+                if (!payload.is_object() || payload.size() != (approve ? 2 : 1)
+                    || !payload.contains("turn_id") || (approve && !payload.contains("tool_index")))
+                    throw std::invalid_argument("tool control payload is invalid");
+                if (unsigned_integer(payload.at("turn_id"), "turn_id") == 0)
+                    throw std::invalid_argument("turn_id must be positive");
+                if (approve) (void)unsigned_integer(payload.at("tool_index"), "tool_index");
+            }
         }
         else if (decoded.size() != 2)
         {
@@ -92,18 +107,12 @@ namespace sessions_runtime
                 return "register_session";
             case CommandOpcode::declare_request:
                 return "declare_request";
-            case CommandOpcode::run_request:
-                return "run_request";
-            case CommandOpcode::declare_response:
-                return "declare_response";
-            case CommandOpcode::run_response:
-                return "run_response";
-            case CommandOpcode::declare_tool:
-                return "declare_tool";
-            case CommandOpcode::run_tool:
-                return "run_tool";
             case CommandOpcode::close:
                 return "close";
+            case CommandOpcode::start_request: return "start_request";
+            case CommandOpcode::request_status: return "request_status";
+            case CommandOpcode::approve_tool: return "approve_tool";
+            case CommandOpcode::complete_request: return "complete_request";
         }
         return "unknown";
     }

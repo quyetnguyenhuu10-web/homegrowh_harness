@@ -4,6 +4,8 @@
 
 #include <string>
 #include <string_view>
+#include <functional>
+#include <stop_token>
 
 #include <nlohmann/json.hpp>
 #include <provider>
@@ -25,7 +27,9 @@ namespace sessions::detail
         const nlohmann::json& session_current,
         const nlohmann::json& tool_definitions,
         bool compact,
-        const nlohmann::json& history);
+        const nlohmann::json& history,
+        const std::function<void(const nlohmann::json&)>& on_tools = {},
+        std::stop_token stop = {});
 
     void emit_session_failure(const SessionFailure& failure) noexcept;
 }

@@ -40,6 +40,7 @@ namespace sandbox::detail::filesystem::windows
                     | FILE_GENERIC_WRITE
                     | FILE_GENERIC_EXECUTE
                     | DELETE
+                    | WRITE_DAC
                     | (directory ? FILE_DELETE_CHILD : 0);
             }
             sandbox::detail::throw_error(
@@ -63,7 +64,7 @@ namespace sandbox::detail::filesystem::windows
                     | WRITE_DAC
                     | WRITE_OWNER;
             case permission::read_write:
-                return WRITE_DAC | WRITE_OWNER;
+                return WRITE_OWNER;
             }
             sandbox::detail::throw_error(
                 sandbox::detail::make_error(

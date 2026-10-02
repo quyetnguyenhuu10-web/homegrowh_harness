@@ -227,6 +227,30 @@ namespace
         return true;
     }
 
+    bool zero_error_is_success_only_when_ok_true()
+    {
+        auto payload = normalize_result_payload(json{
+            {"ok", true},
+            {"results", json::array({{
+                {"ok", true}, {"error", static_cast<std::uint32_t>(0)}, {"note", "none"}
+            }})}
+        }, "edit_file", "invoke");
+        CHECK(payload.value && !payload.error);
+
+        payload = normalize_result_payload(json{
+            {"ok", false}, {"error", 0}
+        }, "edit_file", "invoke");
+        CHECK(payload.error);
+        CHECK(payload.error->type == "tool_error");
+
+        payload = normalize_result_payload(json{
+            {"error", 0}
+        }, "edit_file", "invoke");
+        CHECK(payload.error);
+        CHECK(payload.error->type == "tool_error");
+        return true;
+    }
+
     bool process_failures_are_structured(const std::filesystem::path& fixture)
     {
         const auto directory = fixture.parent_path();
@@ -308,7 +332,8 @@ int main(int argc, char** argv)
     {
         int failed = 0;
         for (auto test : {schema_round_trip, legacy_adapter_preserves_payload, diagnostics_preserve_original_failure,
-                worker_and_native_forward_errors, independent_errors_survive_results})
+                worker_and_native_forward_errors, independent_errors_survive_results,
+                zero_error_is_success_only_when_ok_true})
         {
             if (!test())
                 ++failed;
@@ -317,7 +342,7 @@ int main(int argc, char** argv)
         if (!process_failures_are_structured(fixture)) ++failed;
         if (!process_io_and_cleanup(fixture)) ++failed;
         if (failed == 0)
-            std::cout << "7 error, adapter, and process regression groups passed\n";
+            std::cout << "8 error, adapter, and process regression groups passed\n";
         return failed == 0 ? 0 : 1;
     }
     catch (...)

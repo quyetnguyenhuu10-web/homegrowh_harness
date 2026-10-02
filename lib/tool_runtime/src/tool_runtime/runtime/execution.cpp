@@ -374,7 +374,7 @@ namespace tool_runtime::detail
         }
         return execute_tool(
             *tool_call,
-            std::filesystem::path(settings_path->get<std::string>()),
+            std::filesystem::u8path(settings_path->get<std::string>()),
             *tool_definitions);
     }
 

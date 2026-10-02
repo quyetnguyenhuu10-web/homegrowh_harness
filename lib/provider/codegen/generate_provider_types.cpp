@@ -1,4 +1,5 @@
 #include "emit_usage_parser.h"
+#include "emit_tool_protocol.h"
 #include "schema.h"
 #include "../src/error/capture.h"
 
@@ -260,7 +261,8 @@ namespace
         output << "// Generated from the provider schema. Do not edit.\n"
                << "#include <provider>\n"
                << "#include \"request/requests.h\"\n"
-               << "#include \"error/capture.h\"\n\n"
+               << "#include \"error/capture.h\"\n"
+               << "#include \"tool/tool_protocol.h\"\n\n"
                << "namespace provider\n{\n"
                << "    Result<Provider> provider_from_name(const std::string& name)\n"
                << "    {\n        try\n        {\n";
@@ -304,6 +306,7 @@ namespace
                << "            return Result<nlohmann::json>::failure(error_detail::capture_exception(\n"
                << "                std::current_exception(), \"request\", {{{\"body\", body}}}));\n"
                << "        }\n    }\n\n";
+        emit_tool_protocol(output, schema);
         emit_usage_parser(output, schema);
         output << "}\n";
         return output.str();

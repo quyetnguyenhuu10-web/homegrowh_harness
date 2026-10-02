@@ -28,7 +28,7 @@ test("plugin forwards parse errors through Result and drains the same HHError ob
 test("unsupported API and malformed invocation input always produce queued HHError", async () => {
     await plugin.invoke({ api: 15 });
     for (const request of [
-        { api: 999, input: {} }, { api: 9, input: null }, { api: 3, input: {} }, null,
+        { api: 999, input: {} }, { api: 9, input: null }, { api: 42, input: {} }, null,
     ]) {
         const error = errorOf(await plugin.invoke(request));
         assert.equal(error.source, "session_api");

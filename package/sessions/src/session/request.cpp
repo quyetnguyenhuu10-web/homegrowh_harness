@@ -89,36 +89,4 @@ namespace sessions
         }
     }
 
-    void run_request(Session& session, RequestStage&& stage)
-    {
-        detail::SessionData& data = *session.data_;
-        detail::require_stage(
-            data,
-            SessionState::request,
-            stage.generation_,
-            stage.token_);
-
-        try
-        {
-            data.pending_turn = detail::run_turn(
-                data.credential_signature,
-                data.endpoint,
-                data.model_id,
-                data.selected_provider,
-                data.compaction_prompt,
-                data.session_current,
-                data.tool_definitions,
-                stage.compact_,
-                data.history);
-
-            detail::commit_stage(data, SessionState::response);
-        }
-        catch (...)
-        {
-            detail::fail_session(data, std::current_exception());
-            if (data.failure.has_value())
-                detail::emit_session_failure(*data.failure);
-            throw;
-        }
-    }
 }

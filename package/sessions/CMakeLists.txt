@@ -19,8 +19,6 @@ add_library(sessions
     src/error/event_port.h
     src/session/request.cpp
     src/session/request.h
-    src/session/response.cpp
-    src/session/response.h
     src/session/session_state.cpp
     src/session/session_state.h
     src/session/session_failure.h
@@ -31,10 +29,13 @@ add_library(sessions
     src/session/runtime_requirements.h
     src/session/session.h
     src/session/session_internal.h
-    src/session/tool.cpp
-    src/session/tool.h
+    src/session/streaming.cpp
+    src/session/streaming_turn.cpp
+    src/session/streaming_turn.h
     src/tool/tool_call.cpp
     src/tool/tool_call.h
+    src/tool/tool_worker.cpp
+    src/tool/tool_worker.h
     src/tool/tool_stream_parser.cpp
     src/tool/tool_stream_parser.h
 )
@@ -72,9 +73,7 @@ add_executable(session_runtime
     excutable/runtime/runtime_event.cpp
     excutable/runtime/runtime.h
     excutable/runtime/runtime_request.cpp
-    excutable/runtime/runtime_response.cpp
     excutable/runtime/runtime_session.cpp
-    excutable/runtime/runtime_tool.cpp
     excutable/runtime/wire_json.cpp
     excutable/runtime/wire_json.h
 )
@@ -97,9 +96,7 @@ if(SESSIONS_BUILD_TESTS)
         excutable/runtime/runtime.cpp
         excutable/runtime/runtime_event.cpp
         excutable/runtime/runtime_request.cpp
-        excutable/runtime/runtime_response.cpp
         excutable/runtime/runtime_session.cpp
-        excutable/runtime/runtime_tool.cpp
         excutable/runtime/wire_json.cpp)
     target_include_directories(sessions_error_boundary_test PRIVATE src excutable/runtime)
     target_link_libraries(sessions_error_boundary_test PRIVATE sessions ipc)
@@ -130,6 +127,7 @@ if(SESSIONS_BUILD_TESTS)
         tests/tool_stream_parser_test.cpp)
     target_include_directories(sessions_tool_stream_parser_test PRIVATE src)
     target_link_libraries(sessions_tool_stream_parser_test PRIVATE sessions)
+    add_test(NAME sessions_tool_stream_parser COMMAND sessions_tool_stream_parser_test)
 
     add_executable(sessions_tool_call_test tests/tool_call_test.cpp)
     target_include_directories(sessions_tool_call_test PRIVATE src)

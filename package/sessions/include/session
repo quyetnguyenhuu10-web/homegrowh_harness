@@ -8,6 +8,7 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,16 +38,14 @@ namespace sessions
     }
 
     class RequestStage;
-    class ResponseStage;
-    class ToolStage;
+    struct StreamingRequestStatus;
 
     enum class SessionState
     {
-        request,
-        response,
-        tool,
-        finished,
-        closed,
+        request = 0,
+        finished = 3,
+        closed = 4,
+        streaming = 5,
     };
 
     struct SessionConfig
@@ -96,11 +95,11 @@ namespace sessions
         friend Session register_session(SessionConfig&& config);
         friend SessionResult close_session(Session&& session);
         friend RequestStage declare_request(Session& session);
-        friend void run_request(Session& session, RequestStage&& stage);
-        friend ResponseStage declare_response(Session& session);
-        friend void run_response(Session& session, ResponseStage&& stage);
-        friend ToolStage declare_tool(Session& session);
-        friend void run_tool(Session& session, ToolStage&& stage);
+        friend std::uint64_t start_request(Session& session, RequestStage&& stage);
+        friend StreamingRequestStatus request_status(Session& session);
+        friend StreamingRequestStatus wait_request(Session& session);
+        friend void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+        friend void complete_request(Session& session, std::uint64_t turn_id);
     };
 
     class RequestStage final
@@ -136,67 +135,7 @@ namespace sessions
         provider::Provider selected_provider_ = provider::Provider::openai;
 
         friend RequestStage declare_request(Session& session);
-        friend void run_request(Session& session, RequestStage&& stage);
-    };
-
-    class ResponseStage final
-    {
-    public:
-        ResponseStage(const ResponseStage&) = delete;
-        ResponseStage& operator=(const ResponseStage&) = delete;
-        ResponseStage(ResponseStage&&) noexcept = default;
-        ResponseStage& operator=(ResponseStage&&) noexcept = default;
-
-        [[nodiscard]] bool has_tool_calls() const noexcept;
-        [[nodiscard]] std::size_t tool_count() const noexcept;
-        [[nodiscard]] const provider::RequestUsage& usage() const noexcept;
-
-    private:
-        ResponseStage(
-            std::uint64_t generation,
-            std::uint64_t token,
-            bool has_tool_calls,
-            std::size_t tool_count,
-            provider::RequestUsage usage);
-
-        std::uint64_t generation_ = 0;
-        std::uint64_t token_ = 0;
-        bool has_tool_calls_ = false;
-        std::size_t tool_count_ = 0;
-        provider::RequestUsage usage_ = provider::UsageState::unavailable;
-
-        friend ResponseStage declare_response(Session& session);
-        friend void run_response(Session& session, ResponseStage&& stage);
-    };
-
-    class ToolStage final
-    {
-    public:
-        ToolStage(const ToolStage&) = delete;
-        ToolStage& operator=(const ToolStage&) = delete;
-        ToolStage(ToolStage&&) noexcept;
-        ToolStage& operator=(ToolStage&&) noexcept;
-        ~ToolStage();
-
-        [[nodiscard]] std::string_view call_id() const;
-        [[nodiscard]] std::string_view name() const;
-        [[nodiscard]] std::string_view arguments() const;
-        [[nodiscard]] const nlohmann::json& raw_call() const noexcept;
-
-    private:
-        ToolStage(
-            std::uint64_t generation,
-            std::uint64_t token,
-            std::size_t index,
-            nlohmann::json raw_tool_call) noexcept;
-
-        std::uint64_t generation_ = 0;
-        std::uint64_t token_ = 0;
-        std::size_t index_ = 0;
-        nlohmann::json raw_tool_call_;
-
-        friend ToolStage declare_tool(Session& session);
-        friend void run_tool(Session& session, ToolStage&& stage);
+        friend std::uint64_t start_request(Session& session, RequestStage&& stage);
     };
 
     struct LoopResult
@@ -209,13 +148,25 @@ namespace sessions
     SessionResult close_session(Session&& session);
 
     RequestStage declare_request(Session& session);
-    void run_request(Session& session, RequestStage&& stage);
 
-    ResponseStage declare_response(Session& session);
-    void run_response(Session& session, ResponseStage&& stage);
+    struct StreamingRequestStatus
+    {
+        std::uint64_t turn_id = 0;
+        bool model_finished = false;
+        std::uint64_t tools_seen = 0;
+        std::uint64_t tools_completed = 0;
+        std::optional<nlohmann::json> next_tool;
+        std::uint64_t context_usage = 0;
+        std::uint64_t context_limit = 0;
+        bool checkpoint_exact = false;
+    };
 
-    ToolStage declare_tool(Session& session);
-    void run_tool(Session& session, ToolStage&& stage);
+    std::uint64_t start_request(Session& session, RequestStage&& stage);
+    StreamingRequestStatus request_status(Session& session);
+    // Blocks until the next tool is ready, the model finishes, or the request fails.
+    StreamingRequestStatus wait_request(Session& session);
+    void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+    void complete_request(Session& session, std::uint64_t turn_id);
 
     LoopResult loop(SessionConfig&& config);
 }

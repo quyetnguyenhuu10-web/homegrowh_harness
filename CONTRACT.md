@@ -156,6 +156,58 @@ Luật:
 5. [`package/plugin_loader/plugin.json`](package/plugin_loader/plugin.json) — plugin tối thiểu tham chiếu.
 6. [`plugins/session-api/plugin.json`](plugins/session-api/plugin.json) — plugin API đầy đủ tham chiếu.
 
+## 4. Streaming request và cấp phép tool
+
+Session chỉ có một flow công khai: request streaming với cấp phép từng tool.
+
+```text
+declare_request -> start_request -> streaming
+                               -> request_status
+                               -> approve_tool(turn_id, tool_index) [từng tool]
+                               -> complete_request(turn_id) -> request / finished
+```
+
+- `start_request` chỉ chạy Provider. Tool đã đủ dữ liệu được xếp vào hàng đợi;
+  parse, event `tool_ready`, status hoặc kết thúc model **không cấp phép chạy tool**.
+- `approve_tool` là quyền chạy đúng một tool ở đầu hàng đợi, theo `turn_id` và
+  `tool_index`. Tool chạy tuần tự; cấp phép sai thứ tự, lặp hoặc stale bị từ chối.
+- Một tool runtime sống từ lần cấp phép đầu tiên tới `complete_request` hoặc
+  close/cancel. Runtime chờ giữa các tool; giữ process sống không cấp quyền chạy.
+- Provider được chọn từ SessionConfig. `provider_types.json` khai báo profile
+  tool stream có version, selector, identity, field mapping/merge và completion.
+  Codegen kiểm tra schema rồi sinh rule C++ có kiểu; không parse schema khi chạy.
+  Các provider được phép tham chiếu cùng profile. Provider giải mã và ghép call
+  qua public facade `ToolCallStream`; không biết Session, approval hay tool runtime.
+- Schema chi tiết: [`docs/PROVIDER_TOOL_PROTOCOL.md`](docs/PROVIDER_TOOL_PROTOCOL.md)
+  và [`tool_stream.schema.json`](lib/provider/src/tool/tool_stream.schema.json).
+- Session chỉ nhận snapshot chuẩn `{tool_index, tool_call, ready}` từ Provider
+  và sở hữu hàng đợi, event, approval, context và vòng đời tiến trình tool.
+- Một call với id/type/name đầy đủ và arguments là JSON object/array hoàn chỉnh
+  được chốt theo `complete_json`, hoặc chờ rule end khi dùng `explicit_end`. Sau khi chốt, thay đổi call
+  là protocol error; whitespace arguments không thay đổi semantic. Mỗi call
+  chỉ được đưa vào trạng thái ready một lần. Call sai schema còn lại chỉ được
+  chốt khi stream kết thúc để runtime trả tool result lỗi qua cùng contract.
+- Request đang chạy sở hữu snapshot input. Tool result mới được ghi ngay theo
+  từng tool, đúng call id, vào context của lượt kế tiếp; không sửa input đã gửi.
+- Usage thực của Provider là checkpoint; phần tool result mới là estimate.
+  Khi checkpoint về, thay baseline và tính lại estimate của toàn bộ result đã
+  thu, không reset result và không cộng checkpoint nhiều lần.
+- `complete_request` chỉ thành công khi model đã xong và tất cả tool đã được
+  cấp phép, nhận result. Sau đó mới được gửi request tiếp theo.
+- State công khai chỉ gồm `request`, `streaming`, `finished`, `closed`.
+- Runtime protocol version là 2.
+- Caller IPC chờ `stream_event` bằng blocking read; `tool_ready`,
+  `request_finished` hoặc `request_failed` đánh thức caller. `request_status`
+  chỉ đọc snapshot khi cần xử lý, không được gọi định kỳ để chờ thay đổi.
+  `request_failed` mang `{turn_id, error}` với nguyên Error sáu field và causes.
+- Caller C++ dùng `wait_request` để chờ head ready, model kết thúc hoặc lỗi bằng
+  condition variable. Hàm không cấp phép tool; Session vẫn do một caller sở hữu.
+- `loop()` là caller tự động của cùng flow: nó chờ `wait_request` và gọi
+  `approve_tool` riêng cho từng tool. Session runtime IPC chỉ chạy tool khi nhận
+  lệnh `approve_tool` của caller.
+- Mọi lỗi và cleanup vẫn bảo toàn sáu field Error/HHError cùng cây causes.
+
+
 ## Rule khi thay đổi contract
 
 Không sửa một representation riêng lẻ rồi để các boundary khác tự theo sau.

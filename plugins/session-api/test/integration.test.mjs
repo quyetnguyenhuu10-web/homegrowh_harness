@@ -67,20 +67,22 @@ test("real child process and IPC preserve command errors, get_error identity and
         sandbox_config: { read_only: [], read_write: [], network: "none" }, refresh_workspace: false,
     };
     assert.equal(valueOf(valueOf(await loaded.call("register_session", id, 1n, config))).result.kind, 1);
-    const commands = [
-        ["declare_request", 2], ["declare_response", 4], ["run_response", 5],
-        ["declare_tool", 6], ["run_tool", 7],
-    ];
+    const commands = ["declare_request", "start_request", "request_status"];
     let commandId = 2n;
-    for (const [name, kind] of commands) {
+    for (const name of commands) {
         const result = valueOf(valueOf(await loaded.call(name, id, commandId++)));
-        assert.equal(result.result.kind, kind);
+        if (name === "declare_request") assert.equal(result.state, "request");
+        if (name === "start_request") {
+            assert.equal(result.state, "streaming");
+            assert.equal(result.result.turn_id, 2);
+        }
+        if (name === "request_status") assert.equal(result.result.next_tool.ready, true);
     }
 
-    const failed = valueOf(await loaded.call("run_request", id, commandId));
+    const failed = valueOf(await loaded.call("approve_tool", id, commandId, 2n, 0n));
     const primary = errorOf(failed);
     assert.equal(primary.source, "sessions");
-    assert.equal(primary.operation, "run_request");
+    assert.equal(primary.operation, "approve_tool");
     assert.equal(primary.causes[0].source, "provider");
     assert.equal(primary.causes[0].data[0].status_code, 429);
     assert.deepEqual(primary.causes[0].data[0].body, { original: ["provider", null, true] });
@@ -123,7 +125,7 @@ test("real missing executable returns original spawn code, path and arguments th
     assert.equal(error.type, "system_error");
     const native = error.data.find(data => data?.code === "ENOENT");
     assert.ok(native);
-    assert.equal(native.path, executable);
+    assert.equal(native.path, executable.replaceAll("\\", "/"));
     assert.equal(typeof native.errno, "number");
     assert.equal(typeof native.stack, "string");
     assert.equal(native.spawnargs.length, 1);
@@ -184,7 +186,7 @@ process.stdin.on("end", () => {
         valueOf(valueOf(await loaded.call("set_credential", settings, "openai/default", "fixture-secret"))),
         true,
     );
-    assert.equal(requestedExecutable, executable);
+    assert.equal(requestedExecutable, executable.replaceAll("\\", "/"));
     assert.deepEqual(requestedArgs, []);
     assert.equal(JSON.stringify(requestedArgs).includes("fixture-secret"), false);
 

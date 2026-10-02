@@ -21,7 +21,7 @@ type Result<T> =
 
 | API                                                                                                                           | Success value                                                 |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `register_session`, `declare_request`, `run_request`, `declare_response`, `run_response`, `declare_tool`, `run_tool`, `close` | `{ command_id, state, result }`                               |
+| `register_session`, `declare_request`, `start_request`, `request_status`, `approve_tool`, `complete_request`, `close` | `{ command_id, state, result }`                               |
 | `open_runtime`                                                                                                                | `{ runtime_id }`                                              |
 | `send`                                                                                                                        | `null`                                                        |
 | `receive`                                                                                                                     | Parsed RuntimeEvent, or `null` at EOF                         |
@@ -70,3 +70,33 @@ released runtimes are removed from the registry.
 Run `npm run typecheck` and `npm test` in this directory. Tests include validation,
 cause preservation, process and stream lifecycle failures, the existing plugin
 loader's schema checks, and a real Node child process communicating over IPC.
+
+Version 2.0.0 exposes only the streaming Session flow. The native runtime reports
+protocol version 2. The C++ `loop()` driver uses this same flow and
+issues a separate API permit for each tool automatically.
+
+Streaming requests use `declare_request`, then `start_request` (API 18), which
+returns `{turn_id}` immediately. Keep a `stream_event` reader active: it blocks
+until an event arrives. Session events `tool_ready`, `request_finished`, and
+`request_failed` wake the caller without status polling. `request_failed`
+carries `{turn_id, error}` with the original six-field error and cause tree.
+`request_status` (19) reads the current head and its readiness when the caller
+needs a snapshot. Ignore command-completion events as change notifications.
+The existing IPC opcodes remain unchanged. `approve_tool` (20) takes
+`runtime_id, command_id, turn_id, tool_index` and executes exactly that head
+tool. Every tool requires a separate permit. `complete_request` (21) takes
+`runtime_id, command_id, turn_id` and succeeds only after the model stream and
+all approved tool results have finished. One `tool_runtime` process stays alive
+from the first permit to completion, waiting between commands. Its dispatched
+tool workers retain their existing lifetime.
+
+`context_usage` updates after each result. `checkpoint_exact` describes the
+provider checkpoint; pending result tokens remain estimates. The provider
+checkpoint replaces the earlier baseline when it arrives without discarding
+results already collected.
+
+`tests/session_runtime_cli.ts` uses this flow. Run its existing three-argument
+command, then type `approve` and Enter for each waiting tool. To let this test
+driver issue permits automatically, set `HH_TEST_AUTO_APPROVE_TOOLS=1` in its
+environment. This setting affects the caller; Session still requires every
+individual IPC permit.

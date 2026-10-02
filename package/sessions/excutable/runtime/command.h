@@ -11,12 +11,12 @@ namespace sessions_runtime
     {
         register_session = 1,
         declare_request = 2,
-        run_request = 3,
-        declare_response = 4,
-        run_response = 5,
-        declare_tool = 6,
-        run_tool = 7,
+
         close = 8,
+        start_request = 9,
+        request_status = 10,
+        approve_tool = 11,
+        complete_request = 12,
     };
 
     struct Command final

@@ -38,6 +38,18 @@ for (const [source, type, kind] of [
     });
 }
 
+test("request_failed preserves its turn id and the original error tree", () => {
+    const original = hhError();
+    original.causes.push(hhError());
+    const raw = wire("request_failed", { turn_id: 17n, error: original }, "sessions", 4);
+    const event = valueOf(parseEvent(raw));
+    assert.equal(event.type, "request_failed");
+    assert.equal(event.data.turn_id, 17n);
+    assert.equal(eventError(event), original);
+    assert.equal(event.data, raw[6]);
+    assert.ok(isErrorEvent(event));
+});
+
 test("command success and failure retain command correlation and authoritative result/error", () => {
     const result = { original: [1, 2] };
     const successEvent = valueOf(parseEvent(wire("command_finished", { command_id: 12n, state: "ready", result })));

@@ -4,11 +4,13 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 
 #include <nlohmann/json.hpp>
 
 namespace sessions::detail
 {
+    class ToolWorker;
     struct HandledToolCall
     {
         nlohmann::json tool_call;
@@ -28,12 +30,15 @@ namespace sessions::detail
             std::uint32_t tool_result_timeout_ms,
             bool refresh_workspace,
             bool refresh_runtime);
+        ~ToolCallHandler();
 
-        HandledToolCall execute(nlohmann::json raw_tool_call);
-        HandledToolCall handle(const nlohmann::json& raw_tool_call);
+        HandledToolCall execute(const nlohmann::json& raw_tool_call);
+        void finish_worker();
+        void cancel_worker() noexcept;
 
     private:
-        HandledToolCall finish(HandledToolCall handled) const;
+        HandledToolCall finish(HandledToolCall&& handled) const;
+        sandbox::process_request worker_request();
 
         const std::filesystem::path& workspace_path_;
         const std::filesystem::path& tool_runtime_executable_;
@@ -44,5 +49,6 @@ namespace sessions::detail
         std::uint32_t tool_result_timeout_ms_ = 0;
         bool refresh_pending_ = false;
         bool runtime_refresh_pending_ = false;
+        std::unique_ptr<ToolWorker> worker_;
     };
 }

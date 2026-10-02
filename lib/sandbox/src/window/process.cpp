@@ -7,6 +7,7 @@
 #include "../apply_config.h"
 #include "../error_schema.h"
 #include "../process/io_failure.h"
+#include "../process/stream_io.h"
 #include "appcontainer.h"
 #include "job.h"
 #include "raii.h"
@@ -82,7 +83,13 @@ namespace sandbox::detail::process::windows
             ~joining_thread()
             {
                 if (thread_.joinable())
+                {
+                    if (input_stop_ != nullptr) input_stop_->request_stop();
+                    if (job_ != nullptr && !TerminateJobObject(job_, ERROR_PROCESS_ABORTED)
+                        && cleanup_error_ != nullptr && *cleanup_error_ == ERROR_SUCCESS)
+                        *cleanup_error_ = GetLastError();
                     thread_.join();
+                }
             }
 
             void join()
@@ -90,9 +97,14 @@ namespace sandbox::detail::process::windows
                 if (thread_.joinable())
                     thread_.join();
             }
+            void protect_on_unwind(std::stop_source& source, HANDLE job, DWORD& error) noexcept
+            { input_stop_ = &source; job_ = job; cleanup_error_ = &error; }
 
         private:
             std::thread thread_;
+            std::stop_source* input_stop_ = nullptr;
+            HANDLE job_ = nullptr;
+            DWORD* cleanup_error_ = nullptr;
         };
 
         class suspended_process_guard final
@@ -341,7 +353,8 @@ namespace sandbox::detail::process::windows
         void read_pipe(
             unique_handle handle,
             std::string& output,
-            sandbox::detail::io_failure<DWORD>& io_error) noexcept
+            sandbox::detail::io_failure<DWORD>& io_error,
+            const process_request::output_sink& sink) noexcept
         {
             std::array<char, 8192> buffer{};
             for (;;)
@@ -362,7 +375,7 @@ namespace sandbox::detail::process::windows
                     return;
                 try
                 {
-                    output.append(buffer.data(), read);
+                    sandbox::detail::deliver_process_output(sink, output, {buffer.data(), read});
                 }
                 catch (...)
                 {
@@ -374,9 +387,16 @@ namespace sandbox::detail::process::windows
 
         void write_pipe(
             unique_handle handle,
-            const std::string& input,
-            sandbox::detail::io_failure<DWORD>& io_error) noexcept
+            const process_request& request,
+            sandbox::detail::io_failure<DWORD>& io_error,
+            std::stop_token stop) noexcept
         {
+            try
+            {
+            bool initial = true;
+            while (auto chunk = sandbox::detail::next_process_input(request, stop, initial))
+            {
+            const auto& input = *chunk;
             std::size_t offset = 0;
             while (offset < input.size())
             {
@@ -404,6 +424,9 @@ namespace sandbox::detail::process::windows
                 }
                 offset += written;
             }
+            }
+            }
+            catch (...) { io_error.record_exception(); }
         }
 
         DWORD timeout_value(const std::chrono::milliseconds timeout)
@@ -420,6 +443,7 @@ namespace sandbox::detail::process::windows
     {
         process_results result;
         DWORD suspended_cleanup_error = ERROR_SUCCESS;
+        DWORD io_thread_cleanup_error = ERROR_SUCCESS;
         try
         {
             applied_config applied = apply_process_config(request);
@@ -428,6 +452,12 @@ namespace sandbox::detail::process::windows
                 || applied.filesystem.permissions.size()
                     != applied.filesystem_count)
             {
+                return result;
+            }
+
+            if (request.stop_token.stop_requested())
+            {
+                result.state.cancelled = true;
                 return result;
             }
 
@@ -534,29 +564,41 @@ namespace sandbox::detail::process::windows
             sandbox::detail::io_failure<DWORD> stdin_error{ERROR_SUCCESS};
             sandbox::detail::io_failure<DWORD> stdout_error{ERROR_SUCCESS};
             sandbox::detail::io_failure<DWORD> stderr_error{ERROR_SUCCESS};
+            std::stop_source input_stop;
             joining_thread stdin_writer(
                 write_pipe,
                 std::move(stdin_pipe.write),
-                std::cref(request.stdin_data),
-                std::ref(stdin_error));
+                std::cref(request),
+                std::ref(stdin_error), input_stop.get_token());
+            stdin_writer.protect_on_unwind(input_stop, static_cast<HANDLE>(job.get()), io_thread_cleanup_error);
             joining_thread stdout_reader(
                 read_pipe,
                 std::move(stdout_pipe.read),
                 std::ref(result.stdout_text),
-                std::ref(stdout_error));
+                std::ref(stdout_error), std::cref(request.stdout_sink));
+            stdout_reader.protect_on_unwind(input_stop, static_cast<HANDLE>(job.get()), io_thread_cleanup_error);
             joining_thread stderr_reader(
                 read_pipe,
                 std::move(stderr_pipe.read),
                 std::ref(result.stderr_text),
-                std::ref(stderr_error));
+                std::ref(stderr_error), process_request::output_sink{});
+            stderr_reader.protect_on_unwind(input_stop, static_cast<HANDLE>(job.get()), io_thread_cleanup_error);
 
-            const DWORD wait = WaitForSingleObject(
-                static_cast<HANDLE>(process.get()),
-                timeout_value(request.timeout));
+            const auto deadline = std::chrono::steady_clock::now() + request.timeout;
+            DWORD wait = WAIT_TIMEOUT;
+            bool io_failed = false;
+            for (;;)
+            {
+                wait = WaitForSingleObject(static_cast<HANDLE>(process.get()), 20);
+                if (wait != WAIT_TIMEOUT) break;
+                result.state.cancelled = request.stop_token.stop_requested();
+                io_failed = stdin_error.failed() || stdout_error.failed() || stderr_error.failed();
+                if (result.state.cancelled || io_failed || std::chrono::steady_clock::now() >= deadline) break;
+            }
 
             if (wait == WAIT_TIMEOUT)
             {
-                result.state.timed_out = true;
+                result.state.timed_out = !result.state.cancelled && !io_failed;
                 result.state.os_error_before_termination = collect_io_errors(
                     stdin_error,
                     stdout_error,
@@ -619,6 +661,7 @@ namespace sandbox::detail::process::windows
                     sandbox::detail::make_native_error("GetExitCodeProcess", code));
             }
 
+            input_stop.request_stop();
             stdin_writer.join();
             stdout_reader.join();
             stderr_reader.join();
@@ -638,6 +681,9 @@ namespace sandbox::detail::process::windows
                 sandbox::detail::capture_exception(
                     "run_process", std::current_exception()),
                 suspended_cleanup_error);
+            if (io_thread_cleanup_error != ERROR_SUCCESS)
+                merge_failure(result.state.final_error,
+                    sandbox::detail::make_native_error("TerminateJobObject(unwind)", io_thread_cleanup_error));
             return result;
         }
     }

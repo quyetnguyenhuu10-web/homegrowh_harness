@@ -162,9 +162,9 @@ namespace
         const ipc::Error sibling{"plugin_loader", "invoke", "protocol_error", "Schema mismatch",
             {nullptr, true, 7, 1.5, "text", nlohmann::json::array({1, "two"}),
              nlohmann::json{{"plugin_id", "test"}, {"schema_errors", nlohmann::json::array({"x"})}}}, {}};
-        const ipc::Error nested{"sessions", "run_request", "dependency_error", "IPC request failed",
+        const ipc::Error nested{"sessions", "start_request", "dependency_error", "IPC request failed",
             {}, {*native.error}};
-        const ipc::Error combined{"sessions", "run_tool", "dependency_error", "Dependencies failed",
+        const ipc::Error combined{"sessions", "approve_tool", "dependency_error", "Dependencies failed",
             {nlohmann::json{{"body", nlohmann::json{{"structured", true}}}, {"path", "test"}}},
             {nested, sibling}};
         require_schema(combined);

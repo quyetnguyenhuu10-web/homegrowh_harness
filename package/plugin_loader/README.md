@@ -139,15 +139,17 @@ Host có thể gọi API tổng quát bằng positional arguments qua
 invoke plugin và validation output như `PluginApiHandle.invoke()`.
 
 ```ts
-const result = await loaded.value.call("run_request", 1n);
-// input gửi vào plugin: { command_id: 1n }
-
 const registered = await loaded.value.call(
     "register_session",
+    runtimeId,
     1n,
     config,
 );
-// input gửi vào plugin: { command_id: 1n, config }
+// input gửi vào plugin: { runtime_id: runtimeId, command_id: 1n, config }
+
+const declared = await loaded.value.call("declare_request", runtimeId, 2n);
+const started = await loaded.value.call("start_request", runtimeId, 3n);
+// input gửi vào plugin: { runtime_id: runtimeId, command_id: 3n }
 ```
 
 Nếu API không có `input.required[]`, tên API không tồn tại hoặc số tham số

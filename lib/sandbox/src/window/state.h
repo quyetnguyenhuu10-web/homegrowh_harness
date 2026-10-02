@@ -11,7 +11,7 @@
 namespace sandbox::detail::filesystem::windows
 {
     inline constexpr int registry_schema_version = 1;
-    inline constexpr int tree_acl_version = 1;
+    inline constexpr int tree_acl_version = 2;
 
     struct registry_entry
     {

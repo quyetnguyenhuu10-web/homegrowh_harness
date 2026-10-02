@@ -1,68 +1,112 @@
 #include "runtime/runtime.h"
-
 #include "error/error.h"
 
-#include <array>
 #include <cerrno>
 #include <iostream>
 #include <string>
 
-int main()
+namespace
 {
-    tool_runtime::execution_result result;
-    try
+    class StreamFailure final : public std::exception
     {
-        std::string raw;
-        std::array<char, 8192> buffer{};
-        while (std::cin)
-        {
-            errno = 0;
-            std::cin.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-            const int code = errno;
-            raw.append(buffer.data(), static_cast<std::size_t>(std::cin.gcount()));
-            if (std::cin.bad() || (std::cin.fail() && !std::cin.eof()))
-            {
-                auto details = nlohmann::json{{"api", "std::cin.read"}, {"rdstate", std::cin.rdstate()}};
-                auto error = code != 0
-                    ? tool_runtime::detail::make_system_error("read_input", "std::cin.read",
-                        {code, std::generic_category()}, std::move(details))
-                    : tool_runtime::detail::make_error("read_input", "io_error", "Input stream failed", std::move(details));
-                result = tool_runtime::detail::execute_error(nlohmann::json::object(), std::move(error));
-                break;
-            }
-        }
-        if (result.result.is_null())
-            result = tool_runtime::detail::execute_invalid_json(raw);
-    }
-    catch (...)
+    public:
+        explicit StreamFailure(tool_runtime::Error&& error) : error_(std::move(error)) {}
+        const char* what() const noexcept override { return error_.message.c_str(); }
+        const tool_runtime::Error& error() const noexcept { return error_; }
+    private:
+        tool_runtime::Error error_;
+    };
+
+    bool read_line(std::string& line)
     {
-        result = tool_runtime::detail::execute_error(
-            nlohmann::json::object(), tool_runtime::detail::current_exception_error("execute_input"));
+        errno = 0;
+        if (std::getline(std::cin, line)) return true;
+        const int code = errno;
+        if (std::cin.eof() && !std::cin.bad()) return false;
+        auto details = nlohmann::json{{"api", "std::getline"}, {"rdstate", std::cin.rdstate()}};
+        throw StreamFailure(code != 0
+            ? tool_runtime::detail::make_system_error("read_input", "std::getline",
+                {code, std::generic_category()}, std::move(details))
+            : tool_runtime::detail::make_error("read_input", "io_error", "Input stream failed", std::move(details)));
     }
 
-    try
+    void write_packet(const nlohmann::json& packet, bool newline)
     {
-        const auto output = nlohmann::json{{"tool_call", result.tool_call}, {"result", result.result}}.dump();
+        auto output = packet.dump();
+        if (newline) output.push_back('\n');
         errno = 0;
         std::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
         std::cout.flush();
+        const int code = errno;
         if (!std::cout)
-        {
-            const int code = errno;
-            const auto error = code != 0
+            throw StreamFailure(code != 0
                 ? tool_runtime::detail::make_system_error("write_output", "std::cout.write",
                     {code, std::generic_category()}, {{"rdstate", std::cout.rdstate()}})
                 : tool_runtime::detail::make_error("write_output", "io_error", "Output stream failed",
-                    {{"api", "std::cout.write"}, {"rdstate", std::cout.rdstate()}});
-            std::cerr << nlohmann::json{{"error", error}}.dump();
-            return 1;
+                    {{"api", "std::cout.write"}, {"rdstate", std::cout.rdstate()}}));
+    }
+
+    void stream_commands(const nlohmann::json& bootstrap)
+    {
+        if (bootstrap.value("version", nlohmann::json()) != 1
+            || !bootstrap.contains("settings_path") || !bootstrap.at("settings_path").is_string()
+            || bootstrap.at("settings_path").get_ref<const std::string&>().empty()
+            || !bootstrap.contains("tool_definitions") || !bootstrap.at("tool_definitions").is_array())
+            throw StreamFailure(tool_runtime::detail::make_error("stream_bootstrap", "protocol_error",
+                "Invalid tool runtime stream bootstrap", {{"bootstrap", bootstrap}}));
+
+        const auto settings = std::filesystem::u8path(bootstrap.at("settings_path").get<std::string>());
+        const auto& definitions = bootstrap.at("tool_definitions");
+        std::uint64_t last_id = 0;
+        std::string line;
+        while (read_line(line))
+        {
+            auto parsed = tool_runtime::detail::parse_json(line, "stream_command");
+            if (parsed.error) throw StreamFailure(std::move(*parsed.error));
+            const auto& command = *parsed.value;
+            if (!command.is_object() || command.size() != 2 || !command.contains("command_id")
+                || !command.at("command_id").is_number_unsigned() || !command.contains("tool_call"))
+                throw StreamFailure(tool_runtime::detail::make_error("stream_command", "protocol_error",
+                    "Tool command requires command_id and tool_call", {{"command", command}}));
+            const auto id = command.at("command_id").get<std::uint64_t>();
+            if (id <= last_id)
+                throw StreamFailure(tool_runtime::detail::make_error("stream_command", "protocol_error",
+                    "Tool command id must increase monotonically", {{"command_id", id}, {"last_command_id", last_id}}));
+            last_id = id;
+            auto result = tool_runtime::detail::execute_tool(command.at("tool_call"), settings, definitions);
+            write_packet({{"command_id", id}, {"tool_call", std::move(result.tool_call)},
+                {"result", std::move(result.result)}}, true);
         }
+    }
+}
+
+int main()
+{
+    try
+    {
+        std::string raw;
+        (void)read_line(raw);
+        const auto first = nlohmann::json::parse(raw, nullptr, false);
+        if (first.is_object() && first.value("mode", nlohmann::json()) == "stream")
+        {
+            stream_commands(first);
+            return 0;
+        }
+        // Preserve the one-shot protocol, including pretty-printed JSON.
+        std::string line;
+        while (read_line(line)) { raw.push_back('\n'); raw.append(line); }
+        auto result = tool_runtime::detail::execute_invalid_json(raw);
+        write_packet({{"tool_call", std::move(result.tool_call)}, {"result", std::move(result.result)}}, false);
+        return 0;
+    }
+    catch (const StreamFailure& failure)
+    {
+        std::cerr << nlohmann::json{{"error", failure.error()}}.dump() << '\n';
     }
     catch (...)
     {
-        std::cerr << nlohmann::json{{"error", tool_runtime::detail::current_exception_error("write_output")}}.dump();
-        return 1;
+        std::cerr << nlohmann::json{{"error", tool_runtime::detail::current_exception_error("execute_input")}}.dump() << '\n';
     }
-    return 0;
+    return 1;
 }
 

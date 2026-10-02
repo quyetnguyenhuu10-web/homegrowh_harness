@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import queue
+import threading
 import unittest
 
 
@@ -28,6 +30,44 @@ def original_error():
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_persistent_protocol_waits_and_flushes_each_result(self):
+        env = self.env.copy()
+        env["TOOL_RUNTIME_FIXTURE_RESPONSE"] = json.dumps({"ok": True, "result": "success"})
+        process = subprocess.Popen([str(RUNTIME)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, cwd=self.path, env=env, text=True)
+        packets = queue.Queue()
+        reader = threading.Thread(target=lambda: [packets.put(line) for line in process.stdout], daemon=True)
+        reader.start()
+        try:
+            bootstrap = {"mode": "stream", "version": 1, "settings_path": str(self.settings),
+                         "tool_definitions": self.definitions}
+            process.stdin.write(json.dumps(bootstrap) + "\n")
+            process.stdin.flush()
+            with self.assertRaises(queue.Empty):
+                packets.get(timeout=0.1)
+            self.assertIsNone(process.poll(), "Broker exited while waiting for a tool permit")
+            for command_id in (1, 2):
+                call = {"id": f"persistent-{command_id}", "type": "function", "function": {
+                    "name": "edit_file", "arguments": "{}"}}
+                process.stdin.write(json.dumps({"command_id": command_id, "tool_call": call}) + "\n")
+                process.stdin.flush()
+                packet = json.loads(packets.get(timeout=5))
+                self.assertEqual(packet["command_id"], command_id)
+                self.assertEqual(packet["result"]["tool_call_id"], call["id"])
+                self.assertIsNone(json.loads(packet["result"]["content"])["results"][0]["error"])
+                self.assertIsNone(process.poll())
+                with self.assertRaises(queue.Empty):
+                    packets.get(timeout=0.1)
+            process.stdin.close()
+            self.assertEqual(process.wait(timeout=5), 0, process.stderr.read())
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            process.stdout.close()
+            process.stderr.close()
+            reader.join(timeout=5)
+
     @classmethod
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory(prefix="tool-runtime-test-", dir=RUNTIME.parent)
@@ -172,6 +212,16 @@ class ProtocolTests(unittest.TestCase):
         item = self.invoke(response=payload)
         self.assertIsNone(item["error"])
         self.assertEqual(item["value"], payload)
+
+    def test_native_success_accepts_zero_error_sentinel(self):
+        payload = {"ok": True, "results": [{"ok": True, "error": 0, "note": "none"}]}
+        item = self.invoke(response=payload)
+        self.assertIsNone(item["error"])
+        self.assertEqual(item["value"], payload)
+
+    def test_zero_error_without_success_flag_remains_failure(self):
+        item = self.invoke(response={"ok": False, "error": 0})
+        self.assertEqual(item["error"]["type"], "tool_error")
 
     def test_batch_failure_retains_partial_success_and_metadata(self):
         original = original_error()

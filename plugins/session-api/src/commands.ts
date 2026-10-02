@@ -3,6 +3,17 @@ import { failure, makeError, normalizeError, success, type Result } from "./erro
 export type UInt64 = number | bigint;
 export type CommandId = UInt64;
 
+export type StreamingRequestStatus = {
+    turn_id: UInt64;
+    model_finished: boolean;
+    tools_seen: UInt64;
+    tools_completed: UInt64;
+    next_tool: { tool_index: UInt64; tool_call: unknown; ready: boolean } | null;
+    context_usage: UInt64;
+    context_limit: UInt64;
+    checkpoint_exact: boolean;
+};
+
 export type SandboxConfig = {
     read_only: string[];
     read_write: string[];
@@ -36,12 +47,11 @@ type SessionConfigWire = Omit<SessionConfig, "context_limit" | "compact_threshol
 export type SessionCommand =
     | readonly [bigint, 1, SessionConfigWire]
     | readonly [bigint, 2]
-    | readonly [bigint, 3]
-    | readonly [bigint, 4]
-    | readonly [bigint, 5]
-    | readonly [bigint, 6]
-    | readonly [bigint, 7]
-    | readonly [bigint, 8];
+    | readonly [bigint, 8]
+    | readonly [bigint, 9]
+    | readonly [bigint, 10]
+    | readonly [bigint, 11, { turn_id: bigint; tool_index: bigint }]
+    | readonly [bigint, 12, { turn_id: bigint }];
 
 const maxUInt64 = (1n << 64n) - 1n;
 
@@ -86,15 +96,30 @@ export function registerSession(commandId: CommandId, config: SessionConfig): Re
     }
 }
 
-function command(commandId: CommandId, kind: 2 | 3 | 4 | 5 | 6 | 7 | 8, operation: string): Result<SessionCommand> {
+function command(commandId: CommandId, kind: 2 | 8 | 9 | 10, operation: string): Result<SessionCommand> {
     const id = uint64(commandId, operation, "command_id", true);
     return id.error === null ? success([id.value, kind]) : failure(id.error);
 }
 
 export function declareRequest(id: CommandId): Result<SessionCommand> { return command(id, 2, "declare_request"); }
-export function runRequest(id: CommandId): Result<SessionCommand> { return command(id, 3, "run_request"); }
-export function declareResponse(id: CommandId): Result<SessionCommand> { return command(id, 4, "declare_response"); }
-export function runResponse(id: CommandId): Result<SessionCommand> { return command(id, 5, "run_response"); }
-export function declareTool(id: CommandId): Result<SessionCommand> { return command(id, 6, "declare_tool"); }
-export function runTool(id: CommandId): Result<SessionCommand> { return command(id, 7, "run_tool"); }
 export function closeSession(id: CommandId): Result<SessionCommand> { return command(id, 8, "close"); }
+export function startRequest(id: CommandId): Result<SessionCommand> { return command(id, 9, "start_request"); }
+export function requestStatus(id: CommandId): Result<SessionCommand> { return command(id, 10, "request_status"); }
+
+export function approveTool(id: CommandId, turnId: UInt64, toolIndex: UInt64): Result<SessionCommand> {
+    const commandId = uint64(id, "approve_tool", "command_id", true);
+    if (commandId.error !== null) return failure(commandId.error);
+    const turn = uint64(turnId, "approve_tool", "turn_id", true);
+    if (turn.error !== null) return failure(turn.error);
+    const index = uint64(toolIndex, "approve_tool", "tool_index");
+    return index.error === null
+        ? success([commandId.value, 11, { turn_id: turn.value, tool_index: index.value }])
+        : failure(index.error);
+}
+
+export function completeRequest(id: CommandId, turnId: UInt64): Result<SessionCommand> {
+    const commandId = uint64(id, "complete_request", "command_id", true);
+    if (commandId.error !== null) return failure(commandId.error);
+    const turn = uint64(turnId, "complete_request", "turn_id", true);
+    return turn.error === null ? success([commandId.value, 12, { turn_id: turn.value }]) : failure(turn.error);
+}

@@ -29,7 +29,7 @@ export function nativeError(message = "original native failure") {
         spawnargs: ["original-argument"], detail: { original: [1, null] },
     });
 }
-export function wire(type = "ready", data = { protocol_version: 1 }, source = "session_runtime", level = 2) {
+export function wire(type = "ready", data = { protocol_version: 2 }, source = "session_runtime", level = 2) {
     return [1n, 2n, source, level, type, [["runtime", "example"]], data];
 }
 
@@ -37,6 +37,7 @@ export class TestChild extends EventEmitter {
     pid = 1234;
     exitCode = null;
     signalCode = null;
+    stderr = new EventEmitter();
     killError;
     killAccepted = true;
     killCalls = 0;

@@ -31,21 +31,10 @@ namespace sessions_runtime
                 case CommandOpcode::declare_request:
                     result = declare_request();
                     break;
-                case CommandOpcode::run_request:
-                    result = run_request();
-                    break;
-                case CommandOpcode::declare_response:
-                    result = declare_response();
-                    break;
-                case CommandOpcode::run_response:
-                    result = run_response();
-                    break;
-                case CommandOpcode::declare_tool:
-                    result = declare_tool();
-                    break;
-                case CommandOpcode::run_tool:
-                    result = run_tool();
-                    break;
+                case CommandOpcode::start_request: result = start_request(); break;
+                case CommandOpcode::request_status: result = request_status(); break;
+                case CommandOpcode::approve_tool: result = approve_tool(command.payload); break;
+                case CommandOpcode::complete_request: result = complete_request(command.payload); break;
                 case CommandOpcode::close:
                     result = close();
                     emit_finished(
@@ -53,6 +42,11 @@ namespace sessions_runtime
                         std::move(result),
                         "closed");
                     return true;
+                default:
+                    throw sessions::ErrorException(sessions::Error{
+                        "session_runtime", "execute", "protocol_error",
+                        "Command opcode is unsupported",
+                        {{{"opcode", static_cast<std::uint8_t>(command.opcode)}}}, {}});
             }
 
             emit_finished(command, std::move(result));
@@ -74,9 +68,7 @@ namespace sessions_runtime
     void Runtime::require_no_pending_stage() const
     {
         if (
-            request_stage_.has_value() ||
-            response_stage_.has_value() ||
-            tool_stage_.has_value())
+            request_stage_.has_value())
         {
             throw std::logic_error(
                 "a declared stage is still pending");

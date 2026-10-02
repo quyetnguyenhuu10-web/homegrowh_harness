@@ -6,6 +6,8 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <stop_token>
 #include <system_error>
 #include <variant>
 #include <vector>
@@ -110,6 +112,7 @@ namespace sandbox
         bool started = false;
         bool timed_out = false;
         bool terminated = false;
+        bool cancelled = false;
         int exit_code = -1;
         std::optional<Error> os_error_before_termination;
         std::optional<Error> final_error;
@@ -134,6 +137,19 @@ namespace sandbox
         bool refresh = false;
         bool runtime_refresh = false;
         process_results results;
+        // Optional streaming stdin/stdout. Null input ends stdin; callbacks run
+        // on the I/O threads and must observe the supplied stop token.
+        struct input_source
+        {
+            void* context = nullptr;
+            Result<std::optional<std::string>> (*next)(void*, std::stop_token) = nullptr;
+        } stdin_source;
+        struct output_sink
+        {
+            void* context = nullptr;
+            Result<void> (*write)(void*, std::string_view) = nullptr;
+        } stdout_sink;
+        std::stop_token stop_token;
     };
 
     [[nodiscard]] Result<void> process(process_request& request);

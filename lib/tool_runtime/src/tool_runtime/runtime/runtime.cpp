@@ -303,9 +303,10 @@ namespace tool_runtime::detail
                         {{"path", path_text(*settings_file.value)},
                          {"field", std::string("runtime.") + field + ".path"}}));
                 }
-                std::filesystem::path path(*configured);
+                std::filesystem::path path = std::filesystem::u8path(*configured);
                 if (path.is_relative())
                     path = settings_file.value->parent_path() / path;
+                path.make_preferred();
                 auto resolved = regular_file(path, "load_runtime_requirements");
                 if (resolved.error)
                 {
@@ -375,7 +376,7 @@ namespace tool_runtime::detail
             {
                 std::vector<Error> causes{*result.error};
                 return Result<normalized_result>::failure(dependency_error(
-                    "run_tool", "Tool process failed", std::move(causes),
+                    "execute_tool", "Tool process failed", std::move(causes),
                     {{"tool", call.name}, {"process", process_details(result)}}));
             }
             const auto spec = tool_specs().find(call.name);
@@ -398,12 +399,12 @@ namespace tool_runtime::detail
                 if (normalized.error)
                     causes.push_back(std::move(*normalized.error));
                 return Result<normalized_result>::failure(dependency_error(
-                    "run_tool", "Tool process failed", std::move(causes),
+                    "execute_tool", "Tool process failed", std::move(causes),
                     {{"tool", call.name}, {"process", process_details(result)}}));
             }
             if (!result.started)
             {
-                Error error = make_error("run_tool", "process_error", "Tool process was not started",
+                Error error = make_error("execute_tool", "process_error", "Tool process was not started",
                     {{"tool", call.name}, {"process", process_details(result)}});
                 if (normalized.error)
                     error.causes.push_back(std::move(*normalized.error));
@@ -416,14 +417,14 @@ namespace tool_runtime::detail
                     std::vector<Error> causes;
                     causes.push_back(std::move(*normalized.error));
                     return Result<normalized_result>::failure(dependency_error(
-                        "run_tool", "Tool process exited unsuccessfully", std::move(causes),
+                        "execute_tool", "Tool process exited unsuccessfully", std::move(causes),
                         {{"tool", call.name}, {"process", process_details(result)}}));
                 }
                 return Result<normalized_result>::failure(std::move(*normalized.error));
             }
             if (result.exit_code != 0)
                 return Result<normalized_result>::failure(make_error(
-                    "run_tool", "process_error", "Tool process exited unsuccessfully",
+                    "execute_tool", "process_error", "Tool process exited unsuccessfully",
                     {{"tool", call.name}, {"process", process_details(result)}, {"response", *normalized.value}}));
             return Result<normalized_result>::success(normalized_result{std::move(*normalized.value), result.stderr_text});
         }

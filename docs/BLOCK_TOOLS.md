@@ -88,9 +88,9 @@ Sessions CLI kiểm tra và canonicalize workspace trước khi tạo SessionCon
 Sáu TypeScript tool chạy qua Node tool host:
 
 ~~~text
-sessions::run_tool
+sessions::approve_tool
   ↓
-sandbox::process(tool_runtime)
+sandbox::process(tool_runtime, process_stream)
   ↓
 validate và normalize OpenAI function call
   ↓
@@ -120,9 +120,9 @@ Sau khi worker thành công, readFiles trả về được merge vào state theo
 edit_file là native tool:
 
 ~~~text
-sessions::run_tool
+sessions::approve_tool
   ↓
-sandbox::process(tool_runtime)
+sandbox::process(tool_runtime, process_stream)
   ↓
 executable/edit_file[.exe]
   ↓
@@ -138,8 +138,9 @@ edit_file_executable = { path = "...", access = "read_only" }
 
 ## 7. Sandbox process boundary
 
-Sessions tạo `sandbox::process_request` rồi gọi `sandbox::process(...)` để chạy
-executable tool_runtime. Tool runtime dùng process API nội bộ để chạy Node hoặc
+Sessions tạo `sandbox::process_request` rồi gọi `sandbox::process(..., process_stream)`
+để chạy executable tool_runtime. Process sống trong cả lượt model và nhận đúng một
+frame cho mỗi lần `approve_tool`. Nó chờ giữa các lần cấp phép. Tool runtime dùng process API nội bộ để chạy Node hoặc
 edit_file dưới quyền của process đã được tạo.
 
 Request của Sessions mang:

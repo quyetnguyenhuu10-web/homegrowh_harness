@@ -62,12 +62,15 @@ namespace provider
         std::string_view api_key,
         const nlohmann::json& body,
         void* context,
-        EventHandler on_event)
+        EventHandler on_event,
+        std::stop_token stop)
     {
         try
         {
             EventDispatch dispatch{context, on_event, std::nullopt};
             cpr::Session session;
+            session.SetProgressCallback(cpr::ProgressCallback{
+                [stop](auto, auto, auto, auto, std::intptr_t) { return !stop.stop_requested(); }});
             session.SetUrl(cpr::Url{url});
             session.SetHeader(cpr::Header{
                 {"Accept", "text/event-stream"},

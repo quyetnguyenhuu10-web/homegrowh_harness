@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { EventEmitter, once } from "node:events";
+import { PassThrough } from "node:stream";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { RuntimeActivity } from "./activity.ts";
+import type { HHError } from "@hh/plugin-loader";
+import { ToolApprovalGate } from "./approval.ts";
+import { driveSession, type RequestStatus, type SessionCommand } from "./driver.ts";
+
+function fixture(onStatus?: (status: RequestStatus, activity: RuntimeActivity) => void) {
+    const activity = new RuntimeActivity();
+    const signals = new EventEmitter();
+    const calls: { name: string; args: unknown[] }[] = [];
+    let turn = 0;
+    let status: RequestStatus = { turn_id: 1, model_finished: false, tools_seen: 2, tools_completed: 0,
+        next_tool: { tool_index: 0, ready: false, tool_call: {} } };
+    const command: SessionCommand = async (name, ...args) => {
+        calls.push({ name, args });
+        let state: "request" | "streaming" | "finished" | "closed" = "streaming";
+        let result: unknown = null;
+        if (name === "register_session") state = "request";
+        if (name === "start_request" && ++turn > 1) {
+            status = { turn_id: turn, model_finished: true, tools_seen: 0, tools_completed: 0, next_tool: null };
+        }
+        if (name === "request_status") {
+            result = structuredClone(status);
+            onStatus?.(status, activity);
+            signals.emit("status");
+        }
+        if (name === "approve_tool") {
+            assert.equal(args[0], status.turn_id);
+            assert.equal(args[1], status.next_tool?.tool_index);
+            ++status.tools_completed;
+            status.next_tool = status.tools_completed < status.tools_seen
+                ? { tool_index: status.tools_completed, ready: true, tool_call: {} } : null;
+        }
+        if (name === "complete_request") state = turn > 1 ? "finished" : "request";
+        if (name === "close") state = "closed";
+        return { command_id: calls.length, state, result };
+    };
+    return { activity, signals, calls, command, status };
+}
+
+test("IPC caller stays idle and sends one permit per explicit approval", { timeout: 3000 }, async () => {
+    const f = fixture();
+    const input = new PassThrough();
+    const gate = new ToolApprovalGate(input, false, () => {}, () => f.activity.notify());
+    const firstRead = once(f.signals, "status");
+    const running = driveSession(f.command, {}, f.activity, gate);
+    running.catch(() => {});
+    try {
+        await firstRead;
+        await nextTurn();
+        f.activity.event({ source: "session_runtime", type: "command_finished" });
+        await nextTurn();
+        assert.equal(f.calls.filter(c => c.name === "request_status").length, 1);
+        assert.equal(f.calls.filter(c => c.name === "approve_tool").length, 0);
+
+        const readyRead = once(f.signals, "status");
+        f.status.next_tool!.ready = true;
+        f.activity.event({ source: "sessions", type: "tool_ready" });
+        await readyRead;
+        await nextTurn();
+        assert.equal(f.calls.filter(c => c.name === "approve_tool").length, 0);
+        input.write("approve\napprove\n");
+        await nextTurn();
+        assert.deepEqual(f.calls.filter(c => c.name === "approve_tool").map(c => c.args), [[1, 0]]);
+        input.write("approve\n");
+        await nextTurn();
+        assert.deepEqual(f.calls.filter(c => c.name === "approve_tool").map(c => c.args), [[1, 0], [1, 1]]);
+        assert.equal(f.calls.some(c => c.name === "complete_request"), false);
+        f.status.model_finished = true;
+        f.activity.event({ source: "sessions", type: "request_finished" });
+        await running;
+        assert.equal(f.calls.at(-1)?.name, "close");
+    } finally { gate.close(); input.destroy(); }
+});
+
+test("tool readiness during the status command wakes the next inspection", { timeout: 3000 }, async () => {
+    let first = true;
+    const f = fixture((status, activity) => {
+        if (!first) return;
+        first = false;
+        status.next_tool!.ready = true;
+        status.model_finished = true;
+        activity.event({ source: "sessions", type: "tool_ready" });
+    });
+    await driveSession(f.command, {}, f.activity, { ready: () => true });
+    assert.deepEqual(f.calls.filter(c => c.name === "approve_tool").map(c => c.args), [[1, 0], [1, 1]]);
+    assert.equal(f.calls.filter(c => c.name === "request_status").length, 5);
+});
+
+test("closing approval input wakes a caller waiting for permission", { timeout: 3000 }, async () => {
+    const f = fixture();
+    f.status.next_tool!.ready = true;
+    const input = new PassThrough();
+    const gate = new ToolApprovalGate(input, false, () => {}, () => f.activity.notify());
+    const inspected = once(f.signals, "status");
+    const running = driveSession(f.command, {}, f.activity, gate);
+    const rejected = assert.rejects(running, error => (error as HHError).operation === "approve_tool"
+        && (error as HHError).type === "state_error");
+    try {
+        await inspected;
+        await nextTurn();
+        input.end();
+        await rejected;
+        assert.equal(f.calls.some(c => c.name === "approve_tool"), false);
+    } finally { gate.close(); input.destroy(); }
+});
+
+for (const closed of [false, true]) {
+    test(closed ? "IPC EOF wakes the idle driver" : "IPC stream failure wakes the idle driver with the original error",
+        { timeout: 3000 }, async () => {
+        const f = fixture();
+        const inspected = once(f.signals, "status");
+        const original = { source: "ipc_client", operation: "receive", type: "system_error",
+            message: "original receive error", data: [{ code: "EPIPE" }], causes: [] };
+        const running = driveSession(f.command, {}, f.activity, { ready: () => true });
+        const rejected = assert.rejects(running, error => closed ? (error as HHError).type === "state_error" : error === original);
+        await inspected;
+        if (closed) f.activity.close(); else f.activity.fail(original);
+        await rejected;
+        assert.equal(f.calls.filter(c => c.name === "request_status").length, 1);
+    });
+}

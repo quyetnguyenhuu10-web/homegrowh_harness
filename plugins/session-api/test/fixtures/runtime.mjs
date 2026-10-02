@@ -9,7 +9,7 @@ const providerError = {
     }], causes: [],
 };
 const primary = {
-    source: "sessions", operation: "run_request", type: "dependency_error",
+    source: "sessions", operation: "approve_tool", type: "dependency_error",
     message: "Provider request failed", data: [null, true, 12, "text", [1, { arbitrary: "JSON" }]],
     causes: [providerError],
 };
@@ -27,7 +27,7 @@ async function run() {
     const publish = (source, level, type, data) => connection.send([
         sequence++, BigInt(Date.now()), source, level, type, [["runtime", "fixture"]], data,
     ]);
-    let outcome = await publish("session_runtime", 2, "ready", { protocol_version: 1 });
+    let outcome = await publish("session_runtime", 2, "ready", { protocol_version: 2 });
     if (outcome.error !== null) {
         connection.destroyTransport();
         return outcome;
@@ -39,13 +39,18 @@ async function run() {
                 break;
             }
             const [commandId, kind] = received.value;
-            if (kind === 3) {
+            if (kind === 11) {
                 outcome = await publish("session_runtime", 4, "command_failed", { command_id: commandId, error: primary });
                 if (outcome.error !== null) break;
                 outcome = await publish("sessions", 4, "secondary_error", { error: secondary });
             } else {
+                const result = kind === 9 ? { turn_id: 2 } : kind === 10 ? {
+                    turn_id: 2, model_finished: false, tools_seen: 1, tools_completed: 0,
+                    next_tool: { tool_index: 0, tool_call: {}, ready: true },
+                    context_usage: 10, context_limit: 100, checkpoint_exact: false,
+                } : { kind };
                 outcome = await publish("session_runtime", 2, "command_finished", {
-                    command_id: commandId, state: "ready", result: { kind },
+                    command_id: commandId, state: kind === 9 || kind === 10 ? "streaming" : "request", result,
                 });
             }
             if (outcome.error !== null) break;

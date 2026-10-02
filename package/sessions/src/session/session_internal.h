@@ -2,10 +2,10 @@
 
 #include "session.h"
 
-#include <request/turn.h>
 #include <session/session_failure.h>
 #include <session/session_timeout.h>
 #include <tool/tool_call.h>
+#include <session/streaming_turn.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -100,13 +100,9 @@ namespace sessions::detail
         provider::RequestUsage last_usage = provider::UsageState::unavailable;
 
         ToolCallHandler tool_handler;
-        std::optional<TurnResult> pending_turn;
-
-        std::size_t tool_index = 0;
-        nlohmann::json runtime_tool_calls = nlohmann::json::array();
-        nlohmann::json tool_results = nlohmann::json::array();
         std::optional<SessionFailure> failure;
         SessionTimeout session_timeout;
+        std::unique_ptr<StreamingTurn> streaming_turn;
     };
 
     void require_state(SessionData& data, SessionState expected);

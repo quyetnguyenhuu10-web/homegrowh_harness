@@ -1,7 +1,8 @@
 import type { Plugin, PluginRequest } from "@hh/plugin-loader";
 import {
-    closeSession, declareRequest, declareResponse, declareTool, registerSession,
-    runRequest, runResponse, runTool, type CommandId, type SessionCommand,
+    closeSession, declareRequest, registerSession,
+    startRequest, requestStatus, approveTool, completeRequest,
+    type CommandId, type SessionCommand,
     type SessionConfig, type UInt64,
 } from "./commands.js";
 import { setCredential } from "./credential.js";
@@ -13,18 +14,21 @@ import {
 } from "./runtime.js";
 
 export type { HHError, Result } from "./error.js";
+export type { StreamingRequestStatus } from "./commands.js";
 
 const Api = {
-    register: 1, declareRequest: 2, runRequest: 3, declareResponse: 4,
-    runResponse: 5, declareTool: 6, runTool: 7, close: 8, openRuntime: 9,
+    register: 1, declareRequest: 2, close: 8, openRuntime: 9,
     send: 10, receive: 11, closeRuntime: 12, parseEvent: 13,
     streamEvent: 14, getError: 15, streamError: 16, setCredential: 17,
+    startRequest: 18, requestStatus: 19, approveTool: 20, completeRequest: 21,
 } as const;
 
 const errors: HHError[] = [];
 
 type CommandInput = { runtime_id: UInt64; command_id: CommandId };
 type RegisterInput = CommandInput & { config: SessionConfig };
+type TurnInput = CommandInput & { turn_id: UInt64 };
+type ApproveInput = TurnInput & { tool_index: UInt64 };
 type RuntimeInput = { runtime_id: UInt64 };
 type SendInput = RuntimeInput & { message: unknown };
 type ParseEventInput = { raw: unknown };
@@ -65,29 +69,25 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             const command = input as CommandInput;
             return execute(command, declareRequest(command.command_id));
         }
-        case Api.runRequest: {
-            const command = input as CommandInput;
-            return execute(command, runRequest(command.command_id));
-        }
-        case Api.declareResponse: {
-            const command = input as CommandInput;
-            return execute(command, declareResponse(command.command_id));
-        }
-        case Api.runResponse: {
-            const command = input as CommandInput;
-            return execute(command, runResponse(command.command_id));
-        }
-        case Api.declareTool: {
-            const command = input as CommandInput;
-            return execute(command, declareTool(command.command_id));
-        }
-        case Api.runTool: {
-            const command = input as CommandInput;
-            return execute(command, runTool(command.command_id));
-        }
         case Api.close: {
             const command = input as CommandInput;
             return execute(command, closeSession(command.command_id));
+        }
+        case Api.startRequest: {
+            const command = input as CommandInput;
+            return execute(command, startRequest(command.command_id));
+        }
+        case Api.requestStatus: {
+            const command = input as CommandInput;
+            return execute(command, requestStatus(command.command_id));
+        }
+        case Api.approveTool: {
+            const command = input as ApproveInput;
+            return execute(command, approveTool(command.command_id, command.turn_id, command.tool_index));
+        }
+        case Api.completeRequest: {
+            const command = input as TurnInput;
+            return execute(command, completeRequest(command.command_id, command.turn_id));
         }
         case Api.openRuntime:
             return openRuntime((input as OpenRuntimeInput).settings_path);

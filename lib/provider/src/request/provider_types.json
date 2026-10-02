@@ -1,24 +1,122 @@
 {
+  "tool_stream_profiles": {
+    "chat_delta": {
+      "version": 1,
+      "ignore": [
+        "",
+        "[DONE]"
+      ],
+      "order": "index",
+      "rules": [
+        {
+          "select": [
+            "choices",
+            "*",
+            "delta",
+            "tool_calls",
+            "*"
+          ],
+          "identity": {
+            "path": [
+              "index"
+            ]
+          },
+          "fields": {
+            "id": {
+              "path": [
+                "id"
+              ],
+              "merge": "set_once"
+            },
+            "type": {
+              "path": [
+                "type"
+              ],
+              "merge": "set_once"
+            },
+            "name": {
+              "path": [
+                "function",
+                "name"
+              ],
+              "merge": "append"
+            },
+            "arguments": {
+              "path": [
+                "function",
+                "arguments"
+              ],
+              "merge": "append"
+            }
+          }
+        }
+      ],
+      "completion": {
+        "policy": "complete_json",
+        "required": [
+          "id",
+          "type",
+          "name",
+          "arguments"
+        ]
+      },
+      "malformed_call": "defer_to_eof"
+    }
+  },
   "providers": [
     {
       "id": "openai",
-      "stream_request_options": { "stream_options": { "include_usage": true } },
+      "tool_stream_protocol": "chat_delta",
+      "stream_request_options": {
+        "stream_options": {
+          "include_usage": true
+        }
+      },
       "usage_type": "OpenAIUsage",
       "usage_key": "usage",
       "fields": [
-        { "name": "completion_tokens", "type": "uint64" },
-        { "name": "prompt_tokens", "type": "uint64" },
-        { "name": "total_tokens", "type": "uint64" },
+        {
+          "name": "completion_tokens",
+          "type": "uint64"
+        },
+        {
+          "name": "prompt_tokens",
+          "type": "uint64"
+        },
+        {
+          "name": "total_tokens",
+          "type": "uint64"
+        },
         {
           "name": "prompt_tokens_details",
           "type": "PromptTokensDetails",
           "optional": true,
           "fields": [
-            { "name": "audio_tokens", "type": "uint64", "optional": true },
-            { "name": "cache_write_tokens", "type": "uint64", "optional": true },
-            { "name": "cached_tokens", "type": "uint64", "optional": true },
-            { "name": "image_tokens", "type": "uint64", "optional": true },
-            { "name": "text_tokens", "type": "uint64", "optional": true }
+            {
+              "name": "audio_tokens",
+              "type": "uint64",
+              "optional": true
+            },
+            {
+              "name": "cache_write_tokens",
+              "type": "uint64",
+              "optional": true
+            },
+            {
+              "name": "cached_tokens",
+              "type": "uint64",
+              "optional": true
+            },
+            {
+              "name": "image_tokens",
+              "type": "uint64",
+              "optional": true
+            },
+            {
+              "name": "text_tokens",
+              "type": "uint64",
+              "optional": true
+            }
           ]
         },
         {
@@ -26,58 +124,134 @@
           "type": "CompletionTokensDetails",
           "optional": true,
           "fields": [
-            { "name": "accepted_prediction_tokens", "type": "uint64", "optional": true },
-            { "name": "audio_tokens", "type": "uint64", "optional": true },
-            { "name": "reasoning_tokens", "type": "uint64", "optional": true },
-            { "name": "rejected_prediction_tokens", "type": "uint64", "optional": true },
-            { "name": "text_tokens", "type": "uint64", "optional": true }
+            {
+              "name": "accepted_prediction_tokens",
+              "type": "uint64",
+              "optional": true
+            },
+            {
+              "name": "audio_tokens",
+              "type": "uint64",
+              "optional": true
+            },
+            {
+              "name": "reasoning_tokens",
+              "type": "uint64",
+              "optional": true
+            },
+            {
+              "name": "rejected_prediction_tokens",
+              "type": "uint64",
+              "optional": true
+            },
+            {
+              "name": "text_tokens",
+              "type": "uint64",
+              "optional": true
+            }
           ]
         }
       ]
     },
     {
       "id": "deepseek",
-      "stream_request_options": { "stream_options": { "include_usage": true } },
+      "tool_stream_protocol": "chat_delta",
+      "stream_request_options": {
+        "stream_options": {
+          "include_usage": true
+        }
+      },
       "usage_type": "DeepSeekUsage",
       "usage_key": "usage",
       "fields": [
-        { "name": "completion_tokens", "type": "uint64" },
-        { "name": "prompt_tokens", "type": "uint64" },
+        {
+          "name": "completion_tokens",
+          "type": "uint64"
+        },
+        {
+          "name": "prompt_tokens",
+          "type": "uint64"
+        },
         {
           "name": "prompt_tokens_details",
           "type": "PromptTokensDetails",
           "optional": true,
           "fields": [
-            { "name": "cached_tokens", "type": "uint64", "optional": true }
+            {
+              "name": "cached_tokens",
+              "type": "uint64",
+              "optional": true
+            }
           ]
         },
-        { "name": "prompt_cache_hit_tokens", "type": "uint64" },
-        { "name": "prompt_cache_miss_tokens", "type": "uint64" },
-        { "name": "total_tokens", "type": "uint64" },
+        {
+          "name": "prompt_cache_hit_tokens",
+          "type": "uint64"
+        },
+        {
+          "name": "prompt_cache_miss_tokens",
+          "type": "uint64"
+        },
+        {
+          "name": "total_tokens",
+          "type": "uint64"
+        },
         {
           "name": "completion_tokens_details",
           "type": "CompletionTokensDetails",
           "optional": true,
           "fields": [
-            { "name": "reasoning_tokens", "type": "uint64", "optional": true }
+            {
+              "name": "reasoning_tokens",
+              "type": "uint64",
+              "optional": true
+            }
           ]
         }
       ]
     },
     {
       "id": "bonsai",
+      "tool_stream_protocol": "chat_delta",
       "usage_type": "BonsaiUsage",
       "usage_key": "timings",
       "fields": [
-        { "name": "cache_n", "type": "uint64" },
-        { "name": "prompt_n", "type": "uint64" },
-        { "name": "prompt_ms", "type": "double" },
-        { "name": "prompt_per_token_ms", "type": "double" },
-        { "name": "prompt_per_second", "type": "double" },
-        { "name": "predicted_n", "type": "uint64" },
-        { "name": "predicted_ms", "type": "double" },
-        { "name": "predicted_per_token_ms", "type": "double" },
-        { "name": "predicted_per_second", "type": "double" }
+        {
+          "name": "cache_n",
+          "type": "uint64"
+        },
+        {
+          "name": "prompt_n",
+          "type": "uint64"
+        },
+        {
+          "name": "prompt_ms",
+          "type": "double"
+        },
+        {
+          "name": "prompt_per_token_ms",
+          "type": "double"
+        },
+        {
+          "name": "prompt_per_second",
+          "type": "double"
+        },
+        {
+          "name": "predicted_n",
+          "type": "uint64"
+        },
+        {
+          "name": "predicted_ms",
+          "type": "double"
+        },
+        {
+          "name": "predicted_per_token_ms",
+          "type": "double"
+        },
+        {
+          "name": "predicted_per_second",
+          "type": "double"
+        }
       ]
     }
   ]

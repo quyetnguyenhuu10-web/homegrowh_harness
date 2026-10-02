@@ -13,7 +13,7 @@ namespace provider
         std::string_view api_key,
         const nlohmann::json& body)
     {
-        auto sent = sse_.post(url, api_key, body, this, &RequestState::receive_event);
+        auto sent = sse_.post(url, api_key, body, this, &RequestState::receive_event, sink_.stop_token);
         if (!sent)
         {
             return Result<RequestUsage>::failure(std::move(*sent.error));

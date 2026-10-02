@@ -27,10 +27,9 @@ namespace sessions::detail
             switch (state)
             {
                 case SessionState::request: return "request";
-                case SessionState::response: return "response";
-                case SessionState::tool: return "tool";
                 case SessionState::finished: return "finished";
                 case SessionState::closed: return "closed";
+                case SessionState::streaming: return "streaming";
             }
             return "unknown";
         }
@@ -102,6 +101,8 @@ namespace sessions::detail
         };
 
         data.session_timeout.cancel();
+        data.tool_handler.cancel_worker();
+        data.streaming_turn.reset();
         data.active_stage_token = 0;
         ++data.generation;
         data.state = SessionState::closed;
@@ -206,6 +207,8 @@ namespace sessions
             throw std::logic_error("session is already closed");
 
         data.session_timeout.cancel();
+        data.tool_handler.cancel_worker();
+        data.streaming_turn.reset();
         data.state = SessionState::closed;
         data.active_stage_token = 0;
         ++data.generation;

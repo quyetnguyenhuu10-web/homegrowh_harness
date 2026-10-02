@@ -6,6 +6,18 @@ namespace tool_runtime::detail
 {
     namespace
     {
+        bool is_success_error_sentinel(
+            const nlohmann::json& payload,
+            const nlohmann::json& error)
+        {
+            const auto ok = payload.find("ok");
+            return ok != payload.end()
+                && ok->is_boolean()
+                && ok->get<bool>()
+                && ((error.is_number_integer() && error.get<std::int64_t>() == 0)
+                    || (error.is_number_unsigned() && error.get<std::uint64_t>() == 0));
+        }
+
         std::optional<Error> payload_error(
             const nlohmann::json& payload,
             std::string_view source,
@@ -21,7 +33,9 @@ namespace tool_runtime::detail
                     context[key] = value;
             }
             const auto reported = payload.find("error");
-            if (reported != payload.end() && !reported->is_null())
+            if (reported != payload.end()
+                && !reported->is_null()
+                && !is_success_error_sentinel(payload, *reported))
             {
                 Error error = adapt_error(*reported, source, operation);
                 causes.push_back(std::move(error));
@@ -53,7 +67,10 @@ namespace tool_runtime::detail
                 if (!context.empty())
                 {
                     // Context on the reported error itself does not introduce another cause.
-                    if (reported != payload.end() && !reported->is_null() && results == payload.end())
+                    if (reported != payload.end()
+                        && !reported->is_null()
+                        && !is_success_error_sentinel(payload, *reported)
+                        && results == payload.end())
                     {
                         causes.front().data.push_back(std::move(context));
                         return std::move(causes.front());

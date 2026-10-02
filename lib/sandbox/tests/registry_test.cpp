@@ -109,6 +109,7 @@ namespace
                 | FILE_GENERIC_WRITE
                 | FILE_GENERIC_EXECUTE
                 | DELETE
+                | WRITE_DAC
                 | (directory ? FILE_DELETE_CHILD : 0);
         }
         throw std::runtime_error("unknown test permission");
@@ -506,6 +507,56 @@ int main()
         require(
             first.permissions[0].capability_name == second.permissions[0].capability_name,
             "read-only capability name was not stable");
+
+        {
+            using namespace sandbox::detail::filesystem::windows;
+            registry_state_lock state_lock;
+            registry_state state = load_registry_state(state_path);
+            registry_entry* entry = find_registry_entry(
+                state,
+                std::filesystem::canonical(root),
+                sandbox::permission::read_only);
+            require(entry != nullptr, "durable read-only registry entry is missing before stale-version test");
+            require(entry->tree_version == tree_acl_version, "unexpected current tree ACL version");
+            entry->tree_version = tree_acl_version - 1;
+            save_registry_state(state_path, state);
+        }
+
+        std::ifstream stale_before_stream(state_path, std::ios::binary);
+        const std::string stale_before{
+            std::istreambuf_iterator<char>(stale_before_stream),
+            std::istreambuf_iterator<char>()};
+        stale_before_stream.close();
+
+        const auto stale_reuse = sandbox::registry({
+            {root, sandbox::permission::read_only},
+        }, false);
+        require(
+            stale_reuse.permissions.empty(),
+            "refresh=false accepted a stale ACL registration");
+        const sandbox::Error* stale_reuse_error =
+            find_path_error(stale_reuse, root);
+        require(
+            stale_reuse_error != nullptr
+                && stale_reuse_error->type == "stale_registration",
+            "stale ACL registration was not returned as an explicit error");
+
+        std::ifstream stale_after_stream(state_path, std::ios::binary);
+        const std::string stale_after{
+            std::istreambuf_iterator<char>(stale_after_stream),
+            std::istreambuf_iterator<char>()};
+        stale_after_stream.close();
+        require(
+            stale_after == stale_before,
+            "refresh=false mutated stale durable registry state");
+
+        const auto refreshed_stale = sandbox::registry({
+            {root, sandbox::permission::read_only},
+        }, true);
+        require(
+            refreshed_stale.permissions.size() == 1
+                && !refreshed_stale.permissions[0].reused,
+            "explicit refresh did not repair stale ACL registration");
 
         revoke_capability_acl(root, first.permissions[0].sid);
         require(

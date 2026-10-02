@@ -1,22 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-    uint64, registerSession, declareRequest, runRequest, declareResponse,
-    runResponse, declareTool, runTool, closeSession,
+    uint64, registerSession, declareRequest, closeSession,
+    startRequest, requestStatus, approveTool, completeRequest,
 } from "../dist/commands.js";
 import { errorOf, valueOf } from "./support.mjs";
 
 test("all command builders preserve the wire tuples inside Result", () => {
-    const builders = [declareRequest, runRequest, declareResponse, runResponse, declareTool, runTool, closeSession];
-    builders.forEach((builder, index) => {
-        assert.deepEqual(valueOf(builder(42)), [42n, index + 2]);
-        assert.deepEqual(valueOf(builder(42n)), [42n, index + 2]);
-    });
+    const builders = [[declareRequest, 2], [closeSession, 8], [startRequest, 9], [requestStatus, 10]];
+    for (const [builder, opcode] of builders) {
+        assert.deepEqual(valueOf(builder(42)), [42n, opcode]);
+        assert.deepEqual(valueOf(builder(42n)), [42n, opcode]);
+    }
     const config = { context_limit: 100, compact_threshold: 60n, arbitrary: { original: true } };
     assert.deepEqual(valueOf(registerSession(1, config)), [1n, 1, {
         ...config, context_limit: 100n, compact_threshold: 60n,
     }]);
     assert.equal(valueOf(registerSession(1, { ...config, compact_threshold: 0 }))[2].compact_threshold, 0n);
+});
+
+test("streaming control builders carry an explicit turn and one tool permit", () => {
+    assert.deepEqual(valueOf(startRequest(9)), [9n, 9]);
+    assert.deepEqual(valueOf(requestStatus(10)), [10n, 10]);
+    assert.deepEqual(valueOf(approveTool(11, 9, 0)), [11n, 11, { turn_id: 9n, tool_index: 0n }]);
+    assert.deepEqual(valueOf(completeRequest(12, 9)), [12n, 12, { turn_id: 9n }]);
+    assert.equal(errorOf(approveTool(1, 0, 0)).data[0].field, "turn_id");
+    assert.equal(errorOf(approveTool(1, 1, -1)).data[0].field, "tool_index");
+    assert.equal(errorOf(completeRequest(1, 0)).data[0].field, "turn_id");
+    assert.equal(errorOf(startRequest(0)).data[0].field, "command_id");
+    assert.equal(errorOf(requestStatus(0)).data[0].field, "command_id");
 });
 
 test("uint64 rejects lossy, negative, fractional and out-of-range identifiers", () => {
@@ -27,7 +39,7 @@ test("uint64 rejects lossy, negative, fractional and out-of-range identifiers", 
         assert.equal(error.type, "validation_error");
         assert.equal(error.operation, "uint64");
     }
-    for (const builder of [declareRequest, runRequest, declareResponse, runResponse, declareTool, runTool, closeSession]) {
+    for (const builder of [declareRequest, closeSession, startRequest, requestStatus]) {
         assert.equal(errorOf(builder(0)).data[0].field, "command_id");
     }
 });

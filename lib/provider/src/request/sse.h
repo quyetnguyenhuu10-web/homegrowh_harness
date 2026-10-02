@@ -14,6 +14,7 @@ namespace provider
             std::string_view api_key,
             const nlohmann::json& body,
             void* context,
-            EventHandler on_event);
+            EventHandler on_event,
+            std::stop_token stop = {});
     };
 }

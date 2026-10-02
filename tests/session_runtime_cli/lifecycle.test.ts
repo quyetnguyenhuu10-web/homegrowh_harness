@@ -98,13 +98,19 @@ test("CLI preserves a tool failure when its event stream rejects first", () => {
                 if (name === "open_runtime") return success({ runtime_id: 1 });
                 if (name === "stream_event") return failure();
                 if (name === "stream_error") { await closed; return success(null); }
-                if (name === "run_tool") return failure();
+                if (name === "approve_tool") return failure();
+                if (name === "start_request") return success({ command_id: 1, state: "streaming", result: { turn_id: 1 } });
+                if (name === "request_status") return success({ command_id: 1, state: "streaming", result: {
+                    turn_id: 1, model_finished: true, tools_seen: 1, tools_completed: 0,
+                    next_tool: { tool_index: 0, ready: true, tool_call: {} },
+                } });
                 if (name === "close_runtime") { eof(); return success({ code: 0, signal: null }); }
-                return success({ command_id: 1, state: "tool", result: {} });
+                return success({ command_id: 1, state: "request", result: {} });
             },
         }});
         process.argv = [process.execPath, ${JSON.stringify(cliUrl)},
             "fixture-settings", "fixture-signature", "fixture-key"];
+        process.env.HH_TEST_AUTO_APPROVE_TOOLS = "1";
         await import(${JSON.stringify(cliUrl)});
     `;
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", fixture], {

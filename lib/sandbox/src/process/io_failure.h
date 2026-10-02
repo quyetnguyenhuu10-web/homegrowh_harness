@@ -67,6 +67,14 @@ namespace sandbox::detail
             lock_exception();
             exception_ = exception;
             exception_lock_.clear(std::memory_order_release);
+            exception_recorded_.store(true, std::memory_order_release);
+        }
+
+        bool failed() const noexcept
+        {
+            return code_.load(std::memory_order_relaxed) != 0
+                || no_progress_.load(std::memory_order_acquire)
+                || exception_recorded_.load(std::memory_order_acquire);
         }
 
         [[nodiscard]] std::optional<Error> observe(
@@ -120,5 +128,6 @@ namespace sandbox::detail
         std::atomic<std::size_t> requested_{0};
         mutable std::atomic_flag exception_lock_ = ATOMIC_FLAG_INIT;
         std::exception_ptr exception_;
+        std::atomic<bool> exception_recorded_{false};
     };
 }

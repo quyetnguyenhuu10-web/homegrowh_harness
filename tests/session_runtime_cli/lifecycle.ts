@@ -28,7 +28,7 @@ export async function runWithStreams<T>(
     for (const result of await observed) {
         if (result.status === "rejected") remember(result.reason);
     }
-    if (errors.length === 0) return { value, error: null };
+    if (errors.length === 0) return { value: value as T, error: null };
     return {
         value: null,
         error: errors.length === 1 ? errors[0]! : {

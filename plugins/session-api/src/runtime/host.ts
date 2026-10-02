@@ -51,9 +51,7 @@ export class RuntimeHost {
             return failure(makeError("open_runtime", "validation_error", "Runtime executable path is invalid", [{ path: executable }]));
         }
         const id = this.#nextRuntimeId++;
-        const pipeName = process.env.HH_TEST_LEGACY_SESSION_PIPE === "1"
-            ? `hh-session-runtime-${process.pid}-${id}`
-            : `hh-session-runtime-${randomUUID()}`;
+        const pipeName = `hh-session-runtime-${randomUUID()}`;
         let server: IpcServer | undefined;
         let processMonitor: RuntimeProcess | undefined;
         let connection: IpcConnection | undefined;
