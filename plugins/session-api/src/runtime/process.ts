@@ -107,7 +107,7 @@ export class RuntimeProcess {
         if (!this.#terminating && this.#error === null) {
             if (!this.#connected) {
                 const error = makeError("open_runtime", "state_error",
-                    "Session runtime exited before IPC connection",
+                    "Session runtime exited during startup",
                     [{ api: "ChildProcess", event: "exit", exit_code: code, signal }],
                     lower === null ? [] : [lower]);
                 this.#remember(error);

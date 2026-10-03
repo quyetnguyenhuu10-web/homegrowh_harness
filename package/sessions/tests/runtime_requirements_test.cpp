@@ -25,7 +25,7 @@ namespace
     }
 
     const std::string valid_settings = R"([runtime]
-refresh = true
+	registry_mode = "refresh"
 executable_directory = { path = "../executable", access = "read_only" }
 config_directory = { path = ".", access = "read_only" }
 tool_runtime_executable = { path = "../executable/tool_runtime.exe" }
@@ -77,7 +77,16 @@ tool_runtime_tools = { path = "../executable/tools" }
         const auto settings = config / "settings.toml";
         write(settings, valid_settings);
         auto loaded = sessions::detail::load_runtime_requirements(settings);
-        require(loaded.refresh && !loaded.permissions.error(), "directory permissions failed to load");
+        require(loaded.registry_mode == sandbox::registry_mode::refresh && !loaded.permissions.error(), "directory permissions failed to load");
+        write(settings, replace("registry_mode = \"refresh\"", "registry_mode = \"reconcile\""));
+        require(sessions::detail::load_runtime_requirements(settings).registry_mode == sandbox::registry_mode::reconcile,
+            "reconcile mode failed to load");
+        for (const auto& invalid : {"true", "false", "\"reuse\"", "\"invalid\"", "1"})
+        {
+            write(settings, replace("registry_mode = \"refresh\"", std::string("registry_mode = ") + invalid));
+            expect_failure(settings, "configuration_error", "runtime.registry_mode");
+        }
+        write(settings, valid_settings);
         require(loaded.tool_runtime_executable == std::filesystem::canonical(executable / "tool_runtime.exe"),
             "relative executable path did not resolve");
 #ifdef _WIN32
@@ -142,3 +151,4 @@ int main()
     std::cout << "runtime directory settings tests passed\n";
     return 0;
 }
+

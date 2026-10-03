@@ -8,10 +8,10 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
-#include "window/state.h"
+#include "window/acl_lock.h"
 #include "configs/registry_config.h"
-#elif defined(__linux__)
-#include "linux/state.h"
+#else
+#include <sys/stat.h>
 #endif
 
 #include <cerrno>
@@ -202,62 +202,39 @@ namespace
                 "new I/O error was discarded");
     }
 
-    void malformed_registry_payload()
+    void native_path_error_payload()
     {
-        const auto path = std::filesystem::temp_directory_path()
-            / ("sandbox-error-schema-" + std::to_string(
-                std::chrono::steady_clock::now().time_since_epoch().count()) + ".state");
-        struct fixture final
-        {
-            std::filesystem::path path;
-            ~fixture()
-            {
-                std::error_code error;
-                std::filesystem::remove(path, error);
-                if (error)
-                    std::cerr << error.message() << '\n';
-            }
-        } cleanup{path};
-
-        const std::string body = std::string("invalid registry\n") + static_cast<char>(0xff);
-        {
-            std::ofstream file(path, std::ios::binary);
-            require(file.is_open(), "registry payload fixture open");
-            file.write(body.data(), static_cast<std::streamsize>(body.size()));
-            file.close();
-            require(!file.fail(), "registry payload fixture write");
-        }
-        try
-        {
-#if defined(_WIN32)
-            const auto state = sandbox::detail::filesystem::windows::load_registry_state(path);
-#elif defined(__linux__)
-            const auto state = sandbox::detail::filesystem::linux::load_registry_state(path, false);
+        const auto missing = std::filesystem::temp_directory_path()
+            / ("sandbox-missing-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto result = sandbox::registry({{missing, sandbox::permission::read_only}},
+            sandbox::registry_mode::reconcile);
+        require(result.permissions.empty() && result.path_errors.size() == 1, "missing path failure lost");
+        const auto& error = result.path_errors.front().error;
+        require(result.path_errors.front().path == missing, "failed path changed");
+#ifdef _WIN32
+        require(GetFileAttributesW(missing.c_str()) == INVALID_FILE_ATTRIBUTES, "missing fixture exists");
+        const std::error_code original(static_cast<int>(GetLastError()), std::system_category());
+        require(error.source == "sandbox" && error.operation == "GetFileAttributesW", "native error identity changed");
+#else
+        struct stat info{};
+        require(::lstat(missing.c_str(), &info) != 0, "missing fixture exists");
+        const std::error_code original(errno, std::generic_category());
+        require(error.source == "sandbox" && error.operation == "lstat", "native error identity changed");
 #endif
-            static_cast<void>(state);
-            require(false, "malformed registry accepted");
-        }
-        catch (const sandbox::detail::error_exception& exception)
-        {
-            const auto& error = exception.error();
-            require(error.operation == "load_registry_state", "registry error identity");
-            require(error.type == "invalid_state", "registry error type");
-            require(error.data.at(0).at("body_bytes")
-                == nlohmann::json(std::vector<unsigned char>(body.begin(), body.end())),
-                "registry bytes lost");
-            const auto wire = nlohmann::json(error).dump();
-            const auto decoded = sandbox::deserialize_error(nlohmann::json::parse(wire));
-            require(decoded.value.has_value(), "registry error wire round trip");
-            require(nlohmann::json(*decoded.value) == nlohmann::json(error),
-                    "registry wire changed payload");
-        }
+        require(error.data.front().at("code") == original.value(), "native path code changed");
+        require(error.data.front().at("category") == original.category().name(), "native category changed");
+        const auto encoded = sandbox::serialize_error(error);
+        require(encoded.value.has_value() && encoded.value->size() == 6, "native path error serialization failed");
+        const auto decoded = sandbox::deserialize_error(*encoded.value);
+        require(decoded.value.has_value() && nlohmann::json(*decoded.value) == nlohmann::json(error),
+            "native path error round trip changed payload");
     }
 
 #if defined(_WIN32)
-    void registry_lock_timeout_schema()
+    void acl_lock_timeout_schema()
     {
         constexpr wchar_t mutex_name[] =
-            L"Local\\HomegrowphHarness.Sandbox.Registry";
+            L"Local\\Sandbox.FilesystemAcl";
         constexpr DWORD timeout_ms = sandbox::detail::configs::registry_lock_timeout_ms;
 
         HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -312,7 +289,7 @@ namespace
         {
             try
             {
-                sandbox::detail::filesystem::windows::registry_state_lock lock;
+                sandbox::detail::filesystem::windows::acl_lock lock;
                 static_cast<void>(lock);
             }
             catch (const sandbox::detail::error_exception& exception)
@@ -333,11 +310,11 @@ namespace
         require(timeout_error.has_value(), "registry lock contention did not time out");
         require(timeout_error->source == "sandbox", "registry timeout source mismatch");
         require(
-            timeout_error->operation == "acquire_registry_lock",
+            timeout_error->operation == "acquire_acl_lock",
             "registry timeout operation mismatch");
         require(timeout_error->type == "timeout", "registry timeout type mismatch");
         require(
-            timeout_error->message == "sandbox registry lock acquisition timed out",
+            timeout_error->message == "sandbox ACL lock acquisition timed out",
             "registry timeout message mismatch");
         require(timeout_error->data.size() == 1, "registry timeout data shape mismatch");
         require(
@@ -345,7 +322,7 @@ namespace
             "registry timeout API missing");
         require(
             timeout_error->data.at(0).at("mutex")
-                == "Local\\HomegrowphHarness.Sandbox.Registry",
+                == "Local\\Sandbox.FilesystemAcl",
             "registry timeout mutex missing");
         require(
             timeout_error->data.at(0).at("timeout_ms") == timeout_ms,
@@ -372,9 +349,9 @@ int main()
         native_exception_details();
         result_and_config();
         io_failure_details();
-        malformed_registry_payload();
+        native_path_error_payload();
 #if defined(_WIN32)
-        registry_lock_timeout_schema();
+        acl_lock_timeout_schema();
 #endif
         std::cout << "Sandbox error schema tests passed\n";
         return 0;
@@ -385,3 +362,5 @@ int main()
         return 1;
     }
 }
+
+

@@ -5,7 +5,7 @@ import { RuntimeHost } from "../dist/runtime/host.js";
 import { failure, success } from "../dist/error.js";
 
 export function valueOf(result) {
-    assert.equal(result.error, null, inspect(result.error));
+    assert.equal(result.error, null, inspect(result.error, { depth: null, maxArrayLength: 3 }));
     return result.value;
 }
 export function errorOf(result) {
@@ -29,7 +29,7 @@ export function nativeError(message = "original native failure") {
         spawnargs: ["original-argument"], detail: { original: [1, null] },
     });
 }
-export function wire(type = "ready", data = { protocol_version: 2 }, source = "session_runtime", level = 2) {
+export function wire(type = "ready", data = { protocol_version: 3 }, source = "session_runtime", level = 2) {
     return [1n, 2n, source, level, type, [["runtime", "example"]], data];
 }
 
@@ -131,6 +131,7 @@ export class TestServer {
 export function fakeHost(options = {}) {
     const child = new TestChild();
     const connection = new TestConnection();
+    if (options.handshake !== false) connection.push(options.ready ?? wire());
     const server = new TestServer(connection);
     connection.onClose = () => child.exit();
     Object.assign(server, options.server);
@@ -151,5 +152,7 @@ export function fakeHost(options = {}) {
 export async function opened(options = {}) {
     const fixture = fakeHost(options);
     fixture.id = valueOf(await fixture.host.openRuntime("test-executable")).runtime_id;
+    // Most lifecycle tests start after the caller has consumed its handshake.
+    valueOf(await fixture.host.receiveRuntime(fixture.id));
     return fixture;
 }

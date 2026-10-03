@@ -58,13 +58,16 @@ if(WIN32)
         src/window/dacl.cpp
         src/window/dacl.h
         src/window/filesystem_operations.h
-        src/window/filesystem_refresh.cpp
+        src/window/filesystem_apply.cpp
         src/window/filesystem_release.cpp
-        src/window/registry_transaction.h
         src/window/identity.cpp
         src/window/identity.h
-        src/window/state.cpp
-        src/window/state.h
+        src/window/acl_lock.cpp
+        src/window/acl_lock.h
+        src/window/acl_object.cpp
+        src/window/acl_object.h
+        src/window/acl_policy.cpp
+        src/window/acl_policy.h
         src/window/error.h
     )
     target_link_libraries(sandbox PRIVATE
@@ -77,13 +80,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/linux/process.cpp
         src/linux/process.h
         src/linux/landlock.cpp
-        src/linux/landlock.h
+        src/linux/landlock_policy.h
         src/linux/filesystem.cpp
         src/linux/filesystem.h
         src/linux/identity.cpp
         src/linux/identity.h
-        src/linux/state.cpp
-        src/linux/state.h
     )
 endif()
 
@@ -140,3 +141,4 @@ if(SANDBOX_BUILD_TESTS)
         set_tests_properties(sandbox_registry_batch PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
     endif()
 endif()
+

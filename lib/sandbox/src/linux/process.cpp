@@ -8,7 +8,7 @@
 #include "../error_schema.h"
 #include "../process/io_failure.h"
 #include "../process/stream_io.h"
-#include "landlock.h"
+#include "landlock_policy.h"
 
 #include <array>
 #include <atomic>
@@ -132,7 +132,7 @@ namespace sandbox::detail::process::linux
             case landlock_error_stage::create_ruleset:
                 return "landlock_create_ruleset";
             case landlock_error_stage::inspect_path:
-                return "stat(landlock_path)";
+                return "lstat(landlock_path)";
             case landlock_error_stage::open_path:
                 return "open(landlock_path)";
             case landlock_error_stage::add_rule:

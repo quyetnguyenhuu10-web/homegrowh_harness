@@ -62,3 +62,46 @@ test("manifest outputs use one canonical HHError schema and preserve the require
     assert.equal(getError.output.items, true);
     assert.deepEqual(getError.output.allOf[0].items, { $ref: "#/$defs/hh_error" });
 });
+
+const sessionConfig = {
+    credential_signature: "fixture-signature", history: [], session_current: { messages: [{ role: "user", content: "fixture" }] }, tool_definitions: [],
+    provider: "openai", endpoint: "https://example.test", model_id: "fixture-model",
+    context_limit: 100, compact_threshold: 60, tool_result_timeout_ms: 1000, session_timeout_ms: -1,
+    compaction_prompt: "", workspace_path: process.cwd(), settings_path: "runtime.toml",
+    sandbox_config: { read_only: [], read_write: [], network: "none" }, refresh_workspace: "reconcile",
+};
+
+test("manifest accepts both registry modes and rejects old booleans before invoking the plugin", async () => {
+    const loaded = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
+    valueOf(await loaded.call("get_error"));
+    const schema = loaded.manifest.apis.find(api => api.name === "register_session").input.$defs.session_config.properties.refresh_workspace;
+    assert.equal(schema.type, "string");
+    assert.deepEqual(schema.enum, ["refresh", "reconcile"]);
+    for (const mode of ["refresh", "reconcile"]) {
+        const result = valueOf(await loaded.call("register_session", 999n, 1n, { ...sessionConfig, refresh_workspace: mode }));
+        assert.equal(errorOf(result).type, "state_error");
+    }
+    valueOf(await loaded.call("get_error"));
+    for (const mode of [true, false, "reuse", "true", "false", "", "REFRESH", null, 1, {}]) {
+        const error = errorOf(await loaded.call("register_session", 999n, 1n, { ...sessionConfig, refresh_workspace: mode }));
+        assert.equal(error.source, "plugin_loader");
+        assert.equal(error.operation, "input_validate");
+        assert.equal(error.type, "validation_error");
+        assert.ok(error.data[0].schema_errors.some(item => item.instancePath === "/config/refresh_workspace"));
+        assert.deepEqual(error.causes, []);
+    }
+    assert.deepEqual(valueOf(await loaded.call("get_error")), []);
+});
+
+test("direct plugin registration rejects legacy modes and queues the identical HHError", async () => {
+    await plugin.invoke({ api: 15 });
+    for (const mode of [true, false, "reuse", "false"]) {
+        const error = errorOf(await plugin.invoke({ api: 1, input: {
+            runtime_id: 999n, command_id: 1n, config: { ...sessionConfig, refresh_workspace: mode },
+        } }));
+        assert.equal(error.operation, "register_session");
+        assert.equal(error.type, "validation_error");
+        assert.deepEqual(error.data, [{ field: "refresh_workspace", value: mode }]);
+        assert.equal((await plugin.invoke({ api: 15 }))[0], error);
+    }
+});

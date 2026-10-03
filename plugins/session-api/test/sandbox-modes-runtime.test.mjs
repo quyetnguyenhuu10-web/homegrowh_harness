@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { existsSync } from "node:fs";
+import { writeFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { PluginRegistry } from "@hh/plugin-loader";
+import { normalizeError } from "../dist/error.js";
+import { errorOf, valueOf } from "./support.mjs";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const runtime = path.join(root, "build/package/sessions/Release/session_runtime.exe");
+const runtimeSettings = path.join(root, "configs/runtime.toml");
+const enabled = process.env.HH_SESSION_RUNTIME_INTEGRATION === "1"
+    && process.platform === "win32" && existsSync(runtime);
+
+const config = {
+    credential_signature: "hh-test/sandbox-modes", history: [],
+    session_current: { messages: [{ role: "user", content: "fixture" }] }, tool_definitions: [],
+    provider: "openai", endpoint: "http://127.0.0.1/", model_id: "fixture-model",
+    context_limit: 64000, compact_threshold: 63000, tool_result_timeout_ms: 1000, session_timeout_ms: -1,
+    compaction_prompt: "", workspace_path: root, settings_path: runtimeSettings,
+    sandbox_config: { read_only: [], read_write: [], network: "none" }, refresh_workspace: "reconcile",
+};
+
+async function open(t) {
+    const api = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
+    const id = valueOf(valueOf(await api.call("open_runtime", runtimeSettings))).runtime_id;
+    t.after(async () => { valueOf(valueOf(await api.call("close_runtime", id))); });
+    const ready = valueOf(valueOf(await api.call("receive", id)));
+    assert.equal(ready.protocol_version, 3);
+    return { api, id };
+}
+
+function errorTree(error) {
+    errorOf({ value: null, error });
+    return [error, ...error.causes.flatMap(errorTree)];
+}
+
+for (const mode of ["refresh", "reconcile"]) {
+    test(`native runtime accepts ${mode} SessionConfig without requesting a provider`, { skip: !enabled, timeout: 15000 }, async t => {
+        const { api, id } = await open(t);
+        const result = valueOf(valueOf(await api.call("register_session", id, 1n, { ...config, refresh_workspace: mode })));
+        assert.equal(result.state, "request");
+        assert.equal(valueOf(valueOf(await api.call("close", id, 2n))).state, "closed");
+    });
+}
+
+test("native IPC rejects old boolean and unsupported workspace modes and preserves the original error through streams", { skip: !enabled, timeout: 15000 }, async t => {
+    const { api, id } = await open(t);
+    let commandId = 1n;
+    for (const mode of [true, false, "reuse", "false", "", null, 1, {}]) {
+        const sentId = commandId++;
+        // Raw send intentionally bypasses manifest/builder validation to exercise the native wire boundary.
+        valueOf(valueOf(await api.call("send", id, [sentId, 1, { ...config, refresh_workspace: mode }])));
+        const event = valueOf(valueOf(await api.call("receive", id)));
+        assert.equal(event.kind, "command_failed");
+        assert.equal(BigInt(event.command_id), sentId);
+        const original = valueOf(valueOf(await api.call("stream_error", id)));
+        assert.equal(event.data.error, original);
+        assert.ok(errorTree(original).every(error => typeof error.message === "string" && typeof error.type === "string"));
+        assert.deepEqual(JSON.parse(JSON.stringify(original)), original);
+    }
+});
+
+test("native runtime TOML rejects old boolean and unsupported modes with the original path", { skip: !enabled, timeout: 15000 }, async t => {
+    const { api, id } = await open(t);
+    let commandId = 1n;
+    for (const entry of ["true", "false", '"reuse"', '""']) {
+        const settings = fileURLToPath(new URL(`./fixtures/native-mode-settings-${randomUUID()}.toml`, import.meta.url));
+        t.after(async () => {
+            try { await rm(settings, { force: true }); }
+            catch (error) { throw normalizeError(error, "test_settings_cleanup", "system_error", [{ path: settings }]); }
+        });
+        try { await writeFile(settings, `[runtime]\nrefresh = ${entry}\n`, "utf8"); }
+        catch (error) { throw normalizeError(error, "test_settings_write", "system_error", [{ path: settings }]); }
+        const failed = valueOf(await api.call("register_session", id, commandId++, { ...config, settings_path: settings }));
+        const original = errorOf(failed);
+        assert.ok(errorTree(original).some(error => error.operation === "load_runtime_requirements"
+            && error.data.some(data => data?.field === "runtime.refresh" && data.path === settings)));
+        assert.equal(valueOf(valueOf(await api.call("stream_error", id))), original);
+        assert.equal(valueOf(await api.call("get_error"))[0], original);
+    }
+});

@@ -1,6 +1,7 @@
 #include "dacl.h"
 
 #include "error.h"
+#include "acl_policy.h"
 
 #include <cstring>
 
@@ -19,13 +20,8 @@ namespace sandbox::detail::filesystem::windows
             void* raw = nullptr;
             if (!GetAce(acl, index - 1, &raw))
                 throw_win32("GetAce", GetLastError(), path);
-            const auto* header = static_cast<const ACE_HEADER*>(raw);
-            if (header->AceType != ACCESS_ALLOWED_ACE_TYPE
-                && header->AceType != ACCESS_DENIED_ACE_TYPE)
-                continue;
-            auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw);
-            if (EqualSid(reinterpret_cast<PSID>(&ace->SidStart), sid)
-                && !DeleteAce(acl, index - 1))
+            const auto ace = read_capability_ace(path, raw);
+            if (ace && EqualSid(ace->sid, sid) && !DeleteAce(acl, index - 1))
                 throw_win32("DeleteAce", GetLastError(), path);
         }
         return storage;
@@ -58,3 +54,4 @@ namespace sandbox::detail::filesystem::windows
             throw_win32("SetFileSecurityW", GetLastError(), path);
     }
 }
+

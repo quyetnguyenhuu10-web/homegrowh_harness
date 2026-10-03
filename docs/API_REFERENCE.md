@@ -521,6 +521,24 @@ sandbox::config policy{
 };
 ```
 
+### Filesystem modes
+
+```cpp
+enum class registry_mode : std::uint8_t { refresh, reconcile };
+registry_result registry(const std::vector<registry_request>& requests, registry_mode mode);
+release_result release(const std::filesystem::path& root);
+release_result release_all(const std::vector<std::filesystem::path>& roots);
+```
+
+Windows `refresh` áp ACL mỗi object; `reconcile` đọc native metadata/DACL,
+bỏ qua policy chính xác và sửa policy thiếu/lệch. `updated_objects` đếm số
+object thực sự ghi ACL. Symbolic link, junction/reparse point và hard link
+bị từ chối theo path, không theo hoặc sửa ACL đích. Lỗi OS giữ nguyên theo path; không lưu state,
+cache, journal, pending marker hoặc disk lock.
+
+Linux kiểm tra cây bằng `lstat`, từ chối link và áp Landlock từ các root đã
+kiểm tra cho mỗi child; không thay đổi quyền host.
+
 ### Process
 
 ```cpp
@@ -531,8 +549,8 @@ struct process_request {
     sandbox::config runtime_config;
     std::string stdin_data;
     std::chrono::milliseconds timeout{120000};
-    bool refresh = false;
-    bool runtime_refresh = false;
+    registry_mode refresh = registry_mode::reconcile;
+    registry_mode runtime_registry_mode = registry_mode::reconcile;
     process_results results;
 };
 
@@ -579,14 +597,17 @@ struct SessionConfig {
     std::filesystem::path workspace_path;
     std::filesystem::path settings_path;
     sandbox::config sandbox_config;
-    bool refresh_workspace;
+    sandbox::registry_mode workspace_registry_mode = sandbox::registry_mode::reconcile;
+    std::stop_token close_token;
 };
 
 Session register_session(SessionConfig&& config);
 SessionResult close_session(Session&& session);
 ```
 
-`Session` là move-only.
+`Session` là move-only. `SessionConfig::settings_path` trỏ tới file runtime TOML
+(`configs/runtime.toml` trong repo), độc lập với cấu hình model/app ở
+`configs/settings.toml`.
 
 ```cpp
 enum class SessionState {
@@ -841,7 +862,12 @@ qua manifest thay vì import trực tiếp file trong `src/`.
 | 20 | `approve_tool` | `runtime_id`, `command_id`, `turn_id`, `tool_index` |
 | 21 | `complete_request` | `runtime_id`, `command_id`, `turn_id` |
 
-Plugin version 2.0.0 dùng runtime protocol version 2.
+Plugin version 3.0.0 dùng runtime protocol version 3.
+
+`close` là đường kết thúc ưu tiên của Session runtime. IPC thread vẫn tiếp tục
+đọc command trong khi command worker đang bận; khi nhận opcode `close`, runtime
+phát stop signal ngay xuống provider stream và tool sandbox đang chạy, sau đó
+worker hoàn tất teardown bằng `close_session` và trả kết quả close như cũ.
 
 Flow streaming: `declare_request` → `start_request` → `request_status` /
 `approve_tool` → `complete_request`. Runtime opcode tương ứng là 9, 10, 11, 12;

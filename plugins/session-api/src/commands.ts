@@ -2,6 +2,7 @@ import { failure, makeError, normalizeError, success, type Result } from "./erro
 
 export type UInt64 = number | bigint;
 export type CommandId = UInt64;
+export type SandboxRegistryMode = "refresh" | "reconcile";
 
 export type StreamingRequestStatus = {
     turn_id: UInt64;
@@ -36,7 +37,7 @@ export type SessionConfig = {
     workspace_path: string;
     settings_path: string;
     sandbox_config: SandboxConfig;
-    refresh_workspace: boolean;
+    workspace_registry_mode: SandboxRegistryMode;
 };
 
 type SessionConfigWire = Omit<SessionConfig, "context_limit" | "compact_threshold"> & {
@@ -86,10 +87,17 @@ export function registerSession(commandId: CommandId, config: SessionConfig): Re
         if (contextLimit.error !== null) return failure(contextLimit.error);
         const compactThreshold = uint64(config.compact_threshold, "register_session", "compact_threshold");
         if (compactThreshold.error !== null) return failure(compactThreshold.error);
+        const workspaceRegistryMode = config.workspace_registry_mode;
+        if (workspaceRegistryMode !== "refresh" && workspaceRegistryMode !== "reconcile") {
+            return failure(makeError("register_session", "validation_error",
+                "workspace_registry_mode must be refresh or reconcile",
+                [{ field: "workspace_registry_mode", value: workspaceRegistryMode ?? null }]));
+        }
         return success([id.value, 1, {
             ...config,
             context_limit: contextLimit.value,
             compact_threshold: compactThreshold.value,
+            workspace_registry_mode: workspaceRegistryMode,
         }]);
     } catch (error) {
         return failure(normalizeError(error, "register_session", "validation_error"));

@@ -193,8 +193,9 @@ namespace sessions
             std::move(config.credential_signature),
             tools_estimate,
             usage_checkpoint,
-            config.refresh_workspace,
-            runtime_requirements.refresh));
+            config.workspace_registry_mode,
+            runtime_requirements.registry_mode,
+            config.close_token));
     }
 
     SessionResult close_session(Session&& session)
@@ -203,8 +204,6 @@ namespace sessions
             throw std::logic_error("session is already closed");
 
         detail::SessionData& data = *session.data_;
-        if (data.state == SessionState::closed)
-            throw std::logic_error("session is already closed");
 
         data.session_timeout.cancel();
         data.tool_handler.cancel_worker();

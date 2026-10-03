@@ -1,4 +1,5 @@
 #include <sandbox>
+#include "link_fixture.h"
 #include <registry.h>
 #include "error_schema.h"
 
@@ -133,33 +134,13 @@ int run_test(int argc, char* argv[])
     const std::filesystem::path root =
         std::filesystem::temp_directory_path()
         / "homegrowph-harness-sandbox-process-test";
-    const std::filesystem::path state_path =
-        std::filesystem::temp_directory_path()
-        / "homegrowph-harness-sandbox-process-test.state";
     const std::filesystem::path executable = root / "runtime" / source_executable.filename();
     std::error_code cleanup_error;
     std::filesystem::remove_all(root, cleanup_error);
-    std::filesystem::remove(state_path, cleanup_error);
 #ifdef _WIN32
-    if (_wputenv_s(
-            L"HOMEGROWPH_SANDBOX_REGISTRY_STATE",
-            state_path.c_str()) != 0)
-    {
-        throw std::runtime_error("could not set process test registry state path");
-    }
     if (_wputenv_s(L"HOMEGROWPH_SANDBOX_PROCESS_TEST_CHILD", L"1") != 0)
         throw std::runtime_error("could not set process test child marker");
 #else
-    if (setenv(
-            "HOMEGROWPH_SANDBOX_REGISTRY_STATE",
-            state_path.c_str(),
-            1) != 0)
-    {
-        throw std::system_error(
-            errno,
-            std::generic_category(),
-            "setenv(process test registry state)");
-    }
     if (setenv("HOMEGROWPH_SANDBOX_PROCESS_TEST_CHILD", "1", 1) != 0)
     {
         throw std::system_error(
@@ -199,7 +180,7 @@ int run_test(int argc, char* argv[])
     const auto registration = sandbox::registry({
         {executable.parent_path(), sandbox::permission::read_only},
         {root, sandbox::permission::read_write},
-    }, true);
+    }, sandbox::registry_mode::refresh);
     require(!registration.final_error, "process test registry final error");
     for (const auto& failure : registration.path_errors)
         std::cerr << nlohmann::json(failure.error).dump() << '\n';
@@ -237,7 +218,7 @@ int run_test(int argc, char* argv[])
     file_root.executable = executable;
     file_root.working_directory = root;
     file_root.runtime_config = sandbox::config{sandbox::read_only(executable)};
-    file_root.runtime_refresh = true;
+    file_root.runtime_registry_mode = sandbox::registry_mode::refresh;
     const auto file_root_status = sandbox::process(file_root);
     require(file_root_status.error.has_value(), "file runtime root was accepted");
     require(!file_root.results.state.started, "file runtime root started a process");
@@ -268,7 +249,7 @@ int run_test(int argc, char* argv[])
     }.dump();
     directory.working_directory = root;
     directory.config = std::move(directory_config);
-    directory.refresh = true;
+    directory.workspace_registry_mode = sandbox::registry_mode::refresh;
     directory.timeout = std::chrono::seconds(5);
 
     const auto directory_status = sandbox::process(directory);
@@ -285,9 +266,6 @@ int run_test(int argc, char* argv[])
     require(
         directory.results.stdout_text == expected_directory_output,
         "directory-tree sandbox process did not read every file beneath the granted directory");
-#endif
-
-#ifdef _WIN32
     sandbox::process_request start_failure = normal;
     start_failure.working_directory = root / "missing-working-directory";
     const auto start_failure_status = sandbox::process(start_failure);
@@ -351,13 +329,29 @@ int run_test(int argc, char* argv[])
             "sandbox timeout pre-termination error type mismatch");
     }
 
+    const auto link_root = root / "rejected-links";
+    const auto external = root / "outside-link-policy";
+    std::filesystem::create_directory(link_root);
+    std::filesystem::create_directory(external);
+    sandbox_test::directory_link(external, link_root / "directory-link");
+    for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
+    {
+        sandbox::process_request linked = normal;
+        linked.config = sandbox::config{sandbox::read_only(executable.parent_path()),
+            sandbox::read_only(link_root), sandbox::network(sandbox::network_access::none)};
+        linked.workspace_registry_mode = mode;
+        const auto status = sandbox::process(linked);
+        require(status.error.has_value() && !status.value && !linked.results.state.started,
+            "link policy started a process");
+        const auto& errors = linked.results.state.config.path_errors;
+        require(errors.size() == 1 && errors.front().path == link_root / "directory-link"
+            && errors.front().error.type == "unsupported_path", "process link rejection lost its path");
+    }
+    std::filesystem::remove(link_root / "directory-link");
     std::filesystem::remove_all(root, cleanup_error);
-    std::filesystem::remove(state_path, cleanup_error);
 #ifdef _WIN32
-    _wputenv_s(L"HOMEGROWPH_SANDBOX_REGISTRY_STATE", L"");
     _wputenv_s(L"HOMEGROWPH_SANDBOX_PROCESS_TEST_CHILD", L"");
 #else
-    unsetenv("HOMEGROWPH_SANDBOX_REGISTRY_STATE");
     unsetenv("HOMEGROWPH_SANDBOX_PROCESS_TEST_CHILD");
 #endif
     std::cout << "sandbox process tests passed\n";
@@ -377,3 +371,6 @@ int main(int argc, char* argv[])
         return 1;
     }
 }
+
+
+

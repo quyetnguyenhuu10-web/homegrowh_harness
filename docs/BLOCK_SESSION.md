@@ -174,7 +174,7 @@ plugin và CLI giữ nguyên error này trong Result và error event. Lỗi clea
 
 ## 8. Runtime IPC và caller
 
-Runtime protocol version là 2. Command CBOR và plugin API có mã riêng:
+Runtime protocol version là 3. Command CBOR và plugin API có mã riêng:
 
 | Thao tác | Runtime opcode | Plugin API ID |
 | --- | --- | --- |

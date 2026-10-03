@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { type HHError, type PluginHandle, PluginRegistry, normalize_error } from "@hh/plugin-loader";
 
 import { startMockOpenAIEndpoint, type MockEndpointHandle, type StressExpectation } from "./mock_openai_endpoint.ts";
+import { parseOptions, type Options } from "./options.ts";
+import { runSessionLanes } from "./campaign.ts";
 
 type SessionState = "request" | "streaming" | "finished" | "closed";
 type RuntimeHandle = { runtime_id: number | bigint };
@@ -28,26 +30,6 @@ type RuntimeEvent = {
 
 type WrongReason = "no_result" | "hang" | "timeout" | "session_dead" | "unexpected_success" | "invalid_result";
 
-type Options = {
-    workspace: string;
-    settings: string;
-    port: number;
-    tokenDelayMs: number;
-    cases: number;
-    durationHours: number;
-    toolTimeoutMs: number;
-    startupTimeoutMs: number;
-    operationTimeoutMs: number;
-    resultGraceMs: number;
-    recoveryDelayMs: number;
-    faultEvery: number;
-    contextLimit: number;
-    compactThreshold: number;
-    colorMode: "auto" | "always" | "never";
-    refreshWorkspace: boolean;
-    failureLog: string;
-};
-
 type ActiveCase = {
     callId: string;
     expectation: StressExpectation;
@@ -59,6 +41,7 @@ type ActiveCase = {
 
 type FailureRecord = {
     timestamp: string;
+    session: number;
     generation: number;
     sequence: number;
     call_id: string;
@@ -83,82 +66,6 @@ function objectValue(value: unknown): Record<string, unknown> | null {
     return typeof value === "object" && value !== null && !Array.isArray(value)
         ? value as Record<string, unknown>
         : null;
-}
-
-function positiveInteger(value: string, name: string, allowZero = false): number {
-    const parsed = Number(value);
-    if (!Number.isInteger(parsed) || parsed < (allowZero ? 0 : 1)) {
-        throw new Error(`${name} must be ${allowZero ? "a non-negative" : "a positive"} integer`);
-    }
-    return parsed;
-}
-
-function nonNegativeNumber(value: string, name: string): number {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed) || parsed < 0) throw new Error(`${name} must be a non-negative number`);
-    return parsed;
-}
-
-function parseOptions(): Options {
-    const options: Options = {
-        workspace: "D:\\tools",
-        settings: resolve(repositoryRoot, "configs", "settings.toml"),
-        port: 18080,
-        tokenDelayMs: 0,
-        cases: 0,
-        durationHours: 0,
-        toolTimeoutMs: 15000,
-        startupTimeoutMs: 120000,
-        operationTimeoutMs: 25000,
-        resultGraceMs: 2000,
-        recoveryDelayMs: 250,
-        faultEvery: 0,
-        contextLimit: 200000,
-        compactThreshold: 20000,
-        colorMode: "auto",
-        refreshWorkspace: true,
-        failureLog: "",
-    };
-    for (const argument of process.argv.slice(2)) {
-        const [name, rawValue] = argument.split("=", 2);
-        if (!name.startsWith("--") || rawValue === undefined) throw new Error(`invalid argument: ${argument}`);
-        switch (name.slice(2)) {
-            case "workspace": options.workspace = resolve(rawValue); break;
-            case "settings": options.settings = resolve(rawValue); break;
-            case "port": options.port = positiveInteger(rawValue, "--port", true); break;
-            case "token-delay-ms": options.tokenDelayMs = positiveInteger(rawValue, "--token-delay-ms", true); break;
-            case "cases": options.cases = positiveInteger(rawValue, "--cases", true); break;
-            case "duration-hours": options.durationHours = nonNegativeNumber(rawValue, "--duration-hours"); break;
-            case "tool-timeout-ms": options.toolTimeoutMs = positiveInteger(rawValue, "--tool-timeout-ms"); break;
-            case "startup-timeout-ms": options.startupTimeoutMs = positiveInteger(rawValue, "--startup-timeout-ms"); break;
-            case "operation-timeout-ms": options.operationTimeoutMs = positiveInteger(rawValue, "--operation-timeout-ms"); break;
-            case "result-grace-ms": options.resultGraceMs = positiveInteger(rawValue, "--result-grace-ms"); break;
-            case "recovery-delay-ms": options.recoveryDelayMs = positiveInteger(rawValue, "--recovery-delay-ms", true); break;
-            case "fault-every": options.faultEvery = positiveInteger(rawValue, "--fault-every", true); break;
-            case "context-limit": options.contextLimit = positiveInteger(rawValue, "--context-limit"); break;
-            case "compact-threshold": options.compactThreshold = positiveInteger(rawValue, "--compact-threshold", true); break;
-            case "color": {
-                if (rawValue !== "auto" && rawValue !== "always" && rawValue !== "never") {
-                    throw new Error("--color must be auto, always, or never");
-                }
-                options.colorMode = rawValue;
-                break;
-            }
-            case "refresh-workspace": {
-                if (rawValue !== "true" && rawValue !== "false") {
-                    throw new Error("--refresh-workspace must be true or false");
-                }
-                options.refreshWorkspace = rawValue === "true";
-                break;
-            }
-            case "failure-log": options.failureLog = resolve(rawValue); break;
-            default: throw new Error(`unknown argument: ${name}`);
-        }
-    }
-    if (options.failureLog.length === 0) {
-        options.failureLog = resolve(options.workspace, ".hh_stress", "failures.jsonl");
-    }
-    return options;
 }
 
 class FailureJsonl {
@@ -359,12 +266,19 @@ class Metrics {
     readonly #resolvedOrder: string[] = [];
     readonly #waiters = new Map<string, Array<() => void>>();
     readonly #failureLog: FailureJsonl;
+    readonly session: number;
+    readonly #firstToolResult: Promise<void>;
+    #resolveFirstToolResult: (() => void) | null = null;
     onChange: () => void = () => {};
     onToolCall: (line: string) => void = () => {};
 
-    constructor(startedAt: number, failureLog: FailureJsonl) {
+    constructor(startedAt: number, failureLog: FailureJsonl, session = 1) {
         this.startedAt = startedAt;
         this.#failureLog = failureLog;
+        this.session = session;
+        this.#firstToolResult = new Promise<void>((resolve) => {
+            this.#resolveFirstToolResult = resolve;
+        });
     }
 
     get completed(): number {
@@ -397,6 +311,10 @@ class Metrics {
         }
 
         this.toolResults += 1;
+        if (this.toolResults === 1) {
+            this.#resolveFirstToolResult?.();
+            this.#resolveFirstToolResult = null;
+        }
         const outcome = toolResultOutcome(message);
         if (testCase.expectation === "success") {
             if (outcome === "success") this.expectedSuccess.success += 1;
@@ -514,6 +432,10 @@ class Metrics {
         });
     }
 
+    waitForFirstToolResult(): Promise<void> {
+        return this.#firstToolResult;
+    }
+
     #finish(callId: string): void {
         this.#pending.delete(callId);
         this.#resolved.add(callId);
@@ -539,6 +461,7 @@ class Metrics {
     ): void {
         this.#failureLog.append({
             timestamp: new Date().toISOString(),
+            session: this.session,
             generation: this.currentGeneration,
             sequence: testCase.sequence,
             call_id: testCase.callId,
@@ -571,6 +494,11 @@ function duration(milliseconds: number): string {
     const millisecondsPart = totalMilliseconds % 1000;
     return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millisecondsPart).padStart(3, "0")}`;
 }
+
+type DashboardPort = {
+    note(line: string): void;
+    render(force?: boolean): void;
+};
 
 class Dashboard {
     readonly #logs: string[] = [];
@@ -720,6 +648,154 @@ class Dashboard {
     }
 }
 
+class MultiDashboard {
+    readonly metrics: Metrics[];
+    readonly options: Options;
+    readonly endpoint: MockEndpointHandle;
+    readonly #color: boolean;
+    #active = false;
+    #lastRender = 0;
+    #timer: NodeJS.Timeout | undefined;
+    #scroll = 0;
+    #inputHandler: ((chunk: Buffer) => void) | undefined;
+    #restoreRawMode = false;
+    #requestStop: (() => void) | undefined;
+
+    constructor(metrics: Metrics[], options: Options, endpoint: MockEndpointHandle) {
+        this.metrics = metrics;
+        this.options = options;
+        this.endpoint = endpoint;
+        this.#color = options.colorMode === "always"
+            || (options.colorMode === "auto" && process.stdout.isTTY && process.env.NO_COLOR === undefined);
+    }
+
+    panel(session: number): DashboardPort {
+        const metrics = this.metrics[session - 1];
+        return {
+            note: (line: string): void => {
+                metrics.status = line;
+                this.render();
+            },
+            render: (force = false): void => this.render(force),
+        };
+    }
+
+    start(requestStop: () => void): void {
+        if (this.#active) return;
+        this.#active = true;
+        this.#requestStop = requestStop;
+        if (process.stdout.isTTY) {
+            process.stdout.write("\u001b[?1049h\u001b[?25l\u001b[2J\u001b[H");
+            if (process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
+                this.#restoreRawMode = !process.stdin.isRaw;
+                process.stdin.setRawMode(true);
+                process.stdin.resume();
+                this.#inputHandler = (chunk: Buffer): void => this.#handleInput(chunk.toString("utf8"));
+                process.stdin.on("data", this.#inputHandler);
+            }
+        }
+        this.#timer = setInterval(() => this.render(true), 100);
+        this.render(true);
+    }
+
+    stop(): void {
+        if (!this.#active) return;
+        if (this.#timer !== undefined) clearInterval(this.#timer);
+        if (this.#inputHandler !== undefined) process.stdin.off("data", this.#inputHandler);
+        if (this.#restoreRawMode && process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
+            process.stdin.setRawMode(false);
+        }
+        this.render(true);
+        if (process.stdout.isTTY) process.stdout.write("\u001b[?25h\u001b[?1049l");
+        this.#active = false;
+    }
+
+    render(force = false): void {
+        if (!this.#active) return;
+        if (!process.stdout.isTTY) return;
+        const now = performance.now();
+        if (!force && now - this.#lastRender < 50) return;
+        this.#lastRender = now;
+
+        const columns = Math.max(process.stdout.columns ?? 120, 72);
+        const rows = Math.max(process.stdout.rows ?? 30, 12);
+        const endpointStats = this.endpoint.stats();
+        const completed = this.metrics.reduce((total, metric) => total + metric.completed, 0);
+        const deaths = this.metrics.reduce((total, metric) => total + metric.sessionDeaths, 0);
+        const header = [
+            this.#paint(
+                `MULTI SESSION STRESS  sessions=${this.metrics.length}  elapsed=${duration(now - this.metrics[0].startedAt)}  completed=${completed}${this.options.cases > 0 ? `/${this.options.cases}` : ""}`,
+                "bold",
+            ),
+            this.#paint(
+                `provider turns=${endpointStats.toolRequests}  deaths=${deaths}  ↑/↓ PgUp/PgDn Home/End scroll  Ctrl+C stop`,
+                deaths > 0 ? "yellow" : "dim",
+            ),
+        ];
+
+        const content = this.metrics.flatMap((metric) => this.#panelLines(metric, columns));
+        const viewportRows = Math.max(1, rows - header.length);
+        const maxScroll = Math.max(0, content.length - viewportRows);
+        this.#scroll = Math.min(this.#scroll, maxScroll);
+        const visible = content.slice(this.#scroll, this.#scroll + viewportRows);
+
+        let frame = "\u001b[H";
+        for (const line of header) frame += `\u001b[2K${line.slice(0, columns)}\n`;
+        for (let row = 0; row < viewportRows; row += 1) {
+            const line = visible[row] ?? "";
+            frame += `\u001b[2K${line.slice(0, columns)}`;
+            if (row + 1 < viewportRows) frame += "\n";
+        }
+        process.stdout.write(frame);
+    }
+
+    #panelLines(metric: Metrics, width: number): string[] {
+        const wrongTotal = Object.values(metric.wrongReasons).reduce((total, value) => total + value, 0);
+        const tone = metric.status.includes("fatal") || metric.status.includes("died")
+            ? "red"
+            : metric.status.includes("recover")
+                ? "yellow"
+                : metric.status.includes("active")
+                    ? "green"
+                    : "dim";
+        const line = (text: string, color: "default" | "bold" | "dim" | "red" | "green" | "yellow" | "cyan" = "default"): string =>
+            this.#paint(text.slice(0, width), color);
+        return [
+            line(`┌─ SESSION ${String(metric.session).padStart(2, "0")} ${"─".repeat(Math.max(0, width - 14))}`, "bold"),
+            line(`│ status: ${metric.status}`, tone),
+            line(`│ success  total=${metric.expectedSuccess.total} ok=${metric.expectedSuccess.success} failed=${metric.expectedSuccess.failed} rate=${percentage(metric.expectedSuccess.success, metric.expectedSuccess.total)}`, metric.expectedSuccess.failed > 0 ? "red" : "green"),
+            line(`│ expected-fail  total=${metric.expectedFailure.total} correct=${metric.expectedFailure.correct} wrong=${metric.expectedFailure.wrong} rate=${percentage(metric.expectedFailure.correct, metric.expectedFailure.total)}`, metric.expectedFailure.wrong > 0 ? "red" : "green"),
+            line(`│ wrong: no_result=${metric.wrongReasons.no_result} hang=${metric.wrongReasons.hang} timeout=${metric.wrongReasons.timeout} dead=${metric.wrongReasons.session_dead} unexpected_ok=${metric.wrongReasons.unexpected_success} invalid=${metric.wrongReasons.invalid_result}`, wrongTotal > 0 ? "red" : "dim"),
+            line(`│ calls/results/completed: ${metric.toolCalls}/${metric.toolResults}/${metric.completed}`),
+            line(`│ generation=${metric.currentGeneration} deaths=${metric.sessionDeaths} recoveries=${metric.recoveries}`),
+            line(`│ last error: ${metric.lastError}`, metric.lastError === "none" ? "dim" : "red"),
+            line(`└${"─".repeat(Math.max(0, width - 1))}`, "dim"),
+        ];
+    }
+
+    #handleInput(value: string): void {
+        if (value.includes("\u0003")) {
+            this.#requestStop?.();
+            return;
+        }
+        const rows = Math.max(process.stdout.rows ?? 30, 12);
+        const page = Math.max(1, rows - 4);
+        if (value.includes("\u001b[A")) this.#scroll = Math.max(0, this.#scroll - 1);
+        else if (value.includes("\u001b[B")) this.#scroll += 1;
+        else if (value.includes("\u001b[5~")) this.#scroll = Math.max(0, this.#scroll - page);
+        else if (value.includes("\u001b[6~")) this.#scroll += page;
+        else if (value.includes("\u001b[H") || value.includes("\u001b[1~")) this.#scroll = 0;
+        else if (value.includes("\u001b[F") || value.includes("\u001b[4~")) this.#scroll = Number.MAX_SAFE_INTEGER;
+        else return;
+        this.render(true);
+    }
+
+    #paint(text: string, tone: "default" | "bold" | "dim" | "red" | "green" | "yellow" | "cyan"): string {
+        if (!this.#color || tone === "default") return text;
+        return `${Dashboard.ansi[tone]}${text}${Dashboard.ansi.reset}`;
+    }
+}
+
 async function pluginCall<T>(plugin: PluginHandle, name: string, ...args: unknown[]): Promise<T> {
     const invoked = await plugin.call(name, ...args);
     if (invoked.error !== null) throw invoked.error;
@@ -769,7 +845,13 @@ async function cleanupCase(testCase: ActiveCase, workspace: string): Promise<voi
     }
 }
 
-function sessionConfig(options: Options, endpoint: string, toolDefinitions: unknown[], compactionPrompt: string): Record<string, unknown> {
+function sessionConfig(
+    options: Options,
+    endpoint: string,
+    toolDefinitions: unknown[],
+    compactionPrompt: string,
+    workspace = options.workspace,
+): Record<string, unknown> {
     return {
         credential_signature: "hh-stress/local",
         history: [],
@@ -783,14 +865,14 @@ function sessionConfig(options: Options, endpoint: string, toolDefinitions: unkn
         tool_result_timeout_ms: options.toolTimeoutMs,
         session_timeout_ms: -1,
         compaction_prompt: compactionPrompt,
-        workspace_path: options.workspace,
+        workspace_path: workspace,
         settings_path: options.settings,
         sandbox_config: {
             read_only: [],
-            read_write: [options.workspace],
+            read_write: [workspace],
             network: "none",
         },
-        refresh_workspace: options.refreshWorkspace,
+        workspace_registry_mode: options.workspaceRegistryMode,
     };
 }
 
@@ -853,9 +935,10 @@ async function runGeneration(
     plugin: PluginHandle,
     config: Record<string, unknown>,
     metrics: Metrics,
-    dashboard: Dashboard,
+    dashboard: DashboardPort,
     endpoint: MockEndpointHandle,
     options: Options,
+    workspace: string,
     stop: () => boolean,
 ): Promise<boolean> {
     let opened: RuntimeHandle;
@@ -903,7 +986,7 @@ async function runGeneration(
                 if (status.next_tool?.ready) {
                     const active = metrics.register(status.next_tool.tool_call);
                     if (active === null) throw new Error("ready tool call does not contain a stress call id");
-                    await prepareCase(active, options.workspace);
+                    await prepareCase(active, workspace);
                     try {
                         await command("approve_tool", status.turn_id, status.next_tool.tool_index);
                     } catch (error) {
@@ -917,7 +1000,7 @@ async function runGeneration(
                         metrics.wrong(active.callId, "no_result", error);
                         throw error;
                     }
-                    await cleanupCase(active, options.workspace);
+                    await cleanupCase(active, workspace);
                     endpoint.acknowledge(active.sequence);
                     continue;
                 }
@@ -957,9 +1040,151 @@ async function runGeneration(
     }
 }
 
+function multiCompleted(metrics: Metrics[]): number {
+    return metrics.reduce((total, item) => total + item.completed, 0);
+}
+
+function multiCampaignComplete(
+    metrics: Metrics[],
+    options: Options,
+    startedAt: number,
+    stopRequested: boolean,
+): boolean {
+    if (stopRequested) return true;
+    if (options.cases > 0 && multiCompleted(metrics) >= options.cases) return true;
+    return options.durationHours > 0 && performance.now() - startedAt >= options.durationHours * 3600_000;
+}
+
+async function runMultiSessionCampaign(
+    plugin: PluginHandle,
+    options: Options,
+    endpoint: MockEndpointHandle,
+    toolDefinitions: unknown[],
+    compactionPrompt: string,
+    failureLog: FailureJsonl,
+    startedAt: number,
+): Promise<Metrics[]> {
+    const metrics = Array.from(
+        { length: options.sessions },
+        (_, index) => new Metrics(startedAt, failureLog, index + 1),
+    );
+    const dashboard = new MultiDashboard(metrics, options, endpoint);
+    for (const metric of metrics) {
+        metric.onChange = () => dashboard.render();
+        metric.onToolCall = () => {};
+    }
+
+    let stopRequested = false;
+    const requestStop = (): void => {
+        stopRequested = true;
+        for (const metric of metrics) metric.status = "stop requested";
+        dashboard.render(true);
+    };
+    process.once("SIGINT", requestStop);
+    process.once("SIGTERM", requestStop);
+    dashboard.start(requestStop);
+
+    try {
+        const runLane = async (metric: Metrics, laneOptions: Options): Promise<void> => {
+            const panel = dashboard.panel(metric.session);
+            const config = sessionConfig(
+                laneOptions,
+                endpoint.endpoint,
+                toolDefinitions,
+                compactionPrompt,
+                options.workspace,
+            );
+            while (!multiCampaignComplete(metrics, options, startedAt, stopRequested)) {
+                let clean = false;
+                try {
+                    clean = await runGeneration(
+                        plugin,
+                        config,
+                        metric,
+                        panel,
+                        endpoint,
+                        laneOptions,
+                        options.workspace,
+                        () => multiCampaignComplete(metrics, options, startedAt, stopRequested),
+                    );
+                } catch (error) {
+                    if (error instanceof RecoveryBlockedError) throw error;
+                    metric.sessionDied(error);
+                    panel.note("runtime/session startup failed");
+                }
+                if (clean || multiCampaignComplete(metrics, options, startedAt, stopRequested)) break;
+                panel.note(`recovering in ${options.recoveryDelayMs} ms`);
+                await delay(options.recoveryDelayMs);
+            }
+        };
+
+        const waitUntilLive = (metric: Metrics, lane: Promise<void>): Promise<void> => within(
+            Promise.race([
+                metric.waitForFirstToolResult(),
+                lane.then(() => {
+                    if (metric.toolResults === 0) {
+                        throw new Error(`session ${metric.session} exited before its first tool result`);
+                    }
+                }),
+            ]),
+            options.startupTimeoutMs,
+            `session_${metric.session}_startup`,
+        );
+
+        await runSessionLanes(metrics, metric => runLane(metric, options), waitUntilLive,
+            () => endpoint.releaseStartupBarrier(), requestStop);
+    } finally {
+        process.off("SIGINT", requestStop);
+        process.off("SIGTERM", requestStop);
+        dashboard.stop();
+    }
+    return metrics;
+}
+
+function aggregateMetrics(metrics: Metrics[]): Record<string, unknown> {
+    const wrongReasons: Record<WrongReason, number> = {
+        no_result: 0,
+        hang: 0,
+        timeout: 0,
+        session_dead: 0,
+        unexpected_success: 0,
+        invalid_result: 0,
+    };
+    for (const metric of metrics) {
+        for (const reason of Object.keys(wrongReasons) as WrongReason[]) {
+            wrongReasons[reason] += metric.wrongReasons[reason];
+        }
+    }
+    return {
+        expected_success: {
+            total: metrics.reduce((sum, item) => sum + item.expectedSuccess.total, 0),
+            success: metrics.reduce((sum, item) => sum + item.expectedSuccess.success, 0),
+            failed: metrics.reduce((sum, item) => sum + item.expectedSuccess.failed, 0),
+        },
+        expected_failure: {
+            total: metrics.reduce((sum, item) => sum + item.expectedFailure.total, 0),
+            correct: metrics.reduce((sum, item) => sum + item.expectedFailure.correct, 0),
+            wrong: metrics.reduce((sum, item) => sum + item.expectedFailure.wrong, 0),
+        },
+        wrong_reasons: wrongReasons,
+        session_health: {
+            deaths: metrics.reduce((sum, item) => sum + item.sessionDeaths, 0),
+            recoveries: metrics.reduce((sum, item) => sum + item.recoveries, 0),
+            generations: metrics.reduce((sum, item) => sum + item.generations, 0),
+        },
+        totals: {
+            tool_calls: metrics.reduce((sum, item) => sum + item.toolCalls, 0),
+            tool_results: metrics.reduce((sum, item) => sum + item.toolResults, 0),
+            completed: multiCompleted(metrics),
+        },
+    };
+}
+
 async function main(): Promise<void> {
     const harnessStartedAt = performance.now();
-    const options = parseOptions();
+    const options = parseOptions(process.argv.slice(2), {
+        workspace: "D:\\tools", settings: resolve(repositoryRoot, "configs", "runtime.toml"),
+    });
     await prepareWorkspace(options.workspace);
     const endpoint = await startMockOpenAIEndpoint({
         port: options.port,
@@ -967,18 +1192,9 @@ async function main(): Promise<void> {
         faultEvery: options.faultEvery,
         caseLimit: options.cases,
         waitForAcknowledgement: true,
+        startupBarrier: options.sessions > 1,
     });
     const failureLog = new FailureJsonl(options.failureLog);
-    const metrics = new Metrics(harnessStartedAt, failureLog);
-    const dashboard = new Dashboard(metrics, options, endpoint);
-    metrics.onChange = () => dashboard.render();
-    metrics.onToolCall = (line) => dashboard.tool(line);
-    let stopRequested = false;
-    const requestStop = (): void => { stopRequested = true; dashboard.note("stop requested"); };
-    process.once("SIGINT", requestStop);
-    process.once("SIGTERM", requestStop);
-
-    dashboard.start();
     try {
         const registry = new PluginRegistry();
         const loaded = await registry.load(sessionApiManifest);
@@ -987,48 +1203,117 @@ async function main(): Promise<void> {
         await pluginCall<true>(plugin, "set_credential", options.settings, "hh-stress/local", "local-stress-key");
         const toolDefinitions = JSON.parse(await readFile(toolDefinitionsPath, "utf8")) as unknown[];
         const compactionPrompt = await readFile(compactionPromptPath, "utf8");
-        const config = sessionConfig(options, endpoint.endpoint, toolDefinitions, compactionPrompt);
 
-        while (!campaignComplete(metrics, options, stopRequested)) {
-            let clean = false;
+        if (options.sessions > 1) {
+            let multiMetrics: Metrics[] = [];
             try {
-                clean = await runGeneration(
+                multiMetrics = await runMultiSessionCampaign(
                     plugin,
-                    config,
-                    metrics,
-                    dashboard,
-                    endpoint,
                     options,
-                    () => shouldAbortActiveTurn(metrics, options, stopRequested),
+                    endpoint,
+                    toolDefinitions,
+                    compactionPrompt,
+                    failureLog,
+                    harnessStartedAt,
                 );
             } catch (error) {
-                if (error instanceof RecoveryBlockedError) throw error;
-                metrics.sessionDied(error);
-                dashboard.note("runtime/session startup failed");
+                process.exitCode = 1;
+                const normalized = normalize_error(error, { source: "stress_harness", operation: "multi_session_main" });
+                process.stderr.write(`${JSON.stringify(normalized)}\n`);
+            } finally {
+                const summary = {
+                    mode: "multi_session",
+                    sessions: options.sessions,
+                    ...aggregateMetrics(multiMetrics),
+                    per_session: multiMetrics.map((metric) => ({
+                        session: metric.session,
+                        expected_success: metric.expectedSuccess,
+                        expected_failure: metric.expectedFailure,
+                        wrong_reasons: metric.wrongReasons,
+                        session_health: {
+                            deaths: metric.sessionDeaths,
+                            recoveries: metric.recoveries,
+                            generations: metric.generations,
+                        },
+                        totals: {
+                            tool_calls: metric.toolCalls,
+                            tool_results: metric.toolResults,
+                            completed: metric.completed,
+                        },
+                        last_error: metric.lastError,
+                    })),
+                    endpoint: endpoint.stats(),
+                    runtime_ms: Math.floor(performance.now() - harnessStartedAt),
+                };
+                process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
             }
-            if (clean || campaignComplete(metrics, options, stopRequested)) break;
-            dashboard.note(`recovering in ${options.recoveryDelayMs} ms`);
-            await delay(options.recoveryDelayMs);
+            return;
+        }
+
+        const metrics = new Metrics(harnessStartedAt, failureLog);
+        const dashboard = new Dashboard(metrics, options, endpoint);
+        metrics.onChange = () => dashboard.render();
+        metrics.onToolCall = (line) => dashboard.tool(line);
+        let stopRequested = false;
+        const requestStop = (): void => { stopRequested = true; dashboard.note("stop requested"); };
+        process.once("SIGINT", requestStop);
+        process.once("SIGTERM", requestStop);
+        dashboard.start();
+        try {
+            const config = sessionConfig(options, endpoint.endpoint, toolDefinitions, compactionPrompt);
+            while (!campaignComplete(metrics, options, stopRequested)) {
+                let clean = false;
+                try {
+                    clean = await runGeneration(
+                        plugin,
+                        config,
+                        metrics,
+                        dashboard,
+                        endpoint,
+                        options,
+                        options.workspace,
+                        () => shouldAbortActiveTurn(metrics, options, stopRequested),
+                    );
+                } catch (error) {
+                    if (error instanceof RecoveryBlockedError) throw error;
+                    metrics.sessionDied(error);
+                    dashboard.note("runtime/session startup failed");
+                }
+                if (clean || campaignComplete(metrics, options, stopRequested)) break;
+                dashboard.note(`recovering in ${options.recoveryDelayMs} ms`);
+                await delay(options.recoveryDelayMs);
+            }
+        } catch (error) {
+            metrics.lastError = JSON.stringify(normalize_error(error, { source: "stress_harness", operation: "main" }));
+            process.exitCode = 1;
+            dashboard.note("fatal: harness stopped");
+        } finally {
+            process.off("SIGINT", requestStop);
+            process.off("SIGTERM", requestStop);
+            dashboard.stop();
+            const summary = {
+                mode: "single_session",
+                sessions: 1,
+                expected_success: metrics.expectedSuccess,
+                expected_failure: metrics.expectedFailure,
+                wrong_reasons: metrics.wrongReasons,
+                session_health: { deaths: metrics.sessionDeaths, recoveries: metrics.recoveries, generations: metrics.generations },
+                totals: { tool_calls: metrics.toolCalls, tool_results: metrics.toolResults, completed: metrics.completed },
+                endpoint: endpoint.stats(),
+                runtime_ms: Math.floor(performance.now() - metrics.startedAt),
+                last_error: metrics.lastError,
+            };
+            process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
         }
     } catch (error) {
-        metrics.lastError = JSON.stringify(normalize_error(error, { source: "stress_harness", operation: "main" }));
         process.exitCode = 1;
-        dashboard.note("fatal: harness stopped");
+        process.stderr.write(`${JSON.stringify(normalize_error(error, { source: "stress_harness", operation: "startup" }))}\n`);
     } finally {
         await endpoint.close().catch(() => {});
-        dashboard.stop();
-        const summary = {
-            expected_success: metrics.expectedSuccess,
-            expected_failure: metrics.expectedFailure,
-            wrong_reasons: metrics.wrongReasons,
-            session_health: { deaths: metrics.sessionDeaths, recoveries: metrics.recoveries, generations: metrics.generations },
-            totals: { tool_calls: metrics.toolCalls, tool_results: metrics.toolResults, completed: metrics.completed },
-            endpoint: endpoint.stats(),
-            runtime_ms: Math.floor(performance.now() - metrics.startedAt),
-            last_error: metrics.lastError,
-        };
-        process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
     }
 }
 
-await main();
+await main().catch((error: unknown) => {
+    process.exitCode = 1;
+    process.stderr.write(`${JSON.stringify(normalize_error(error, { source: "stress_harness", operation: "startup" }))}\n`);
+});

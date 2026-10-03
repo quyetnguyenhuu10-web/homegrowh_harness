@@ -15,9 +15,15 @@ namespace sessions::detail
         }
     }
 
-    StreamingTurn::StreamingTurn(TurnInput&& input, std::uint64_t id, std::uint64_t baseline, std::uint64_t limit)
+    StreamingTurn::StreamingTurn(TurnInput&& input, std::uint64_t id, std::uint64_t baseline,
+        std::uint64_t limit, std::stop_token close_token)
         : id_(id), baseline_(baseline), limit_(limit),
-          model_([this, input = std::move(input)](std::stop_token stop) mutable { run(std::move(input), stop); }) {}
+          model_([this, input = std::move(input)](std::stop_token stop) mutable { run(std::move(input), stop); })
+    {
+        close_callback_.emplace(
+            close_token,
+            std::function<void()>([this] { model_.request_stop(); }));
+    }
 
     StreamingTurn::~StreamingTurn() { cancel(); }
     void StreamingTurn::cancel() noexcept

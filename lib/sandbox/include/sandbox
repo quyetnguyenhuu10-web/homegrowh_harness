@@ -24,6 +24,12 @@ namespace sandbox
         internet_client = 1,
     };
 
+    enum class registry_mode : std::uint8_t
+    {
+        refresh,
+        reconcile,
+    };
+
     namespace detail
     {
         enum class filesystem_access
@@ -134,8 +140,8 @@ namespace sandbox
         sandbox::config runtime_config;
         std::string stdin_data;
         std::chrono::milliseconds timeout{120000};
-        bool refresh = false;
-        bool runtime_refresh = false;
+        registry_mode workspace_registry_mode = registry_mode::reconcile;
+        registry_mode runtime_registry_mode = registry_mode::reconcile;
         process_results results;
         // Optional streaming stdin/stdout. Null input ends stdin; callbacks run
         // on the I/O threads and must observe the supplied stop token.
@@ -154,3 +160,7 @@ namespace sandbox
 
     [[nodiscard]] Result<void> process(process_request& request);
 }
+
+
+#include "../src/registry.h"
+

@@ -93,17 +93,16 @@ namespace sessions_runtime
             return static_cast<int>(result);
         }
 
-        bool required_bool(
-            const nlohmann::json& object,
-            const char* key)
+        sandbox::registry_mode required_registry_mode(
+            const nlohmann::json& object, const char* key)
         {
-            const nlohmann::json& value = required_field(object, key);
-            if (!value.is_boolean())
-            {
-                throw std::invalid_argument(
-                    std::string(key) + " must be a boolean");
-            }
-            return value.get<bool>();
+            const auto& value = required_field(object, key);
+            if (!value.is_string())
+                throw std::invalid_argument(std::string(key) + " must be refresh or reconcile");
+            const auto& mode = value.get_ref<const std::string&>();
+            if (mode == "refresh") return sandbox::registry_mode::refresh;
+            if (mode == "reconcile") return sandbox::registry_mode::reconcile;
+            throw std::invalid_argument(std::string(key) + " must be refresh or reconcile");
         }
 
         nlohmann::json required_array(
@@ -241,9 +240,10 @@ namespace sessions_runtime
             "settings_path");
         config.sandbox_config = parse_sandbox_config(
             required_field(input, "sandbox_config"));
-        config.refresh_workspace = required_bool(
+        config.workspace_registry_mode = required_registry_mode(
             input,
-            "refresh_workspace");
+            "workspace_registry_mode");
         return config;
     }
 }
+

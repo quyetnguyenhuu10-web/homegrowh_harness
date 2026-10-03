@@ -27,7 +27,7 @@ namespace sandbox
         permission access = permission::read_only;
         std::wstring capability_name;
         std::wstring sid;
-        bool reused = false;
+        std::size_t updated_objects = 0;
     };
 
     struct registry_path_error
@@ -41,56 +41,46 @@ namespace sandbox
         std::vector<registered_permission> permissions;
 
         // One registry-wide failure that is not attributable to one path,
-        // e.g. state/lock/final platform initialization or commit failure.
+        // e.g. lock/final platform initialization failure.
         std::optional<Error> final_error;
 
         // Every path-specific abnormality discovered while processing the
-        // requested filesystem tree. Filesystem reports these paths only; it
-        // does not follow or repair unsupported link/hard-link paths.
+        // requested filesystem tree, including failures reached through links.
         std::vector<registry_path_error> path_errors;
     };
 
     struct release_result
     {
         // One registry-wide failure that is not attributable to one path,
-        // e.g. state/lock/commit failure.
+        // e.g. lock failure.
         std::optional<Error> final_error;
 
         // Final path-specific failure for each entry that could not complete.
         // Processing of that entry stops at the first failure; release does not
-        // retry it internally. Durable state is removed only after that entry's
-        // cleanup succeeds.
+        // retry it internally. No registration state is persisted.
         std::vector<registry_path_error> path_errors;
     };
 
     /**
-     * Register durable filesystem capabilities for directory trees.
-     * Regular-file roots are rejected with unsupported_path; files beneath a
-     * registered directory receive its configured tree permission.
-     *
-     * Each canonical path + permission pair maps to a deterministic platform
-     * identity. refresh=true explicitly refreshes platform registration state
-     * (and on Windows reconciles the ACL tree). refresh=false only reuses an
-     * existing registration and never repairs host permissions. Later access
-     * failures are therefore left to surface their original operating-system
-     * errors.
+     * Apply a deterministic filesystem capability to each requested directory tree.
+     * refresh applies the requested ACL to every supported object.
+     * reconcile reads native metadata/ACLs and changes only objects whose policy
+     * is not exact. Neither mode reads or writes registration state.
+     * Symbolic links, reparse points and hard links are rejected at their path.
+     * Neither traversal nor ACL operations follow their targets.
+     * Linux validates the tree; Landlock enforcement belongs to process creation.
      */
     registry_result registry(
         const std::vector<registry_request>& requests,
-        bool refresh);
+        registry_mode mode);
 
-    /**
-     * Release every durable sandbox capability registered for one canonical
-     * path, regardless of permission kind.
-     *
-     * On Windows this revokes only ACEs whose SID exactly matches the stored
-     * sandbox capability SID. Each entry stops at its first cleanup error and
-     * reports that exact path/error; successful entries are then removed from
-     * registry state. On Linux Landlock does not mutate host ACLs, so this removes
-     * only the matching durable registry entries.
+    /** Revoke both permission identities for this explicit root on Windows.
+     * Linux does not mutate host ACLs and cannot undo a running Landlock domain.
      */
     release_result release(const std::filesystem::path& path);
 
-    /** Release every durable filesystem capability owned by this sandbox. */
-    release_result release_all();
+    /** Release all explicitly supplied roots; no persistent inventory is consulted. */
+    release_result release_all(const std::vector<std::filesystem::path>& paths);
 }
+
+

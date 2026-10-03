@@ -18,8 +18,8 @@ namespace sandbox::detail::filesystem::windows
         bool finished = false;
     };
 
-    // Traversal happens outside the shared registry lock. One batch counts
-    // the root, directories, files and skipped unsupported objects alike.
+    // Traversal happens outside the shared ACL lock. One batch counts every
+    // encountered path, including unsupported objects reported as errors.
     class acl_tree_cursor
     {
     public:
@@ -35,3 +35,4 @@ namespace sandbox::detail::filesystem::windows
         bool valid_ = false;
     };
 }
+

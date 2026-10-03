@@ -27,8 +27,9 @@ namespace sandbox::detail
 
     applied_config apply_config(
         const sandbox::config& config,
-        bool refresh);
+        registry_mode mode);
 
     applied_config apply_process_config(
         const sandbox::process_request& request);
 }
+

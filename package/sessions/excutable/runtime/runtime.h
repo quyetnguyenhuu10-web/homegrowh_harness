@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <exception>
 #include <optional>
+#include <stop_token>
 #include <string_view>
 
 #include <session>
@@ -27,6 +28,7 @@ namespace sessions_runtime
             int exit_code) const noexcept;
 
         [[nodiscard]] bool execute(Command&& command);
+        void request_close() noexcept;
 
     private:
         nlohmann::json register_session(nlohmann::json&& payload);
@@ -52,5 +54,6 @@ namespace sessions_runtime
         std::optional<sessions::Session> session_;
         std::optional<sessions::RequestStage> request_stage_;
         std::uint64_t last_command_id_ = 0;
+        std::stop_source close_source_;
     };
 }

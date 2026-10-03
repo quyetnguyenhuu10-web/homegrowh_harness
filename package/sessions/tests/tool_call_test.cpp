@@ -1,5 +1,6 @@
 #include <tool/tool_call.h>
 #include <error/error.h>
+#include <sandbox>
 
 #include <nlohmann/json.hpp>
 
@@ -26,6 +27,10 @@ int main()
         const nlohmann::json definitions = nlohmann::json::array();
         const sandbox::config sandbox_config;
         const sandbox::config runtime_config{sandbox::read_only(runtime)};
+        const auto original = sandbox::registry({{runtime, sandbox::permission::read_only}},
+            sandbox::registry_mode::reconcile);
+        require(!original.final_error && original.permissions.empty() && original.path_errors.size() == 1,
+            "sandbox accepted a file as a runtime permission root");
 
         sessions::detail::ToolCallHandler handler(
             workspace,
@@ -35,8 +40,8 @@ int main()
             sandbox_config,
             runtime_config,
             120000,
-            false,
-            false);
+            sandbox::registry_mode::reconcile,
+            sandbox::registry_mode::reconcile);
 
         const nlohmann::json raw = {
             {"type", "not-function"},
@@ -52,8 +57,8 @@ int main()
         {
             rejected = true;
             const auto& error = exception.error();
-            require(error.source == "sandbox", "Session changed the original error source");
-            require(error.operation == "registry", "Session changed the original error operation");
+            require(nlohmann::json(error) == nlohmann::json(original.path_errors.front().error),
+                "Session changed the original sandbox error");
             require(error.type == "unsupported_path", "Session changed the file-root error type");
             require(error.data.front().at("reason") == "not_directory", "Session lost the file-root reason");
             require(error.causes.empty(), "Session wrapped an independent file-root error");
@@ -73,3 +78,4 @@ int main()
         return 1;
     }
 }
+

@@ -27,7 +27,7 @@ async function run() {
     const publish = (source, level, type, data) => connection.send([
         sequence++, BigInt(Date.now()), source, level, type, [["runtime", "fixture"]], data,
     ]);
-    let outcome = await publish("session_runtime", 2, "ready", { protocol_version: 2 });
+    let outcome = await publish("session_runtime", 2, "ready", { protocol_version: Number(process.argv[3] ?? 3) });
     if (outcome.error !== null) {
         connection.destroyTransport();
         return outcome;

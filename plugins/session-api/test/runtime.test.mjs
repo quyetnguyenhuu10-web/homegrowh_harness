@@ -20,6 +20,61 @@ test("startup forwards the original IPC error unchanged", async () => {
     assert.equal(errorOf(await host.openRuntime("executable")), original);
 });
 
+test("startup accepts protocol 3 and retains the original ready event for the caller", async () => {
+    const raw = wire();
+    const { host, connection } = fakeHost({ ready: raw });
+    const id = valueOf(await host.openRuntime("executable")).runtime_id;
+    assert.equal(valueOf(await host.streamRuntimeEvent(id)), raw);
+    assert.deepEqual(connection.sent, []);
+    valueOf(await host.closeRuntime(id));
+});
+
+test("startup rejects unsupported or absent versions before any commands are sent", async () => {
+    for (const raw of [wire("ready", { protocol_version: 2 }), wire("ready", { protocol_version: 1 }),
+        wire("ready", { protocol_version: 4 }), wire("ready", {}), wire("event", {}, "sessions")]) {
+        const { host, child, connection, server } = fakeHost({ ready: raw });
+        const error = errorOf(await host.openRuntime("executable"));
+        assert.equal(error.operation, "open_runtime");
+        assert.equal(error.type, "protocol_error");
+        assert.equal(error.data[0].expected_protocol_version, 3);
+        assert.equal(error.data[0].raw, raw);
+        assert.deepEqual(connection.sent, []);
+        assert.equal(connection.destroyCalls, 1);
+        assert.equal(child.killCalls, 1);
+        assert.equal(server.closeCalls, 1);
+    }
+});
+
+test("startup preserves malformed packet, EOF, IPC and runtime failures during handshake", async () => {
+    const raw = ["malformed"];
+    const malformed = fakeHost({ ready: raw });
+    const invalid = errorOf(await malformed.host.openRuntime("executable"));
+    assert.equal(invalid.operation, "parse_event");
+    assert.equal(invalid.data[0].raw, raw);
+    const eof = fakeHost({ handshake: false });
+    eof.connection.eof();
+    assert.equal(errorOf(await eof.host.openRuntime("executable")).type, "protocol_error");
+    const original = hhError("handshake failure", "ipc_client");
+    const ipc = fakeHost({ handshake: false });
+    ipc.connection.pushResult({ value: null, error: original });
+    assert.equal(errorOf(await ipc.host.openRuntime("executable")), original);
+    const runtime = fakeHost({ ready: wire("runtime_failed", { error: original }, "session_runtime", 4) });
+    assert.equal(errorOf(await runtime.host.openRuntime("executable")), original);
+});
+
+test("process failure during handshake releases IPC and forwards native startup error", async () => {
+    const original = nativeError("handshake process failure");
+    const f = fakeHost({ handshake: false });
+    const opening = f.host.openRuntime("executable");
+    await new Promise(resolve => setImmediate(resolve));
+    f.child.emit("error", original);
+    const error = errorOf(await opening);
+    assert.equal(error.operation, "open_runtime");
+    assert.ok(error.data.some(data => data.code === original.code && data.stack === original.stack));
+    assert.equal(f.connection.destroyCalls, 1);
+    assert.equal(f.child.killCalls, 1);
+});
+
 test("independent runtime hosts always allocate distinct pipe names", async () => {
     const first = fakeHost();
     const second = fakeHost();

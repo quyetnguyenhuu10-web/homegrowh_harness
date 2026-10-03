@@ -223,7 +223,7 @@ namespace
             {"session_timeout_ms", -1}, {"compaction_prompt", ""}, {"workspace_path", "."},
             {"settings_path", "unused-settings.toml"},
             {"sandbox_config", {{"read_only", json::array()}, {"read_write", json::array()}, {"network", "none"}}},
-            {"refresh_workspace", false}};
+            {"workspace_registry_mode", "reconcile"}};
         require(!runtime.execute({3, sessions_runtime::CommandOpcode::register_session, std::move(config)}),
             "Filesystem registration failure must not close the runtime");
         const auto filesystem = read_error(runtime_events);
@@ -251,3 +251,4 @@ int main(int argc, char** argv)
         return 1;
     }
 }
+

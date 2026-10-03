@@ -1,14 +1,9 @@
 #pragma once
-
-#include "state.h"
+#include <registry.h>
 
 namespace sandbox::detail::filesystem::windows
 {
-    void refresh_one(
-        const registry_request& request, const std::filesystem::path& state_path,
-        registry_result& result);
-
-    void release_one(
-        const registry_entry& snapshot, const std::filesystem::path& state_path,
-        release_result& result);
+    void apply_one(const registry_request& request, registry_mode mode, registry_result& result);
+    void release_one(const std::filesystem::path& root, permission access, release_result& result);
 }
+

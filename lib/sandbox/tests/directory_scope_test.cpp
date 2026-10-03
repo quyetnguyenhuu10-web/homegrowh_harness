@@ -146,9 +146,9 @@ namespace
         const auto ancestor_before = acl_snapshot(root);
         const auto sibling_before = acl_snapshot(unrelated);
         const auto file_before = acl_snapshot(file);
-        for (const bool refresh : {true, false})
+        for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
         {
-            const auto rejected = sandbox::registry({{file, sandbox::permission::read_only}}, refresh);
+            const auto rejected = sandbox::registry({{file, sandbox::permission::read_only}}, mode);
             require(rejected.permissions.empty(), "file root received a capability");
             require(rejected.path_errors.size() == 1, "file root rejection was lost");
             const auto& error = rejected.path_errors.front().error;
@@ -160,14 +160,14 @@ namespace
         for (const auto access : {sandbox::permission::read_only, sandbox::permission::read_write})
         {
             auto identity = windows::derive_capability_identity(directory, access);
-            require_registration(sandbox::registry({{directory, access}}, true));
+            require_registration(sandbox::registry({{directory, access}}, sandbox::registry_mode::refresh));
             require_unprotected(directory);
             require(contains_sid(directory, identity.sid()), "directory capability was not granted");
             require(contains_sid(file, identity.sid()), "directory permission did not reach its child");
             require(acl_snapshot(root) == ancestor_before, "directory registration modified its parent");
             require(acl_snapshot(unrelated) == sibling_before, "directory registration modified a sibling");
-            require_registration(sandbox::registry({{directory, access}}, false));
-            require_registration(sandbox::registry({{directory, access}}, true));
+            require_registration(sandbox::registry({{directory, access}}, sandbox::registry_mode::reconcile));
+            require_registration(sandbox::registry({{directory, access}}, sandbox::registry_mode::refresh));
             const auto future = directory / "future.txt";
             write_fixture(future);
             require(contains_sid(future, identity.sid()), "future file lost directory inheritance");
@@ -190,10 +190,6 @@ int main()
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
         root = std::filesystem::current_path() / ("sandbox-directory-scope-" + std::to_string(stamp));
         std::filesystem::create_directories(root);
-        const int code = _wputenv_s(L"HOMEGROWPH_SANDBOX_REGISTRY_STATE", (root / "registry.state").c_str());
-        if (code != 0)
-            sandbox::detail::throw_error(sandbox::detail::make_system_error(
-                "_wputenv_s", {code, std::generic_category()}));
         run_fixture(root);
     }
     catch (...)
@@ -201,7 +197,7 @@ int main()
         failure = sandbox::detail::capture_exception("directory_scope_test", std::current_exception());
     }
 
-    // Keep cleanup scoped to the unique fixture and its isolated registry.
+    // Keep cleanup scoped to the unique fixture.
     if (!root.empty())
     {
         try
@@ -233,4 +229,5 @@ int main()
     std::cout << "sandbox ACL scope tests passed\n";
     return 0;
 }
+
 

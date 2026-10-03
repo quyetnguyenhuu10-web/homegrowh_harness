@@ -31,6 +31,30 @@ Luật:
   `detail` hoặc platform backend của lib.
 - Lib là generic capability. Lib không được biết Session, không gọi ngược vào
   Session và không chứa policy riêng của Session.
+- Lib phải là **deterministic primitive**: một public operation chỉ thực hiện
+  đúng operation đã được caller yêu cầu, dựa trên input explicit và trạng thái
+  bên ngoài mà operation đó quan sát tại thời điểm chạy. Lib không được tự tạo
+  thêm workflow, vòng điều phối hoặc hành vi cấp cao ngoài contract của operation.
+- Lib phải **fail-fast**. Khi operation không thể hoàn thành đúng contract, lib
+  trả/throw failure ngay tại boundary của operation và bảo toàn nguyên nhân lỗi;
+  không tiếp tục chạy theo một nhánh thay thế chỉ để cố tạo ra success.
+- Lib **không tự cứu**. Không fallback sang strategy khác, không tự repair state,
+  không tự refresh/recreate/reconnect/recover một resource chỉ vì operation hiện
+  tại thất bại, trừ khi chính public operation được caller gọi có semantic explicit
+  là thực hiện hành động đó.
+- Lib **không retry**. Một lời gọi public API tương ứng một lần thực hiện semantic
+  operation. Retry, backoff, circuit breaker, replay và quyết định thử lại thuộc
+  caller/Session/host phù hợp; không được ẩn bên trong lib.
+- Lib **không quản lý** policy hoặc lifecycle cấp cao. Lib không sở hữu pool,
+  scheduler, supervisor, multi-session orchestration, health policy, restart
+  policy, recovery policy hay background manager để quyết định thay caller.
+  Lib có thể sở hữu resource nội bộ cần thiết để hoàn thành **một operation hoặc
+  một object primitive theo public contract**, nhưng không được nâng resource đó
+  thành một hệ quản lý tự trị.
+- Nếu cần retry, recovery, prewarm, replacement, scheduling, concurrency limit,
+  multi-session hoặc bất kỳ policy cấp cao nào, tầng sở hữu policy phải compose
+  public lib API từ bên ngoài. Không được đẩy policy xuống lib để làm lib
+  "thông minh" hơn.
 - Host, plugin và UI không xuyên qua Session để tự ghép các lib thành một
   session flow khác. Boundary bên ngoài dùng Session API hoặc adapter/plugin
   công khai của Session.
@@ -195,7 +219,7 @@ declare_request -> start_request -> streaming
 - `complete_request` chỉ thành công khi model đã xong và tất cả tool đã được
   cấp phép, nhận result. Sau đó mới được gửi request tiếp theo.
 - State công khai chỉ gồm `request`, `streaming`, `finished`, `closed`.
-- Runtime protocol version là 2.
+- Runtime protocol version là 3.
 - Caller IPC chờ `stream_event` bằng blocking read; `tool_ready`,
   `request_finished` hoặc `request_failed` đánh thức caller. `request_status`
   chỉ đọc snapshot khi cần xử lý, không được gọi định kỳ để chờ thay đổi.
@@ -221,3 +245,29 @@ Khi contract thực sự cần đổi:
 5. sau cùng mới sửa implementation phụ thuộc contract đó.
 
 Nếu chỉ sửa implementation mà semantic public không đổi, **không sửa contract**.
+
+## 5. Filesystem sandbox dùng trực tiếp OS
+
+- `sandbox::registry_mode` chỉ gồm `refresh` và `reconcile`. Các field C++
+  `refresh`, `runtime_refresh`, `refresh_workspace` mang enum này; TOML/JSON
+  biểu diễn bằng string cùng tên mode. Không có boolean hoặc mode reuse.
+- `refresh` áp dụng lại capability ACL trực tiếp lên từng object được hỗ trợ.
+  `reconcile` đọc metadata và ACL native của toàn bộ cây; object có policy
+  chính xác được bỏ qua, object thiếu/lệch policy được sửa và kiểm tra sau khi ghi.
+  Đây là semantic explicit của operation, không phải fallback/retry.
+- Không đọc/ghi registry state, journal, pending marker, cache hay lock file trên
+  ổ đĩa. Windows chỉ đồng bộ bằng mutex native trong kernel.
+- Kiểm tra quyền hiện tại và kế thừa tách theo scope ACE. Giữ ngữ nghĩa
+  OBJECT_INHERIT_ACE, CONTAINER_INHERIT_ACE và INHERIT_ONLY_ACE; inherit-only
+  không được tính thành quyền của object hiện tại.
+- ACL của các identity không liên quan và trạng thái DACL protected được bảo toàn.
+  Symbolic link, junction/reparse point và hard link bị từ chối. Không theo
+  link hoặc sửa ACL đích của link. Mọi lỗi giữ path, native facts và Error sáu
+  field; lỗi đọc/ghi OS không được biến thành “ACL lệch”.
+- `release(path)` dùng identity tính từ root caller đưa vào;
+  `release_all(paths)` nhận danh sách root explicit, không có inventory ẩn.
+- Linux không cấp/sửa quyền filesystem của host. Cả hai mode kiểm tra cây trực
+  tiếp và policy Landlock được áp dụng khi tạo từng child; không đọc metadata
+  đăng ký cũ, không gỡ hạn chế của một process đã được Landlock.
+
+

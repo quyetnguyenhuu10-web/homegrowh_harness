@@ -1,6 +1,6 @@
 {
   "id": "session-api",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "api_version": 1,
   "execution": {
     "mode": "module",
@@ -66,7 +66,7 @@
               "workspace_path",
               "settings_path",
               "sandbox_config",
-              "refresh_workspace"
+              "workspace_registry_mode"
             ],
             "properties": {
               "credential_signature": {
@@ -176,8 +176,12 @@
                   }
                 }
               },
-              "refresh_workspace": {
-                "type": "boolean"
+              "workspace_registry_mode": {
+                "type": "string",
+                "enum": [
+                  "refresh",
+                  "reconcile"
+                ]
               }
             }
           }

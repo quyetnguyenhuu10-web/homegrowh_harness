@@ -10,7 +10,22 @@ Nó không gọi tool trực tiếp.
 
 - Local OpenAI-compatible endpoint: `http://127.0.0.1:18080/v1/chat/completions`
 - Workspace: `D:\tools`
-- Chỉ có tối đa **1 runtime/session active** tại một thời điểm.
+- Mặc định `--sessions=1`, chỉ có tối đa **1 runtime/session active**.
+- Mặc định workspace dùng `--refresh-workspace=reconcile`. Chỉ nhận `refresh`
+  hoặc `reconcile`; boolean cũ và `reuse` trả HHError theo schema chung.
+  `[runtime].refresh` trong runtime TOML cũng phải là string của hai mode này.
+- `refresh` áp dụng quyền trực tiếp bằng native OS. `reconcile` kiểm tra cây
+  bằng native OS, bỏ qua mục đã đúng, sửa mục lệch hoặc thiếu. Sandbox giữ lỗi
+  gốc theo path và không đọc/ghi registry state, journal, pending hay file lock.
+  Linux dùng Landlock riêng cho từng child; worker sau worker đầu dùng reconcile.
+- Multi-session mode (`--sessions=N`) chạy N runtime/session độc lập song song trên
+  cùng workspace và cùng runtime TOML. Các lane khởi động đồng thời với mode caller
+  chọn; mọi lane kiểm tra/cấp quyền trực tiếp qua native OS.
+- Multi-session startup có barrier: endpoint giữ stream sau tool result đầu tiên
+  của mỗi lane. Khi đủ N session đều sống, barrier mở và toàn bộ N session tiếp tục
+  loop song song.
+- Khi startup một lane lỗi, harness yêu cầu dừng, mở barrier và chờ tất cả lane
+  cleanup. Các failure độc lập được giữ trong `causes` của HHError.
 - Mỗi healthy Session generation chỉ mở **một provider tool turn**. Trong chính
   một SSE response đó, model mock phát `tool_index=0,1,2,...` liên tục.
 - Endpoint nhả một tool call hoàn chỉnh, chờ `tool_result` thật của call đó rồi
@@ -23,7 +38,7 @@ Nó không gọi tool trực tiếp.
 - Tool result được đọc từ envelope thật của `tool_runtime` (`results[0].ok`).
 - Khi generation hiện tại hỏng, harness đóng runtime cũ trước rồi mới tạo session mới.
 - Nếu runtime cũ không thể đóng sau retry, harness dừng thay vì tạo session thứ hai.
-- Luồng streaming dùng protocol mới: giữ `stream_event` blocking reader hoạt động
+- Luồng Session IPC dùng protocol 3; handshake từ chối executable cũ. Giữ `stream_event` blocking reader hoạt động
   liên tục; chỉ đọc `request_status` snapshot khi nhận `tool_ready`,
   `request_finished` hoặc `request_failed`. Harness không polling status theo timer.
 - Snapshot dùng activity version để không làm mất event đến đúng lúc
@@ -49,6 +64,18 @@ Chạy đúng 10.000 tool calls trong **một turn duy nhất**:
 bun tests/stress/stress.ts --cases=10000
 ```
 
+Chạy **16 session song song**, không có tool log và mỗi session có một metric panel:
+
+```powershell
+bun tests/stress/stress.ts --sessions=16
+```
+
+Trong multi-session UI, `↑/↓`, `PgUp/PgDn`, `Home/End` cuộn viewport panel nội bộ;
+`Ctrl+C` dừng graceful. Header chung giữ elapsed/completed/provider turns/deaths.
+`--cases=N` trong mode này là **tổng số case của toàn bộ N session**, không phải N case
+cho từng session. Nếu `N > 1`, `--cases` phải bằng `0` hoặc ít nhất bằng số session để
+mỗi session có thể đi qua startup barrier với một tool result đầu tiên.
+
 Giữ **một turn duy nhất** chạy 12 giờ:
 
 ```powershell
@@ -59,7 +86,7 @@ Các tham số chính:
 
 ```text
 --workspace=D:\tools
---settings=D:\homegrowh_harness\configs\settings.toml
+--settings=D:\homegrowh_harness\configs\runtime.toml
 --port=18080
 --token-delay-ms=0
 --cases=0                 0 = không giới hạn theo số case
@@ -73,14 +100,21 @@ Các tham số chính:
 --context-limit=200000
 --compact-threshold=20000
 --color=auto               auto | always | never
---refresh-workspace=true   refresh capability trước worker/tool đầu tiên của Session
+--refresh-workspace=reconcile  refresh | reconcile trước worker/tool đầu tiên của Session
 --failure-log=D:\tools\.hh_stress\failures.jsonl
+--sessions=1               >1 = multi-session panel mode
 ```
 
 `failure-log` dùng JSONL append-only. Harness chỉ ghi một dòng khi một case không
 đạt kỳ vọng; case đúng không tạo record. Mỗi record giữ sequence/call id/case/tool,
 kỳ vọng, outcome/reason, thời gian chạy và raw result hoặc HHError liên quan để
 có thể debug lại sau. File cũ không bị truncate khi bắt đầu một run mới.
+
+Unit tests cho parser CLI và startup song song không khởi động native runtime hay model:
+
+```powershell
+node --experimental-strip-types --test tests/stress/*.test.ts
+```
 
 `--fault-every=N` chỉ dùng để kiểm tra chính recovery của harness. Cứ N case endpoint sẽ phát provider error sau khi đã stream tool call. Mặc định hoàn toàn tắt.
 
@@ -143,7 +177,7 @@ chuỗi tool call dài; không dùng mô hình một tool call / một provider 
 - `recoveries`
 - `generation`
 
-Panel trái chỉ log ngắn:
+Ở single-session mode, panel trái chỉ log ngắn:
 
 ```text
 [tools call] read
@@ -152,6 +186,10 @@ Panel trái chỉ log ngắn:
 ```
 
 Panel phải hiển thị live toàn bộ metric trên.
+
+Ở multi-session mode không có tool log. Mỗi session có một panel riêng gồm success,
+expected-failure, wrong reasons, calls/results/completed, generation/deaths/recoveries,
+status và last error; các panel nằm trong viewport scroll nội bộ của harness.
 
 Màu terminal được tiết chế theo trạng thái: cyan cho tool event, green cho kết
 quả đúng, yellow cho recovery/cảnh báo, red chỉ cho lỗi/death. Metadata và trạng

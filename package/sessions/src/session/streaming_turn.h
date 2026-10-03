@@ -4,8 +4,11 @@
 #include <request/turn.h>
 #include <tool/tool_call.h>
 #include <condition_variable>
+#include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
+#include <stop_token>
 #include <thread>
 
 namespace sessions::detail
@@ -26,7 +29,8 @@ namespace sessions::detail
     class StreamingTurn final
     {
     public:
-        StreamingTurn(TurnInput&& input, std::uint64_t id, std::uint64_t baseline, std::uint64_t limit);
+        StreamingTurn(TurnInput&& input, std::uint64_t id, std::uint64_t baseline,
+            std::uint64_t limit, std::stop_token close_token = {});
         ~StreamingTurn();
         StreamingTurn(const StreamingTurn&) = delete;
         StreamingTurn& operator=(const StreamingTurn&) = delete;
@@ -72,5 +76,6 @@ namespace sessions::detail
         std::optional<TurnResult> result_;
         std::exception_ptr error_;
         std::jthread model_;
+        std::optional<std::stop_callback<std::function<void()>>> close_callback_;
     };
 }

@@ -31,9 +31,25 @@ type Result<T> =
 | `stream_error`                                                                                                                | Original HHError from an error event, or `null` at EOF        |
 | `get_error`                                                                                                                   | A direct `HHError[]` array of queued API failures             |
 
-`open_runtime` nhận `settings_path` và đọc
-`runtime.session_runtime_executable.path`; caller không truyền executable
-trực tiếp.
+`open_runtime` nhận `settings_path` trỏ tới file runtime riêng
+(`configs/runtime.toml`) và đọc `runtime.session_runtime_executable.path`;
+caller không truyền executable trực tiếp. `set_credential` và SessionConfig dùng
+cùng file runtime này; `configs/settings.toml` chứa cấu hình model/app.
+
+SessionConfig giữ tên `refresh_workspace` và nhận `SandboxRegistryMode`, chỉ có
+hai string `"refresh"` và `"reconcile"`. `configs/runtime.toml` giữ trường
+`[runtime].refresh` và nhận cùng hai string. Boolean cũ, `"reuse"`, trường bị
+thiếu và giá trị khác đều trả HHError. Command builder và config loader giữ
+field/value trong `data`; manifest validation giữ `schema_errors` của loader.
+CLI mặc định `refresh_workspace` là `"reconcile"` khi bỏ qua trường tùy chọn.
+
+`refresh` áp dụng trực tiếp quyền native trên cây được yêu cầu. `reconcile`
+kiểm tra từng mục bằng native OS, giữ nguyên mục đã đúng và sửa mục lệch hoặc
+thiếu; lỗi native giữ path, API, code và cause tree. Sandbox không đọc/ghi
+registry state, journal, pending hay file lock trên đĩa. Linux áp dụng Landlock
+cho từng child. Những worker sau worker đầu dùng `reconcile` theo policy Session.
+Sandbox từ chối symbolic link, junction/reparse point và hard link theo path;
+không theo link hoặc sửa quyền của đích link.
 
 `get_error` retains the direct array return contract required by the current
 plugin loader. Its schema additionally validates each entry as HHError, and
@@ -69,10 +85,16 @@ released runtimes are removed from the registry.
 
 Run `npm run typecheck` and `npm test` in this directory. Tests include validation,
 cause preservation, process and stream lifecycle failures, the existing plugin
-loader's schema checks, and a real Node child process communicating over IPC.
+loader's schema checks, and a mock Node child process communicating over IPC.
+Tests using native executables are opt-in: after rebuilding the runtime and loop
+executables, set `HH_SESSION_RUNTIME_INTEGRATION=1` and run `npm test`.
 
-Version 2.0.0 exposes only the streaming Session flow. The native runtime reports
-protocol version 2. The C++ `loop()` driver uses this same flow and
+Version 3.0.0 keeps the streaming Session flow and changes registry modes to
+strings. The native Session runtime reports protocol version 3. `open_runtime`
+waits for that exact ready handshake before returning an id; other versions,
+missing versions and malformed handshakes return HHError and clean up startup.
+The original ready event remains available through `receive`/`stream_event`.
+The tool runtime stream protocol remains version 1. The C++ `loop()` driver uses this same flow and
 issues a separate API permit for each tool automatically.
 
 Streaming requests use `declare_request`, then `start_request` (API 18), which

@@ -51,7 +51,7 @@ executable/
 Để chỉ chuẩn bị Node, chạy `cmake -P cmake/setup_node.cmake`.
 Trên Linux, Node nằm ở `executable/node/bin/node`. Khi đổi phiên bản, cập nhật
 version và checksum từng archive trong `configs/node-runtime.json` cùng path
-Node phù hợp với hệ điều hành trong `configs/settings.toml`.
+Node phù hợp với hệ điều hành trong `configs/runtime.toml`.
 
 Các test của package tắt theo mặc định. Cấu hình với `-DHH_BUILD_TESTS=ON`
 nếu muốn tạo các target test.
@@ -69,10 +69,20 @@ target_link_libraries(my_cli PRIVATE homegrowh_harness::homegrowh_harness)
 
 CLI vẫn có thể include một header package riêng và link đúng package khi không
 cần toàn bộ API. Các path runtime được khai báo explicit trong
-`configs/settings.toml` dưới `[runtime]`; runtime không tự tìm qua
+`configs/runtime.toml` dưới `[runtime]`; runtime không tự tìm qua
 PATH, environment variable hoặc vị trí tương đối cạnh executable.
 
 Session lấy quyền runtime từ hai entry `runtime.executable_directory` và
 `runtime.config_directory`. Cấu hình hiện tại cấp `read_only` cho toàn bộ cây
 `executable/` và `configs/`, bao gồm file con hiện có và file con tạo sau đó.
-Các entry artifact chỉ khai báo path; sandbox từ chối cấp quyền riêng cho file.
+Các entry artifact chỉ khai báo path; root quyền phải resolve tới thư mục.
+`refresh_workspace` và `[runtime].refresh` nhận `refresh` hoặc `reconcile`.
+Cả hai mode dùng OS trực tiếp, không lưu trạng thái đăng ký ra đĩa;
+`reconcile` bỏ qua quyền đúng và sửa quyền thiếu/lệch. Sandbox từ chối
+symbolic link, junction/reparse point và hard link, không theo hoặc sửa quyền đích link.
+
+`configs/settings.toml` chứa model, storage và conversation. `settings_path` trong
+Session API, `open_runtime` và `set_credential` trỏ tới file runtime riêng.
+Test caller khai báo `runtime_config_path` trong `tests/session.json`; đường dẫn
+relative được resolve từ thư mục chứa JSON này. Tham số settings của test caller
+vẫn là file model dùng để lấy endpoint.

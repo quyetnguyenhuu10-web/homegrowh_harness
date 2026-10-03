@@ -9,7 +9,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <stop_token>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -38,8 +40,9 @@ namespace sessions::detail
             std::string&& credential_signature_value,
             std::uint64_t tools_estimate_value,
             std::uint64_t usage_checkpoint_value,
-            bool refresh_workspace,
-            bool refresh_runtime)
+            sandbox::registry_mode workspace_registry_mode,
+            sandbox::registry_mode runtime_registry_mode,
+            std::stop_token close_token_value)
             : history(std::move(history_value)),
               session_current(std::move(session_current_value)),
               tool_definitions(std::move(tool_definitions_value)),
@@ -59,6 +62,7 @@ namespace sessions::detail
               credential_signature(std::move(credential_signature_value)),
               tools_estimate(tools_estimate_value),
               usage_checkpoint(usage_checkpoint_value),
+              close_token(close_token_value),
               tool_handler(
                   workspace_path,
                   tool_runtime_executable,
@@ -67,10 +71,14 @@ namespace sessions::detail
                   sandbox_config,
                   runtime_config,
                   tool_result_timeout_ms,
-                  refresh_workspace,
-                  refresh_runtime),
+                  workspace_registry_mode,
+                  runtime_registry_mode,
+                  close_token),
               session_timeout(session_timeout_ms)
         {
+            close_callback.emplace(
+                close_token,
+                std::function<void()>([this] { session_timeout.cancel(); }));
         }
 
         SessionState state = SessionState::request;
@@ -98,10 +106,12 @@ namespace sessions::detail
         std::uint64_t tools_estimate = 0;
         std::uint64_t usage_checkpoint = 0;
         provider::RequestUsage last_usage = provider::UsageState::unavailable;
+        std::stop_token close_token;
 
         ToolCallHandler tool_handler;
         std::optional<SessionFailure> failure;
         SessionTimeout session_timeout;
+        std::optional<std::stop_callback<std::function<void()>>> close_callback;
         std::unique_ptr<StreamingTurn> streaming_turn;
     };
 
@@ -117,3 +127,4 @@ namespace sessions::detail
         SessionData& data,
         std::exception_ptr exception) noexcept;
 }
+

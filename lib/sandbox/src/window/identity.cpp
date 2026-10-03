@@ -95,7 +95,7 @@ namespace sandbox::detail::filesystem::windows
                 for (DWORD index = 0; index < count_; ++index)
                 {
                     if (values_[index] != nullptr)
-                        FreeSid(values_[index]);
+                        if (LocalFree(values_[index]) != nullptr) { /* RAII fallback for derived SID storage. */ }
                 }
                 LocalFree(values_);
                 values_ = nullptr;
@@ -335,6 +335,31 @@ namespace sandbox::detail::filesystem::windows
         }
 
         std::error_code error;
+        const auto absolute = std::filesystem::absolute(input, error);
+        if (error)
+            sandbox::detail::throw_error(sandbox::detail::make_system_error(
+                "std::filesystem::absolute", error, input));
+        auto current = absolute.root_path();
+        const auto inspect_directory = [](const std::filesystem::path& path)
+        {
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES)
+                throw_win32("GetFileAttributesW", GetLastError(), path);
+            const bool reparse = (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            if (reparse || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+                sandbox::detail::throw_error(sandbox::detail::make_error("inspect_filesystem_object",
+                    "unsupported_path", reparse ? "reparse points are not supported"
+                        : "sandbox filesystem permissions require a directory",
+                    {{"path", sandbox::detail::error_path_text(path)}, {"attributes", attributes},
+                     {"reason", reparse ? "reparse_point" : "not_directory"}}));
+        };
+        inspect_directory(current);
+        for (const auto& component : absolute.relative_path())
+        {
+            if (component.empty()) continue;
+            current /= component;
+            inspect_directory(current);
+        }
         auto canonical = std::filesystem::canonical(input, error);
         if (error)
         {
@@ -377,3 +402,4 @@ namespace sandbox::detail::filesystem::windows
         };
     }
 }
+

@@ -7,6 +7,11 @@
 
 namespace sessions_runtime
 {
+    void Runtime::request_close() noexcept
+    {
+        close_source_.request_stop();
+    }
+
     bool Runtime::execute(Command&& command)
     {
         if (command.id <= last_command_id_)

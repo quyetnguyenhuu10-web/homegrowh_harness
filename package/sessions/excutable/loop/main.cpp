@@ -80,17 +80,16 @@ namespace
         return found->get<int>();
     }
 
-    bool optional_bool(
-        const nlohmann::json& config,
-        const char* key,
-        bool fallback)
+    sandbox::registry_mode optional_registry_mode(const nlohmann::json& config, const char* key)
     {
         const auto found = config.find(key);
-        if (found == config.end())
-            return fallback;
-        if (!found->is_boolean())
-            throw std::invalid_argument(std::string(key) + " must be a boolean");
-        return found->get<bool>();
+        if (found == config.end()) return sandbox::registry_mode::reconcile;
+        if (!found->is_string())
+            throw std::invalid_argument(std::string(key) + " must be refresh or reconcile");
+        const auto& mode = found->get_ref<const std::string&>();
+        if (mode == "refresh") return sandbox::registry_mode::refresh;
+        if (mode == "reconcile") return sandbox::registry_mode::reconcile;
+        throw std::invalid_argument(std::string(key) + " must be refresh or reconcile");
     }
 
     std::string load_text_file(const std::filesystem::path& path)
@@ -288,8 +287,8 @@ int main(int argc, char** argv)
             required_string(input, "compaction_prompt_path"));
         sandbox::config sandbox_config = load_sandbox_config(
             required_field(input, "sandbox_config"));
-        const bool refresh_workspace =
-            optional_bool(input, "refresh_workspace", false);
+        const auto workspace_registry_mode =
+            optional_registry_mode(input, "workspace_registry_mode");
         const int tool_result_timeout_ms =
             optional_int(input, "tool_result_timeout_ms", -1);
         const int session_timeout_ms =
@@ -313,7 +312,7 @@ int main(int argc, char** argv)
         config.workspace_path = workspace_path;
         config.settings_path = settings_path;
         config.sandbox_config = std::move(sandbox_config);
-        config.refresh_workspace = refresh_workspace;
+        config.workspace_registry_mode = workspace_registry_mode;
         (void)sessions::loop(std::move(config));
 
         terminal.stop();
@@ -330,3 +329,4 @@ int main(int argc, char** argv)
         return 1;
     }
 }
+

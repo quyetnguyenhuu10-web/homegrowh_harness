@@ -5,7 +5,10 @@
 #include <cstdint>
 #include <deque>
 #include <exception>
+#include <functional>
 #include <mutex>
+#include <optional>
+#include <stop_token>
 #include <thread>
 
 namespace sessions::detail
@@ -13,7 +16,7 @@ namespace sessions::detail
     class ToolWorker final
     {
     public:
-        explicit ToolWorker(sandbox::process_request&& request);
+        explicit ToolWorker(sandbox::process_request&& request, std::stop_token close_token = {});
         ~ToolWorker();
         ToolWorker(const ToolWorker&) = delete;
         ToolWorker& operator=(const ToolWorker&) = delete;
@@ -35,5 +38,6 @@ namespace sessions::detail
         bool closing_ = false;
         bool done_ = false;
         std::jthread process_;
+        std::optional<std::stop_callback<std::function<void()>>> close_callback_;
     };
 }

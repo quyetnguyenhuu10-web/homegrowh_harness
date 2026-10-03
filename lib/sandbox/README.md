@@ -1,118 +1,100 @@
-# Sandbox errors
+# Sandbox
 
 The public entry point is `#include <sandbox>`.
 
-All failures use `sandbox::Error` with exactly six fields:
-`source`, `operation`, `type`, `message`, `data`, and `causes`.
-`data` and `causes` are always arrays. Native codes, API names, paths,
-HRESULTs, exception details, and malformed registry contents are retained in
-`data`. Independent failures are separate entries in `causes`.
-Malformed registry contents use `body_bytes` so invalid UTF-8 bytes survive
-JSON transport.
+All failures use `sandbox::Error` with exactly six fields: `source`,
+`operation`, `type`, `message`, `data`, and `causes`. Native codes, API
+names, paths, HRESULTs and exception details remain in `data`; independent
+failures remain in `causes`. Both fields are always arrays.
+Serialization/deserialization preserves the complete shape and cause tree.
 
-`Result<T>` contains an optional value and an optional error. Its factories
-populate exactly one branch. `Result<void>` uses a present `std::monostate`
-for success. Values and errors transfer ownership through the factories.
+`Result<T>` contains either a value or an error. `Result<void>` uses a present
+`std::monostate` for success. Factories transfer ownership into the result.
 
-`serialize_error` and `deserialize_error` return `Result` and preserve all
-fields recursively, including errors from another source. Deserialization
-validates the six-field shape and retains the complete input when validation
-fails. The existing JSON ADL serializer also emits the same shape.
+## Configuration and processes
 
-## Configuration
+`config::add(const config_option&)` returns `Result<void>` and retains its first
+failure in `config::error()`. Invalid configuration returns that original
+failure before granting permissions or creating a child.
 
-`config::add(const config_option&)` returns `Result<void>`. A failed addition
-is retained in `config::error()`; subsequent additions forward that error.
-The initializer-list constructor retains its first error. A process with an
-invalid configuration returns that original error before granting permissions
-or creating a child.
+`process(process_request&)` fills lifecycle state and partial stdout/stderr.
+Native launch, IO, cleanup and timeout errors remain available in both the
+returned Result and process results. A nonzero child exit code is a successful
+OS execution; callers interpret `results.state.exit_code`.
 
-## Processes
+Filesystem policy roots must be directories. A file root returns
+`unsupported_path` with `reason: not_directory`. Files reached beneath a root
+receive the root's permission identity. Links are rejected.
 
-`process(process_request&)` returns `Result<void>` and fills
-`request.results`, including partial stdout/stderr and lifecycle state.
-A single failure is forwarded unchanged. Multiple independent failures are
-collected in `causes`. A deadline produces a semantic `timeout` error with
-the configured duration and any observed failures as causes.
+## Direct native filesystem modes
 
-Process exit status, start/termination flags, and per-path configuration
-results remain in the lifecycle packet. A completed child with a nonzero
-exit code still reports successful OS execution; callers interpret
-`request.results.state.exit_code` for their own command semantics.
-
-Windows failures retain unsigned DWORD values and original HRESULTs.
-Filesystem exceptions retain both native paths and their original message.
-Linux child-setup packets transport native facts to the parent, where they
-are converted to the same `Error` schema. Output-worker exceptions are
-captured and returned without escaping the worker thread.
-
-Filesystem permission roots must be directories. A regular file passed to
-registration fails with `unsupported_path` and `reason: not_directory`, before
-ACL changes or process creation. Files beneath a registered directory receive
-that directory's permission; they do not have separate capability identities.
-
-On Windows, directory registration and release use configurable batches of
-objects (the root, directories and files) per shared registry mutex acquisition;
-the default limit is 1,000.
-Traversal happens outside that mutex; each batch reloads durable state so it
-preserves concurrent registrations of other capabilities. A separate mutex for
-each capability SID serializes its refresh/release across the complete operation.
-It is always acquired before the shared mutex, never while holding the shared one.
-
-ACL writes use `SetFileSecurityW` on each object to avoid the automatic recursive
-propagation performed by `SetNamedSecurityInfoW`/`SetSecurityInfo`. Directory
-ACEs still permit inheritance for future children; existing DACL protection is
-preserved. No parent or higher ancestor is granted a capability. Reparse points
-and hard links retain the existing validation rules. See Microsoft's
-[object ACL API](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-setfilesecurityw)
-and [propagation rules](https://learn.microsoft.com/en-us/windows/win32/secauthz/automatic-propagation-of-inheritable-aces).
-
-The pending `acl_ready=false` marker is committed before the first ACL change
-and remains pending between batches. Reuse rejects it until the entire refresh
-succeeds. Release removes the entry only after every batch succeeds, including
-explicit and inherited copies of its SID. Crashes and failures leave that marker
-for a later explicit refresh/release; the persisted schema and public API stay
-compatible. Linux uses Landlock and does not modify host ACL trees.
-
-## Validation
-
-Registry build settings live in
-[`src/configs/registry.cmake`](src/configs/registry.cmake):
-`SANDBOX_ACL_BATCH_LIMIT` defaults to `1000` and
-`SANDBOX_REGISTRY_LOCK_TIMEOUT_MS` defaults to `5000`. Edit those defaults in
-the configuration file or pass a CMake `-D` override; explicit overrides take
-precedence until removed from the build cache. Both must be positive decimal
-integers, for example:
-
-```powershell
-cmake -S . -B build -DSANDBOX_ACL_BATCH_LIMIT=1000 -DSANDBOX_REGISTRY_LOCK_TIMEOUT_MS=5000
+```cpp
+enum class registry_mode : std::uint8_t { refresh, reconcile };
+registry_result registry(const std::vector<registry_request>& requests, registry_mode mode);
+release_result release(const std::filesystem::path& root);
+release_result release_all(const std::vector<std::filesystem::path>& roots);
 ```
 
-CMake validates the settings and generates a private
-`build/lib/sandbox/generated/configs/registry_config.h` from
-`src/configs/registry_config.h.in`. Code and tests read the generated values;
-reconfigure/rebuild after changing them. Invalid settings fail configuration with
-the six-field error schema, retaining the setting and its original `value_bytes`.
-Directory ACL batching is Windows-only.
+`process_request.workspace_registry_mode` and `runtime_registry_mode` default to `reconcile`.
+
+On Windows, `refresh` applies the capability ACL to every reached object.
+`reconcile` reads native metadata and DACLs and skips an object only when
+current access and future inheritance match the requested policy exactly.
+Missing, denied, over-granted or incomplete capability scopes are repaired and
+verified after writing. Native read/write failures retain their original errors.
+
+Each object check opens one HANDLE and uses `GetFileInformationByHandle` plus
+`GetSecurityInfo`. An unchanged object needs no ACL construction or write.
+`SetFileSecurityW` updates each object without automatic recursive propagation.
+All unrelated identities and the original DACL protection state are preserved.
+Current-object access and directory/file inheritance are checked separately:
+`OBJECT_INHERIT_ACE`, `CONTAINER_INHERIT_ACE` and `INHERIT_ONLY_ACE` keep their
+native meanings. A separate effective ACE plus an inherit-only ACE is valid.
+
+Symbolic links, junctions/reparse points and hard-linked files are rejected
+with `unsupported_path` at the encountered path. Root path components are
+checked before canonicalization, and traversal never follows directory links.
+Link destinations receive no ACL changes.
+
+Registration and release use a kernel mutex per capability SID across the
+operation, then a shared kernel mutex for each batch. Traversal occurs outside
+the shared mutex. Other identities' ACLs are read afresh under that mutex.
+The shared mutex is `Local\\Sandbox.FilesystemAcl`; the per-capability mutex
+adds `.Capability.<SID>`. No operation reads or writes a state file, journal,
+pending marker, cache, inventory or disk lock.
+
+`registered_permission.updated_objects` counts actual Windows ACL writes.
+`release(root)` derives both access identities directly from the supplied root
+and removes their explicit and inherited ACEs across the reached tree.
+`release_all(roots)` accepts an explicit caller list.
+
+Linux checks objects with `lstat`, rejects symbolic and hard links, and
+validates the current tree in both modes without changing host permissions.
+Native Landlock rules for the validated roots are created for each child.
+Release cannot undo a running child's
+Landlock domain. See the
+[Linux Landlock API](https://www.kernel.org/doc/html/v6.6/userspace-api/landlock.html).
+
+## Build and validation
+
+Batch and mutex limits live in `src/configs/registry.cmake`:
+`SANDBOX_ACL_BATCH_LIMIT=1000` and `SANDBOX_REGISTRY_LOCK_TIMEOUT_MS=5000`.
+CMake validates positive integers and generates a private configuration header.
+These are build settings, not registration state.
 
 Configure from the repository root with `HH_BUILD_TESTS=ON`, then run:
 
 ```powershell
-cmake --build build --config Release --target sandbox_error_schema_test sandbox_registry_test sandbox_process_test --parallel 4
+cmake --build build --config Release --target sandbox_error_schema_test sandbox_registry_test sandbox_process_test sandbox_directory_scope_test sandbox_registry_batch_test --parallel 4
 ctest --test-dir build/lib/sandbox -C Release --output-on-failure
 ```
 
-Windows process integration tests require permission to create an
-AppContainer profile. Fixtures use dedicated temporary directories and a
-registry-state override.
+Windows process tests need permission to create an AppContainer profile.
+Fixtures use dedicated temporary directories. Linux process fixtures should
+be linked statically or explicitly grant the child runtime-library directories.
 
-On Windows, also build `sandbox_directory_scope_test`. It proves that file
-roots are rejected without changing ACLs, directory registration, refresh/reuse,
-and release leave parents and siblings unchanged, and future children inherit
-the directory capability.
-
-Also build `sandbox_registry_batch_test`. With default settings, its 2,005-file fixture checks the
-1,000/1,000/6 traversal batches and observes actual ACLs while acquiring the
-shared mutex between grant/release batches. It verifies pending reuse rejection,
-concurrent registration preservation, future-child cleanup, and concurrent
-refresh/release of the same capability.
+Registry tests cover exact-policy skips, targeted repairs, inheritance, direct
+release, HANDLE lifetime, link rejection, unchanged destination ACLs, path errors
+and absence of persistence artifacts. Windows directory-scope tests preserve
+parents/siblings. Batch tests cover more than two batches and concurrent
+independent identities without losing either capability's ACEs.

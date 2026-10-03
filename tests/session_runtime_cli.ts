@@ -13,6 +13,8 @@ import { runWithStreams } from "./session_runtime_cli/lifecycle.ts";
 import { ToolApprovalGate } from "./session_runtime_cli/approval.ts";
 import { RuntimeActivity } from "./session_runtime_cli/activity.ts";
 import { driveSession, type CommandResult } from "./session_runtime_cli/driver.ts";
+import { workspaceRegistryMode } from "./session_runtime_cli/config.ts";
+import type { SandboxRegistryMode } from "../plugins/session-api/src/commands.ts";
 
 type RuntimeHandle = {
     runtime_id: number | bigint;
@@ -30,6 +32,7 @@ type DisplayEvent = {
 };
 
 type CliConfig = {
+    runtime_config_path: string;
     provider: string;
     model_id: string;
     context_limit: number;
@@ -41,7 +44,7 @@ type CliConfig = {
     workspace_path: string;
     tool_result_timeout_ms?: number;
     session_timeout_ms?: number;
-    refresh_workspace?: boolean;
+    workspace_registry_mode?: SandboxRegistryMode;
     sandbox_config: {
         read_only?: string[];
         read_write?: string[];
@@ -322,9 +325,9 @@ async function loadEndpoint(
 
 async function loadRuntimeConfig(
     credential: CredentialArguments,
+    input: CliConfig,
+    runtimeSettingsPath: string,
 ): Promise<Record<string, unknown>> {
-    const input = await loadJson(configPath) as CliConfig;
-
     return {
         credential_signature: credential.credential_signature,
         history: await jsonValueOrFile(input.history ?? []),
@@ -345,13 +348,13 @@ async function loadRuntimeConfig(
             "utf8",
         ),
         workspace_path: input.workspace_path,
-        settings_path: credential.settings_path,
+        settings_path: runtimeSettingsPath,
         sandbox_config: {
             read_only: input.sandbox_config.read_only ?? [],
             read_write: input.sandbox_config.read_write ?? [],
             network: input.sandbox_config.network,
         },
-        refresh_workspace: input.refresh_workspace ?? false,
+        workspace_registry_mode: workspaceRegistryMode(input.workspace_registry_mode),
     };
 }
 
@@ -469,11 +472,23 @@ async function main(): Promise<void> {
 
         const sessionApi = loadedSessionApi.value;
         const credential = credentialArguments();
+        const input = await loadJson(configPath) as CliConfig;
+        workspaceRegistryMode(input.workspace_registry_mode);
+        if (typeof input.runtime_config_path !== "string" || input.runtime_config_path.length === 0
+            || input.runtime_config_path.includes("\0")) {
+            throw {
+                source: "session_runtime_cli", operation: "load_runtime_config", type: "configuration_error",
+                message: "runtime_config_path must be a non-empty path",
+                data: [{ path: configPath, field: "runtime_config_path", value: input.runtime_config_path ?? null }],
+                causes: [],
+            } satisfies HHError;
+        }
+        const runtimeSettingsPath = resolve(dirname(configPath), input.runtime_config_path);
         await pluginCall<true>(
             sessionApi,
             terminal,
             "set_credential",
-            credential.settings_path,
+            runtimeSettingsPath,
             credential.credential_signature,
             credential.raw_api_key,
         );
@@ -481,7 +496,7 @@ async function main(): Promise<void> {
             sessionApi,
             terminal,
             "open_runtime",
-            credential.settings_path,
+            runtimeSettingsPath,
         );
         const activity = new RuntimeActivity();
         const observeFailure = (error: unknown): never => { activity.fail(error); throw error; };
@@ -491,7 +506,7 @@ async function main(): Promise<void> {
         const completed = await runWithStreams(
             [eventStream, errorStream],
             async () => {
-                const config = await loadRuntimeConfig(credential);
+                const config = await loadRuntimeConfig(credential, input, runtimeSettingsPath);
                 await runSession(sessionApi, opened.runtime_id, config, terminal, activity);
             },
             () => pluginCall<RuntimeCloseResult>(

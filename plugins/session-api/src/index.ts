@@ -14,7 +14,7 @@ import {
 } from "./runtime.js";
 
 export type { HHError, Result } from "./error.js";
-export type { StreamingRequestStatus } from "./commands.js";
+export type { SandboxRegistryMode, SessionConfig, StreamingRequestStatus } from "./commands.js";
 
 const Api = {
     register: 1, declareRequest: 2, close: 8, openRuntime: 9,

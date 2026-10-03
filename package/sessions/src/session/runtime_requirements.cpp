@@ -110,15 +110,19 @@ namespace sessions::detail
         {
             configuration_error(settings_path, "settings", error.what());
         }
-        const auto refresh = settings["runtime"]["refresh"].value<bool>();
-        if (!refresh) configuration_error(settings_path, "refresh", "runtime.refresh is required");
+        const auto registry_mode = settings["runtime"]["registry_mode"].value<std::string>();
+        if (!registry_mode || (*registry_mode != "refresh" && *registry_mode != "reconcile"))
+            configuration_error(settings_path, "registry_mode",
+                "runtime.registry_mode must be refresh or reconcile");
 
         const auto executable = entry_path(settings, settings_path, "executable_directory", PathKind::directory);
         const auto config = entry_path(settings, settings_path, "config_directory", PathKind::directory);
         require_contained(canonical_settings, config, settings_path, "config_directory.path");
 
         RuntimeRequirements result;
-        result.refresh = *refresh;
+        result.registry_mode = *registry_mode == "refresh"
+            ? sandbox::registry_mode::refresh
+            : sandbox::registry_mode::reconcile;
         result.tool_runtime_executable = entry_path(settings, settings_path, "tool_runtime_executable", PathKind::file);
         require_contained(result.tool_runtime_executable, executable, settings_path, "tool_runtime_executable.path");
         for (const char* field : {"node_executable", "edit_file_executable", "tool_host"})
@@ -139,3 +143,4 @@ namespace sessions::detail
         return result;
     }
 }
+

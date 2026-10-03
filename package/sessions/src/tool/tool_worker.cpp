@@ -28,11 +28,19 @@ namespace sessions::detail
             }
         }
     }
-    ToolWorker::ToolWorker(sandbox::process_request&& request) : request_(std::move(request))
+    ToolWorker::ToolWorker(sandbox::process_request&& request, std::stop_token close_token)
+        : request_(std::move(request))
     {
         request_.stdin_source = {this, &input};
         request_.stdout_sink = {this, &output};
         process_ = std::jthread([this](std::stop_token stop) { run(stop); });
+        close_callback_.emplace(
+            close_token,
+            std::function<void()>([this]
+            {
+                process_.request_stop();
+                wake_.notify_all();
+            }));
     }
     ToolWorker::~ToolWorker() { cancel(); }
     void ToolWorker::cancel() noexcept

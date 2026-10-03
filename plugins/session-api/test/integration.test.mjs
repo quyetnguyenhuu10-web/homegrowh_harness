@@ -11,13 +11,13 @@ import { plugin } from "../dist/index.js";
 import { errorOf, valueOf } from "./support.mjs";
 
 const fixturePath = fileURLToPath(new URL("./fixtures/runtime.mjs", import.meta.url));
-const repositorySettings = fileURLToPath(new URL("../../../configs/settings.toml", import.meta.url));
+const repositoryRuntimeConfig = fileURLToPath(new URL("../../../configs/runtime.toml", import.meta.url));
 
 async function settingsFor(t, executable) {
     const settings = path.join(path.dirname(fixturePath), `settings-${randomUUID()}.toml`);
     await writeFile(
         settings,
-        `[runtime]\nsession_runtime_executable = { path = ${JSON.stringify(executable.replaceAll("\\", "/"))} }\n`,
+        `[runtime]\nrefresh = "reconcile"\nsession_runtime_executable = { path = ${JSON.stringify(executable.replaceAll("\\", "/"))} }\n`,
         "utf8",
     );
     t.after(() => unlink(settings).catch(() => {}));
@@ -28,7 +28,7 @@ async function credentialSettingsFor(t, executable) {
     const settings = path.join(path.dirname(fixturePath), `credential-settings-${randomUUID()}.toml`);
     await writeFile(
         settings,
-        `[runtime]\ncredential_executable = { path = ${JSON.stringify(executable.replaceAll("\\", "/"))} }\n`,
+        `[runtime]\nrefresh = "reconcile"\ncredential_executable = { path = ${JSON.stringify(executable.replaceAll("\\", "/"))} }\n`,
         "utf8",
     );
     t.after(() => unlink(settings).catch(() => {}));
@@ -51,20 +51,23 @@ test("real child process and IPC preserve command errors, get_error identity and
     fixtureSpawn(t, args => [fixturePath, ...args]);
     const loaded = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
     await loaded.call("get_error");
-    const opened = valueOf(valueOf(await loaded.call("open_runtime", repositorySettings)));
+    const settings = await settingsFor(t, fixturePath);
+    const opened = valueOf(valueOf(await loaded.call("open_runtime", settings)));
     const id = opened.runtime_id;
     let closed = false;
     t.after(async () => {
         if (!closed) await plugin.invoke({ api: 12, input: { runtime_id: id } });
     });
-    assert.equal(valueOf(valueOf(await loaded.call("receive", id))).kind, "ready");
+    const ready = valueOf(valueOf(await loaded.call("receive", id)));
+    assert.equal(ready.kind, "ready");
+    assert.equal(ready.protocol_version, 3);
     const config = {
         credential_signature: "fixture-key", history: [], session_current: { messages: [{ role: "user", content: "fixture" }] }, tool_definitions: [],
         provider: "openai", endpoint: "https://example.test", model_id: "fixture-model",
         context_limit: 100n, compact_threshold: 60n, tool_result_timeout_ms: 1000,
         session_timeout_ms: 1000, compaction_prompt: "", workspace_path: process.cwd(),
-        settings_path: repositorySettings,
-        sandbox_config: { read_only: [], read_write: [], network: "none" }, refresh_workspace: false,
+        settings_path: repositoryRuntimeConfig,
+        sandbox_config: { read_only: [], read_write: [], network: "none" }, refresh_workspace: "reconcile",
     };
     assert.equal(valueOf(valueOf(await loaded.call("register_session", id, 1n, config))).result.kind, 1);
     const commands = ["declare_request", "start_request", "request_status"];
@@ -132,6 +135,23 @@ test("real missing executable returns original spawn code, path and arguments th
     const queued = await plugin.invoke({ api: 15 });
     assert.equal(queued[0], error);
     assert.deepEqual(JSON.parse(JSON.stringify(error)), error);
+});
+
+test("mock child IPC rejects older and unknown protocol versions with the original ready packet", { timeout: 15000 }, async t => {
+    for (const version of [1, 2, 4]) {
+        await t.test(`protocol ${version}`, async t => {
+            fixtureSpawn(t, args => [fixturePath, ...args, String(version)]);
+            await plugin.invoke({ api: 15 });
+            const settings = await settingsFor(t, fixturePath);
+            const error = errorOf(await plugin.invoke({ api: 9, input: { settings_path: settings } }));
+            assert.equal(error.operation, "open_runtime");
+            assert.equal(error.type, "protocol_error");
+            assert.equal(error.data[0].expected_protocol_version, 3);
+            assert.equal(error.data[0].protocol_version, version);
+            assert.equal(error.data[0].raw[6].protocol_version, version);
+            assert.equal((await plugin.invoke({ api: 15 }))[0], error);
+        });
+    }
 });
 
 test("real exit before IPC connection reports its exact exit status and releases the listener", { timeout: 10000 }, async (t) => {

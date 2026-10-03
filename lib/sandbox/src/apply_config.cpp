@@ -21,7 +21,7 @@ namespace sandbox::detail
 
     applied_config apply_config(
         const sandbox::config& config,
-        bool refresh)
+        registry_mode mode)
     {
         if (config.error())
         {
@@ -44,7 +44,7 @@ namespace sandbox::detail
 
         applied_config applied;
         applied.filesystem_count = requests.size();
-        applied.filesystem = registry(requests, refresh);
+        applied.filesystem = registry(requests, mode);
         applied.results.final_error = std::move(applied.filesystem.final_error);
         applied.results.path_errors.reserve(applied.filesystem.path_errors.size());
         for (registry_path_error& item : applied.filesystem.path_errors)
@@ -63,7 +63,7 @@ namespace sandbox::detail
     {
         applied_config runtime = apply_config(
             request.runtime_config,
-            request.runtime_refresh);
+            request.runtime_registry_mode);
         if (runtime.results.final_error
             || runtime.filesystem.permissions.size()
                 != runtime.filesystem_count)
@@ -73,7 +73,7 @@ namespace sandbox::detail
 
         applied_config caller = apply_config(
             request.config,
-            request.refresh);
+            request.workspace_registry_mode);
         if (caller.results.final_error
             || caller.filesystem.permissions.size()
                 != caller.filesystem_count)
@@ -97,3 +97,4 @@ namespace sandbox::detail
         return runtime;
     }
 }
+

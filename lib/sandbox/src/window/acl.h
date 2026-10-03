@@ -1,33 +1,10 @@
 #pragma once
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
-#include <Windows.h>
-
-#include <registry.h>
-
-#include <filesystem>
-#include <optional>
-#include <vector>
+#include "acl_policy.h"
 
 namespace sandbox::detail::filesystem::windows
 {
-    bool inspect_registry_path(
-        const std::filesystem::path& path,
-        std::vector<registry_path_error>& path_errors);
-
-    bool compatible_acl(
-        const std::filesystem::path& path,
-        PSID sid,
-        permission access,
-        bool directory);
-
-    bool reconcile_acl(
-        const std::filesystem::path& path,
-        PSID sid,
-        permission access);
-
+    bool compatible_acl(const std::filesystem::path& path, PSID sid, permission access, bool directory);
+    bool apply_object_acl(const std::filesystem::path& path, PSID sid, permission access, registry_mode mode);
     bool revoke_acl(const std::filesystem::path& path, PSID sid);
 }
+

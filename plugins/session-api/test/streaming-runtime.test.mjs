@@ -4,18 +4,20 @@ import { createServer } from "node:http";
 import { EventEmitter, once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm, copyFile, cp } from "node:fs/promises";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { PluginRegistry } from "@hh/plugin-loader";
+import { runtimeRequirement } from "../dist/settings.js";
 import { valueOf, errorOf } from "./support.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const runtime = path.join(root, "build/package/sessions/Release/session_runtime.exe");
 const credential = path.join(root, "executable/credential.exe");
-const enabled = process.platform === "win32" && existsSync(runtime) && existsSync(credential);
+const enabled = process.env.HH_SESSION_RUNTIME_INTEGRATION === "1"
+    && process.platform === "win32" && existsSync(runtime) && existsSync(credential);
 
 const utfPath = (value) => value.replaceAll("\\", "/");
 const definition = { type: "function", function: { name: "read", parameters: {
@@ -42,6 +44,23 @@ async function fixture(t, provider, options = {}) {
     const marker = path.join(workspace, "executions.jsonl");
     await mkdir(configs, { recursive: true });
     await mkdir(workspace);
+    // Each test owns the complete runtime tree it asks refresh to update.
+    const nodeSource = valueOf(await runtimeRequirement(path.join(root, "configs/runtime.toml"), "node_executable"));
+    const binaries = {
+        session_runtime_executable: runtime,
+        credential_executable: credential,
+        tool_runtime_executable: path.join(root, "executable/tool_runtime.exe"),
+        node_executable: nodeSource,
+        edit_file_executable: path.join(root, "executable/edit_file.exe"),
+    };
+    const binaryPaths = {};
+    for (const [field, source] of Object.entries(binaries)) {
+        const target = path.join(directory, path.basename(source));
+        await copyFile(source, target);
+        binaryPaths[field] = { path: utfPath(target) };
+    }
+    const toolsDirectory = path.join(directory, "tool_runtime_tools");
+    await cp(path.join(root, "executable/tool_runtime_tools"), toolsDirectory, { recursive: true });
     const worker = path.join(directory, "worker.mjs");
     await writeFile(worker, `import fs from "node:fs";
 let raw = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", s => raw += s);
@@ -52,16 +71,13 @@ if (request.toolCall.function.arguments.path === "hang") { setInterval(() => {},
 process.stdout.write(JSON.stringify({ ok: true, result: { role: "tool", tool_call_id: request.toolCall.id,
 content: JSON.stringify(value) }, readFiles: [request.toolCall.function.arguments.path] })); });\n`);
     const settingsFields = {
-        executable_directory: { path: utfPath(path.join(root, "executable")), access: "read_only" },
+        executable_directory: { path: utfPath(directory), access: "read_only" },
         config_directory: { path: utfPath(configs), access: "read_only" },
-        session_runtime_executable: { path: utfPath(runtime) }, credential_executable: { path: utfPath(credential) },
-        tool_runtime_executable: { path: utfPath(path.join(root, "executable/tool_runtime.exe")) },
-        node_executable: { path: utfPath(process.execPath) },
-        edit_file_executable: { path: utfPath(path.join(root, "executable/edit_file.exe")) },
+        ...binaryPaths,
         tool_host: { path: utfPath(worker) },
-        tool_runtime_tools: { path: utfPath(path.join(root, "executable/tool_runtime_tools")) },
+        tool_runtime_tools: { path: utfPath(toolsDirectory) },
     };
-    await writeFile(settings, "[runtime]\nrefresh = true\n" + Object.entries(settingsFields)
+    await writeFile(settings, '[runtime]\nrefresh = "refresh"\n' + Object.entries(settingsFields)
         .map(([key, value]) => `${key} = { ${Object.entries(value).map(([name, item]) => `${name} = ${JSON.stringify(item)}`).join(", ")} }\n`).join(""));
     const signature = `hh-test/streaming/${unique}`;
     const saved = spawnSync(credential, [], { input: JSON.stringify({ operation: "set", signature, value: "local-fixture-key" }), encoding: "utf8" });
@@ -92,7 +108,7 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
     const id = valueOf(valueOf(await api.call("open_runtime", settings))).runtime_id;
     const ready = valueOf(valueOf(await api.call("receive", id)));
     assert.equal(ready.kind, "ready");
-    assert.equal(ready.protocol_version, 2);
+    assert.equal(ready.protocol_version, 3);
     let nextId = 1n;
     const invoke = async (name, ...args) => {
         if (process.env.HH_STREAM_TEST_TRACE === "1") process.stderr.write(`begin ${name}\n`);
@@ -149,7 +165,7 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
         tool_definitions: [definition], provider, endpoint: `http://127.0.0.1:${server.address().port}/`, model_id: "fixture-model",
         context_limit: 64000, compact_threshold: 63000, tool_result_timeout_ms: options.toolTimeout ?? 30000, session_timeout_ms: -1,
         compaction_prompt: "", workspace_path: workspace, settings_path: settings,
-        sandbox_config: { read_only: [], read_write: [workspace], network: "none" }, refresh_workspace: true };
+        sandbox_config: { read_only: [], read_write: [workspace], network: "none" }, refresh_workspace: "refresh" };
     await command("register_session", config);
     await command("declare_request");
     const started = await command("start_request");

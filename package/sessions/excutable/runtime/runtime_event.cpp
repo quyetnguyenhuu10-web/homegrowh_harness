@@ -45,7 +45,7 @@ namespace sessions_runtime
             event_port::Level::info,
             "ready",
             {},
-            nlohmann::json{{"protocol_version", 2}});
+            nlohmann::json{{"protocol_version", 3}});
     }
 
     void Runtime::emit_protocol_error(
@@ -131,3 +131,4 @@ namespace sessions_runtime
         }
     }
 }
+

@@ -1,5 +1,6 @@
 {
   "provider": "bonsai",
+  "runtime_config_path": "../configs/runtime.toml",
   "model_id": "bonsai2",
   "context_limit": 64000,
   "compact_threshold": 50000,
@@ -10,7 +11,7 @@
   "compaction_prompt_path": "D:/homegrowh_harness/COMPACTION.md",
   "tool_result_timeout_ms": -1,
   "session_timeout_ms": -1,
-  "refresh_workspace": true,
+  "workspace_registry_mode": "refresh",
   "sandbox_config": {
     "read_only": [],
     "read_write": [

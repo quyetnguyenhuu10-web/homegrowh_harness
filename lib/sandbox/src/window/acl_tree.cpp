@@ -62,38 +62,23 @@ namespace sandbox::detail::filesystem::windows
         {
             const std::filesystem::path path = iterator_->path();
             ++visited;
-            if (operation_ == acl_tree_operation::grant)
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES)
             {
-                if (inspect_registry_path(path, path_errors))
-                    batch.paths.push_back(path);
-                else
-                {
-                    std::error_code error;
-                    if (iterator_->is_directory(error))
-                        iterator_.disable_recursion_pending();
-                    if (error)
-                        path_errors.push_back({path, sandbox::detail::make_system_error(
-                            "directory_entry::is_directory", error, path)});
-                }
+                path_errors.push_back({path, sandbox::detail::make_native_error(
+                    "GetFileAttributesW", GetLastError(), path)});
+                batch.finished = true;
+                valid_ = false;
+                return batch;
             }
-            else
+            if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
             {
-                const DWORD attributes = GetFileAttributesW(path.c_str());
-                if (attributes == INVALID_FILE_ATTRIBUTES)
-                {
-                    path_errors.push_back({path, sandbox::detail::make_native_error(
-                        "GetFileAttributesW", GetLastError(), path)});
-                    batch.finished = true;
-                    return batch;
-                }
-                if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
-                {
-                    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-                        iterator_.disable_recursion_pending();
-                }
-                else
-                    batch.paths.push_back(path);
+                iterator_.disable_recursion_pending();
+                path_errors.push_back({path, sandbox::detail::make_error("walk_acl_tree",
+                    "unsupported_path", "reparse points are not supported",
+                    {{"path", sandbox::detail::error_path_text(path)}, {"reason", "reparse_point"}})});
             }
+            else batch.paths.push_back(path);
 
             std::error_code error;
             iterator_.increment(error);
@@ -102,6 +87,7 @@ namespace sandbox::detail::filesystem::windows
                 path_errors.push_back({path, sandbox::detail::make_system_error(
                     "recursive_directory_iterator::increment", error, path)});
                 iterator_ = end;
+                valid_ = false;
                 break;
             }
         }
@@ -109,3 +95,5 @@ namespace sandbox::detail::filesystem::windows
         return batch;
     }
 }
+
+

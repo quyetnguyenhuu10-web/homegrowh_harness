@@ -43,6 +43,16 @@ export async function runtimeRequirement(
             ));
         }
 
+        const mode = (block as RuntimeTable).registry_mode;
+        if (mode !== "refresh" && mode !== "reconcile") {
+            return failure(makeError(
+                "load_runtime_requirements",
+                "configuration_error",
+                "runtime.registry_mode must be refresh or reconcile",
+                [{ path: settingsPath, field: "runtime.registry_mode", value: mode ?? null }],
+            ));
+        }
+
         const entry = (block as RuntimeTable)[field];
         if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
             return failure(makeError(

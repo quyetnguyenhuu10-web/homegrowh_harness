@@ -7,43 +7,15 @@ namespace sandbox
 {
     registry_result registry(
         const std::vector<registry_request>& requests,
-        bool refresh)
+        registry_mode mode)
     {
         try
         {
-            std::vector<registry_request> directories;
-            registry_result rejected;
-            directories.reserve(requests.size());
-            for (const registry_request& request : requests)
-            {
-                std::error_code code;
-                const auto status = std::filesystem::symlink_status(request.path, code);
-                if (code)
-                {
-                    rejected.path_errors.push_back({request.path, detail::make_system_error(
-                        "std::filesystem::symlink_status", code, request.path)});
-                }
-                else if (!std::filesystem::is_directory(status) && !std::filesystem::is_symlink(status))
-                {
-                    rejected.path_errors.push_back({request.path, detail::make_error(
-                        "registry", "unsupported_path",
-                        "sandbox filesystem permissions require a directory",
-                        {{"path", detail::error_path_text(request.path)},
-                         {"reason", "not_directory"}})});
-                }
-                else
-                {
-                    // The backend retains original filesystem failures and
-                    // existing link validation for all other path types.
-                    directories.push_back(request);
-                }
-            }
-            registry_result result = refresh
-                ? detail::filesystem::refresh_permissions(directories)
-                : detail::filesystem::reuse_permissions(directories);
-            for (registry_path_error& error : rejected.path_errors)
-                result.path_errors.push_back(std::move(error));
-            return result;
+            if (mode != registry_mode::refresh && mode != registry_mode::reconcile)
+                detail::throw_error(detail::make_error("registry", "invalid_argument",
+                    "unknown filesystem registration mode",
+                    {{"mode", static_cast<unsigned int>(mode)}}));
+            return detail::filesystem::apply_permissions(requests, mode);
         }
         catch (...)
         {
@@ -70,18 +42,23 @@ namespace sandbox
         }
     }
 
-    release_result release_all()
+    release_result release_all(const std::vector<std::filesystem::path>& paths)
     {
-        try
+        release_result result;
+        for (const auto& path : paths)
         {
-            return detail::filesystem::release_all_permissions();
+            auto current = release(path);
+            for (auto& error : current.path_errors)
+                result.path_errors.push_back(std::move(error));
+            if (current.final_error)
+            {
+                if (!result.final_error)
+                    result.final_error = std::move(current.final_error);
+                else
+                    result.final_error->causes.push_back(std::move(*current.final_error));
+            }
         }
-        catch (...)
-        {
-            release_result result;
-            result.final_error = detail::capture_exception(
-                "release_all", std::current_exception());
-            return result;
-        }
+        return result;
     }
 }
+

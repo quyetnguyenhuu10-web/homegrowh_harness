@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <stop_token>
 
 #include <nlohmann/json.hpp>
 
@@ -28,8 +29,9 @@ namespace sessions::detail
             const sandbox::config& sandbox_config,
             const sandbox::config& runtime_config,
             std::uint32_t tool_result_timeout_ms,
-            bool refresh_workspace,
-            bool refresh_runtime);
+            sandbox::registry_mode workspace_registry_mode,
+            sandbox::registry_mode runtime_registry_mode,
+            std::stop_token close_token = {});
         ~ToolCallHandler();
 
         HandledToolCall execute(const nlohmann::json& raw_tool_call);
@@ -47,8 +49,10 @@ namespace sessions::detail
         const sandbox::config& sandbox_config_;
         const sandbox::config& runtime_config_;
         std::uint32_t tool_result_timeout_ms_ = 0;
-        bool refresh_pending_ = false;
-        bool runtime_refresh_pending_ = false;
+        sandbox::registry_mode workspace_registry_mode_ = sandbox::registry_mode::reconcile;
+        sandbox::registry_mode runtime_registry_mode_ = sandbox::registry_mode::reconcile;
+        std::stop_token close_token_;
         std::unique_ptr<ToolWorker> worker_;
     };
 }
+

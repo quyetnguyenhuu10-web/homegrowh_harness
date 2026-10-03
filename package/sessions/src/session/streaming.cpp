@@ -45,7 +45,7 @@ namespace sessions
             data.streaming_turn = std::make_unique<detail::StreamingTurn>(detail::TurnInput{
                 data.credential_signature, data.endpoint, data.model_id, data.selected_provider,
                 data.compaction_prompt, data.session_current, data.tool_definitions, data.history, stage.compact_},
-                id, stage.context_usage_, data.context_limit);
+                id, stage.context_usage_, data.context_limit, data.close_token);
             data.session_current = {{"messages", nlohmann::json::array()}};
             detail::commit_stage(data, SessionState::streaming);
             return id;

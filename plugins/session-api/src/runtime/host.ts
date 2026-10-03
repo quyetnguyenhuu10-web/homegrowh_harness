@@ -3,11 +3,13 @@ import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { listen, type IpcConnection, type IpcServer } from "@hh/ipc-client";
 import { uint64, type UInt64 } from "../commands.js";
-import { parseEvent, type RuntimeEvent } from "../events.js";
+import { eventError, parseEvent, type RuntimeEvent } from "../events.js";
 import { combineFailures, failure, makeError, normalizeError, success, type HHError, type Result } from "../error.js";
 import { failCommands, nextError, nextEvent, recordFailure, type CommandResult, type RuntimeEntry } from "./entry.js";
 import { RuntimeProcess, type RuntimeCloseResult } from "./process.js";
 import { processFailure, readEvents } from "./reader.js";
+
+export const sessionRuntimeProtocolVersion = 3;
 
 export type RuntimeDependencies = {
     listen: (name: string) => Promise<Result<IpcServer>>;
@@ -51,11 +53,11 @@ export class RuntimeHost {
             return failure(makeError("open_runtime", "validation_error", "Runtime executable path is invalid", [{ path: executable }]));
         }
         const id = this.#nextRuntimeId++;
-        const pipeName = `hh-session-runtime-${randomUUID()}`;
         let server: IpcServer | undefined;
         let processMonitor: RuntimeProcess | undefined;
         let connection: IpcConnection | undefined;
         try {
+            const pipeName = `hh-session-runtime-${randomUUID()}`;
             const listening = await this.#dependencies.listen(pipeName);
             if (listening.error !== null) return failure(listening.error);
             server = listening.value;
@@ -65,10 +67,33 @@ export class RuntimeHost {
             const accepted = await Promise.race([server.accept(), processMonitor.beforeConnect]);
             if (accepted.error !== null) return this.#cleanupOpen(accepted.error, server, processMonitor);
             connection = accepted.value;
+            const received = await Promise.race([connection.receive(), processMonitor.beforeConnect]);
+            if (received.error !== null) {
+                return this.#cleanupOpen(received.error, server, processMonitor, connection);
+            }
+            if (received.value === null) {
+                return this.#cleanupOpen(makeError("open_runtime", "protocol_error",
+                    "Session runtime closed before the ready handshake",
+                    [{ expected_protocol_version: sessionRuntimeProtocolVersion }]), server, processMonitor, connection);
+            }
+            const ready = parseEvent(received.value);
+            if (ready.error !== null) return this.#cleanupOpen(ready.error, server, processMonitor, connection);
+            const startupError = eventError(ready.value);
+            if (startupError !== null) return this.#cleanupOpen(startupError, server, processMonitor, connection);
+            if (ready.value.kind !== "ready" || ready.value.protocol_version !== sessionRuntimeProtocolVersion) {
+                return this.#cleanupOpen(makeError("open_runtime", "protocol_error",
+                    "Session runtime ready handshake requires protocol version 3",
+                    [{ expected_protocol_version: sessionRuntimeProtocolVersion,
+                        protocol_version: ready.value.protocol_version ?? null, raw: received.value }]),
+                server, processMonitor, connection);
+            }
+            if (processMonitor.error !== null) {
+                return this.#cleanupOpen(processMonitor.error, server, processMonitor, connection);
+            }
             processMonitor.connected();
             const entry: RuntimeEntry = {
                 connection, process: processMonitor, server_closing: closeServer(server),
-                raw_events: [], stream_waiters: [], error_events: [], error_waiters: [],
+                raw_events: [received.value], stream_waiters: [], error_events: [], error_waiters: [],
                 command_waiters: new Map(), reader: Promise.resolve(success(undefined)),
                 reader_error: null, failures: [], reader_closed: false, abort_requested: false,
                 fatal_error: null, fatal_errors: [], closing: false, stop_process_observer: () => {},

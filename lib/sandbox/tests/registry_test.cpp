@@ -1,1048 +1,339 @@
-#include <registry.h>
-
-#include <filesystem>
+#include <sandbox>
+#include "error_schema.h"
+#include "link_fixture.h"
+#include <chrono>
 #include <fstream>
 #include <iostream>
-#include <iterator>
-#include <memory>
 #include <stdexcept>
-#include <string>
-#include <system_error>
-
-#if defined(__linux__)
-#include <cerrno>
-#include <cstdlib>
-#endif
-
 #ifdef _WIN32
-#include <Windows.h>
-#include <Aclapi.h>
-#include <sddl.h>
-
-#include "window/state.h"
+#include "window/acl_object.h"
+#include "window/acl_policy.h"
+#include "window/identity.h"
+#include "window/dacl.h"
+#include "window/error.h"
+#else
+#include <sys/stat.h>
 #endif
 
 namespace
 {
-    void require(bool value, const char* message)
+    void require(bool condition, const char* message)
     {
-        if (!value)
-            throw std::runtime_error(message);
+        if (!condition) throw std::runtime_error(message);
     }
 
-    template <typename T>
-    T error_data_value(
-        const sandbox::Error& error,
-        std::string_view key,
-        T fallback)
+    void write(const std::filesystem::path& path)
     {
-        for (const nlohmann::json& item : error.data)
-        {
-            if (item.is_object() && item.contains(key))
-                return item.value(std::string(key), fallback);
-        }
-        return fallback;
+        errno = 0;
+        std::ofstream stream(path, std::ios::binary);
+        if (!stream) throw std::system_error(errno, std::generic_category(), path.string());
+        stream << "fixture";
+        stream.close();
+        if (!stream) throw std::system_error(errno, std::generic_category(), path.string());
     }
 
-    bool has_path_error(
-        const sandbox::registry_result& result,
-        const std::filesystem::path& path,
-        int error_value)
+    const sandbox::registered_permission& success(const sandbox::registry_result& result)
     {
-        for (const auto& item : result.path_errors)
-        {
-            if (
-                item.path == path
-                && error_data_value(item.error, "code", 0) == error_value)
-                return true;
-        }
-        return false;
+        if (result.final_error) sandbox::detail::throw_error(sandbox::Error(*result.final_error));
+        if (!result.path_errors.empty()) sandbox::detail::throw_error(sandbox::Error(result.path_errors.front().error));
+        require(result.permissions.size() == 1, "permission result count mismatch");
+        return result.permissions.front();
     }
 
-    const sandbox::Error* find_path_error(
-        const sandbox::registry_result& result,
-        const std::filesystem::path& path)
+    void released(const sandbox::release_result& result)
     {
-        for (const auto& item : result.path_errors)
-        {
-            if (item.path == path)
-                return &item.error;
-        }
-        return nullptr;
-    }
-
-    bool has_path_error(
-        const sandbox::release_result& result,
-        const std::filesystem::path& path,
-        int error_value)
-    {
-        for (const auto& item : result.path_errors)
-        {
-            if (
-                item.path == path
-                && error_data_value(item.error, "code", 0) == error_value)
-                return true;
-        }
-        return false;
+        if (result.final_error) sandbox::detail::throw_error(sandbox::Error(*result.final_error));
+        if (!result.path_errors.empty()) sandbox::detail::throw_error(sandbox::Error(result.path_errors.front().error));
     }
 
 #ifdef _WIN32
-    struct local_free_deleter
-    {
-        void operator()(void* pointer) const noexcept
-        {
-            if (pointer != nullptr)
-                LocalFree(pointer);
-        }
-    };
+    namespace windows = sandbox::detail::filesystem::windows;
+    struct ace_value { BYTE flags; ACCESS_MASK mask; };
 
-    using local_memory = std::unique_ptr<void, local_free_deleter>;
-
-    ACCESS_MASK required_mask(sandbox::permission access, bool directory)
+    std::vector<unsigned char> snapshot(const std::filesystem::path& path)
     {
-        switch (access)
-        {
-        case sandbox::permission::read_only:
-            return FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
-        case sandbox::permission::read_write:
-            return FILE_GENERIC_READ
-                | FILE_GENERIC_WRITE
-                | FILE_GENERIC_EXECUTE
-                | DELETE
-                | WRITE_DAC
-                | (directory ? FILE_DELETE_CHILD : 0);
-        }
-        throw std::runtime_error("unknown test permission");
+        windows::acl_object object(path);
+        object.inspect();
+        object.read();
+        const auto size = GetSecurityDescriptorLength(object.descriptor());
+        const auto* begin = static_cast<const unsigned char*>(object.descriptor());
+        std::vector<unsigned char> bytes(begin, begin + size);
+        if (auto error = object.close()) sandbox::detail::throw_error(std::move(*error));
+        return bytes;
     }
 
-    bool has_capability_acl(
-        const std::filesystem::path& path,
-        const std::wstring& sid_text,
-        sandbox::permission access,
-        bool require_inherited)
+    void set_capability(const std::filesystem::path& path, PSID sid,
+        const std::vector<ace_value>& entries, bool protect = false)
     {
-        PSID sid = nullptr;
-        if (!ConvertStringSidToSidW(sid_text.c_str(), &sid))
-            throw std::system_error(
-                static_cast<int>(GetLastError()),
-                std::system_category(),
-                "ConvertStringSidToSidW");
-        local_memory sid_memory(sid);
-
-        PACL dacl = nullptr;
-        PSECURITY_DESCRIPTOR descriptor = nullptr;
-        const DWORD result = GetNamedSecurityInfoW(
-            const_cast<LPWSTR>(path.c_str()),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            nullptr,
-            nullptr,
-            &dacl,
-            nullptr,
-            &descriptor);
-        if (result != ERROR_SUCCESS)
-            throw std::system_error(
-                static_cast<int>(result),
-                std::system_category(),
-                "GetNamedSecurityInfoW");
-        local_memory descriptor_memory(descriptor);
-
-        std::error_code error;
-        const bool directory = std::filesystem::is_directory(path, error);
-        if (error)
-            throw std::system_error(error, "could not inspect test path");
-        const ACCESS_MASK mask = required_mask(access, directory);
-
-        for (DWORD index = 0; dacl != nullptr && index < dacl->AceCount; ++index)
+        windows::acl_object object(path);
+        object.inspect();
+        object.read();
+        auto base = windows::without_capability_sid(path, object.dacl(), sid);
+        std::vector<unsigned char> bytes(base.size() + 4096);
+        auto* acl = reinterpret_cast<PACL>(bytes.data());
+        if (!InitializeAcl(acl, static_cast<DWORD>(bytes.size()), ACL_REVISION))
+            windows::throw_win32("InitializeAcl", GetLastError(), path);
+        if (!base.empty())
         {
-            void* raw_ace = nullptr;
-            if (!GetAce(dacl, index, &raw_ace))
-                throw std::system_error(
-                    static_cast<int>(GetLastError()),
-                    std::system_category(),
-                    "GetAce");
-
-            auto* header = static_cast<ACE_HEADER*>(raw_ace);
-            if (header->AceType != ACCESS_ALLOWED_ACE_TYPE)
-                continue;
-
-            auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw_ace);
-            PSID ace_sid = reinterpret_cast<PSID>(&ace->SidStart);
-            if (!EqualSid(ace_sid, sid)
-                || (ace->Mask & mask) != mask
-                || (require_inherited && (header->AceFlags & INHERITED_ACE) == 0))
+            auto* previous = reinterpret_cast<PACL>(base.data());
+            for (DWORD index = 0; index < previous->AceCount; ++index)
             {
-                continue;
+                void* raw = nullptr;
+                if (!GetAce(previous, index, &raw)) windows::throw_win32("GetAce", GetLastError(), path);
+                if (!AddAce(acl, ACL_REVISION, MAXDWORD, raw, static_cast<ACE_HEADER*>(raw)->AceSize))
+                    windows::throw_win32("AddAce", GetLastError(), path);
             }
+        }
+        for (const auto& entry : entries)
+            if (!AddAccessAllowedAceEx(acl, ACL_REVISION, entry.flags, entry.mask, sid))
+                windows::throw_win32("AddAccessAllowedAceEx", GetLastError(), path);
+        if (protect && !SetSecurityDescriptorControl(object.descriptor(), SE_DACL_PROTECTED, SE_DACL_PROTECTED))
+            windows::throw_win32("SetSecurityDescriptorControl", GetLastError(), path);
+        windows::write_object_dacl(path, acl, object.descriptor());
+        if (auto error = object.close()) sandbox::detail::throw_error(std::move(*error));
+    }
 
-            if (directory
-                && ((header->AceFlags & OBJECT_INHERIT_ACE) == 0
-                    || (header->AceFlags & CONTAINER_INHERIT_ACE) == 0))
+    bool contains(const std::filesystem::path& path, PSID sid)
+    {
+        windows::acl_object object(path);
+        object.inspect();
+        object.read();
+        bool found = false;
+        PACL acl = object.dacl();
+        if (acl)
+            for (DWORD index = 0; index < acl->AceCount; ++index)
             {
-                continue;
+                void* raw = nullptr;
+                if (!GetAce(acl, index, &raw)) windows::throw_win32("GetAce", GetLastError(), path);
+                const auto ace = windows::read_capability_ace(path, raw);
+                found = found || (ace && EqualSid(ace->sid, sid));
             }
-            return true;
-        }
-        return false;
+        if (auto error = object.close()) sandbox::detail::throw_error(std::move(*error));
+        return found;
     }
 
-    void protect_dacl(const std::filesystem::path& path)
+    void windows_cases(const std::filesystem::path& root)
     {
-        PACL dacl = nullptr;
-        PSECURITY_DESCRIPTOR descriptor = nullptr;
-        const DWORD read_result = GetNamedSecurityInfoW(
-            const_cast<LPWSTR>(path.c_str()),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            nullptr,
-            nullptr,
-            &dacl,
-            nullptr,
-            &descriptor);
-        if (read_result != ERROR_SUCCESS)
-            throw std::system_error(
-                static_cast<int>(read_result),
-                std::system_category(),
-                "GetNamedSecurityInfoW(protect_dacl)");
-        local_memory descriptor_memory(descriptor);
+        const auto tree = root / "tree";
+        const auto child = tree / "nested" / "child.txt";
+        auto identity = windows::derive_capability_identity(std::filesystem::canonical(tree),
+            sandbox::permission::read_only);
+        const auto requests = std::vector<sandbox::registry_request>{{tree, sandbox::permission::read_only}};
+        const auto first = sandbox::registry(requests, sandbox::registry_mode::reconcile);
+        require(success(first).updated_objects == 4, "reconcile did not establish every missing ACL");
+        require(contains(child, identity.sid()), "nested child did not receive the capability");
+        const auto root_before = snapshot(root);
+        const auto tree_before = snapshot(tree);
+        const auto child_before = snapshot(child);
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 0,
+            "exact tree was rewritten");
+        require(snapshot(tree) == tree_before && snapshot(child) == child_before, "check altered ACL bytes");
+        require(success(sandbox::registry(requests, sandbox::registry_mode::refresh)).updated_objects == 4,
+            "refresh did not apply every ACL");
 
-        const DWORD write_result = SetNamedSecurityInfoW(
-            const_cast<LPWSTR>(path.c_str()),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            nullptr,
-            nullptr,
-            dacl,
-            nullptr);
-        if (write_result != ERROR_SUCCESS)
-            throw std::system_error(
-                static_cast<int>(write_result),
-                std::system_category(),
-                "SetNamedSecurityInfoW(protect_dacl)");
+        // A protected descendant must be inspected independently of its root.
+        set_capability(child, identity.sid(), {}, true);
+        require(!contains(child, identity.sid()), "damaged protected descendant retained the SID");
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 1,
+            "reconcile did not repair exactly the damaged descendant");
+
+        const ACCESS_MASK mask = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+        constexpr BYTE inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+        set_capability(tree, identity.sid(), {{inherit | INHERIT_ONLY_ACE, mask}});
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 1,
+            "inherit-only was incorrectly counted as access to the current root");
+
+        // All three flags are valid when current-object rights are supplied separately.
+        set_capability(tree, identity.sid(), {{0, mask}, {inherit | INHERIT_ONLY_ACE, mask}});
+        const auto split_before = snapshot(tree);
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 0,
+            "valid effective and inherit-only scopes were rejected");
+        require(snapshot(tree) == split_before, "valid inherit-only ACE was changed");
+
+        set_capability(tree, identity.sid(), {{inherit, mask | WRITE_OWNER}});
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 1,
+            "over-granted capability was accepted");
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 0,
+            "repaired capability did not become exact");
+
+        const auto future = tree / "future.txt";
+        write(future);
+        require(contains(future, identity.sid()), "future child lost inherited permissions");
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 0,
+            "valid future child required a rewrite");
+        require(snapshot(root) == root_before, "registration modified an ancestor");
+
+        auto modify = windows::derive_capability_identity(std::filesystem::canonical(tree),
+            sandbox::permission::read_write);
+        const auto modify_requests = std::vector<sandbox::registry_request>{{tree, sandbox::permission::read_write}};
+        require(success(sandbox::registry(modify_requests, sandbox::registry_mode::reconcile)).updated_objects == 5,
+            "read-write identity was not established");
+        require(contains(child, identity.sid()) && contains(child, modify.sid()), "independent capability was removed");
+        require(success(sandbox::registry(modify_requests, sandbox::registry_mode::reconcile)).updated_objects == 0,
+            "read-write policy did not become exact");
+        released(sandbox::release(tree));
+        require(!contains(child, identity.sid()) && !contains(child, modify.sid()), "direct release left a capability");
+        released(sandbox::release_all({tree}));
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 5,
+            "reconcile could not re-establish a released tree");
+
+        DWORD handles_before = 0, handles_after = 0;
+        if (!GetProcessHandleCount(GetCurrentProcess(), &handles_before))
+            windows::throw_win32("GetProcessHandleCount", GetLastError());
+        for (int i = 0; i < 8; ++i)
+            require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 0,
+                "repeated check rewrote permissions");
+        if (!GetProcessHandleCount(GetCurrentProcess(), &handles_after))
+            windows::throw_win32("GetProcessHandleCount", GetLastError());
+        require(handles_after == handles_before, "native checks leaked handles");
     }
-
-    void revoke_capability_acl(
-        const std::filesystem::path& path,
-        const std::wstring& sid_text)
+#else
+    void linux_cases(const std::filesystem::path& root)
     {
-        PSID sid = nullptr;
-        if (!ConvertStringSidToSidW(sid_text.c_str(), &sid))
-        {
-            throw std::system_error(
-                static_cast<int>(GetLastError()),
-                std::system_category(),
-                "ConvertStringSidToSidW(revoke_capability_acl)");
-        }
-        local_memory sid_memory(sid);
-
-        PACL old_dacl = nullptr;
-        PSECURITY_DESCRIPTOR descriptor = nullptr;
-        const DWORD read_result = GetNamedSecurityInfoW(
-            const_cast<LPWSTR>(path.c_str()),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            nullptr,
-            nullptr,
-            &old_dacl,
-            nullptr,
-            &descriptor);
-        if (read_result != ERROR_SUCCESS)
-        {
-            throw std::system_error(
-                static_cast<int>(read_result),
-                std::system_category(),
-                "GetNamedSecurityInfoW(revoke_capability_acl)");
-        }
-        local_memory descriptor_memory(descriptor);
-
-        EXPLICIT_ACCESSW entry{};
-        entry.grfAccessMode = REVOKE_ACCESS;
-        entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-        entry.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
-        entry.Trustee.ptstrName = static_cast<LPWSTR>(sid);
-
-        PACL updated_dacl = nullptr;
-        const DWORD acl_result = SetEntriesInAclW(
-            1,
-            &entry,
-            old_dacl,
-            &updated_dacl);
-        if (acl_result != ERROR_SUCCESS)
-        {
-            throw std::system_error(
-                static_cast<int>(acl_result),
-                std::system_category(),
-                "SetEntriesInAclW(revoke_capability_acl)");
-        }
-        local_memory acl_memory(updated_dacl);
-
-        const DWORD write_result = SetNamedSecurityInfoW(
-            const_cast<LPWSTR>(path.c_str()),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            nullptr,
-            nullptr,
-            updated_dacl,
-            nullptr);
-        if (write_result != ERROR_SUCCESS)
-        {
-            throw std::system_error(
-                static_cast<int>(write_result),
-                std::system_category(),
-                "SetNamedSecurityInfoW(revoke_capability_acl)");
-        }
+        const auto tree = root / "tree";
+        const auto child = tree / "nested" / "child.txt";
+        struct stat before{}, after{};
+        if (::stat(child.c_str(), &before) != 0) throw std::system_error(errno, std::generic_category(), child.string());
+        const auto requests = std::vector<sandbox::registry_request>{{tree, sandbox::permission::read_only}};
+        const auto initial = sandbox::registry(requests, sandbox::registry_mode::reconcile);
+        const auto identity = success(initial).capability_name;
+        require(!identity.empty() && success(initial).updated_objects == 0, "Linux policy changed host ACLs");
+        require(success(sandbox::registry(requests, sandbox::registry_mode::refresh)).capability_name == identity,
+            "Linux mode changed deterministic identity");
+        require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).capability_name == identity,
+            "Linux direct reconcile required a previous registration");
+        released(sandbox::release_all({tree}));
+        if (::stat(child.c_str(), &after) != 0) throw std::system_error(errno, std::generic_category(), child.string());
+        require(before.st_mode == after.st_mode && before.st_uid == after.st_uid && before.st_gid == after.st_gid,
+            "Linux registration/release mutated host permissions");
     }
 #endif
+
+    void run(const std::filesystem::path& root)
+    {
+        const auto tree = root / "tree";
+        std::filesystem::create_directories(tree / "nested");
+        write(tree / "file.txt");
+        write(tree / "nested" / "child.txt");
+#ifdef _WIN32
+        windows_cases(root);
+#else
+        linux_cases(root);
+#endif
+        const auto file = tree / "file.txt";
+        for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
+        {
+            const auto result = sandbox::registry({{file, sandbox::permission::read_only}}, mode);
+            require(result.permissions.empty() && result.path_errors.size() == 1,
+                "regular-file root was accepted");
+            require(result.path_errors.front().path == file
+                && result.path_errors.front().error.type == "unsupported_path", "file-root error changed");
+        }
+        const auto invalid = sandbox::registry({{tree, sandbox::permission::read_only}},
+            static_cast<sandbox::registry_mode>(255));
+        require(invalid.final_error && invalid.final_error->type == "invalid_argument", "invalid mode accepted");
+
+        const auto missing = root / "missing";
+        const auto result = sandbox::registry({{missing, sandbox::permission::read_only}},
+            sandbox::registry_mode::reconcile);
+        require(result.permissions.empty() && result.path_errors.size() == 1
+            && result.path_errors.front().path == missing, "missing path error lost");
+        const auto encoded = sandbox::serialize_error(result.path_errors.front().error);
+        require(encoded.value && encoded.value->size() == 6 && encoded.value->at("data").is_array()
+            && encoded.value->at("causes").is_array(), "native error contract changed");
+
+        const auto outside = root / "outside.txt";
+        write(outside);
+#ifdef _WIN32
+        const auto hard_target_before = snapshot(outside);
+#endif
+        std::filesystem::create_hard_link(outside, tree / "linked.txt");
+        for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
+        {
+            const auto links = sandbox::registry({{tree, sandbox::permission::read_only}}, mode);
+            require(links.permissions.empty() && links.path_errors.size() == 1, "hard link was accepted");
+            const auto& error = links.path_errors.front();
+            require(error.path == tree / "linked.txt" && error.error.type == "unsupported_path"
+                && error.error.data.front().at("reason") == "hard_link", "hard-link rejection lost its path");
+        }
+        std::filesystem::remove(tree / "linked.txt");
+#ifdef _WIN32
+        require(snapshot(outside) == hard_target_before, "rejected hard link changed the target ACL");
+#endif
+        std::filesystem::remove(outside);
+
+        const auto destination = root / "link-destination";
+        std::filesystem::create_directories(destination / "nested");
+        write(destination / "target.txt");
+#ifdef _WIN32
+        const auto target_before = snapshot(destination / "target.txt");
+        const auto directory_before = snapshot(destination);
+#endif
+        sandbox_test::directory_link(destination, tree / "directory-link");
+        sandbox_test::directory_link(destination, root / "root-link");
+        const auto verify_link_error = [](const sandbox::registry_result& result,
+            const std::filesystem::path& path)
+        {
+            require(result.permissions.empty() && result.path_errors.size() == 1, "directory link was accepted");
+            const auto& error = result.path_errors.front().error;
+            require(error.type == "unsupported_path"
+                && error.data.front().at("path") == sandbox::detail::error_path_text(path),
+                "link rejection lost the encountered path");
+        };
+        for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
+        {
+            verify_link_error(sandbox::registry({{root / "root-link", sandbox::permission::read_only}}, mode),
+                root / "root-link");
+            verify_link_error(sandbox::registry({{root / "root-link" / "nested", sandbox::permission::read_only}}, mode),
+                root / "root-link");
+            verify_link_error(sandbox::registry({{tree, sandbox::permission::read_only}}, mode),
+                tree / "directory-link");
+        }
+        const auto release_link = sandbox::release(root / "root-link");
+        require(!release_link.final_error && release_link.path_errors.size() == 1
+            && release_link.path_errors.front().error.type == "unsupported_path", "release followed a root link");
+        std::filesystem::remove(root / "root-link");
+        std::filesystem::remove(tree / "directory-link");
+        for (const auto& target : {destination / "target.txt", root / "missing-target"})
+        {
+            const auto link = tree / "file-link";
+            if (sandbox_test::file_link(target, link))
+            {
+                for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
+                {
+                    verify_link_error(sandbox::registry({{tree, sandbox::permission::read_only}}, mode), link);
+                    verify_link_error(sandbox::registry({{link, sandbox::permission::read_only}}, mode), link);
+                }
+                std::filesystem::remove(link);
+            }
+            else std::cout << "symbolic-file fixture unavailable: native ERROR_PRIVILEGE_NOT_HELD\n";
+        }
+#ifdef _WIN32
+        require(snapshot(destination) == directory_before && snapshot(destination / "target.txt") == target_before,
+            "rejected symbolic link or junction changed target ACLs");
+#endif
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+            require(entry.path().extension() != ".state" && entry.path().extension() != ".lock"
+                && entry.path().extension() != ".tmp", "sandbox created a persistence artifact");
+        released(sandbox::release_all({tree}));
+    }
 }
 
 int main()
 {
-#ifdef _WIN32
-    const std::filesystem::path root =
-        std::filesystem::temp_directory_path()
-        / "homegrowph-harness-sandbox-registry-test";
-    const std::filesystem::path state_path =
-        std::filesystem::temp_directory_path()
-        / "homegrowph-harness-sandbox-registry-test.state";
-    const std::filesystem::path failed_release_root =
-        std::filesystem::temp_directory_path()
-        / "homegrowph-harness-sandbox-release-failure-test";
-    std::error_code cleanup_error;
-    std::filesystem::remove_all(root, cleanup_error);
-    std::filesystem::remove_all(failed_release_root, cleanup_error);
-    std::filesystem::remove(state_path, cleanup_error);
-    if (_wputenv_s(
-            L"HOMEGROWPH_SANDBOX_REGISTRY_STATE",
-            state_path.c_str()) != 0)
+    const auto root = std::filesystem::current_path()
+        / ("sandbox-native-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::optional<sandbox::Error> failure;
+    try { run(root); }
+    catch (...) { failure = sandbox::detail::capture_exception("registry_test", std::current_exception()); }
+    std::error_code code;
+    std::filesystem::remove_all(root, code);
+    if (code)
     {
-        throw std::runtime_error("could not set sandbox registry test state path");
+        auto cleanup = sandbox::detail::make_system_error("remove_fixture", code, root);
+        if (failure) failure->causes.push_back(std::move(cleanup)); else failure = std::move(cleanup);
     }
-    const auto existing_directory = root / "existing" / "nested";
-    const auto existing_file = existing_directory / "before.txt";
-    const auto protected_directory = root / "protected";
-    const auto protected_existing_file = protected_directory / "before.txt";
-    const auto hard_link_source = root / "hard-link-source.txt";
-    const auto hard_link_alias = root / "hard-link-alias.txt";
-    std::filesystem::create_directories(existing_directory);
-    std::filesystem::create_directories(protected_directory);
-    {
-        std::ofstream output(existing_file);
-        output << "created before registry";
-    }
-    {
-        std::ofstream output(protected_existing_file);
-        output << "created before registry under protected DACL";
-    }
-    {
-        std::ofstream output(hard_link_source);
-        output << "hard link source";
-    }
-    if (!CreateHardLinkW(
-            hard_link_alias.c_str(),
-            hard_link_source.c_str(),
-            nullptr))
-    {
-        throw std::system_error(
-            static_cast<int>(GetLastError()),
-            std::system_category(),
-            "CreateHardLinkW");
-    }
-    protect_dacl(protected_directory);
-
-    try
-    {
-        for (const bool refresh : {true, false})
-        {
-            const auto file_request = sandbox::registry({
-                {existing_file, sandbox::permission::read_only},
-            }, refresh);
-            require(file_request.permissions.empty(), "file root unexpectedly received a capability");
-            require(file_request.path_errors.size() == 1, "file root rejection was not reported");
-            const auto& error = file_request.path_errors.front().error;
-            require(error.type == "unsupported_path", "file root rejection type changed");
-            require(error.data.front().at("reason") == "not_directory", "file root rejection reason missing");
-        }
-        const auto first = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, true);
-        require(first.permissions.size() == 1, "first registration result size mismatch");
-        require(!first.final_error, "first registration returned a final OS error");
-        require(!first.permissions[0].reused, "first registration must establish durable baseline state");
-        require(!first.permissions[0].sid.empty(), "first registration SID is empty");
-        require(
-            std::filesystem::exists(state_path),
-            "durable sandbox registry state file was not created");
-        require(
-            first.permissions[0].capability_name.starts_with(L"HomegrowphHarness"),
-            "capability signature mismatch");
-        require(
-            has_path_error(first, hard_link_source, ERROR_NOT_SUPPORTED),
-            "hard-link source was not reported as a path-level OS error");
-        require(
-            has_path_error(first, hard_link_alias, ERROR_NOT_SUPPORTED),
-            "hard-link alias was not reported as a path-level OS error");
-        const sandbox::Error* hard_link_error =
-            find_path_error(first, hard_link_source);
-        require(hard_link_error != nullptr, "hard-link schema error is missing");
-        require(hard_link_error->source == "sandbox", "hard-link error source mismatch");
-        require(
-            hard_link_error->operation == "inspect_registry_path",
-            "hard-link error operation mismatch");
-        require(
-            hard_link_error->type == "unsupported_path",
-            "hard-link error type mismatch");
-        require(!hard_link_error->message.empty(), "hard-link error message is empty");
-        require(
-            error_data_value(
-                *hard_link_error,
-                "reason",
-                std::string{}) == "hard_link",
-            "hard-link error data reason mismatch");
-        require(hard_link_error->causes.empty(), "hard-link error unexpectedly has causes");
-        require(
-            has_capability_acl(
-                existing_directory,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "pre-existing directory did not receive read-only baseline ACL");
-        require(
-            has_capability_acl(
-                existing_file,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "pre-existing file did not receive read-only baseline ACL");
-        require(
-            has_capability_acl(
-                protected_directory,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "protected directory did not receive read-only baseline ACL");
-        require(
-            has_capability_acl(
-                protected_existing_file,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "file under protected directory did not receive read-only baseline ACL");
-
-        const auto protected_future_file = protected_directory / "after.txt";
-        {
-            std::ofstream output(protected_future_file);
-            output << "created after registry under protected DACL";
-        }
-        require(
-            has_capability_acl(
-                protected_future_file,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                true),
-            "new file under protected directory did not inherit repaired ACL");
-
-        const auto future_directory = root / "future" / "nested";
-        const auto future_file = future_directory / "after.txt";
-        std::filesystem::create_directories(future_directory);
-        {
-            std::ofstream output(future_file);
-            output << "created after registry";
-        }
-        require(
-            has_capability_acl(
-                future_directory,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                true),
-            "new directory did not inherit read-only ACL");
-        require(
-            has_capability_acl(
-                future_file,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                true),
-            "new file did not inherit read-only ACL");
-
-        {
-            using namespace sandbox::detail::filesystem::windows;
-            registry_state_lock state_lock;
-            registry_state state = load_registry_state(state_path);
-            registry_entry* entry = find_registry_entry(
-                state,
-                std::filesystem::canonical(root),
-                sandbox::permission::read_only);
-            require(entry != nullptr, "durable read-only registry entry is missing");
-            require(entry->acl_ready, "committed registry entry was not marked ready");
-            entry->acl_ready = false;
-            save_registry_state(state_path, state);
-        }
-
-        const auto pending_reuse = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(
-            pending_reuse.permissions.empty(),
-            "reuse accepted an incomplete durable registry transaction");
-        const sandbox::Error* pending_reuse_error =
-            find_path_error(pending_reuse, root);
-        require(
-            pending_reuse_error != nullptr
-                && pending_reuse_error->type == "incomplete_registration",
-            "incomplete durable transaction was not reported explicitly");
-
-        const auto recovered_pending = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, true);
-        require(
-            recovered_pending.permissions.size() == 1
-                && !recovered_pending.permissions[0].reused,
-            "explicit refresh did not recover an incomplete transaction");
-
-        const auto second = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(second.permissions.size() == 1, "second registration result size mismatch");
-        require(second.permissions[0].reused, "existing compatible ACL was not reused");
-        require(first.permissions[0].sid == second.permissions[0].sid, "read-only SID was not stable");
-        require(
-            first.permissions[0].capability_name == second.permissions[0].capability_name,
-            "read-only capability name was not stable");
-
-        {
-            using namespace sandbox::detail::filesystem::windows;
-            registry_state_lock state_lock;
-            registry_state state = load_registry_state(state_path);
-            registry_entry* entry = find_registry_entry(
-                state,
-                std::filesystem::canonical(root),
-                sandbox::permission::read_only);
-            require(entry != nullptr, "durable read-only registry entry is missing before stale-version test");
-            require(entry->tree_version == tree_acl_version, "unexpected current tree ACL version");
-            entry->tree_version = tree_acl_version - 1;
-            save_registry_state(state_path, state);
-        }
-
-        std::ifstream stale_before_stream(state_path, std::ios::binary);
-        const std::string stale_before{
-            std::istreambuf_iterator<char>(stale_before_stream),
-            std::istreambuf_iterator<char>()};
-        stale_before_stream.close();
-
-        const auto stale_reuse = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(
-            stale_reuse.permissions.empty(),
-            "refresh=false accepted a stale ACL registration");
-        const sandbox::Error* stale_reuse_error =
-            find_path_error(stale_reuse, root);
-        require(
-            stale_reuse_error != nullptr
-                && stale_reuse_error->type == "stale_registration",
-            "stale ACL registration was not returned as an explicit error");
-
-        std::ifstream stale_after_stream(state_path, std::ios::binary);
-        const std::string stale_after{
-            std::istreambuf_iterator<char>(stale_after_stream),
-            std::istreambuf_iterator<char>()};
-        stale_after_stream.close();
-        require(
-            stale_after == stale_before,
-            "refresh=false mutated stale durable registry state");
-
-        const auto refreshed_stale = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, true);
-        require(
-            refreshed_stale.permissions.size() == 1
-                && !refreshed_stale.permissions[0].reused,
-            "explicit refresh did not repair stale ACL registration");
-
-        revoke_capability_acl(root, first.permissions[0].sid);
-        require(
-            !has_capability_acl(
-                root,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "test failed to remove read-only ACL before reuse check");
-
-        const auto reuse_after_acl_change = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(
-            reuse_after_acl_change.permissions[0].reused,
-            "refresh=false did not remain a pure reuse operation");
-        require(
-            !has_capability_acl(
-                root,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "refresh=false unexpectedly repaired a changed ACL");
-
-        const auto refreshed = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, true);
-        require(!refreshed.permissions[0].reused, "refresh=true was reported as reuse");
-        require(
-            has_capability_acl(
-                root,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "refresh=true did not restore the changed ACL");
-
-        const auto modify = sandbox::registry({
-            {root, sandbox::permission::read_write},
-        }, true);
-        require(modify.permissions.size() == 1, "modify registration result size mismatch");
-        require(
-            modify.permissions[0].sid != first.permissions[0].sid,
-            "read-only and read-write capabilities must be distinct");
-        require(
-            has_capability_acl(
-                existing_directory,
-                modify.permissions[0].sid,
-                sandbox::permission::read_write,
-                false),
-            "pre-existing directory did not receive read-write baseline ACL");
-        require(
-            has_capability_acl(
-                existing_file,
-                modify.permissions[0].sid,
-                sandbox::permission::read_write,
-                false),
-            "pre-existing file did not receive read-write baseline ACL");
-
-        const auto modify_future_directory = root / "modify-future";
-        const auto modify_future_file = modify_future_directory / "after.txt";
-        std::filesystem::create_directories(modify_future_directory);
-        {
-            std::ofstream output(modify_future_file);
-            output << "created after modify registry";
-        }
-        require(
-            has_capability_acl(
-                modify_future_directory,
-                modify.permissions[0].sid,
-                sandbox::permission::read_write,
-                true),
-            "new directory did not inherit read-write ACL");
-        require(
-            has_capability_acl(
-                modify_future_file,
-                modify.permissions[0].sid,
-                sandbox::permission::read_write,
-                true),
-            "new file did not inherit read-write ACL");
-
-        const auto modify_again = sandbox::registry({
-            {root, sandbox::permission::read_write},
-        }, false);
-        require(modify_again.permissions[0].reused, "modify ACL was not reused");
-        require(
-            modify_again.permissions[0].sid == modify.permissions[0].sid,
-            "read-write SID was not stable");
-
-        const auto other_root = root / "other-registration";
-        std::filesystem::create_directories(other_root);
-        const auto other = sandbox::registry({
-            {other_root, sandbox::permission::read_only},
-        }, true);
-        require(other.permissions.size() == 1, "other registration result size mismatch");
-        require(
-            has_capability_acl(
-                other_root,
-                other.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "other registration ACL was not established");
-
-        const auto released = sandbox::release(root);
-        require(!released.final_error, "release(path) returned a final OS error");
-        require(released.path_errors.empty(), "release(path) returned a path OS error");
-        require(
-            !has_capability_acl(
-                existing_file,
-                first.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "release(path) left the read-only capability ACE behind");
-        require(
-            !has_capability_acl(
-                existing_file,
-                modify.permissions[0].sid,
-                sandbox::permission::read_write,
-                false),
-            "release(path) left the read-write capability ACE behind");
-        require(
-            has_capability_acl(
-                other_root,
-                other.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "release(path) removed another registered capability");
-
-        const auto released_read_only_reuse = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(
-            released_read_only_reuse.permissions.empty(),
-            "released read-only capability was still reusable");
-        require(
-            has_path_error(
-                released_read_only_reuse,
-                root,
-                ERROR_FILE_NOT_FOUND),
-            "released read-only capability did not preserve missing-state error");
-        const sandbox::Error* missing_reuse_error =
-            find_path_error(released_read_only_reuse, root);
-        require(missing_reuse_error != nullptr, "missing reuse schema error is absent");
-        require(
-            missing_reuse_error->source == "sandbox",
-            "missing reuse error source mismatch");
-        require(
-            missing_reuse_error->operation == "reuse_filesystem_capability",
-            "missing reuse error operation mismatch");
-        require(
-            missing_reuse_error->type == "not_registered",
-            "missing reuse error type mismatch");
-        require(
-            error_data_value(*missing_reuse_error, "code", 0)
-                == ERROR_FILE_NOT_FOUND,
-            "missing reuse error code mismatch");
-
-        const auto released_read_write_reuse = sandbox::registry({
-            {root, sandbox::permission::read_write},
-        }, false);
-        require(
-            released_read_write_reuse.permissions.empty(),
-            "released read-write capability was still reusable");
-        require(
-            has_path_error(
-                released_read_write_reuse,
-                root,
-                ERROR_FILE_NOT_FOUND),
-            "released read-write capability did not preserve missing-state error");
-
-        const auto other_reuse = sandbox::registry({
-            {other_root, sandbox::permission::read_only},
-        }, false);
-        require(
-            other_reuse.permissions.size() == 1
-                && other_reuse.permissions[0].reused,
-            "release(path) broke another path's reuse state");
-
-        const auto repeated_release = sandbox::release(root);
-        require(!repeated_release.final_error, "repeated release(path) failed");
-        require(repeated_release.path_errors.empty(), "repeated release(path) returned a path error");
-
-        std::filesystem::create_directories(failed_release_root);
-        const auto failed_release_registration = sandbox::registry({
-            {failed_release_root, sandbox::permission::read_only},
-        }, true);
-        require(
-            failed_release_registration.permissions.size() == 1,
-            "failed-release setup registration failed");
-        std::filesystem::remove_all(failed_release_root);
-
-        const auto released_all = sandbox::release_all();
-        require(!released_all.final_error, "release_all() returned a final OS error");
-        require(
-            has_path_error(
-                released_all,
-                failed_release_root,
-                ERROR_FILE_NOT_FOUND)
-                || has_path_error(
-                    released_all,
-                    failed_release_root,
-                    ERROR_PATH_NOT_FOUND),
-            "release_all() did not return the cleanup path error");
-        require(
-            !has_capability_acl(
-                other_root,
-                other.permissions[0].sid,
-                sandbox::permission::read_only,
-                false),
-            "release_all() left a sandbox capability ACE behind");
-
-        const auto released_all_reuse = sandbox::registry({
-            {other_root, sandbox::permission::read_only},
-        }, false);
-        require(
-            released_all_reuse.permissions.empty(),
-            "release_all() left durable reuse state behind");
-        require(
-            has_path_error(
-                released_all_reuse,
-                other_root,
-                ERROR_FILE_NOT_FOUND),
-            "release_all() did not preserve missing-state error");
-
-        std::filesystem::create_directories(failed_release_root);
-        const auto failed_release_reuse = sandbox::registry({
-            {failed_release_root, sandbox::permission::read_only},
-        }, false);
-        require(
-            failed_release_reuse.permissions.empty(),
-            "reuse accepted a release transaction that did not finish");
-        const sandbox::Error* failed_release_reuse_error =
-            find_path_error(failed_release_reuse, failed_release_root);
-        require(
-            failed_release_reuse_error != nullptr
-                && failed_release_reuse_error->type == "incomplete_registration",
-            "failed release transaction was not preserved as pending state");
-
-        const auto cleanup_failed_entry = sandbox::release_all();
-        require(
-            !cleanup_failed_entry.final_error,
-            "second explicit release_all() returned a final OS error");
-        require(
-            cleanup_failed_entry.path_errors.empty(),
-            "second explicit release_all() failed after the path was restored");
-
-        const auto cleaned_failed_release_reuse = sandbox::registry({
-            {failed_release_root, sandbox::permission::read_only},
-        }, false);
-        require(
-            cleaned_failed_release_reuse.permissions.empty(),
-            "successful cleanup did not remove durable state");
-        require(
-            has_path_error(
-                cleaned_failed_release_reuse,
-                failed_release_root,
-                ERROR_FILE_NOT_FOUND),
-            "successful cleanup left durable state reusable");
-
-        const auto repeated_release_all = sandbox::release_all();
-        require(!repeated_release_all.final_error, "repeated release_all() failed");
-        require(
-            repeated_release_all.path_errors.empty(),
-            "repeated release_all() returned a path error");
-
-        {
-            std::ofstream output(root / "after-release.txt");
-            output << "unrelated owner/user ACLs remain usable";
-            require(static_cast<bool>(output), "release removed unrelated filesystem access");
-        }
-
-        std::filesystem::remove_all(root);
-        std::filesystem::remove_all(failed_release_root, cleanup_error);
-        std::filesystem::remove(state_path, cleanup_error);
-        _wputenv_s(L"HOMEGROWPH_SANDBOX_REGISTRY_STATE", L"");
-        std::cout << "sandbox registry tests passed\n";
-        return 0;
-    }
-    catch (const std::exception& exception)
-    {
-        std::filesystem::remove_all(root, cleanup_error);
-        std::filesystem::remove_all(failed_release_root, cleanup_error);
-        std::filesystem::remove(state_path, cleanup_error);
-        _wputenv_s(L"HOMEGROWPH_SANDBOX_REGISTRY_STATE", L"");
-        std::cerr << "sandbox registry test failed: " << exception.what() << '\n';
-        return 1;
-    }
-    catch (...)
-    {
-        std::filesystem::remove_all(root, cleanup_error);
-        std::filesystem::remove_all(failed_release_root, cleanup_error);
-        std::filesystem::remove(state_path, cleanup_error);
-        _wputenv_s(L"HOMEGROWPH_SANDBOX_REGISTRY_STATE", L"");
-        std::cerr << "sandbox registry test failed: unknown exception\n";
-        return 1;
-    }
-#elif defined(__linux__)
-    const std::filesystem::path root =
-        std::filesystem::temp_directory_path()
-        / "homegrowph-harness-sandbox-registry-linux-test";
-    const std::filesystem::path state_path =
-        std::filesystem::temp_directory_path()
-        / "homegrowph-harness-sandbox-registry-linux-test.state";
-    std::filesystem::path lock_path = state_path;
-    lock_path += ".lock";
-
-    std::error_code cleanup_error;
-    std::filesystem::remove_all(root, cleanup_error);
-    std::filesystem::remove(state_path, cleanup_error);
-    std::filesystem::remove(lock_path, cleanup_error);
-
-    if (::setenv(
-            "HOMEGROWPH_SANDBOX_REGISTRY_STATE",
-            state_path.c_str(),
-            1) != 0)
-    {
-        throw std::system_error(
-            errno,
-            std::generic_category(),
-            "setenv(HOMEGROWPH_SANDBOX_REGISTRY_STATE)");
-    }
-
-    std::filesystem::create_directories(root / "existing");
-    const auto hard_link_source = root / "hard-link-source.txt";
-    const auto hard_link_alias = root / "hard-link-alias.txt";
-    const auto symbolic_link = root / "symbolic-link.txt";
-    {
-        std::ofstream output(root / "existing" / "before.txt");
-        output << "linux registry policy test";
-    }
-    {
-        std::ofstream output(hard_link_source);
-        output << "linux hard link source";
-    }
-    std::filesystem::create_hard_link(hard_link_source, hard_link_alias);
-    std::filesystem::create_symlink(
-        root / "existing" / "before.txt",
-        symbolic_link);
-
-    try
-    {
-        const auto permissions_before = std::filesystem::status(root).permissions();
-
-        const auto first = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, true);
-        require(first.permissions.size() == 1, "Linux first registration result size mismatch");
-        require(!first.final_error, "Linux first registration returned a final OS error");
-        require(!first.permissions[0].reused, "Linux refresh=true must not report reuse");
-        require(first.permissions[0].sid.empty(), "Linux registry must not expose a Windows SID");
-        require(
-            first.permissions[0].capability_name.starts_with(L"HomegrowphHarnessFilesystem"),
-            "Linux filesystem policy identity signature mismatch");
-        require(
-            std::filesystem::exists(state_path),
-            "Linux durable sandbox registry state file was not created");
-        require(
-            std::filesystem::status(root).permissions() == permissions_before,
-            "Linux registry unexpectedly changed host filesystem permissions");
-        require(
-            has_path_error(first, hard_link_source, ENOTSUP),
-            "Linux hard-link source was not reported");
-        require(
-            has_path_error(first, hard_link_alias, ENOTSUP),
-            "Linux hard-link alias was not reported");
-        require(
-            has_path_error(first, symbolic_link, ENOTSUP),
-            "Linux symbolic link was not reported");
-
-        std::ifstream state_before_stream(state_path, std::ios::binary);
-        const std::string state_before(
-            std::istreambuf_iterator<char>(state_before_stream),
-            std::istreambuf_iterator<char>());
-
-        const auto second = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(second.permissions.size() == 1, "Linux reuse result size mismatch");
-        require(second.permissions[0].reused, "Linux refresh=false must report reuse");
-        require(
-            second.permissions[0].capability_name == first.permissions[0].capability_name,
-            "Linux policy identity was not stable");
-
-        std::ifstream state_after_stream(state_path, std::ios::binary);
-        const std::string state_after(
-            std::istreambuf_iterator<char>(state_after_stream),
-            std::istreambuf_iterator<char>());
-        require(
-            state_after == state_before,
-            "Linux refresh=false unexpectedly mutated durable registry state");
-
-        const auto missing_modify = sandbox::registry({
-            {root, sandbox::permission::read_write},
-        }, false);
-        require(
-            has_path_error(missing_modify, root, ENOENT),
-            "Linux reuse of an unregistered policy did not preserve ENOENT");
-
-        const auto modify = sandbox::registry({
-            {root, sandbox::permission::read_write},
-        }, true);
-        require(modify.permissions.size() == 1, "Linux modify refresh result size mismatch");
-        require(!modify.permissions[0].reused, "Linux modify refresh=true reported reuse");
-        require(
-            modify.permissions[0].capability_name != first.permissions[0].capability_name,
-            "Linux read-only and read-write identities must be distinct");
-        require(
-            std::filesystem::status(root).permissions() == permissions_before,
-            "Linux read-write registration changed host filesystem permissions");
-
-        const auto released = sandbox::release(root);
-        require(!released.final_error, "Linux release(path) returned a final OS error");
-        require(released.path_errors.empty(), "Linux release(path) returned a path OS error");
-        require(
-            std::filesystem::status(root).permissions() == permissions_before,
-            "Linux release(path) changed host filesystem permissions");
-
-        const auto released_read_only_reuse = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(
-            has_path_error(released_read_only_reuse, root, ENOENT),
-            "Linux release(path) left read-only durable state behind");
-        const auto released_read_write_reuse = sandbox::registry({
-            {root, sandbox::permission::read_write},
-        }, false);
-        require(
-            has_path_error(released_read_write_reuse, root, ENOENT),
-            "Linux release(path) left read-write durable state behind");
-
-        const auto repeated_release = sandbox::release(root);
-        require(!repeated_release.final_error, "Linux repeated release(path) failed");
-        require(repeated_release.path_errors.empty(), "Linux repeated release(path) returned a path error");
-
-        const auto refreshed_for_release_all = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, true);
-        require(
-            refreshed_for_release_all.permissions.size() == 1,
-            "Linux release_all setup registration failed");
-        const auto released_all = sandbox::release_all();
-        require(!released_all.final_error, "Linux release_all() returned a final OS error");
-        require(released_all.path_errors.empty(), "Linux release_all() returned a path OS error");
-        require(
-            std::filesystem::status(root).permissions() == permissions_before,
-            "Linux release_all() changed host filesystem permissions");
-        const auto released_all_reuse = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(
-            has_path_error(released_all_reuse, root, ENOENT),
-            "Linux release_all() left durable state behind");
-        const auto repeated_release_all = sandbox::release_all();
-        require(!repeated_release_all.final_error, "Linux repeated release_all() failed");
-        require(
-            repeated_release_all.path_errors.empty(),
-            "Linux repeated release_all() returned a path error");
-
-        std::filesystem::remove(state_path);
-        const auto missing_state = sandbox::registry({
-            {root, sandbox::permission::read_only},
-        }, false);
-        require(
-            missing_state.final_error.has_value()
-                && error_data_value(*missing_state.final_error, "code", 0) == ENOENT,
-            "Linux missing registry state did not preserve OS ENOENT");
-
-        std::filesystem::remove_all(root);
-        std::filesystem::remove(state_path, cleanup_error);
-        std::filesystem::remove(lock_path, cleanup_error);
-        ::unsetenv("HOMEGROWPH_SANDBOX_REGISTRY_STATE");
-        std::cout << "sandbox registry Linux tests passed\n";
-        return 0;
-    }
-    catch (const std::exception& exception)
-    {
-        std::filesystem::remove_all(root, cleanup_error);
-        std::filesystem::remove(state_path, cleanup_error);
-        std::filesystem::remove(lock_path, cleanup_error);
-        ::unsetenv("HOMEGROWPH_SANDBOX_REGISTRY_STATE");
-        std::cerr << "sandbox registry Linux test failed: "
-                  << exception.what()
-                  << '\n';
-        return 1;
-    }
-#else
-    std::cout << "sandbox registry test skipped on unsupported platform\n";
-    return 0;
-#endif
+    if (failure) { std::cerr << nlohmann::json(*failure).dump() << '\n'; return 1; }
+    std::cout << "native sandbox registry tests passed\n";
 }
+

@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
-#include "landlock.h"
+#include "landlock_policy.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -126,7 +126,7 @@ namespace sandbox::detail::process::linux
             std::uint64_t access,
             std::size_t permission_index) noexcept
         {
-            const int fd = open(path.c_str(), O_PATH | O_CLOEXEC);
+            const int fd = open(path.c_str(), O_PATH | O_CLOEXEC | O_NOFOLLOW);
             if (fd < 0)
             {
                 return {
@@ -219,27 +219,16 @@ namespace sandbox::detail::process::linux
         {
             const registered_permission& registered = registry.permissions[index];
             struct stat status{};
-            if (stat(registered.path.c_str(), &status) != 0)
+            if (lstat(registered.path.c_str(), &status) != 0)
             {
-                return finish_failure({
-                    errno,
-                    landlock_error_stage::inspect_path,
-                    index,
-                });
+                return finish_failure({errno, landlock_error_stage::inspect_path, index});
             }
             const bool directory = S_ISDIR(status.st_mode);
             const std::uint64_t access = registered.access == permission::read_only
                 ? read_only_access(handled, directory)
                 : read_write_access(handled, directory);
-            landlock_error path_error = add_path_rule(
-                ruleset_fd,
-                registered.path,
-                access,
-                index);
-            if (path_error)
-            {
-                return finish_failure(std::move(path_error));
-            }
+            auto failure = add_path_rule(ruleset_fd, registered.path, access, index);
+            if (failure) return finish_failure(std::move(failure));
         }
 
         if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)

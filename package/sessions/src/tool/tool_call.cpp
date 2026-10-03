@@ -36,8 +36,9 @@ namespace sessions::detail
         const sandbox::config& sandbox_config,
         const sandbox::config& runtime_config,
         std::uint32_t tool_result_timeout_ms,
-        bool refresh_workspace,
-        bool refresh_runtime)
+        sandbox::registry_mode workspace_registry_mode,
+        sandbox::registry_mode runtime_registry_mode,
+        std::stop_token close_token)
         : workspace_path_(workspace_path),
           tool_runtime_executable_(tool_runtime_executable),
           settings_path_(settings_path),
@@ -45,8 +46,9 @@ namespace sessions::detail
           sandbox_config_(sandbox_config),
           runtime_config_(runtime_config),
           tool_result_timeout_ms_(tool_result_timeout_ms),
-          refresh_pending_(refresh_workspace),
-          runtime_refresh_pending_(refresh_runtime)
+          workspace_registry_mode_(workspace_registry_mode),
+          runtime_registry_mode_(runtime_registry_mode),
+          close_token_(close_token)
     {
     }
 
@@ -90,15 +92,17 @@ namespace sessions::detail
             {"settings_path", std::string(settings.begin(), settings.end())},
             {"tool_definitions", tool_definitions_}}.dump() + "\n";
         process.timeout = std::chrono::milliseconds((std::numeric_limits<std::uint32_t>::max)());
-        process.refresh = std::exchange(refresh_pending_, false);
+        process.workspace_registry_mode = std::exchange(
+            workspace_registry_mode_, sandbox::registry_mode::reconcile);
         process.config = sandbox_config_;
-        process.runtime_refresh = std::exchange(runtime_refresh_pending_, false);
+        process.runtime_registry_mode = std::exchange(
+            runtime_registry_mode_, sandbox::registry_mode::reconcile);
         process.runtime_config = runtime_config_;
         return process;
     }
     HandledToolCall ToolCallHandler::execute(const nlohmann::json& raw_tool_call)
     {
-        if (!worker_) worker_ = std::make_unique<ToolWorker>(worker_request());
+        if (!worker_) worker_ = std::make_unique<ToolWorker>(worker_request(), close_token_);
         auto packet = worker_->execute(raw_tool_call, tool_result_timeout_ms_);
         return finish({std::move(packet.at("tool_call")), std::move(packet.at("result"))});
     }
@@ -109,3 +113,4 @@ namespace sessions::detail
     }
     void ToolCallHandler::cancel_worker() noexcept { worker_.reset(); }
 }
+

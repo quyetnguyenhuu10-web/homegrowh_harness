@@ -19,6 +19,7 @@ export type MockEndpointOptions = {
     faultEvery?: number;
     caseLimit?: number;
     waitForAcknowledgement?: boolean;
+    startupBarrier?: boolean;
 };
 
 export type MockEndpointHandle = {
@@ -26,6 +27,7 @@ export type MockEndpointHandle = {
     port: number;
     endpoint: string;
     acknowledge(sequence: number): void;
+    releaseStartupBarrier(): void;
     close(): Promise<void>;
     stats(): { requests: number; toolRequests: number; summaryRequests: number; cases: number; injectedFaults: number };
 };
@@ -141,6 +143,7 @@ export async function startMockOpenAIEndpoint(options: MockEndpointOptions = {})
     const faultEvery = options.faultEvery ?? 0;
     const caseLimit = options.caseLimit ?? 0;
     const waitForAcknowledgement = options.waitForAcknowledgement ?? false;
+    const startupBarrier = options.startupBarrier ?? false;
     let requests = 0;
     let toolRequests = 0;
     let summaryRequests = 0;
@@ -148,6 +151,28 @@ export async function startMockOpenAIEndpoint(options: MockEndpointOptions = {})
     let injectedFaults = 0;
     const acknowledgements = new Set<number>();
     const acknowledgementWaiters = new Map<number, () => void>();
+    let startupReleased = !startupBarrier;
+    const startupWaiters = new Set<() => void>();
+
+    const releaseStartupBarrier = (): void => {
+        if (startupReleased) return;
+        startupReleased = true;
+        for (const waiter of startupWaiters) waiter();
+        startupWaiters.clear();
+    };
+
+    const waitForStartupRelease = (response: ServerResponse): Promise<void> => {
+        if (startupReleased) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+            const finish = (): void => {
+                startupWaiters.delete(finish);
+                response.off("close", finish);
+                resolve();
+            };
+            startupWaiters.add(finish);
+            response.once("close", finish);
+        });
+    };
 
     const acknowledge = (sequence: number): void => {
         const waiter = acknowledgementWaiters.get(sequence);
@@ -283,6 +308,10 @@ export async function startMockOpenAIEndpoint(options: MockEndpointOptions = {})
 
                 await waitForCase(testCase.sequence, response);
                 if (response.destroyed) return;
+                if (startupBarrier && toolIndex === 0) {
+                    await waitForStartupRelease(response);
+                    if (response.destroyed) return;
+                }
                 ++toolIndex;
                 // Even with zero configured token delay, yield between calls so
                 // the consumer can approve ready tools while this same model
@@ -332,7 +361,13 @@ export async function startMockOpenAIEndpoint(options: MockEndpointOptions = {})
         port,
         endpoint: `http://${host}:${port}/v1/chat/completions`,
         acknowledge,
-        close: () => new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error))),
+        releaseStartupBarrier,
+        close: () => {
+            releaseStartupBarrier();
+            for (const finish of acknowledgementWaiters.values()) finish();
+            acknowledgementWaiters.clear();
+            return new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)));
+        },
         stats: () => ({ requests, toolRequests, summaryRequests, cases, injectedFaults }),
     };
 }

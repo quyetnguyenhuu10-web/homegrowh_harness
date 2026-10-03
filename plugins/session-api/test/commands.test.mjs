@@ -12,11 +12,26 @@ test("all command builders preserve the wire tuples inside Result", () => {
         assert.deepEqual(valueOf(builder(42)), [42n, opcode]);
         assert.deepEqual(valueOf(builder(42n)), [42n, opcode]);
     }
-    const config = { context_limit: 100, compact_threshold: 60n, arbitrary: { original: true } };
+    const config = { context_limit: 100, compact_threshold: 60n, refresh_workspace: "reconcile", arbitrary: { original: true } };
     assert.deepEqual(valueOf(registerSession(1, config)), [1n, 1, {
         ...config, context_limit: 100n, compact_threshold: 60n,
     }]);
     assert.equal(valueOf(registerSession(1, { ...config, compact_threshold: 0 }))[2].compact_threshold, 0n);
+});
+
+test("registration preserves both registry modes and rejects booleans and unsupported values", () => {
+    const config = { context_limit: 100, compact_threshold: 60 };
+    for (const mode of ["refresh", "reconcile"]) {
+        assert.equal(valueOf(registerSession(1, { ...config, refresh_workspace: mode }))[2].refresh_workspace, mode);
+    }
+    for (const value of [true, false, "reuse", "true", "false", "", "REFRESH", null, undefined, 1, {}]) {
+        const error = errorOf(registerSession(1, { ...config, refresh_workspace: value }));
+        assert.equal(error.source, "session_api");
+        assert.equal(error.operation, "register_session");
+        assert.equal(error.type, "validation_error");
+        assert.deepEqual(error.data, [{ field: "refresh_workspace", value: value ?? null }]);
+        assert.deepEqual(error.causes, []);
+    }
 });
 
 test("streaming control builders carry an explicit turn and one tool permit", () => {

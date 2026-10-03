@@ -73,11 +73,13 @@ test("CLI preserves a tool failure when its event stream rejects first", () => {
     // Run the actual CLI in a child, with a plugin stub and in-memory config.
     // No credentials are stored and no provider or native runtime is started.
     const fixture = `
+        import assert from "node:assert/strict";
         import fs from "node:fs/promises";
         import { syncBuiltinESMExports } from "node:module";
         import { PluginRegistry } from "@hh/plugin-loader";
         const original = ${JSON.stringify(original)};
         const config = {
+            runtime_config_path: "fixture-runtime.toml",
             provider: "fixture", model_id: "fixture", history: [],
             session_current: {}, tool_definitions: [],
             compaction_prompt_path: "fixture-prompt", workspace_path: ".",
@@ -92,10 +94,16 @@ test("CLI preserves a tool failure when its event stream rejects first", () => {
         const success = value => ({ value: { value, error: null }, error: null });
         const failure = () => ({ value: { value: null, error: original }, error: null });
         PluginRegistry.prototype.load = async () => ({ error: null, value: {
-            async call(name) {
+            async call(name, ...args) {
                 if (name === "get_error") return { value: [original], error: null };
-                if (name === "set_credential") return success(true);
-                if (name === "open_runtime") return success({ runtime_id: 1 });
+                if (name === "set_credential" || name === "open_runtime") {
+                    assert.equal(String(args[0]).endsWith("fixture-runtime.toml"), true);
+                    return success(name === "set_credential" ? true : { runtime_id: 1 });
+                }
+                if (name === "register_session") {
+                    assert.equal(String(args[2].settings_path).endsWith("fixture-runtime.toml"), true);
+                    assert.equal(args[2].endpoint, "http://fixture.test");
+                }
                 if (name === "stream_event") return failure();
                 if (name === "stream_error") { await closed; return success(null); }
                 if (name === "approve_tool") return failure();
