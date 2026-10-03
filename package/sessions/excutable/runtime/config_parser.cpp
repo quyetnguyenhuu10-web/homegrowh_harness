@@ -105,6 +105,14 @@ namespace sessions_runtime
             throw std::invalid_argument(std::string(key) + " must be refresh or reconcile");
         }
 
+        sandbox::network_access required_network(const nlohmann::json& input, const char* key)
+        {
+            const auto policy = required_string(input, key);
+            if (policy == "none") return sandbox::network_access::none;
+            if (policy == "internet_client") return sandbox::network_access::internet_client;
+            throw std::invalid_argument(std::string(key) + " must be none or internet_client");
+        }
+
         nlohmann::json required_array(
             const nlohmann::json& object,
             const char* key)
@@ -118,7 +126,7 @@ namespace sessions_runtime
             return value;
         }
 
-        sandbox::config parse_sandbox_config(
+        sandbox::config parse_requested_permissions(
             const nlohmann::json& input)
         {
             if (!input.is_object())
@@ -238,12 +246,33 @@ namespace sessions_runtime
         config.settings_path = required_string(
             input,
             "settings_path");
-        config.sandbox_config = parse_sandbox_config(
-            required_field(input, "sandbox_config"));
-        config.workspace_registry_mode = required_registry_mode(
-            input,
-            "workspace_registry_mode");
+        config.sandbox_config = parse_requested_permissions(required_field(input, "sandbox_config"));
         return config;
+    }
+
+    sessions::SessionRuntimeConfig parse_runtime_config(nlohmann::json&& input)
+    {
+        sessions::SessionRuntimeConfig result;
+        const auto& sessions = required_field(input, "sessions");
+        const auto& workspaces = required_field(input, "workspaces");
+        if (!sessions.is_array() || sessions.empty())
+            throw std::invalid_argument("sessions must be a nonempty array");
+        if (!workspaces.is_array()) throw std::invalid_argument("workspaces must be an array");
+        result.sessions.reserve(sessions.size());
+        for (auto& config : input.at("sessions"))
+            result.sessions.push_back(parse_session_config(std::move(config)));
+        result.workspaces.reserve(workspaces.size());
+        for (const auto& workspace : workspaces)
+        {
+            const auto access = required_string(workspace, "filesystem_access");
+            if (access != "read_only" && access != "read_write")
+                throw std::invalid_argument("workspace filesystem_access must be read_only or read_write");
+            result.workspaces.push_back({required_string(workspace, "path"),
+                access == "read_only" ? sandbox::permission::read_only : sandbox::permission::read_write,
+                required_network(workspace, "network_access"),
+                required_registry_mode(workspace, "registry_mode")});
+        }
+        return result;
     }
 }
 

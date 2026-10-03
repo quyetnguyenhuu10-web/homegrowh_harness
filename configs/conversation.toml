@@ -1,15 +1,19 @@
-# Policy theo hội thoại: xác định hội thoại này cho phép, hỏi lại hay từ chối sử dụng
-# các capability đã được workspace/repository cho phép.
+# Policy theo hội thoại: trực tiếp ánh xạ quyền của workspace hiện tại thành
+# sandbox config dùng cho Session.
 #
 # access = "approval_required"
-#   Capability cần được host xin phê duyệt trước khi cấp cho session.
+#   map workspace hiện tại thành read_write, network = none.
 #
 # access = "full_access"
-#   Hội thoại được dùng toàn bộ capability mà workspace/repository đã cho phép.
+#   map workspace hiện tại thành read_write, network = internet_client.
 #
 # access = "read_only"
-#   Chỉ dựng sandbox config read_only cho hội thoại này. Không dựng read_only bằng
-#   cách lọc policy ở host sau khi đã tạo read_write vì có thể làm lọt capability.
+#   map workspace hiện tại thành read_only, network = none.
+#
+# access_defauls = "approval_required"
+# access_defauls = "full_access"
+# access_defauls = "read_only"
+# Workspace không có entry, hoặc entry dùng access = "default", đều dùng access_defauls.
 
 [storage]
 conversation_db_directory = "D:/hhdatabse"
@@ -18,10 +22,13 @@ conversation_db_directory = "D:/hhdatabse"
 active_id = "<conversation_id>"
 
 [conversation."<conversation_id>"]
-access = "approval_required"
+sandbox = { registry_mode = "reconcile" }
+access_defauls = "approval_required"
+db_path = "D:/hhdatabse/<conversation_id>/"
+# access = "default" dùng giá trị của access_defauls.
 internal_repo = [
     { path = "D:/homegrowh_harness", access = "full_access" },
-    { path = "D:/another/internal_repo", access = "read_only" },
+    { path = "D:/another/internal_repo", access = "default" },
 ]
 external_repo = [
     { path = "D:/md_ai", access = "read_only" },

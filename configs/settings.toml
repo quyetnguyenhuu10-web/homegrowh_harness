@@ -1,3 +1,6 @@
+tool_definitions_path = "D:/homegrowh_harness/executable/tool_runtime_tools/tool_definitions.json"
+active_model = "gpt-5.6-sol"
+
 [[model]]
 provider = "openai"
 endpoint = "https://api.openai.com/v1/chat/completions"

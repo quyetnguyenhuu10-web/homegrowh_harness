@@ -9,6 +9,7 @@ namespace sessions::detail
     {
         std::filesystem::path tool_runtime_executable;
         sandbox::config permissions;
+        std::vector<sandbox::registry_request> registrations;
         sandbox::registry_mode registry_mode = sandbox::registry_mode::reconcile;
     };
 

@@ -1,0 +1,176 @@
+{
+  "id": "state-conversations",
+  "version": "2.1.0",
+  "api_version": 1,
+  "execution": {
+    "mode": "module",
+    "runtimes": ["node", "bun"],
+    "entry": "./dist/index.js"
+  },
+  "lifecycle": { "scope": "host" },
+  "sandbox": {
+    "enabled": false,
+    "filesystem": [],
+    "network": "none"
+  },
+  "references": [
+    ["config", "conversation.toml"]
+  ],
+  "apis": [
+    {
+      "id": 6,
+      "name": "append_conversation",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversation_id", "sandbox", "access_defauls", "db_path", "internal_repo", "external_repo"],
+        "properties": {
+          "conversation_id": { "type": "string", "minLength": 1 },
+          "sandbox": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["registry_mode"],
+            "properties": {
+              "registry_mode": { "enum": ["refresh", "reconcile"] }
+            }
+          },
+          "access_defauls": { "enum": ["approval_required", "full_access", "read_only"] },
+          "db_path": { "type": "string", "minLength": 1 },
+          "internal_repo": { "$ref": "#/$defs/conversation_repo_array" },
+          "external_repo": { "$ref": "#/$defs/conversation_repo_array" }
+        },
+        "$defs": {
+          "conversation_repo_array": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "access"],
+              "properties": {
+                "path": { "type": "string", "minLength": 1 },
+                "access": { "enum": ["default", "approval_required", "full_access", "read_only"] }
+              }
+            }
+          }
+        }
+      },
+      "output": true
+    },
+    {
+      "id": 7,
+      "name": "append_conversation_array",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversation_id", "repository"],
+        "properties": {
+          "conversation_id": { "type": "string", "minLength": 1 },
+          "repository": { "$ref": "#/$defs/conversation_repository" }
+        },
+        "$defs": {
+          "conversation_repository": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "state", "access"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "state": { "enum": ["internal", "external"] },
+              "access": { "enum": ["default", "approval_required", "full_access", "read_only"] }
+            }
+          }
+        }
+      },
+      "output": true
+    },
+    {
+      "id": 8,
+      "name": "insert_conversation_array",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversation_id", "after_path", "repository"],
+        "properties": {
+          "conversation_id": { "type": "string", "minLength": 1 },
+          "after_path": { "type": "string", "minLength": 1 },
+          "repository": { "$ref": "#/$defs/conversation_repository" }
+        },
+        "$defs": {
+          "conversation_repository": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "state", "access"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "state": { "enum": ["internal", "external"] },
+              "access": { "enum": ["default", "approval_required", "full_access", "read_only"] }
+            }
+          }
+        }
+      },
+      "output": true
+    },
+    {
+      "id": 9,
+      "name": "delete_conversation_array",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversation_id", "path", "state"],
+        "properties": {
+          "conversation_id": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1 },
+          "state": { "enum": ["internal", "external"] }
+        }
+      },
+      "output": true
+    },
+    {
+      "id": 10,
+      "name": "delete_conversation",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversation_id"],
+        "properties": {
+          "conversation_id": { "type": "string", "minLength": 1 }
+        }
+      },
+      "output": true
+    },
+    {
+      "id": 11,
+      "name": "get_error",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "array",
+        "items": { "$ref": "#/$defs/hh_error" },
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source", "operation", "type", "message", "data", "causes"],
+            "properties": {
+              "source": { "type": "string" },
+              "operation": { "type": "string" },
+              "type": { "type": "string" },
+              "message": { "type": "string" },
+              "data": { "type": "array", "items": true },
+              "causes": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/hh_error" }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "data": {
+    "conversation_config": "configs/conversation.toml"
+  }
+}

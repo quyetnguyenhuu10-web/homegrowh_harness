@@ -10,6 +10,7 @@
 #include <registry.h>
 
 #include "raii.h"
+#include "../process_config.h"
 
 #include <vector>
 
@@ -19,7 +20,7 @@ namespace sandbox::detail::process::windows
     {
     public:
         appcontainer_security(
-            const registry_result& registry,
+            const std::vector<process_permission>& permissions,
             network_access network);
 
         appcontainer_security(const appcontainer_security&) = delete;

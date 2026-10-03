@@ -1,5 +1,6 @@
 #include "tool_call.h"
 #include "tool_worker.h"
+#include <session/registration.h>
 
 #include <event_port>
 #include <error/event_port.h>
@@ -33,22 +34,20 @@ namespace sessions::detail
         const std::filesystem::path& tool_runtime_executable,
         const std::filesystem::path& settings_path,
         const nlohmann::json& tool_definitions,
-        const sandbox::config& sandbox_config,
+        const sandbox::config& requested_permissions,
         const sandbox::config& runtime_config,
         std::uint32_t tool_result_timeout_ms,
-        sandbox::registry_mode workspace_registry_mode,
-        sandbox::registry_mode runtime_registry_mode,
-        std::stop_token close_token)
+        std::stop_token close_token,
+        std::optional<std::uint64_t> session_id)
         : workspace_path_(workspace_path),
           tool_runtime_executable_(tool_runtime_executable),
           settings_path_(settings_path),
           tool_definitions_(tool_definitions),
-          sandbox_config_(sandbox_config),
+          requested_permissions_(requested_permissions),
           runtime_config_(runtime_config),
           tool_result_timeout_ms_(tool_result_timeout_ms),
-          workspace_registry_mode_(workspace_registry_mode),
-          runtime_registry_mode_(runtime_registry_mode),
-          close_token_(close_token)
+          close_token_(close_token),
+          session_id_(session_id)
     {
     }
 
@@ -61,7 +60,7 @@ namespace sessions::detail
             "sessions",
             event_port::Level::info,
             "tool_call",
-            {},
+            session_references(session_id_),
             nlohmann::json{
                 {"call_id", call_id},
                 {"tool_call", handled.tool_call}
@@ -71,7 +70,7 @@ namespace sessions::detail
             "sessions",
             event_port::Level::info,
             "tool_result",
-            {},
+            session_references(session_id_),
             nlohmann::json{
                 {"call_id", call_id},
                 {"result", handled.result_message}
@@ -92,11 +91,7 @@ namespace sessions::detail
             {"settings_path", std::string(settings.begin(), settings.end())},
             {"tool_definitions", tool_definitions_}}.dump() + "\n";
         process.timeout = std::chrono::milliseconds((std::numeric_limits<std::uint32_t>::max)());
-        process.workspace_registry_mode = std::exchange(
-            workspace_registry_mode_, sandbox::registry_mode::reconcile);
-        process.config = sandbox_config_;
-        process.runtime_registry_mode = std::exchange(
-            runtime_registry_mode_, sandbox::registry_mode::reconcile);
+        process.config = requested_permissions_;
         process.runtime_config = runtime_config_;
         return process;
     }

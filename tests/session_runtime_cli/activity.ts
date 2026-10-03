@@ -1,12 +1,18 @@
 import { normalize_error, type HHError } from "@hh/plugin-loader";
+import type { UInt64 } from "../../plugins/session-api/src/commands.ts";
 
 type Waiter = { resolve: () => void; reject: (error: HHError) => void };
 
 /** Remember changes that arrive while an IPC snapshot is in flight. */
 export class RuntimeActivity {
+    readonly #sessionId: string | null;
     #version = 0;
     #failure: HHError | null = null;
     readonly #waiters = new Set<Waiter>();
+
+    constructor(sessionId?: UInt64) {
+        this.#sessionId = sessionId === undefined ? null : String(sessionId);
+    }
 
     get version(): number { return this.#version; }
 
@@ -16,7 +22,10 @@ export class RuntimeActivity {
         this.#waiters.clear();
     }
 
-    event(event: { source?: unknown; type?: unknown }): void {
+    event(event: { source?: unknown; type?: unknown; references?: unknown }): void {
+        if (this.#sessionId !== null && (!Array.isArray(event.references)
+            || !event.references.some(reference => typeof reference === "object" && reference !== null
+                && reference.type === "session_id" && reference.value === this.#sessionId))) return;
         if (event.source === "sessions" && (event.type === "tool_ready"
             || event.type === "request_finished" || event.type === "request_failed")) this.notify();
     }

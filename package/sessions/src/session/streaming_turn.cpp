@@ -1,4 +1,5 @@
 #include "streaming_turn.h"
+#include "registration.h"
 #include <context/context.h>
 #include <context_usage>
 #include <error/error.h>
@@ -17,7 +18,7 @@ namespace sessions::detail
 
     StreamingTurn::StreamingTurn(TurnInput&& input, std::uint64_t id, std::uint64_t baseline,
         std::uint64_t limit, std::stop_token close_token)
-        : id_(id), baseline_(baseline), limit_(limit),
+        : id_(id), baseline_(baseline), limit_(limit), session_id_(input.session_id),
           model_([this, input = std::move(input)](std::stop_token stop) mutable { run(std::move(input), stop); })
     {
         close_callback_.emplace(
@@ -51,7 +52,7 @@ namespace sessions::detail
     }
     void StreamingTurn::emit_usage()
     {
-        checked_port(event_port::Emit{"sessions", event_port::Level::info, "context_usage", {},
+        checked_port(event_port::Emit{"sessions", event_port::Level::info, "context_usage", session_references(session_id_),
             {{"turn_id", id_}, {"used", usage()}, {"limit", limit_},
                 {"checkpoint", baseline_}, {"checkpoint_exact", exact_}, {"tools_completed", completed_}}});
     }
@@ -66,7 +67,7 @@ namespace sessions::detail
             if (!entry.ready && item.at("ready").get<bool>())
             {
                 entry.ready = true;
-                checked_port(event_port::Emit{"sessions", event_port::Level::info, "tool_ready", {},
+                checked_port(event_port::Emit{"sessions", event_port::Level::info, "tool_ready", session_references(session_id_),
                     {{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.call}}});
             }
         }
@@ -79,14 +80,14 @@ namespace sessions::detail
             auto turn = run_turn(input.credential_signature, input.endpoint, input.model_id,
                 input.selected_provider, input.compaction_prompt, input.session_current,
                 input.tool_definitions, input.compact, input.history,
-                [this](const nlohmann::json& snapshot) { observe(snapshot); }, stop);
+                [this](const nlohmann::json& snapshot) { observe(snapshot); }, stop, input.session_id);
             std::lock_guard lock(mutex_);
             baseline_ = exact_context_usage(turn.request.usage);
             exact_ = true;
             result_ = std::move(turn);
             done_ = true;
             emit_usage();
-            checked_port(event_port::Emit{"sessions", event_port::Level::info, "request_finished", {}, {{"turn_id", id_}}});
+            checked_port(event_port::Emit{"sessions", event_port::Level::info, "request_finished", session_references(session_id_), {{"turn_id", id_}}});
             changed_.notify_all();
         }
         catch (...)
@@ -96,7 +97,7 @@ namespace sessions::detail
             done_ = true;
             try
             {
-                checked_port(event_port::Emit{"sessions", event_port::Level::error, "request_failed", {},
+                checked_port(event_port::Emit{"sessions", event_port::Level::error, "request_failed", session_references(session_id_),
                     {{"turn_id", id_}, {"error", exception_error("request", error_)}}});
             }
             catch (...)

@@ -3,6 +3,7 @@
 #endif
 
 #include "landlock_policy.h"
+#include "../permission_resource.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -122,45 +123,21 @@ namespace sandbox::detail::process::linux
 
         landlock_error add_path_rule(
             int ruleset_fd,
-            const std::filesystem::path& path,
+            int directory_fd,
             std::uint64_t access,
             std::size_t permission_index) noexcept
         {
-            const int fd = open(path.c_str(), O_PATH | O_CLOEXEC | O_NOFOLLOW);
-            if (fd < 0)
-            {
-                return {
-                    errno,
-                    landlock_error_stage::open_path,
-                    permission_index,
-                };
-            }
-
             landlock_path_beneath_attr rule{};
             rule.allowed_access = access;
-            rule.parent_fd = fd;
+            rule.parent_fd = directory_fd;
             const int result = add_rule(ruleset_fd, &rule);
             const int saved_errno = errno;
-            const int close_result = close(fd);
-            const int close_error = close_result == 0 ? 0 : errno;
 
             if (result != 0)
             {
                 return {
                     saved_errno,
                     landlock_error_stage::add_rule,
-                    permission_index,
-                    close_error,
-                    close_error == 0
-                        ? landlock_error_stage::none
-                        : landlock_error_stage::close_path,
-                };
-            }
-            if (close_error != 0)
-            {
-                return {
-                    close_error,
-                    landlock_error_stage::close_path,
                     permission_index,
                 };
             }
@@ -169,7 +146,7 @@ namespace sandbox::detail::process::linux
     }
 #endif
 
-    landlock_error apply_landlock(const registry_result& registry) noexcept
+    landlock_error use_landlock(const std::vector<process_permission>& permissions) noexcept
     {
 #if !HOMEGROWPH_HAS_LANDLOCK
         return {
@@ -215,19 +192,14 @@ namespace sandbox::detail::process::linux
             return failure;
         };
 
-        for (std::size_t index = 0; index < registry.permissions.size(); ++index)
+        for (std::size_t index = 0; index < permissions.size(); ++index)
         {
-            const registered_permission& registered = registry.permissions[index];
-            struct stat status{};
-            if (lstat(registered.path.c_str(), &status) != 0)
-            {
-                return finish_failure({errno, landlock_error_stage::inspect_path, index});
-            }
-            const bool directory = S_ISDIR(status.st_mode);
+            const process_permission& registered = permissions[index];
+            constexpr bool directory = true;
             const std::uint64_t access = registered.access == permission::read_only
                 ? read_only_access(handled, directory)
                 : read_write_access(handled, directory);
-            auto failure = add_path_rule(ruleset_fd, registered.path, access, index);
+            auto failure = add_path_rule(ruleset_fd, registered.resource->directory_fd, access, index);
             if (failure) return finish_failure(std::move(failure));
         }
 

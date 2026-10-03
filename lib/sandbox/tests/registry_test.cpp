@@ -1,4 +1,5 @@
 #include <sandbox>
+#include "filesystem_access.h"
 #include "error_schema.h"
 #include "link_fixture.h"
 #include <chrono>
@@ -36,11 +37,11 @@ namespace
     {
         if (result.final_error) sandbox::detail::throw_error(sandbox::Error(*result.final_error));
         if (!result.path_errors.empty()) sandbox::detail::throw_error(sandbox::Error(result.path_errors.front().error));
-        require(result.permissions.size() == 1, "permission result count mismatch");
-        return result.permissions.front();
+        require(result.registered.has_value(), "permission result count mismatch");
+        return *result.registered;
     }
 
-    void released(const sandbox::release_result& result)
+    void released(const sandbox::detail::release_result& result)
     {
         if (result.final_error) sandbox::detail::throw_error(sandbox::Error(*result.final_error));
         if (!result.path_errors.empty()) sandbox::detail::throw_error(sandbox::Error(result.path_errors.front().error));
@@ -118,7 +119,7 @@ namespace
         const auto child = tree / "nested" / "child.txt";
         auto identity = windows::derive_capability_identity(std::filesystem::canonical(tree),
             sandbox::permission::read_only);
-        const auto requests = std::vector<sandbox::registry_request>{{tree, sandbox::permission::read_only}};
+        const sandbox::registry_request requests{tree, sandbox::permission::read_only};
         const auto first = sandbox::registry(requests, sandbox::registry_mode::reconcile);
         require(success(first).updated_objects == 4, "reconcile did not establish every missing ACL");
         require(contains(child, identity.sid()), "nested child did not receive the capability");
@@ -165,15 +166,15 @@ namespace
 
         auto modify = windows::derive_capability_identity(std::filesystem::canonical(tree),
             sandbox::permission::read_write);
-        const auto modify_requests = std::vector<sandbox::registry_request>{{tree, sandbox::permission::read_write}};
+        const sandbox::registry_request modify_requests{tree, sandbox::permission::read_write};
         require(success(sandbox::registry(modify_requests, sandbox::registry_mode::reconcile)).updated_objects == 5,
             "read-write identity was not established");
         require(contains(child, identity.sid()) && contains(child, modify.sid()), "independent capability was removed");
         require(success(sandbox::registry(modify_requests, sandbox::registry_mode::reconcile)).updated_objects == 0,
             "read-write policy did not become exact");
-        released(sandbox::release(tree));
+        released(sandbox::detail::filesystem::release_permissions(tree));
         require(!contains(child, identity.sid()) && !contains(child, modify.sid()), "direct release left a capability");
-        released(sandbox::release_all({tree}));
+        released(sandbox::detail::filesystem::release_permissions(tree));
         require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).updated_objects == 5,
             "reconcile could not re-establish a released tree");
 
@@ -194,7 +195,7 @@ namespace
         const auto child = tree / "nested" / "child.txt";
         struct stat before{}, after{};
         if (::stat(child.c_str(), &before) != 0) throw std::system_error(errno, std::generic_category(), child.string());
-        const auto requests = std::vector<sandbox::registry_request>{{tree, sandbox::permission::read_only}};
+        const sandbox::registry_request requests{tree, sandbox::permission::read_only};
         const auto initial = sandbox::registry(requests, sandbox::registry_mode::reconcile);
         const auto identity = success(initial).capability_name;
         require(!identity.empty() && success(initial).updated_objects == 0, "Linux policy changed host ACLs");
@@ -202,7 +203,7 @@ namespace
             "Linux mode changed deterministic identity");
         require(success(sandbox::registry(requests, sandbox::registry_mode::reconcile)).capability_name == identity,
             "Linux direct reconcile required a previous registration");
-        released(sandbox::release_all({tree}));
+        released(sandbox::detail::filesystem::release_permissions(tree));
         if (::stat(child.c_str(), &after) != 0) throw std::system_error(errno, std::generic_category(), child.string());
         require(before.st_mode == after.st_mode && before.st_uid == after.st_uid && before.st_gid == after.st_gid,
             "Linux registration/release mutated host permissions");
@@ -223,20 +224,20 @@ namespace
         const auto file = tree / "file.txt";
         for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
         {
-            const auto result = sandbox::registry({{file, sandbox::permission::read_only}}, mode);
-            require(result.permissions.empty() && result.path_errors.size() == 1,
+            const auto result = sandbox::registry({file, sandbox::permission::read_only}, mode);
+            require(!result.registered.has_value() && result.path_errors.size() == 1,
                 "regular-file root was accepted");
             require(result.path_errors.front().path == file
                 && result.path_errors.front().error.type == "unsupported_path", "file-root error changed");
         }
-        const auto invalid = sandbox::registry({{tree, sandbox::permission::read_only}},
+        const auto invalid = sandbox::registry({tree, sandbox::permission::read_only},
             static_cast<sandbox::registry_mode>(255));
         require(invalid.final_error && invalid.final_error->type == "invalid_argument", "invalid mode accepted");
 
         const auto missing = root / "missing";
-        const auto result = sandbox::registry({{missing, sandbox::permission::read_only}},
+        const auto result = sandbox::registry({missing, sandbox::permission::read_only},
             sandbox::registry_mode::reconcile);
-        require(result.permissions.empty() && result.path_errors.size() == 1
+        require(!result.registered.has_value() && result.path_errors.size() == 1
             && result.path_errors.front().path == missing, "missing path error lost");
         const auto encoded = sandbox::serialize_error(result.path_errors.front().error);
         require(encoded.value && encoded.value->size() == 6 && encoded.value->at("data").is_array()
@@ -250,8 +251,8 @@ namespace
         std::filesystem::create_hard_link(outside, tree / "linked.txt");
         for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
         {
-            const auto links = sandbox::registry({{tree, sandbox::permission::read_only}}, mode);
-            require(links.permissions.empty() && links.path_errors.size() == 1, "hard link was accepted");
+            const auto links = sandbox::registry({tree, sandbox::permission::read_only}, mode);
+            require(!links.registered.has_value() && links.path_errors.size() == 1, "hard link was accepted");
             const auto& error = links.path_errors.front();
             require(error.path == tree / "linked.txt" && error.error.type == "unsupported_path"
                 && error.error.data.front().at("reason") == "hard_link", "hard-link rejection lost its path");
@@ -274,7 +275,7 @@ namespace
         const auto verify_link_error = [](const sandbox::registry_result& result,
             const std::filesystem::path& path)
         {
-            require(result.permissions.empty() && result.path_errors.size() == 1, "directory link was accepted");
+            require(!result.registered.has_value() && result.path_errors.size() == 1, "directory link was accepted");
             const auto& error = result.path_errors.front().error;
             require(error.type == "unsupported_path"
                 && error.data.front().at("path") == sandbox::detail::error_path_text(path),
@@ -282,14 +283,14 @@ namespace
         };
         for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
         {
-            verify_link_error(sandbox::registry({{root / "root-link", sandbox::permission::read_only}}, mode),
+            verify_link_error(sandbox::registry({root / "root-link", sandbox::permission::read_only}, mode),
                 root / "root-link");
-            verify_link_error(sandbox::registry({{root / "root-link" / "nested", sandbox::permission::read_only}}, mode),
+            verify_link_error(sandbox::registry({root / "root-link" / "nested", sandbox::permission::read_only}, mode),
                 root / "root-link");
-            verify_link_error(sandbox::registry({{tree, sandbox::permission::read_only}}, mode),
+            verify_link_error(sandbox::registry({tree, sandbox::permission::read_only}, mode),
                 tree / "directory-link");
         }
-        const auto release_link = sandbox::release(root / "root-link");
+        const auto release_link = sandbox::detail::filesystem::release_permissions(root / "root-link");
         require(!release_link.final_error && release_link.path_errors.size() == 1
             && release_link.path_errors.front().error.type == "unsupported_path", "release followed a root link");
         std::filesystem::remove(root / "root-link");
@@ -301,8 +302,8 @@ namespace
             {
                 for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
                 {
-                    verify_link_error(sandbox::registry({{tree, sandbox::permission::read_only}}, mode), link);
-                    verify_link_error(sandbox::registry({{link, sandbox::permission::read_only}}, mode), link);
+                    verify_link_error(sandbox::registry({tree, sandbox::permission::read_only}, mode), link);
+                    verify_link_error(sandbox::registry({link, sandbox::permission::read_only}, mode), link);
                 }
                 std::filesystem::remove(link);
             }
@@ -315,7 +316,7 @@ namespace
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
             require(entry.path().extension() != ".state" && entry.path().extension() != ".lock"
                 && entry.path().extension() != ".tmp", "sandbox created a persistence artifact");
-        released(sandbox::release_all({tree}));
+        released(sandbox::detail::filesystem::release_permissions(tree));
     }
 }
 

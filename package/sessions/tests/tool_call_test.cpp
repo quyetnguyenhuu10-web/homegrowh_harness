@@ -27,10 +27,13 @@ int main()
         const nlohmann::json definitions = nlohmann::json::array();
         const sandbox::config sandbox_config;
         const sandbox::config runtime_config{sandbox::read_only(runtime)};
-        const auto original = sandbox::registry({{runtime, sandbox::permission::read_only}},
-            sandbox::registry_mode::reconcile);
-        require(!original.final_error && original.permissions.empty() && original.path_errors.size() == 1,
-            "sandbox accepted a file as a runtime permission root");
+        sandbox::process_request expected;
+        expected.executable = runtime;
+        expected.working_directory = workspace;
+        expected.runtime_config = runtime_config;
+        const auto original = sandbox::process(expected);
+        require(original.error.has_value(), "OS accepted a C++ source file as an executable");
+        require(original.error->type != "unsupported_path", "process validated a registration path");
 
         sessions::detail::ToolCallHandler handler(
             workspace,
@@ -39,9 +42,7 @@ int main()
             definitions,
             sandbox_config,
             runtime_config,
-            120000,
-            sandbox::registry_mode::reconcile,
-            sandbox::registry_mode::reconcile);
+            120000);
 
         const nlohmann::json raw = {
             {"type", "not-function"},
@@ -57,16 +58,15 @@ int main()
         {
             rejected = true;
             const auto& error = exception.error();
-            require(nlohmann::json(error) == nlohmann::json(original.path_errors.front().error),
+            require(nlohmann::json(error) == nlohmann::json(*original.error),
                 "Session changed the original sandbox error");
-            require(error.type == "unsupported_path", "Session changed the file-root error type");
-            require(error.data.front().at("reason") == "not_directory", "Session lost the file-root reason");
-            require(error.causes.empty(), "Session wrapped an independent file-root error");
+            require(error.type == "system_error", "Session changed the native process error type");
+            require(error.causes.empty(), "Session wrapped an independent native error");
             const nlohmann::json packet(error);
             require(packet.size() == 6 && packet.at("data").is_array()
                 && packet.at("causes").is_array(), "Session error contract changed");
         }
-        require(rejected, "Session accepted a file as a runtime permission root");
+        require(rejected, "Session ignored the native process failure");
 
         std::cout << "sessions tool call tests passed\n";
         return 0;

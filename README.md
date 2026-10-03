@@ -76,10 +76,21 @@ Session lấy quyền runtime từ hai entry `runtime.executable_directory` và
 `runtime.config_directory`. Cấu hình hiện tại cấp `read_only` cho toàn bộ cây
 `executable/` và `configs/`, bao gồm file con hiện có và file con tạo sau đó.
 Các entry artifact chỉ khai báo path; root quyền phải resolve tới thư mục.
-`refresh_workspace` và `[runtime].refresh` nhận `refresh` hoặc `reconcile`.
+`workspaces[].registry_mode` và `[runtime].registry_mode` nhận `refresh` hoặc `reconcile`.
 Cả hai mode dùng OS trực tiếp, không lưu trạng thái đăng ký ra đĩa;
 `reconcile` bỏ qua quyền đúng và sửa quyền thiếu/lệch. Sandbox từ chối
 symbolic link, junction/reparse point và hard link, không theo hoặc sửa quyền đích link.
+
+`sandbox::registry()` đăng ký quyền và trả lỗi từng path. `sandbox::process()`
+chỉ dùng config đã chuẩn bị; bỏ qua registry để child nhận ACCESS_DENIED/EACCES
+tự nhiên khi truy cập. Session runtime protocol 4 nhận
+`{sessions:[...],workspaces:[{path,filesystem_access,network_access,registry_mode}]}` và dùng `session_id`
+để định tuyến từng Session. Registrar chạy riêng, đăng ký từng workspace tuần tự;
+Session bind đúng path + access từ `sandbox_config`, đủ mọi root mới ready;
+workspace độc lập chưa xong không ngăn Session chạy. Network dùng trực tiếp từ
+config Session, không chờ registry. Bootstrap chuẩn bị quyền runtime
+qua `register_runtime_permissions`; `register_session` chỉ dùng config/quyền đã chuẩn bị.
+Tool worker không tự đăng ký hoặc sửa quyền.
 
 `configs/settings.toml` chứa model, storage và conversation. `settings_path` trong
 Session API, `open_runtime` và `set_credential` trỏ tới file runtime riêng.

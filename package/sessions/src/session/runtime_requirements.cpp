@@ -133,12 +133,14 @@ namespace sessions::detail
         const auto tools = entry_path(settings, settings_path, "tool_runtime_tools", PathKind::directory);
         require_contained(tools, executable, settings_path, "tool_runtime_tools.path");
 
-        for (const auto& permission : {
-            directory_permission(settings, settings_path, "executable_directory", executable),
-            directory_permission(settings, settings_path, "config_directory", config)})
+        for (const auto& entry : {std::pair{"executable_directory", executable},
+                                  std::pair{"config_directory", config}})
         {
-            auto added = result.permissions.add(permission);
+            auto added = result.permissions.add(directory_permission(settings, settings_path, entry.first, entry.second));
             if (added.error) throw ErrorException(convert_error<Error>(std::move(*added.error)));
+            result.registrations.push_back({entry.second,
+                settings["runtime"][entry.first]["access"].value<std::string>() == "read_only"
+                    ? sandbox::permission::read_only : sandbox::permission::read_write});
         }
         return result;
     }

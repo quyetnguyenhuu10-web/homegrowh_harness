@@ -1,5 +1,7 @@
 [runtime]
 registry_mode = "reconcile"
+tool_result_timeout_ms = 15000
+session_timeout_ms = -1
 executable_directory = { path = "D:/homegrowh_harness/executable", access = "read_only" }
 config_directory = { path = "D:/homegrowh_harness/configs", access = "read_only" }
 session_runtime_executable = { path = "D:/homegrowh_harness/executable/session_runtime.exe" }
@@ -9,5 +11,4 @@ node_executable = { path = "D:/homegrowh_harness/executable/node/node.exe" }
 edit_file_executable = { path = "D:/homegrowh_harness/executable/edit_file.exe" }
 tool_host = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/_runtime/tool_host.js" }
 tool_runtime_tools = { path = "D:/homegrowh_harness/executable/tool_runtime_tools" }
-tool_definitions = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/tool_definitions.json" }
 

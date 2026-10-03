@@ -11,16 +11,24 @@ Nó không gọi tool trực tiếp.
 - Local OpenAI-compatible endpoint: `http://127.0.0.1:18080/v1/chat/completions`
 - Workspace: `D:\tools`
 - Mặc định `--sessions=1`, chỉ có tối đa **1 runtime/session active**.
-- Mặc định workspace dùng `--refresh-workspace=reconcile`. Chỉ nhận `refresh`
+- Mặc định workspace dùng `--workspace-registry-mode=reconcile`. Chỉ nhận `refresh`
   hoặc `reconcile`; boolean cũ và `reuse` trả HHError theo schema chung.
-  `[runtime].refresh` trong runtime TOML cũng phải là string của hai mode này.
+  `[runtime].registry_mode` trong runtime TOML cũng phải là string của hai mode này.
 - `refresh` áp dụng quyền trực tiếp bằng native OS. `reconcile` kiểm tra cây
   bằng native OS, bỏ qua mục đã đúng, sửa mục lệch hoặc thiếu. Sandbox giữ lỗi
   gốc theo path và không đọc/ghi registry state, journal, pending hay file lock.
-  Linux dùng Landlock riêng cho từng child; worker sau worker đầu dùng reconcile.
+  Linux dùng Landlock riêng cho từng child. Process và tool không tự đăng ký quyền.
 - Multi-session mode (`--sessions=N`) chạy N runtime/session độc lập song song trên
   cùng workspace và cùng runtime TOML. Các lane khởi động đồng thời với mode caller
   chọn; mọi lane kiểm tra/cấp quyền trực tiếp qua native OS.
+- Mỗi runtime đăng ký `{sessions: [config], workspaces: [{path, filesystem_access, network_access, registry_mode}]}`
+  một lần. Command đăng ký trả `registering` ngay; registrar đăng ký quyền riêng
+  và publish `session_ready` hoặc `session_registration_failed`. Workspace
+  registration tách khỏi SessionConfig; `sandbox_config` của Session khai báo
+  yêu cầu, chỉ bind đúng `(path, access)` và chờ đủ filesystem dependency.
+  Network request được process consume trực tiếp. Mọi lệnh request chọn `session_id = 0`
+  trong batch riêng của lane. `declare_request` chờ riêng Session đó; `close` đóng
+  cả batch và dừng/join registrar.
 - Multi-session startup có barrier: endpoint giữ stream sau tool result đầu tiên
   của mỗi lane. Khi đủ N session đều sống, barrier mở và toàn bộ N session tiếp tục
   loop song song.
@@ -38,7 +46,7 @@ Nó không gọi tool trực tiếp.
 - Tool result được đọc từ envelope thật của `tool_runtime` (`results[0].ok`).
 - Khi generation hiện tại hỏng, harness đóng runtime cũ trước rồi mới tạo session mới.
 - Nếu runtime cũ không thể đóng sau retry, harness dừng thay vì tạo session thứ hai.
-- Luồng Session IPC dùng protocol 3; handshake từ chối executable cũ. Giữ `stream_event` blocking reader hoạt động
+- Luồng Session IPC dùng protocol 4; handshake từ chối executable cũ. Giữ `stream_event` blocking reader hoạt động
   liên tục; chỉ đọc `request_status` snapshot khi nhận `tool_ready`,
   `request_finished` hoặc `request_failed`. Harness không polling status theo timer.
 - Snapshot dùng activity version để không làm mất event đến đúng lúc
@@ -100,7 +108,7 @@ Các tham số chính:
 --context-limit=200000
 --compact-threshold=20000
 --color=auto               auto | always | never
---refresh-workspace=reconcile  refresh | reconcile trước worker/tool đầu tiên của Session
+--workspace-registry-mode=reconcile  refresh | reconcile khi đăng ký workspace explicit
 --failure-log=D:\tools\.hh_stress\failures.jsonl
 --sessions=1               >1 = multi-session panel mode
 ```

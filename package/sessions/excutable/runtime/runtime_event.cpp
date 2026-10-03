@@ -45,7 +45,7 @@ namespace sessions_runtime
             event_port::Level::info,
             "ready",
             {},
-            nlohmann::json{{"protocol_version", 3}});
+            nlohmann::json{{"protocol_version", 4}});
     }
 
     void Runtime::emit_protocol_error(
@@ -91,20 +91,22 @@ namespace sessions_runtime
         nlohmann::json&& result,
         const char* state_override) const
     {
+        auto references = command_references(command.id);
+        if (active_session_id_)
+        {
+            references.emplace_back(std::string("session_id"), std::to_string(*active_session_id_));
+        }
+        auto data = nlohmann::json{
+            {"command_id", command.id}, {"opcode", static_cast<std::uint8_t>(command.opcode)},
+            {"command", command_name(command.opcode)},
+            {"state", state_override == nullptr ? state_name() : std::string(state_override)},
+            {"result", std::move(result)}};
+        if (active_session_id_) data["session_id"] = *active_session_id_;
         emit_runtime_event(
             event_port::Level::info,
             "command_finished",
-            command_references(command.id),
-            nlohmann::json{
-                {"command_id", command.id},
-                {"opcode", static_cast<std::uint8_t>(command.opcode)},
-                {"command", command_name(command.opcode)},
-                {"state",
-                    state_override == nullptr
-                        ? state_name()
-                        : std::string(state_override)},
-                {"result", std::move(result)}
-            });
+            std::move(references),
+            std::move(data));
     }
 
     void Runtime::emit_failed(
@@ -113,18 +115,20 @@ namespace sessions_runtime
     {
         try
         {
+            auto references = command_references(command.id);
+            auto data = nlohmann::json{
+                {"command_id", command.id}, {"opcode", static_cast<std::uint8_t>(command.opcode)},
+                {"command", command_name(command.opcode)}, {"state", state_name()},
+                {"error", error_json(error, command_name(command.opcode))}};
+            if (active_session_id_)
+            {
+                references.emplace_back(std::string("session_id"), std::to_string(*active_session_id_));
+                data["session_id"] = *active_session_id_;
+            }
             emit_runtime_event(
                 event_port::Level::error,
                 "command_failed",
-                command_references(command.id),
-                nlohmann::json{
-                    {"command_id", command.id},
-                    {"opcode",
-                        static_cast<std::uint8_t>(command.opcode)},
-                    {"command", command_name(command.opcode)},
-                    {"state", state_name()},
-                    {"error", error_json(error, command_name(command.opcode))}
-                });
+                std::move(references), std::move(data));
         }
         catch (...)
         {

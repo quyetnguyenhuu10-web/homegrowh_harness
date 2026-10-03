@@ -68,9 +68,7 @@ namespace sessions_runtime
         command.opcode = opcode_from_integer(
             unsigned_integer(decoded.at(1), "command opcode"));
 
-        if (command.opcode == CommandOpcode::register_session
-            || command.opcode == CommandOpcode::approve_tool
-            || command.opcode == CommandOpcode::complete_request)
+        if (command.opcode != CommandOpcode::close)
         {
             if (decoded.size() != 3)
             {
@@ -82,10 +80,13 @@ namespace sessions_runtime
             {
                 const auto& payload = command.payload;
                 const bool approve = command.opcode == CommandOpcode::approve_tool;
-                if (!payload.is_object() || payload.size() != (approve ? 2 : 1)
-                    || !payload.contains("turn_id") || (approve && !payload.contains("tool_index")))
-                    throw std::invalid_argument("tool control payload is invalid");
-                if (unsigned_integer(payload.at("turn_id"), "turn_id") == 0)
+                const bool turn = approve || command.opcode == CommandOpcode::complete_request;
+                const std::size_t fields = approve ? 3 : turn ? 2 : 1;
+                if (!payload.is_object() || payload.size() != fields || !payload.contains("session_id")
+                    || (turn && !payload.contains("turn_id")) || (approve && !payload.contains("tool_index")))
+                    throw std::invalid_argument("session control payload is invalid");
+                (void)unsigned_integer(payload.at("session_id"), "session_id");
+                if (turn && unsigned_integer(payload.at("turn_id"), "turn_id") == 0)
                     throw std::invalid_argument("turn_id must be positive");
                 if (approve) (void)unsigned_integer(payload.at("tool_index"), "tool_index");
             }

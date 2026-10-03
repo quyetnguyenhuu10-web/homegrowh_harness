@@ -219,7 +219,32 @@ declare_request -> start_request -> streaming
 - `complete_request` chỉ thành công khi model đã xong và tất cả tool đã được
   cấp phép, nhận result. Sau đó mới được gửi request tiếp theo.
 - State công khai chỉ gồm `request`, `streaming`, `finished`, `closed`.
-- Runtime protocol version là 3.
+- Runtime protocol version là 4. Payload `register_session` là
+  `SessionRuntimeConfig { sessions: SessionConfig[], workspaces: WorkspaceConfig[] }`.
+  `sessions` không rỗng; `workspaces` có thể rỗng. Mỗi workspace khai báo
+  `path`, `filesystem_access` (`read_only`/`read_write`), `network_access`
+  (`none`/`internet_client`) và `registry_mode` (`refresh`/`reconcile`).
+  Runtime dùng luồng registrar riêng, gọi `sandbox::registry` tuần tự từng
+  workspace explicit. Dependency lấy từ `SessionConfig::sandbox_config` và khớp
+  đúng path cùng filesystem access: RO và RW là hai capability khác nhau. Runtime
+  bind kết quả bằng `config::use` và chỉ công bố Session ready khi toàn bộ root
+  được yêu cầu đã bind; không chờ workspace độc lập của batch. Quyền chưa có
+  registration tương ứng giữ Session pending cho tới close/cancel, không sinh
+  lỗi suy diễn về registration bị thiếu. Lỗi registry chỉ giữ tại các Session
+  yêu cầu đúng capability đó; lỗi workspace không có Session phụ thuộc phát
+  `workspace_registration_failed` nonfatal. Network đi trực tiếp từ config
+  Session vào process, không cần registry và không tham gia readiness.
+  Registrar chuẩn bị quyền runtime qua bước `register_runtime_permissions`
+  explicit trước khi tạo Session; `register_session` chỉ consume config/quyền.
+  `SessionConfig` giữ shape per-session; `workspace_path` chọn workspace làm việc,
+  `sandbox_config` khai báo quyền yêu cầu dùng và `runtime_config` chứa quyền
+  runtime/artifact process cần dùng. Hai config không đăng ký quyền.
+  Các lệnh declare/start/status/approve/complete nhận `session_id` là index uint64
+  trong mảng; lệnh chờ riêng Session được chọn ready. `register_session` trả ngay
+  các entry state `registering`, rồi phát `session_ready` hoặc
+  `session_registration_failed` với Error gốc. Event của Session mang reference
+  `session_id`. `close` dừng/join registrar rồi đóng toàn bộ
+  Session và trả mảng kết quả theo cùng index. Mỗi Session vẫn có một caller sở hữu.
 - Caller IPC chờ `stream_event` bằng blocking read; `tool_ready`,
   `request_finished` hoặc `request_failed` đánh thức caller. `request_status`
   chỉ đọc snapshot khi cần xử lý, không được gọi định kỳ để chờ thay đổi.
@@ -248,9 +273,27 @@ Nếu chỉ sửa implementation mà semantic public không đổi, **không s�
 
 ## 5. Filesystem sandbox dùng trực tiếp OS
 
-- `sandbox::registry_mode` chỉ gồm `refresh` và `reconcile`. Các field C++
-  `refresh`, `runtime_refresh`, `refresh_workspace` mang enum này; TOML/JSON
-  biểu diễn bằng string cùng tên mode. Không có boolean hoặc mode reuse.
+- `sandbox::registry_mode` chỉ gồm `refresh` và `reconcile`, thuộc operation
+  đăng ký quyền. TOML/JSON biểu diễn bằng string cùng tên mode.
+- `sandbox::registry()` là API duy nhất đăng ký filesystem permission; mọi lỗi
+  kiểm tra cây/cấp quyền theo path nằm trong `registry_result::path_errors`.
+- Sandbox chỉ có hai operation public: `registry(registry_request, mode)` đăng
+  ký một root/quyền và `process(process_request&)` chạy một child. Không có API
+  batch, mảng workspace/process hoặc inventory trong sandbox. Session sở hữu
+  các mảng config/workspace và phép ghép batch.
+  `config::use(registry_result)` chọn quyền đã có cho config, không
+  cấp quyền, kiểm tra OS hay báo trạng thái đăng ký bị thiếu.
+  `config::requests(path, access)` và `config::filesystem_bound()` chỉ đọc
+  declaration/binding trong bộ nhớ để caller điều phối; process không gọi chúng.
+- `sandbox::process()` giữ `config` và `runtime_config` làm quyền dùng. Không
+  gọi registry, quét cây, sửa ACL hoặc xác minh quyền đã đăng ký. Bỏ qua registry
+  để child tự gặp ACCESS_DENIED/EACCES khi truy cập; lỗi xuất hiện từ OS/tool
+  results, không có lỗi sandbox suy diễn về trạng thái đăng ký.
+- Registrar/bootstrap của Session đăng ký riêng các directory runtime từ
+  settings qua `register_runtime_permissions(config)` rồi truyền `runtime_config`
+  đã chuẩn bị vào `register_session`. Tạo Session không gọi registry hoặc cấp
+  quyền. Quyền workspace chỉ đến từ danh sách runtime explicit. Tool call
+  và tool worker chỉ dùng các config đã chuẩn bị, không đổi registry mode.
 - `refresh` áp dụng lại capability ACL trực tiếp lên từng object được hỗ trợ.
   `reconcile` đọc metadata và ACL native của toàn bộ cây; object có policy
   chính xác được bỏ qua, object thiếu/lệch policy được sửa và kiểm tra sau khi ghi.
@@ -264,10 +307,11 @@ Nếu chỉ sửa implementation mà semantic public không đổi, **không s�
   Symbolic link, junction/reparse point và hard link bị từ chối. Không theo
   link hoặc sửa ACL đích của link. Mọi lỗi giữ path, native facts và Error sáu
   field; lỗi đọc/ghi OS không được biến thành “ACL lệch”.
-- `release(path)` dùng identity tính từ root caller đưa vào;
-  `release_all(paths)` nhận danh sách root explicit, không có inventory ẩn.
-- Linux không cấp/sửa quyền filesystem của host. Cả hai mode kiểm tra cây trực
-  tiếp và policy Landlock được áp dụng khi tạo từng child; không đọc metadata
-  đăng ký cũ, không gỡ hạn chế của một process đã được Landlock.
+- Linux không cấp/sửa quyền filesystem của host. Registry kiểm tra cây trực
+  tiếp và giữ handle directory native bằng RAII trong kết quả/config explicit.
+  Process dùng những handle đó để vào domain Landlock của child, không mở lại
+  hoặc kiểm tra path. Config chưa được gắn handle không cấp quyền filesystem;
+  domain rỗng vẫn được áp dụng để OS từ chối tự nhiên. Không có inventory ẩn,
+  state/cache trên ổ đĩa hoặc cơ chế gỡ hạn chế một process đang chạy.
 
 

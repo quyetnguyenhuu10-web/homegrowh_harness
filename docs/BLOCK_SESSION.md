@@ -11,10 +11,14 @@ Public C++ facade là `package/sessions/include/session`. Executable
 `plugins/session-api` chuyển API TypeScript thành command và giữ nguyên lỗi
 có cấu trúc ở hai chiều.
 
+Model chuẩn bị quyền workspace và publish nhiều Session được mô tả riêng tại
+[SESSION_SANDBOX_PERMISSION_MODEL.md](SESSION_SANDBOX_PERMISSION_MODEL.md).
+
 ## 2. Flow công khai
 
 ~~~text
-register_session
+register_runtime_permissions (bootstrap explicit)
+  -> register_session
   -> request
   -> declare_request
   -> start_request
@@ -43,6 +47,7 @@ Nó đóng tool worker của lượt, commit history/usage và chuyển state. C
 
 ~~~cpp
 Session register_session(SessionConfig&& config);
+void register_runtime_permissions(SessionConfig& config);
 SessionResult close_session(Session&& session);
 
 RequestStage declare_request(Session& session);
@@ -121,7 +126,7 @@ Broker sống trong cả lượt model. Các worker Node/native do broker dispat
 vòng đời của từng tool. Tool chạy tuần tự; giữ broker sống không tự cho phép
 tool tiếp theo chạy.
 
-Refresh workspace/runtime được consume lúc khởi tạo broker. Sandbox filesystem,
+Broker dùng quyền workspace/runtime đã được registrar/bootstrap chuẩn bị. Sandbox filesystem,
 network và timeout lấy từ config của caller. Library không chọn quyền theo tên
 tool. Close hoặc lỗi request/tool sẽ hủy worker và dừng model stream.
 
@@ -174,7 +179,24 @@ plugin và CLI giữ nguyên error này trong Result và error event. Lỗi clea
 
 ## 8. Runtime IPC và caller
 
-Runtime protocol version là 3. Command CBOR và plugin API có mã riêng:
+Runtime protocol version là 4. Config đăng ký là
+`{sessions:[...],workspaces:[{path,filesystem_access,network_access,registry_mode}]}`.
+Luồng registrar của Session gọi registry tuần tự từng workspace. Dependency lấy
+từ `sandbox_config`, khớp exact path + access, bind bằng `config::use`; đủ toàn bộ
+filesystem root và network dependency mới publish Session. RO không thay RW và
+RW không thay RO.
+Session thiếu kết quả tương ứng giữ pending tới close/cancel; lỗi registry chỉ
+đến Session yêu cầu đúng capability đó. `workspace_registration_failed` giữ lỗi
+workspace không có Session phụ thuộc và không đóng runtime. Network không có
+registry riêng: `none` không yêu cầu capability; `internet_client` chỉ ready khi
+workspace của Session hoàn tất với `network_access=internet_client`.
+Registrar/bootstrap gọi `register_runtime_permissions`
+riêng trước khi tạo Session. `register_session` consume `runtime_config`, không
+đăng ký quyền; tool worker chỉ dùng quyền. Các command theo Session nhận `session_id` là index uint64 từ 0;
+event có reference cùng tên. Register trả state registering; session_ready và
+session_registration_failed báo riêng từng Session. Lệnh chỉ chờ Session được
+chọn, không chờ batch. Close dừng/join registrar rồi đóng toàn bộ batch và trả kết quả từng Session.
+Command CBOR và plugin API có mã riêng:
 
 | Thao tác | Runtime opcode | Plugin API ID |
 | --- | --- | --- |
@@ -189,7 +211,9 @@ Runtime protocol version là 3. Command CBOR và plugin API có mã riêng:
 Command id tăng dần. Payload approve chứa `turn_id` và `tool_index`; complete
 chứa `turn_id`. Mỗi approve là một lần cấp phép riêng.
 
-Caller IPC chờ `stream_event` bằng blocking read. Session phát `tool_ready`
+Plugin dùng một IPC reader rồi route theo `session_id` vào buffer riêng của từng
+Session; không có global Session-event queue. Caller chờ
+`stream_event(runtime_id, session_id)` bằng blocking read. Session phát `tool_ready`
 cho mỗi tool ready, `request_finished` khi model xong và `request_failed`
 với `{turn_id, error}` khi request lỗi. `request_status` chỉ đọc snapshot khi
 có thông báo cần xử lý, không polling. Caller theo dõi event liên tục trước

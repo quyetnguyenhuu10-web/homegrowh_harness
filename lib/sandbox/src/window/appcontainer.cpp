@@ -74,16 +74,16 @@ namespace sandbox::detail::process::windows
     }
 
     appcontainer_security::appcontainer_security(
-        const registry_result& registry,
+        const std::vector<process_permission>& permissions,
         network_access network)
         : appcontainer_sid_(create_or_derive_appcontainer_sid())
     {
-        capability_sid_storage_.reserve(registry.permissions.size());
+        capability_sid_storage_.reserve(permissions.size());
         capabilities_.reserve(
-            registry.permissions.size()
+            permissions.size()
             + (network == network_access::internet_client ? 1u : 0u));
 
-        for (const registered_permission& permission : registry.permissions)
+        for (const process_permission& permission : permissions)
         {
             PSID raw_sid = nullptr;
             if (!ConvertStringSidToSidW(permission.sid.c_str(), &raw_sid))

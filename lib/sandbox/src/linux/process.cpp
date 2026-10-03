@@ -3,30 +3,22 @@
 #endif
 
 #include "process.h"
+#include "process_internal.h"
 
-#include "../apply_config.h"
 #include "../error_schema.h"
-#include "../process/io_failure.h"
-#include "../process/stream_io.h"
-#include "landlock_policy.h"
 
-#include <array>
-#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
-#include <cstddef>
-#include <cstdint>
-#include <memory>
+#include <functional>
 #include <optional>
-#include <string>
+#include <stop_token>
 #include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include <fcntl.h>
-#include <sys/prctl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -35,231 +27,7 @@ namespace sandbox::detail::process::linux
 {
     namespace
     {
-        [[noreturn]] void throw_errno(
-            const char* operation,
-            int error = errno)
-        {
-            sandbox::detail::throw_error(
-                sandbox::detail::make_system_error(
-                    operation,
-                    std::error_code(error, std::generic_category())));
-        }
-
-        class unique_fd final
-        {
-        public:
-            unique_fd() = default;
-            explicit unique_fd(int value) noexcept : value_(value) {}
-            unique_fd(const unique_fd&) = delete;
-            unique_fd& operator=(const unique_fd&) = delete;
-
-            unique_fd(unique_fd&& other) noexcept
-                : value_(other.release())
-            {
-            }
-
-            unique_fd& operator=(unique_fd&& other) noexcept
-            {
-                if (this != &other)
-                    reset(other.release());
-                return *this;
-            }
-
-            ~unique_fd()
-            {
-                reset();
-            }
-
-            int get() const noexcept { return value_; }
-
-            int release() noexcept
-            {
-                const int value = value_;
-                value_ = -1;
-                return value;
-            }
-
-            void reset(int next = -1) noexcept
-            {
-                if (value_ >= 0)
-                    close(value_);
-                value_ = next;
-            }
-
-        private:
-            int value_ = -1;
-        };
-
-        struct pipe_pair
-        {
-            unique_fd read;
-            unique_fd write;
-        };
-
         volatile std::sig_atomic_t stop_requested = 0;
-
-        enum class child_error_stage : std::uint32_t
-        {
-            set_process_group = 1,
-            set_parent_death_signal = 2,
-            duplicate_stdin = 3,
-            duplicate_stdout = 4,
-            duplicate_stderr = 5,
-            change_directory = 6,
-            apply_landlock = 7,
-            execute = 8,
-        };
-
-        struct child_error_packet
-        {
-            child_error_stage stage{};
-            int error = 0;
-            std::uint32_t detail = 0;
-            std::uint32_t permission_index = static_cast<std::uint32_t>(-1);
-            int cleanup_error = 0;
-            std::uint32_t cleanup_detail = 0;
-            int native_result = 0;
-        };
-
-        const char* landlock_operation(landlock_error_stage stage) noexcept
-        {
-            switch (stage)
-            {
-            case landlock_error_stage::unsupported:
-                return "landlock(unsupported)";
-            case landlock_error_stage::query_abi:
-                return "landlock_create_ruleset(query_abi)";
-            case landlock_error_stage::create_ruleset:
-                return "landlock_create_ruleset";
-            case landlock_error_stage::inspect_path:
-                return "lstat(landlock_path)";
-            case landlock_error_stage::open_path:
-                return "open(landlock_path)";
-            case landlock_error_stage::add_rule:
-                return "landlock_add_rule";
-            case landlock_error_stage::set_no_new_privileges:
-                return "prctl(PR_SET_NO_NEW_PRIVS)";
-            case landlock_error_stage::restrict_self:
-                return "landlock_restrict_self";
-            case landlock_error_stage::close_path:
-                return "close(landlock_path)";
-            case landlock_error_stage::close_ruleset:
-                return "close(landlock_ruleset)";
-            case landlock_error_stage::none:
-                break;
-            }
-            return "apply_landlock";
-        }
-
-        bool landlock_stage_uses_path(landlock_error_stage stage) noexcept
-        {
-            return stage == landlock_error_stage::inspect_path
-                || stage == landlock_error_stage::open_path
-                || stage == landlock_error_stage::add_rule
-                || stage == landlock_error_stage::close_path;
-        }
-
-        Error child_setup_error(
-            const child_error_packet& packet,
-            const process_request& request,
-            const registry_result& registry)
-        {
-            const auto system_error = [&](const char* operation)
-            {
-                Error error = sandbox::detail::make_system_error(
-                    operation,
-                    std::error_code(packet.error, std::generic_category()));
-                error.data.push_back({
-                    {"stage", static_cast<std::uint32_t>(packet.stage)},
-                });
-                return error;
-            };
-
-            switch (packet.stage)
-            {
-            case child_error_stage::set_process_group:
-                return system_error("setpgid");
-            case child_error_stage::set_parent_death_signal:
-                return system_error("prctl(PR_SET_PDEATHSIG)");
-            case child_error_stage::duplicate_stdin:
-                return system_error("dup2(stdin)");
-            case child_error_stage::duplicate_stdout:
-                return system_error("dup2(stdout)");
-            case child_error_stage::duplicate_stderr:
-                return system_error("dup2(stderr)");
-            case child_error_stage::change_directory:
-                return sandbox::detail::make_system_error(
-                    "chdir",
-                    std::error_code(packet.error, std::generic_category()),
-                    request.working_directory);
-            case child_error_stage::apply_landlock:
-            {
-                const auto make_landlock_failure = [&](int code, std::uint32_t detail)
-                {
-                    const auto stage = static_cast<landlock_error_stage>(detail);
-                    const bool has_path = landlock_stage_uses_path(stage)
-                        && packet.permission_index
-                            != static_cast<std::uint32_t>(-1)
-                        && packet.permission_index < registry.permissions.size();
-                    Error error = has_path
-                        ? sandbox::detail::make_system_error(
-                            landlock_operation(stage),
-                            std::error_code(code, std::generic_category()),
-                            registry.permissions[packet.permission_index].path)
-                        : sandbox::detail::make_system_error(
-                            landlock_operation(stage),
-                            std::error_code(code, std::generic_category()));
-                    error.data.push_back({
-                        {"landlock_stage", detail},
-                        {"permission_index", packet.permission_index},
-                    });
-                    if (stage == landlock_error_stage::query_abi
-                        || stage == landlock_error_stage::unsupported)
-                    {
-                        if (code == 0)
-                        {
-                            error.type = stage == landlock_error_stage::unsupported
-                                ? "dependency_error" : "protocol_error";
-                            error.message = stage == landlock_error_stage::unsupported
-                                ? "Landlock syscall support is unavailable in this build"
-                                : "Landlock returned an invalid ABI version";
-                            error.data.front().erase("code");
-                            error.data.front().erase("category");
-                        }
-                        if (stage == landlock_error_stage::query_abi)
-                            error.data.push_back({{"native_result", packet.native_result}});
-                    }
-                    return error;
-                };
-
-                Error primary = make_landlock_failure(packet.error, packet.detail);
-                if (packet.cleanup_error == 0)
-                    return primary;
-
-                Error cleanup = make_landlock_failure(
-                    packet.cleanup_error,
-                    packet.cleanup_detail);
-                return sandbox::detail::make_error(
-                    "apply_landlock",
-                    "operation_failed",
-                    "Landlock setup failed and cleanup also failed",
-                    nullptr,
-                    {std::move(primary), std::move(cleanup)});
-            }
-            case child_error_stage::execute:
-                return sandbox::detail::make_system_error(
-                    "execv",
-                    std::error_code(packet.error, std::generic_category()),
-                    request.executable);
-            }
-
-            return sandbox::detail::make_error(
-                "child_setup_error_pipe",
-                "protocol_error",
-                "sandbox child returned an unknown setup error stage",
-                {{{"stage", static_cast<std::uint32_t>(packet.stage)},
-                  {"code", packet.error}}});
-        }
 
         void request_stop(int) noexcept
         {
@@ -446,133 +214,6 @@ namespace sandbox::detail::process::linux
                 std::move(causes));
         }
 
-        pipe_pair create_pipe()
-        {
-            int descriptors[2] = {-1, -1};
-            if (pipe2(descriptors, O_CLOEXEC) != 0)
-            {
-                throw_errno("pipe2");
-            }
-            return {
-                unique_fd(descriptors[0]),
-                unique_fd(descriptors[1]),
-            };
-        }
-
-        void read_pipe(
-            unique_fd descriptor,
-            std::string& output,
-            sandbox::detail::io_failure<int>& io_error,
-            const process_request::output_sink& sink) noexcept
-        {
-            std::array<char, 8192> buffer{};
-            for (;;)
-            {
-                const ssize_t bytes = read(
-                    descriptor.get(),
-                    buffer.data(),
-                    buffer.size());
-                if (bytes > 0)
-                {
-                    try
-                    {
-                        sandbox::detail::deliver_process_output(sink, output, {buffer.data(), static_cast<std::size_t>(bytes)});
-                    }
-                    catch (...)
-                    {
-                        io_error.record_exception();
-                        return;
-                    }
-                    continue;
-                }
-                if (bytes == 0)
-                    return;
-                if (errno == EINTR)
-                    continue;
-                io_error.store(errno, std::memory_order_relaxed);
-                return;
-            }
-        }
-
-        void write_pipe(
-            unique_fd descriptor,
-            const process_request& request,
-            sandbox::detail::io_failure<int>& io_error,
-            std::stop_token stop) noexcept
-        {
-            try
-            {
-            bool initial = true;
-            while (auto chunk = sandbox::detail::next_process_input(request, stop, initial))
-            {
-            const auto& input = *chunk;
-            std::size_t offset = 0;
-            while (offset < input.size())
-            {
-                const ssize_t bytes = write(
-                    descriptor.get(),
-                    input.data() + offset,
-                    input.size() - offset);
-                if (bytes > 0)
-                {
-                    offset += static_cast<std::size_t>(bytes);
-                    continue;
-                }
-                if (bytes < 0 && errno == EINTR)
-                    continue;
-                if (bytes == 0)
-                    io_error.record_no_progress(offset, input.size() - offset);
-                else
-                    io_error.store(errno, std::memory_order_relaxed);
-                return;
-            }
-            }
-            }
-            catch (...) { io_error.record_exception(); }
-        }
-
-        std::optional<Error> observed_io_error(
-            const char* operation,
-            const sandbox::detail::io_failure<int>& source)
-        {
-            return source.observe(operation, std::generic_category());
-        }
-
-        std::optional<Error> collect_io_errors(
-            const sandbox::detail::io_failure<int>& stdin_error,
-            const sandbox::detail::io_failure<int>& stdout_error,
-            const sandbox::detail::io_failure<int>& stderr_error,
-            const std::optional<Error>& observed = std::nullopt)
-        {
-            std::vector<Error> errors;
-            if (auto error = observed_io_error("write(stdin)", stdin_error))
-            {
-                if (!sandbox::detail::io_already_observed(*error, observed))
-                    errors.push_back(std::move(*error));
-            }
-            if (auto error = observed_io_error("read(stdout)", stdout_error))
-            {
-                if (!sandbox::detail::io_already_observed(*error, observed))
-                    errors.push_back(std::move(*error));
-            }
-            if (auto error = observed_io_error("read(stderr)", stderr_error))
-            {
-                if (!sandbox::detail::io_already_observed(*error, observed))
-                    errors.push_back(std::move(*error));
-            }
-
-            if (errors.empty())
-                return std::nullopt;
-            if (errors.size() == 1)
-                return std::move(errors.front());
-            return sandbox::detail::make_error(
-                "process_io",
-                "operation_failed",
-                "multiple sandbox process I/O operations failed",
-                nullptr,
-                std::move(errors));
-        }
-
         void merge_failure(std::optional<Error>& destination, Error error)
         {
             if (!destination)
@@ -592,162 +233,6 @@ namespace sandbox::detail::process::linux
                 nullptr,
                 std::move(causes));
         }
-
-        void write_child_error(
-            int descriptor,
-            child_error_stage stage,
-            int error,
-            std::uint32_t detail = 0,
-            std::uint32_t permission_index = static_cast<std::uint32_t>(-1),
-            int cleanup_error = 0,
-            std::uint32_t cleanup_detail = 0,
-            int native_result = 0) noexcept
-        {
-            const child_error_packet packet{
-                stage,
-                error,
-                detail,
-                permission_index,
-                cleanup_error,
-                cleanup_detail,
-                native_result,
-            };
-            const auto* data = reinterpret_cast<const char*>(&packet);
-            std::size_t offset = 0;
-            while (offset < sizeof(packet))
-            {
-                const ssize_t bytes = write(
-                    descriptor,
-                    data + offset,
-                    sizeof(packet) - offset);
-                if (bytes > 0)
-                {
-                    offset += static_cast<std::size_t>(bytes);
-                    continue;
-                }
-                if (bytes < 0 && errno == EINTR)
-                    continue;
-                return;
-            }
-        }
-
-        int child_exit_code(int status) noexcept
-        {
-            if (WIFEXITED(status))
-                return WEXITSTATUS(status);
-            if (WIFSIGNALED(status))
-                return 128 + WTERMSIG(status);
-            return -1;
-        }
-
-        [[noreturn]] void run_child(
-            const process_request& request,
-            const registry_result& registry,
-            pipe_pair& stdin_pipe,
-            pipe_pair& stdout_pipe,
-            pipe_pair& stderr_pipe,
-            pipe_pair& error_pipe) noexcept
-        {
-            const int error_fd = error_pipe.write.get();
-
-            if (setpgid(0, 0) != 0)
-            {
-                write_child_error(
-                    error_fd,
-                    child_error_stage::set_process_group,
-                    errno);
-                _exit(126);
-            }
-            if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0)
-            {
-                write_child_error(
-                    error_fd,
-                    child_error_stage::set_parent_death_signal,
-                    errno);
-                _exit(126);
-            }
-
-            if (dup2(stdin_pipe.read.get(), STDIN_FILENO) < 0)
-            {
-                write_child_error(
-                    error_fd,
-                    child_error_stage::duplicate_stdin,
-                    errno);
-                _exit(126);
-            }
-            if (dup2(stdout_pipe.write.get(), STDOUT_FILENO) < 0)
-            {
-                write_child_error(
-                    error_fd,
-                    child_error_stage::duplicate_stdout,
-                    errno);
-                _exit(126);
-            }
-            if (dup2(stderr_pipe.write.get(), STDERR_FILENO) < 0)
-            {
-                write_child_error(
-                    error_fd,
-                    child_error_stage::duplicate_stderr,
-                    errno);
-                _exit(126);
-            }
-
-            stdin_pipe.read.reset();
-            stdin_pipe.write.reset();
-            stdout_pipe.read.reset();
-            stdout_pipe.write.reset();
-            stderr_pipe.read.reset();
-            stderr_pipe.write.reset();
-            error_pipe.read.reset();
-
-            if (!request.working_directory.empty()
-                && chdir(request.working_directory.c_str()) != 0)
-            {
-                write_child_error(
-                    error_fd,
-                    child_error_stage::change_directory,
-                    errno);
-                _exit(126);
-            }
-
-            const landlock_error landlock_failure = apply_landlock(registry);
-            if (landlock_failure)
-            {
-                write_child_error(
-                    error_fd,
-                    child_error_stage::apply_landlock,
-                    landlock_failure.code,
-                    static_cast<std::uint32_t>(landlock_failure.stage),
-                    landlock_failure.permission_index
-                        == static_cast<std::size_t>(-1)
-                        ? static_cast<std::uint32_t>(-1)
-                        : static_cast<std::uint32_t>(
-                            landlock_failure.permission_index),
-                    landlock_failure.cleanup_code,
-                    static_cast<std::uint32_t>(
-                        landlock_failure.cleanup_stage),
-                    landlock_failure.native_result);
-                _exit(126);
-            }
-
-            const std::string executable = request.executable.string();
-            std::vector<std::string> argument_storage;
-            argument_storage.reserve(1);
-            argument_storage.push_back(executable);
-
-            std::vector<char*> argv;
-            argv.reserve(argument_storage.size() + 1);
-            for (std::string& argument : argument_storage)
-                argv.push_back(argument.data());
-            argv.push_back(nullptr);
-
-            execv(executable.c_str(), argv.data());
-            write_child_error(
-                error_fd,
-                child_error_stage::execute,
-                errno);
-            _exit(127);
-        }
     }
 
     process_results run(const process_request& request)
@@ -757,14 +242,7 @@ namespace sandbox::detail::process::linux
         int child_guard_wait_error = 0;
         try
         {
-            applied_config applied = apply_process_config(request);
-            result.state.config = std::move(applied.results);
-            if (result.state.config.final_error
-                || applied.filesystem.permissions.size()
-                    != applied.filesystem_count)
-            {
-                return result;
-            }
+            process_config selected = use_process_config(request);
 
             if (request.stop_token.stop_requested())
             {
@@ -789,7 +267,7 @@ namespace sandbox::detail::process::linux
             {
                 run_child(
                     request,
-                    applied.filesystem,
+                    selected,
                     stdin_pipe,
                     stdout_pipe,
                     stderr_pipe,
@@ -910,7 +388,7 @@ namespace sandbox::detail::process::linux
                     merge_failure(result.state.final_error, child_setup_error(
                         child_setup_failure,
                         request,
-                        applied.filesystem));
+                        selected));
                     return;
                 }
                 if (bytes > 0)

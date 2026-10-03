@@ -1,6 +1,6 @@
 #pragma once
 
-#include <registry.h>
+#include "../process_config.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -38,5 +38,5 @@ namespace sandbox::detail::process::linux
         }
     };
 
-    landlock_error apply_landlock(const registry_result& registry) noexcept;
+    landlock_error use_landlock(const std::vector<process_permission>& permissions) noexcept;
 }

@@ -1,5 +1,5 @@
 #pragma once
-#include <registry.h>
+#include "../filesystem_access.h"
 
 namespace sandbox::detail::filesystem::windows
 {

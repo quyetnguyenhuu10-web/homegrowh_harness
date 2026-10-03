@@ -13,7 +13,8 @@ import { runSessionLanes } from "./campaign.ts";
 type SessionState = "request" | "streaming" | "finished" | "closed";
 type RuntimeHandle = { runtime_id: number | bigint };
 type RuntimeCloseResult = { code: number | null; signal: string | null };
-type CommandResult = { command_id: number | bigint; state: SessionState | "unregistered"; result: unknown };
+type CommandResult = { command_id: number | bigint; session_id?: number | bigint;
+    state: SessionState | "unregistered" | "registering"; result: unknown };
 type RequestStatus = {
     turn_id: number | bigint;
     model_finished: boolean;
@@ -872,7 +873,6 @@ function sessionConfig(
             read_write: [workspace],
             network: "none",
         },
-        workspace_registry_mode: options.workspaceRegistryMode,
     };
 }
 
@@ -963,19 +963,25 @@ async function runGeneration(
     let nextCommandId = 1n;
     const command = <T = CommandResult>(name: string, ...args: unknown[]): Promise<T> => {
         const id = nextCommandId++;
-        return within(pluginCall<T>(plugin, name, runtimeId, id, ...args), options.operationTimeoutMs, name);
+        const selected = name === "register_session" || name === "close" ? args : [0n, ...args];
+        return within(pluginCall<T>(plugin, name, runtimeId, id, ...selected), options.operationTimeoutMs, name);
     };
 
     try {
-        let state = (await command<CommandResult>("register_session", config)).state as SessionState;
-        metrics.sessionStarted();
-        dashboard.note(`generation ${metrics.currentGeneration} active`);
+        const registered = await command<CommandResult>("register_session", {
+            sessions: [config],
+            workspaces: [{ path: workspace, filesystem_access: "read_write", network_access: "none", registry_mode: options.workspaceRegistryMode }],
+        });
+        const result = registered.result as { sessions: Array<{ session_id: number | bigint; state: SessionState | "registering" }> };
+        let state = result.sessions[0].state;
         let turnStarted = false;
 
         while (!stop()) {
-            if (state === "request") {
+            if (state === "request" || state === "registering") {
                 if (turnStarted) break;
                 await command("declare_request");
+                metrics.sessionStarted();
+                dashboard.note(`generation ${metrics.currentGeneration} active`);
                 state = (await command<CommandResult>("start_request")).state as SessionState;
                 turnStarted = true;
                 continue;

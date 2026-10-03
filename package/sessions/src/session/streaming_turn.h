@@ -24,6 +24,7 @@ namespace sessions::detail
         nlohmann::json tool_definitions;
         nlohmann::json history;
         bool compact;
+        std::optional<std::uint64_t> session_id;
     };
 
     class StreamingTurn final
@@ -69,6 +70,7 @@ namespace sessions::detail
         const std::uint64_t id_;
         std::uint64_t baseline_;
         const std::uint64_t limit_;
+        const std::optional<std::uint64_t> session_id_;
         std::uint64_t completed_ = 0;
         bool done_ = false;
         bool exact_ = false;

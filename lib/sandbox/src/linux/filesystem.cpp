@@ -1,6 +1,8 @@
 #include "filesystem.h"
 #include "identity.h"
 #include "../error_schema.h"
+#include "../permission_resource.h"
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <cerrno>
 #include <utility>
@@ -92,23 +94,29 @@ namespace sandbox::detail::filesystem::linux
         }
     }
 
-    registry_result apply_permissions(const std::vector<registry_request>& requests, registry_mode mode)
+    registry_result apply_permissions(const registry_request& request, registry_mode mode)
     {
         registry_result result;
-        result.permissions.reserve(requests.size());
-        for (const auto& request : requests)
-        {
             try
             {
-                if (!inspect_tree(request.path, result.path_errors)) continue;
+                if (!inspect_tree(request.path, result.path_errors)) return result;
                 const auto root = canonical_existing_path(request.path);
-                result.permissions.push_back({root, request.access, policy_identity(root, request.access),
-                    {}, 0});
+                auto resource = std::make_shared<sandbox::detail::permission_resource>(-1);
+                resource->directory_fd = ::open(root.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+                if (resource->directory_fd < 0)
+                {
+                    const int code = errno;
+                    result.path_errors.push_back({request.path, sandbox::detail::make_system_error(
+                        "open(registry_directory)", {code, std::generic_category()}, root)});
+                    return result;
+                }
+                resource->path = root;
+                result.registered = registered_permission{root, request.access, policy_identity(root, request.access),
+                    {}, 0, std::move(resource), request.path};
             }
             catch (...) { result.path_errors.push_back({request.path,
                 sandbox::detail::capture_exception("filesystem", std::current_exception())}); }
-        }
-        // Native Landlock rules are constructed for each child.
+        // Child rules consume these explicit handles without reopening paths.
         (void)mode;
         return result;
     }

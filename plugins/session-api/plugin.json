@@ -1,6 +1,6 @@
 {
   "id": "session-api",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "api_version": 1,
   "execution": {
     "mode": "module",
@@ -22,6 +22,18 @@
     [
       "runtime",
       "session_runtime"
+    ],
+    [
+      "config",
+      "runtime.toml"
+    ],
+    [
+      "config",
+      "settings.toml"
+    ],
+    [
+      "config",
+      "conversation.toml"
     ]
   ],
   "apis": [
@@ -44,7 +56,7 @@
             "x-hh-type": "uint64-positive"
           },
           "config": {
-            "$ref": "#/$defs/session_config"
+            "$ref": "#/$defs/session_runtime_config"
           }
         },
         "$defs": {
@@ -65,8 +77,7 @@
               "compaction_prompt",
               "workspace_path",
               "settings_path",
-              "sandbox_config",
-              "workspace_registry_mode"
+              "sandbox_config"
             ],
             "properties": {
               "credential_signature": {
@@ -174,14 +185,66 @@
                       "internet_client"
                     ]
                   }
-                }
-              },
-              "workspace_registry_mode": {
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "workspace_config": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "filesystem_access",
+              "network_access",
+              "registry_mode"
+            ],
+            "properties": {
+              "path": {
                 "type": "string",
+                "minLength": 1
+              },
+              "registry_mode": {
                 "enum": [
                   "refresh",
                   "reconcile"
                 ]
+              },
+              "filesystem_access": {
+                "enum": [
+                  "read_only",
+                  "read_write"
+                ]
+              },
+              "network_access": {
+                "enum": [
+                  "none",
+                  "internet_client"
+                ]
+              }
+            }
+          },
+          "session_runtime_config": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sessions",
+              "workspaces"
+            ],
+            "properties": {
+              "sessions": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/session_config"
+                }
+              },
+              "workspaces": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/workspace_config"
+                }
               }
             }
           }
@@ -210,9 +273,37 @@
                     "x-hh-type": "uint64-positive"
                   },
                   "state": {
-                    "type": "string"
+                    "const": "registering"
                   },
-                  "result": {}
+                  "result": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "sessions"
+                    ],
+                    "properties": {
+                      "sessions": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "session_id",
+                            "state"
+                          ],
+                          "properties": {
+                            "session_id": {
+                              "x-hh-type": "uint64"
+                            },
+                            "state": {
+                              "const": "registering"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               },
               "error": {
@@ -285,7 +376,8 @@
         "additionalProperties": false,
         "required": [
           "runtime_id",
-          "command_id"
+          "command_id",
+          "session_id"
         ],
         "properties": {
           "runtime_id": {
@@ -293,6 +385,9 @@
           },
           "command_id": {
             "x-hh-type": "uint64-positive"
+          },
+          "session_id": {
+            "x-hh-type": "uint64"
           }
         }
       },
@@ -311,6 +406,7 @@
                 "additionalProperties": false,
                 "required": [
                   "command_id",
+                  "session_id",
                   "state",
                   "result"
                 ],
@@ -321,7 +417,10 @@
                   "state": {
                     "type": "string"
                   },
-                  "result": {}
+                  "result": {},
+                  "session_id": {
+                    "x-hh-type": "uint64"
+                  }
                 }
               },
               "error": {
@@ -428,9 +527,38 @@
                     "x-hh-type": "uint64-positive"
                   },
                   "state": {
-                    "type": "string"
+                    "const": "closed"
                   },
-                  "result": {}
+                  "result": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "sessions"
+                    ],
+                    "properties": {
+                      "sessions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "session_id",
+                            "history",
+                            "usage"
+                          ],
+                          "properties": {
+                            "session_id": {
+                              "x-hh-type": "uint64"
+                            },
+                            "history": {
+                              "type": "array"
+                            },
+                            "usage": {}
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               },
               "error": {
@@ -694,11 +822,15 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "runtime_id"
+          "runtime_id",
+          "session_id"
         ],
         "properties": {
           "runtime_id": {
             "x-hh-type": "uint64-positive"
+          },
+          "session_id": {
+            "x-hh-type": "uint64"
           }
         }
       },
@@ -806,7 +938,10 @@
                   "provider_http_error",
                   "provider_failed",
                   "session_failed",
-                  "session_secondary_error"
+                  "session_secondary_error",
+                  "session_ready",
+                  "session_registration_failed",
+                  "workspace_registration_failed"
                 ]
               },
               "sequence": {
@@ -857,6 +992,9 @@
               },
               "exit_code": {
                 "type": "integer"
+              },
+              "session_id": {
+                "x-hh-type": "uint64"
               }
             },
             "allOf": [
@@ -881,11 +1019,57 @@
                             "provider_http_error",
                             "provider_failed",
                             "session_failed",
-                            "session_secondary_error"
+                            "session_secondary_error",
+                            "session_registration_failed",
+                            "workspace_registration_failed"
                           ],
                           "type": "string"
                         }
-                      }
+                      },
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "kind": {
+                                "const": "workspace_registration_failed"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          },
+                          "then": {
+                            "properties": {
+                              "data": {
+                                "type": "object",
+                                "required": [
+                                  "path",
+                                  "filesystem_access",
+                                  "error"
+                                ],
+                                "properties": {
+                                  "path": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "filesystem_access": {
+                                    "enum": [
+                                      "read_only",
+                                      "read_write"
+                                    ]
+                                  },
+                                  "error": {
+                                    "$ref": "#/$defs/hh_error"
+                                  }
+                                }
+                              }
+                            },
+                            "required": [
+                              "data"
+                            ]
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -916,6 +1100,48 @@
                       }
                     }
                   }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "workspace_registration_failed"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "path",
+                        "filesystem_access",
+                        "error"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "filesystem_access": {
+                          "enum": [
+                            "read_only",
+                            "read_write"
+                          ]
+                        },
+                        "error": {
+                          "$ref": "#/$defs/hh_error"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
                 }
               }
             ]
@@ -1150,7 +1376,10 @@
                   "provider_http_error",
                   "provider_failed",
                   "session_failed",
-                  "session_secondary_error"
+                  "session_secondary_error",
+                  "session_ready",
+                  "session_registration_failed",
+                  "workspace_registration_failed"
                 ]
               },
               "sequence": {
@@ -1201,6 +1430,9 @@
               },
               "exit_code": {
                 "type": "integer"
+              },
+              "session_id": {
+                "x-hh-type": "uint64"
               }
             },
             "allOf": [
@@ -1225,11 +1457,57 @@
                             "provider_http_error",
                             "provider_failed",
                             "session_failed",
-                            "session_secondary_error"
+                            "session_secondary_error",
+                            "session_registration_failed",
+                            "workspace_registration_failed"
                           ],
                           "type": "string"
                         }
-                      }
+                      },
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "kind": {
+                                "const": "workspace_registration_failed"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          },
+                          "then": {
+                            "properties": {
+                              "data": {
+                                "type": "object",
+                                "required": [
+                                  "path",
+                                  "filesystem_access",
+                                  "error"
+                                ],
+                                "properties": {
+                                  "path": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "filesystem_access": {
+                                    "enum": [
+                                      "read_only",
+                                      "read_write"
+                                    ]
+                                  },
+                                  "error": {
+                                    "$ref": "#/$defs/hh_error"
+                                  }
+                                }
+                              }
+                            },
+                            "required": [
+                              "data"
+                            ]
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -1261,6 +1539,48 @@
                     }
                   }
                 }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "workspace_registration_failed"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "path",
+                        "filesystem_access",
+                        "error"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "filesystem_access": {
+                          "enum": [
+                            "read_only",
+                            "read_write"
+                          ]
+                        },
+                        "error": {
+                          "$ref": "#/$defs/hh_error"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
               }
             ]
           }
@@ -1274,11 +1594,15 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "runtime_id"
+          "runtime_id",
+          "session_id"
         ],
         "properties": {
           "runtime_id": {
             "x-hh-type": "uint64-positive"
+          },
+          "session_id": {
+            "x-hh-type": "uint64"
           }
         }
       },
@@ -1468,11 +1792,15 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "runtime_id"
+          "runtime_id",
+          "session_id"
         ],
         "properties": {
           "runtime_id": {
             "x-hh-type": "uint64-positive"
+          },
+          "session_id": {
+            "x-hh-type": "uint64"
           }
         }
       },
@@ -1667,7 +1995,8 @@
         "additionalProperties": false,
         "required": [
           "runtime_id",
-          "command_id"
+          "command_id",
+          "session_id"
         ],
         "properties": {
           "runtime_id": {
@@ -1675,6 +2004,9 @@
           },
           "command_id": {
             "x-hh-type": "uint64-positive"
+          },
+          "session_id": {
+            "x-hh-type": "uint64"
           }
         }
       },
@@ -1693,6 +2025,7 @@
                 "additionalProperties": false,
                 "required": [
                   "command_id",
+                  "session_id",
                   "state",
                   "result"
                 ],
@@ -1714,6 +2047,9 @@
                         "x-hh-type": "uint64-positive"
                       }
                     }
+                  },
+                  "session_id": {
+                    "x-hh-type": "uint64"
                   }
                 }
               },
@@ -1787,7 +2123,8 @@
         "additionalProperties": false,
         "required": [
           "runtime_id",
-          "command_id"
+          "command_id",
+          "session_id"
         ],
         "properties": {
           "runtime_id": {
@@ -1795,6 +2132,9 @@
           },
           "command_id": {
             "x-hh-type": "uint64-positive"
+          },
+          "session_id": {
+            "x-hh-type": "uint64"
           }
         }
       },
@@ -1813,6 +2153,7 @@
                 "additionalProperties": false,
                 "required": [
                   "command_id",
+                  "session_id",
                   "state",
                   "result"
                 ],
@@ -1884,6 +2225,9 @@
                         "type": "boolean"
                       }
                     }
+                  },
+                  "session_id": {
+                    "x-hh-type": "uint64"
                   }
                 }
               },
@@ -1958,6 +2302,7 @@
         "required": [
           "runtime_id",
           "command_id",
+          "session_id",
           "turn_id",
           "tool_index"
         ],
@@ -1972,6 +2317,9 @@
             "x-hh-type": "uint64-positive"
           },
           "tool_index": {
+            "x-hh-type": "uint64"
+          },
+          "session_id": {
             "x-hh-type": "uint64"
           }
         }
@@ -1991,6 +2339,7 @@
                 "additionalProperties": false,
                 "required": [
                   "command_id",
+                  "session_id",
                   "state",
                   "result"
                 ],
@@ -2062,6 +2411,9 @@
                         "type": "boolean"
                       }
                     }
+                  },
+                  "session_id": {
+                    "x-hh-type": "uint64"
                   }
                 }
               },
@@ -2136,6 +2488,7 @@
         "required": [
           "runtime_id",
           "command_id",
+          "session_id",
           "turn_id"
         ],
         "properties": {
@@ -2147,6 +2500,9 @@
           },
           "turn_id": {
             "x-hh-type": "uint64-positive"
+          },
+          "session_id": {
+            "x-hh-type": "uint64"
           }
         }
       },
@@ -2165,6 +2521,7 @@
                 "additionalProperties": false,
                 "required": [
                   "command_id",
+                  "session_id",
                   "state",
                   "result"
                 ],
@@ -2178,6 +2535,9 @@
                   "result": {
                     "type": "object",
                     "additionalProperties": false
+                  },
+                  "session_id": {
+                    "x-hh-type": "uint64"
                   }
                 }
               },
@@ -2242,7 +2602,250 @@
           }
         }
       }
+    },
+    {
+      "id": 22,
+      "name": "map_static_config",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workspace_path",
+          "runtime_config_path"
+        ],
+        "properties": {
+          "workspace_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "runtime_config_path": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "required": [
+                  "credential_signature",
+                  "tool_definitions",
+                  "provider",
+                  "endpoint",
+                  "model_id",
+                  "context_limit",
+                  "compact_threshold",
+                  "tool_result_timeout_ms",
+                  "session_timeout_ms",
+                  "compaction_prompt",
+                  "workspace_path",
+                  "settings_path",
+                  "sandbox_config",
+                  "workspace_registration"
+                ],
+                "properties": {
+                  "credential_signature": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tool_definitions": {
+                    "type": "array"
+                  },
+                  "provider": {
+                    "enum": [
+                      "openai",
+                      "deepseek",
+                      "bonsai"
+                    ]
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "model_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "context_limit": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "compact_threshold": {
+                    "x-hh-type": "uint64"
+                  },
+                  "tool_result_timeout_ms": {
+                    "anyOf": [
+                      {
+                        "const": -1
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    ]
+                  },
+                  "session_timeout_ms": {
+                    "anyOf": [
+                      {
+                        "const": -1
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    ]
+                  },
+                  "compaction_prompt": {
+                    "type": "string"
+                  },
+                  "workspace_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "settings_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sandbox_config": {
+                    "type": "object",
+                    "required": [
+                      "read_only",
+                      "read_write",
+                      "network"
+                    ],
+                    "properties": {
+                      "read_only": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "read_write": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "network": {
+                        "enum": [
+                          "none",
+                          "internet_client"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "workspace_registration": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "path",
+                      "filesystem_access",
+                      "network_access",
+                      "registry_mode"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "registry_mode": {
+                        "enum": [
+                          "refresh",
+                          "reconcile"
+                        ]
+                      },
+                      "filesystem_access": {
+                        "enum": [
+                          "read_only",
+                          "read_write"
+                        ]
+                      },
+                      "network_access": {
+                        "enum": [
+                          "none",
+                          "internet_client"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ],
-  "data": {}
+  "data": {
+    "session_runtime_protocol_version": 4
+  }
 }

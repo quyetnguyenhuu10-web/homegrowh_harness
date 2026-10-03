@@ -1,6 +1,7 @@
 #include <sandbox>
 
 #include "error_schema.h"
+#include "permission_resource.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -15,6 +16,15 @@ namespace sandbox
             return access == detail::filesystem_access::read_only
                 ? "read_only"
                 : "read_write";
+        }
+
+        bool same_path(const std::filesystem::path& lhs, const std::filesystem::path& rhs)
+        {
+#if defined(_WIN32)
+            return _wcsicmp(lhs.lexically_normal().c_str(), rhs.lexically_normal().c_str()) == 0;
+#else
+            return lhs.lexically_normal() == rhs.lexically_normal();
+#endif
         }
     }
 
@@ -51,6 +61,55 @@ namespace sandbox
     const std::optional<Error>& config::error() const noexcept
     {
         return error_;
+    }
+
+    Result<void> config::use(const registry_result& registration)
+    {
+        if (error_) return Result<void>::failure(Error(*error_));
+        try
+        {
+            for (auto& item : filesystem_)
+            {
+                const auto access = item.access == detail::filesystem_access::read_only
+                    ? permission::read_only : permission::read_write;
+                if (registration.registered)
+                {
+                    const auto& registered = *registration.registered;
+                    if (access == registered.access
+                        && (same_path(item.path, registered.path)
+                            || same_path(item.path, registered.requested_path)))
+                    {
+                        item.resource = registered.resource;
+                    }
+                }
+            }
+            return Result<void>::success();
+        }
+        catch (...)
+        {
+            return Result<void>::failure(detail::capture_exception("config.use", std::current_exception()));
+        }
+    }
+
+    bool config::requests(const std::filesystem::path& path, permission access) const
+    {
+        return std::any_of(filesystem_.begin(), filesystem_.end(), [&](const auto& item)
+        {
+            const auto requested = item.access == detail::filesystem_access::read_only
+                ? permission::read_only : permission::read_write;
+            return requested == access && same_path(item.path, path);
+        });
+    }
+
+    bool config::requests(network_access access) const noexcept
+    {
+        return network_.value_or(network_access::none) == access;
+    }
+
+    bool config::filesystem_bound() const noexcept
+    {
+        return std::all_of(filesystem_.begin(), filesystem_.end(), [](const auto& item)
+        { return item.resource != nullptr; });
     }
 
     Result<void> config::add(const config_option& option)

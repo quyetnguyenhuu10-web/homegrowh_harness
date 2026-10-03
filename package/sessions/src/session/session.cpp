@@ -189,13 +189,12 @@ namespace sessions
             std::move(runtime_requirements.tool_runtime_executable),
             std::move(settings_path),
             std::move(config.sandbox_config),
-            std::move(runtime_requirements.permissions),
+            std::move(config.runtime_config),
             std::move(config.credential_signature),
             tools_estimate,
             usage_checkpoint,
-            config.workspace_registry_mode,
-            runtime_requirements.registry_mode,
-            config.close_token));
+            config.close_token,
+            config.session_id));
     }
 
     SessionResult close_session(Session&& session)

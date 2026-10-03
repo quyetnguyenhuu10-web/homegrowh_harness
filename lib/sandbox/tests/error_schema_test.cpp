@@ -159,7 +159,7 @@ namespace
         require(!request.results.state.started, "invalid config started a process");
         require(nlohmann::json(*process.error) == nlohmann::json(*request.config.error()),
                 "config error was not forwarded");
-        require(request.results.state.config.final_error.has_value(), "lifecycle config error lost");
+        require(request.results.state.final_error.has_value(), "process error lost");
     }
 
     void io_failure_details()
@@ -206,9 +206,9 @@ namespace
     {
         const auto missing = std::filesystem::temp_directory_path()
             / ("sandbox-missing-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        const auto result = sandbox::registry({{missing, sandbox::permission::read_only}},
+        const auto result = sandbox::registry({missing, sandbox::permission::read_only},
             sandbox::registry_mode::reconcile);
-        require(result.permissions.empty() && result.path_errors.size() == 1, "missing path failure lost");
+        require(!result.registered.has_value() && result.path_errors.size() == 1, "missing path failure lost");
         const auto& error = result.path_errors.front().error;
         require(result.path_errors.front().path == missing, "failed path changed");
 #ifdef _WIN32

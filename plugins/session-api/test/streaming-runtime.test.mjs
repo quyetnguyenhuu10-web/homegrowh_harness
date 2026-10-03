@@ -77,7 +77,7 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
         tool_host: { path: utfPath(worker) },
         tool_runtime_tools: { path: utfPath(toolsDirectory) },
     };
-    await writeFile(settings, '[runtime]\nrefresh = "refresh"\n' + Object.entries(settingsFields)
+    await writeFile(settings, '[runtime]\nregistry_mode = "refresh"\n' + Object.entries(settingsFields)
         .map(([key, value]) => `${key} = { ${Object.entries(value).map(([name, item]) => `${name} = ${JSON.stringify(item)}`).join(", ")} }\n`).join(""));
     const signature = `hh-test/streaming/${unique}`;
     const saved = spawnSync(credential, [], { input: JSON.stringify({ operation: "set", signature, value: "local-fixture-key" }), encoding: "utf8" });
@@ -106,13 +106,11 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
     await once(server, "listening");
     const api = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
     const id = valueOf(valueOf(await api.call("open_runtime", settings))).runtime_id;
-    const ready = valueOf(valueOf(await api.call("receive", id)));
-    assert.equal(ready.kind, "ready");
-    assert.equal(ready.protocol_version, 3);
     let nextId = 1n;
     const invoke = async (name, ...args) => {
         if (process.env.HH_STREAM_TEST_TRACE === "1") process.stderr.write(`begin ${name}\n`);
-        const result = valueOf(await api.call(name, id, nextId++, ...args));
+        const selected = name === "register_session" || name === "close" ? args : [0n, ...args];
+        const result = valueOf(await api.call(name, id, nextId++, ...selected));
         if (process.env.HH_STREAM_TEST_TRACE === "1") process.stderr.write(`end ${name}\n`);
         return result;
     };
@@ -124,7 +122,7 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
     const pump = (async () => {
         try {
             for (;;) {
-                const raw = valueOf(valueOf(await api.call("stream_event", id)));
+                const raw = valueOf(valueOf(await api.call("stream_event", id, 0n)));
                 if (raw === null) { pumpClosed = true; notify(); break; }
                 events.push(raw);
                 if (raw[2] === "sessions" && ["tool_ready", "request_finished", "request_failed"].includes(raw[4])) notify();
@@ -165,8 +163,11 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
         tool_definitions: [definition], provider, endpoint: `http://127.0.0.1:${server.address().port}/`, model_id: "fixture-model",
         context_limit: 64000, compact_threshold: 63000, tool_result_timeout_ms: options.toolTimeout ?? 30000, session_timeout_ms: -1,
         compaction_prompt: "", workspace_path: workspace, settings_path: settings,
-        sandbox_config: { read_only: [], read_write: [workspace], network: "none" }, refresh_workspace: "refresh" };
-    await command("register_session", config);
+        sandbox_config: { read_only: [], read_write: [workspace], network: "none" } };
+    const workspaces = [{ path: workspace, filesystem_access: "read_write", network_access: "none", registry_mode: "refresh" }];
+    const registered = await command("register_session", { sessions: [config], workspaces });
+    assert.equal(registered.state, "registering");
+    assert.equal(BigInt(registered.result.sessions[0].session_id), 0n);
     await command("declare_request");
     const started = await command("start_request");
     assert.equal(started.state, "streaming");
@@ -190,7 +191,7 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
         const prompt = path.join(workspace, "loop-prompt.txt");
         const input = path.join(workspace, "loop-input.json");
         await writeFile(prompt, "");
-        await writeFile(input, JSON.stringify({ ...config, compaction_prompt_path: prompt }));
+        await writeFile(input, JSON.stringify({ ...config, compaction_prompt_path: prompt, workspaces }));
         const requested = once(requests, "request", { signal: AbortSignal.timeout(6000) });
         requested.catch(() => {});
         const child = spawn(path.join(root, "build/package/sessions/Release/sessions_loop.exe"), [input], {

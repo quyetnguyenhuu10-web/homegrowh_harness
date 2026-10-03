@@ -9,7 +9,7 @@ import { failCommands, nextError, nextEvent, recordFailure, type CommandResult, 
 import { RuntimeProcess, type RuntimeCloseResult } from "./process.js";
 import { processFailure, readEvents } from "./reader.js";
 
-export const sessionRuntimeProtocolVersion = 3;
+export const sessionRuntimeProtocolVersion = 4;
 
 export type RuntimeDependencies = {
     listen: (name: string) => Promise<Result<IpcServer>>;
@@ -82,7 +82,7 @@ export class RuntimeHost {
             if (startupError !== null) return this.#cleanupOpen(startupError, server, processMonitor, connection);
             if (ready.value.kind !== "ready" || ready.value.protocol_version !== sessionRuntimeProtocolVersion) {
                 return this.#cleanupOpen(makeError("open_runtime", "protocol_error",
-                    "Session runtime ready handshake requires protocol version 3",
+                    "Session runtime ready handshake requires protocol version 4",
                     [{ expected_protocol_version: sessionRuntimeProtocolVersion,
                         protocol_version: ready.value.protocol_version ?? null, raw: received.value }]),
                 server, processMonitor, connection);
@@ -93,7 +93,7 @@ export class RuntimeHost {
             processMonitor.connected();
             const entry: RuntimeEntry = {
                 connection, process: processMonitor, server_closing: closeServer(server),
-                raw_events: [received.value], stream_waiters: [], error_events: [], error_waiters: [],
+                session_streams: new Map(),
                 command_waiters: new Map(), reader: Promise.resolve(success(undefined)),
                 reader_error: null, failures: [], reader_closed: false, abort_requested: false,
                 fatal_error: null, fatal_errors: [], closing: false, stop_process_observer: () => {},
@@ -120,20 +120,24 @@ export class RuntimeHost {
         }
     }
 
-    async receiveRuntime(id: UInt64): Promise<Result<RuntimeEvent | null>> {
-        const received = await this.streamRuntimeEvent(id);
+    async receiveRuntime(id: UInt64, sessionId: UInt64): Promise<Result<RuntimeEvent | null>> {
+        const received = await this.streamRuntimeEvent(id, sessionId);
         if (received.error !== null) return failure(received.error);
         return received.value === null ? success(null) : parseEvent(received.value);
     }
 
-    async streamRuntimeEvent(id: UInt64): Promise<Result<unknown | null>> {
+    async streamRuntimeEvent(id: UInt64, sessionId: UInt64): Promise<Result<unknown | null>> {
         const found = this.#runtime(id, "stream_event");
-        return found.error === null ? nextEvent(found.value) : failure(found.error);
+        if (found.error !== null) return failure(found.error);
+        const session = uint64(sessionId, "stream_event", "session_id");
+        return session.error === null ? nextEvent(found.value, session.value) : failure(session.error);
     }
 
-    async streamRuntimeError(id: UInt64): Promise<Result<HHError | null>> {
+    async streamRuntimeError(id: UInt64, sessionId: UInt64): Promise<Result<HHError | null>> {
         const found = this.#runtime(id, "stream_error");
-        return found.error === null ? nextError(found.value) : failure(found.error);
+        if (found.error !== null) return failure(found.error);
+        const session = uint64(sessionId, "stream_error", "session_id");
+        return session.error === null ? nextError(found.value, session.value) : failure(session.error);
     }
 
     async executeRuntimeCommand(runtimeId: UInt64, commandId: UInt64, message: unknown): Promise<Result<CommandResult>> {

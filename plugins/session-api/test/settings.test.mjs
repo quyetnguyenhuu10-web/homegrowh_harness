@@ -26,7 +26,7 @@ async function settingsFor(t, mode) {
 
 test("runtime configuration accepts both string modes for runtime and credential paths", async t => {
     for (const mode of ["refresh", "reconcile"]) {
-        const settings = await settingsFor(t, `refresh = "${mode}"`);
+        const settings = await settingsFor(t, `registry_mode = "${mode}"`);
         for (const field of ["session_runtime_executable", "credential_executable"]) {
             const expected = path.resolve(path.dirname(settings), field === "session_runtime_executable"
                 ? "../fixture-runtime" : "../fixture-credential");
@@ -36,16 +36,16 @@ test("runtime configuration accepts both string modes for runtime and credential
 });
 
 test("runtime configuration rejects boolean, missing and unsupported modes with field and original value", async t => {
-    for (const [entry, value] of [["refresh = true", true], ["refresh = false", false],
-        ['refresh = "reuse"', "reuse"], ['refresh = ""', ""],
-        ['refresh = "true"', "true"], ['refresh = "REFRESH"', "REFRESH"],
-        ["refresh = 1", 1], ["refresh = []", []], ["", null]]) {
+    for (const [entry, value] of [["registry_mode = true", true], ["registry_mode = false", false],
+        ['registry_mode = "reuse"', "reuse"], ['registry_mode = ""', ""],
+        ['registry_mode = "true"', "true"], ['registry_mode = "REFRESH"', "REFRESH"],
+        ["registry_mode = 1", 1], ["registry_mode = []", []], ["", null]]) {
         const settings = await settingsFor(t, entry);
         const error = errorOf(await runtimeRequirement(settings, "session_runtime_executable"));
         assert.equal(error.source, "session_api");
         assert.equal(error.operation, "load_runtime_requirements");
         assert.equal(error.type, "configuration_error");
-        assert.deepEqual(error.data, [{ path: settings, field: "runtime.refresh", value }]);
+        assert.deepEqual(error.data, [{ path: settings, field: "runtime.registry_mode", value }]);
         assert.deepEqual(error.causes, []);
     }
 });

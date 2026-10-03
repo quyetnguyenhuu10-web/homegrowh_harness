@@ -13,8 +13,9 @@ configure_file(
 add_library(sandbox STATIC
     "${sandbox_generated_config_dir}/configs/registry_config.h"
     src/config.cpp
-    src/apply_config.cpp
-    src/apply_config.h
+    src/process_config.cpp
+    src/process_config.h
+    src/permission_resource.h
     src/process.cpp
     src/filesystem.cpp
     src/filesystem_access.h
@@ -44,6 +45,9 @@ if(WIN32)
     target_sources(sandbox PRIVATE
         src/window/process.cpp
         src/window/process.h
+        src/window/process_internal.h
+        src/window/process_io.cpp
+        src/window/process_launch.cpp
         src/window/appcontainer.cpp
         src/window/appcontainer.h
         src/window/job.cpp
@@ -79,6 +83,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(sandbox PRIVATE
         src/linux/process.cpp
         src/linux/process.h
+        src/linux/process_internal.h
+        src/linux/process_io.cpp
+        src/linux/process_child.cpp
         src/linux/landlock.cpp
         src/linux/landlock_policy.h
         src/linux/filesystem.cpp

@@ -5,8 +5,8 @@ import { errorOf, fakeHost, hhError, nativeError, opened, valueOf, wire } from "
 test("lookup and closed stream failures are structured for every runtime operation", async () => {
     const { host } = fakeHost();
     for (const call of [
-        () => host.sendRuntime(1, null), () => host.receiveRuntime(1),
-        () => host.streamRuntimeEvent(1), () => host.streamRuntimeError(1),
+        () => host.sendRuntime(1, null), () => host.receiveRuntime(1, 0),
+        () => host.streamRuntimeEvent(1, 0), () => host.streamRuntimeError(1, 0),
         () => host.executeRuntimeCommand(1, 1, [1n, 2]), () => host.closeRuntime(1),
     ]) {
         assert.equal(errorOf(await call()).type, "state_error");
@@ -20,23 +20,22 @@ test("startup forwards the original IPC error unchanged", async () => {
     assert.equal(errorOf(await host.openRuntime("executable")), original);
 });
 
-test("startup accepts protocol 3 and retains the original ready event for the caller", async () => {
+test("startup accepts protocol 4 and consumes the ready handshake outside Session streams", async () => {
     const raw = wire();
     const { host, connection } = fakeHost({ ready: raw });
     const id = valueOf(await host.openRuntime("executable")).runtime_id;
-    assert.equal(valueOf(await host.streamRuntimeEvent(id)), raw);
     assert.deepEqual(connection.sent, []);
     valueOf(await host.closeRuntime(id));
 });
 
 test("startup rejects unsupported or absent versions before any commands are sent", async () => {
     for (const raw of [wire("ready", { protocol_version: 2 }), wire("ready", { protocol_version: 1 }),
-        wire("ready", { protocol_version: 4 }), wire("ready", {}), wire("event", {}, "sessions")]) {
+        wire("ready", { protocol_version: 3 }), wire("ready", { protocol_version: 5 }), wire("ready", {}), wire("event", {}, "sessions")]) {
         const { host, child, connection, server } = fakeHost({ ready: raw });
         const error = errorOf(await host.openRuntime("executable"));
         assert.equal(error.operation, "open_runtime");
         assert.equal(error.type, "protocol_error");
-        assert.equal(error.data[0].expected_protocol_version, 3);
+        assert.equal(error.data[0].expected_protocol_version, 4);
         assert.equal(error.data[0].raw, raw);
         assert.deepEqual(connection.sent, []);
         assert.equal(connection.destroyCalls, 1);
@@ -136,8 +135,21 @@ test("command completion is correlated and duplicate pending ids cannot overwrit
     const pending = host.executeRuntimeCommand(id, 10, [10n, 2]);
     assert.equal(errorOf(await host.executeRuntimeCommand(id, 10n, [10n, 2])).type, "state_error");
     assert.deepEqual(connection.sent, [[10n, 2]]);
-    connection.push(wire("command_finished", { command_id: 10n, state: "ready", result: { original: true } }));
-    assert.deepEqual(valueOf(await pending), { command_id: 10n, state: "ready", result: { original: true } });
+    connection.push(wire("command_finished", { command_id: 10n, session_id: 0n, state: "request", result: { original: true } }));
+    assert.deepEqual(valueOf(await pending), { command_id: 10n, session_id: 0n, state: "request", result: { original: true } });
+    valueOf(await host.closeRuntime(id));
+});
+
+test("one IPC reader demultiplexes concurrent Session events into independent buffers", async () => {
+    const { host, id, connection } = await opened();
+    const first = wire("tool_ready", { turn_id: 1n, tool_index: 0n, tool_call: {} }, "sessions", 2);
+    first[5].push(["session_id", "0"]);
+    const second = wire("request_finished", { turn_id: 2n }, "sessions", 2);
+    second[5].push(["session_id", "1"]);
+    connection.push(second);
+    connection.push(first);
+    assert.equal(valueOf(await host.streamRuntimeEvent(id, 0n)), first);
+    assert.equal(valueOf(await host.streamRuntimeEvent(id, 1n)), second);
     valueOf(await host.closeRuntime(id));
 });
 
@@ -145,9 +157,9 @@ test("command failure, error stream and event stream preserve the same lower err
     const { host, id, connection } = await opened();
     const original = hhError();
     const pending = host.executeRuntimeCommand(id, 10n, [10n, 3]);
-    const errorStream = host.streamRuntimeError(id);
-    const eventStream = host.streamRuntimeEvent(id);
-    const raw = wire("command_failed", { command_id: 10n, error: original }, "session_runtime", 4);
+    const errorStream = host.streamRuntimeError(id, 0n);
+    const eventStream = host.streamRuntimeEvent(id, 0n);
+    const raw = wire("command_failed", { command_id: 10n, session_id: 0n, error: original }, "session_runtime", 4);
     connection.push(raw);
     assert.equal(errorOf(await pending), original);
     assert.equal(valueOf(await errorStream), original);
@@ -155,26 +167,57 @@ test("command failure, error stream and event stream preserve the same lower err
     valueOf(await host.closeRuntime(id));
 });
 
-test("fatal runtime event fails all commands while retaining the event for both streams", async () => {
+test("one session registration failure leaves another session command pending and preserves its own native error", async () => {
+    const { host, id, connection } = await opened();
+    const first = host.executeRuntimeCommand(id, 1n, [1n, 2, { session_id: 0n }]);
+    const second = host.executeRuntimeCommand(id, 2n, [2n, 2, { session_id: 1n }]);
+    const original = hhError("original workspace registration failure", "sandbox");
+    const failedRegistration = wire("session_registration_failed", { session_id: 0n, error: original }, "session_runtime", 4);
+    connection.push(failedRegistration);
+    assert.equal(valueOf(await host.streamRuntimeError(id, 0n)), original);
+    assert.equal(valueOf(await host.streamRuntimeEvent(id, 0n)), failedRegistration);
+    connection.push(wire("command_failed", { command_id: 1n, session_id: 0n, error: original }, "session_runtime", 4));
+    assert.equal(errorOf(await first), original);
+    connection.push(wire("command_finished", { command_id: 2n, session_id: 1n, state: "request", result: {} }));
+    assert.deepEqual(valueOf(await second), { command_id: 2n, session_id: 1n, state: "request", result: {} });
+    valueOf(await host.closeRuntime(id));
+});
+
+test("fatal runtime event fails all commands and every Session stream directly", async () => {
     const { host, id, connection } = await opened();
     const first = host.executeRuntimeCommand(id, 1n, [1n, 2]);
     const second = host.executeRuntimeCommand(id, 2n, [2n, 2]);
     const original = hhError("runtime dependency failed");
     const raw = wire("runtime_failed", { error: original, exit_code: 2 }, "session_runtime", 4);
+    const firstStream = host.streamRuntimeEvent(id, 0n);
+    const secondStream = host.streamRuntimeError(id, 1n);
     connection.push(raw);
     assert.equal(errorOf(await first), original);
     assert.equal(errorOf(await second), original);
     assert.equal(errorOf(await host.executeRuntimeCommand(id, 3n, [3n, 2])), original);
-    assert.equal(valueOf(await host.streamRuntimeEvent(id)), raw);
-    assert.equal(valueOf(await host.streamRuntimeError(id)), original);
+    assert.equal(errorOf(await firstStream), original);
+    assert.equal(errorOf(await secondStream), original);
     assert.equal(errorOf(await host.closeRuntime(id)), original);
+});
+
+test("an unrelated workspace registration failure does not fail pending session commands", async () => {
+    const { host, id, connection } = await opened();
+    const command = host.executeRuntimeCommand(id, 1n, [1n, 2, { session_id: 0n }]);
+    const original = hhError("workspace path failure", "sandbox");
+    const raw = wire("workspace_registration_failed", { path: "unrelated", filesystem_access: "read_only", error: original }, "session_runtime", 4);
+    connection.push(raw);
+    connection.push(wire("command_finished", { command_id: 1n, session_id: 0n, state: "request", result: {} }));
+    assert.equal(valueOf(await command).state, "request");
+    const routed = valueOf(await host.streamRuntimeEvent(id, 0n));
+    assert.equal(routed[4], "command_finished");
+    valueOf(await host.closeRuntime(id));
 });
 
 test("malformed events fail pending consumers and stop the reader without rejection", async () => {
     const { host, id, connection } = await opened();
     const command = host.executeRuntimeCommand(id, 1n, [1n, 2]);
-    const event = host.streamRuntimeEvent(id);
-    const error = host.streamRuntimeError(id);
+    const event = host.streamRuntimeEvent(id, 0n);
+    const error = host.streamRuntimeError(id, 0n);
     const raw = ["malformed"];
     connection.push(raw);
     const original = errorOf(await command);
@@ -192,8 +235,9 @@ test("multiple fatal events retain every original failure for later commands and
     const second = hhError("second fatal failure", "sandbox");
     connection.push(wire("runtime_failed", { error: first }, "session_runtime", 4));
     connection.push(wire("runtime_failed", { error: second }, "session_runtime", 4));
-    assert.equal(valueOf(await host.streamRuntimeError(id)), first);
-    assert.equal(valueOf(await host.streamRuntimeError(id)), second);
+    await new Promise(resolve => setImmediate(resolve));
+    const streamFailure = errorOf(await host.streamRuntimeError(id, 0n));
+    assert.deepEqual(streamFailure.causes, [first, second]);
     const error = errorOf(await host.executeRuntimeCommand(id, 1n, [1n, 2]));
     assert.deepEqual(error.causes, [first, second]);
     assert.equal(errorOf(await host.closeRuntime(id)), error);
@@ -224,7 +268,7 @@ test("send failure removes its waiter so the same id can be retried", async () =
 test("late native process errors fail consumers with the original properties", async () => {
     const { host, id, child } = await opened();
     const original = nativeError("late process failure");
-    const pending = host.streamRuntimeEvent(id);
+    const pending = host.streamRuntimeEvent(id, 0n);
     child.emit("error", original);
     const error = errorOf(await pending);
     assert.equal(error.operation, "runtime_process");
@@ -244,7 +288,7 @@ test("runtime exit preserves the last structured HHError line from stderr", asyn
         data: [{ timeout_ms: 25 }],
         causes: [],
     };
-    const pending = host.streamRuntimeError(id);
+    const pending = host.streamRuntimeError(id, 0n);
     child.stderr.emit("data", `diagnostic before timeout\n${JSON.stringify(timeout)}\n`);
     child.exit(1);
     const error = errorOf(await pending);
@@ -292,8 +336,8 @@ test("failed destruction and unaccepted termination return without hanging on un
 
 test("normal shutdown returns the observed process result and closes both streams", async () => {
     const { host, id } = await opened();
-    const pendingEvent = host.streamRuntimeEvent(id);
-    const pendingError = host.streamRuntimeError(id);
+    const pendingEvent = host.streamRuntimeEvent(id, 0n);
+    const pendingError = host.streamRuntimeError(id, 0n);
     assert.deepEqual(valueOf(await host.closeRuntime(id)), { code: 0, signal: null });
     assert.equal(valueOf(await pendingEvent), null);
     assert.equal(valueOf(await pendingError), null);

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,6 +33,7 @@ namespace sandbox
 
     namespace detail
     {
+        struct permission_resource;
         enum class filesystem_access
         {
             read_only,
@@ -42,6 +44,7 @@ namespace sandbox
         {
             std::filesystem::path path;
             filesystem_access access = filesystem_access::read_only;
+            std::shared_ptr<const permission_resource> resource;
         };
 
         struct read_only_config
@@ -62,13 +65,16 @@ namespace sandbox
         struct config_access;
     }
 
+    struct registry_result;
+    enum class permission;
+
     using config_option = std::variant<
         detail::read_only_config,
         detail::read_write_config,
         detail::network_config>;
 
     // Filesystem permissions name directory trees; individual file roots are
-    // rejected during registration, before a sandbox process is created.
+    // rejected by registry(); process() only uses the requested permissions.
     [[nodiscard]] detail::read_only_config read_only(
         std::filesystem::path path);
     [[nodiscard]] detail::read_write_config read_write(
@@ -82,6 +88,12 @@ namespace sandbox
         config(std::initializer_list<config_option> options);
 
         [[nodiscard]] Result<void> add(const config_option& option);
+        // Bind explicit resources without checking registration or touching OS paths.
+        [[nodiscard]] Result<void> use(const registry_result& registration);
+        // Declaration/binding queries for the caller; neither inspects OS state.
+        [[nodiscard]] bool requests(const std::filesystem::path& path, permission access) const;
+        [[nodiscard]] bool requests(network_access access) const noexcept;
+        [[nodiscard]] bool filesystem_bound() const noexcept;
         [[nodiscard]] const std::optional<Error>& error() const noexcept;
 
     private:
@@ -101,18 +113,6 @@ namespace sandbox
 
     [[nodiscard]] config no_filesystem() noexcept;
 
-    struct config_path_error
-    {
-        std::filesystem::path path;
-        Error error;
-    };
-
-    struct config_results
-    {
-        std::optional<Error> final_error;
-        std::vector<config_path_error> path_errors;
-    };
-
     struct process_final_state
     {
         bool started = false;
@@ -122,7 +122,6 @@ namespace sandbox
         int exit_code = -1;
         std::optional<Error> os_error_before_termination;
         std::optional<Error> final_error;
-        config_results config;
     };
 
     struct process_results
@@ -140,8 +139,6 @@ namespace sandbox
         sandbox::config runtime_config;
         std::string stdin_data;
         std::chrono::milliseconds timeout{120000};
-        registry_mode workspace_registry_mode = registry_mode::reconcile;
-        registry_mode runtime_registry_mode = registry_mode::reconcile;
         process_results results;
         // Optional streaming stdin/stdout. Null input ends stdin; callbacks run
         // on the I/O threads and must observe the supplied stop token.

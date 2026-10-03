@@ -35,10 +35,6 @@ namespace sandbox
         std::vector<Error> errors;
         if (state.final_error)
             errors.push_back(*state.final_error);
-        if (state.config.final_error)
-            errors.push_back(*state.config.final_error);
-        for (const auto& item : state.config.path_errors)
-            errors.push_back(item.error);
         if (state.os_error_before_termination)
             errors.push_back(*state.os_error_before_termination);
         if (state.timed_out)

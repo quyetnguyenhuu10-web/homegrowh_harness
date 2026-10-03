@@ -1,4 +1,5 @@
 #include <sandbox>
+#include "filesystem_access.h"
 #include "window/acl_tree.h"
 #include "window/acl_object.h"
 #include "window/acl_policy.h"
@@ -21,7 +22,7 @@ namespace
     {
         if (result.final_error) sandbox::detail::throw_error(sandbox::Error(*result.final_error));
         if (!result.path_errors.empty()) sandbox::detail::throw_error(sandbox::Error(result.path_errors.front().error));
-        require(result.permissions.size() == 1, "batch registration did not complete");
+        require(result.registered.has_value(), "batch registration did not complete");
     }
     bool contains(const std::filesystem::path& path, PSID sid)
     {
@@ -72,29 +73,29 @@ namespace
         auto reader = std::async(std::launch::async, [&]
         {
             signal.wait();
-            return sandbox::registry({{root, sandbox::permission::read_only}}, sandbox::registry_mode::refresh);
+            return sandbox::registry({root, sandbox::permission::read_only}, sandbox::registry_mode::refresh);
         });
         auto writer = std::async(std::launch::async, [&]
         {
             signal.wait();
-            return sandbox::registry({{root, sandbox::permission::read_write}}, sandbox::registry_mode::refresh);
+            return sandbox::registry({root, sandbox::permission::read_write}, sandbox::registry_mode::refresh);
         });
         begin.set_value();
         const auto read_result = reader.get();
         const auto write_result = writer.get();
         success(read_result); success(write_result);
-        require(read_result.permissions.front().updated_objects == paths.size()
-            && write_result.permissions.front().updated_objects == paths.size(), "refresh skipped a batch");
+        require(read_result.registered->updated_objects == paths.size()
+            && write_result.registered->updated_objects == paths.size(), "refresh skipped a batch");
         auto read_identity = windows::derive_capability_identity(root, sandbox::permission::read_only);
         auto write_identity = windows::derive_capability_identity(root, sandbox::permission::read_write);
         for (const auto& path : paths)
             require(contains(path, read_identity.sid()) && contains(path, write_identity.sid()),
                 "concurrent ACL updates lost another identity");
-        const auto checked = sandbox::registry({{root, sandbox::permission::read_only}},
+        const auto checked = sandbox::registry({root, sandbox::permission::read_only},
             sandbox::registry_mode::reconcile);
         success(checked);
-        require(checked.permissions.front().updated_objects == 0, "healthy multi-batch tree was rewritten");
-        const auto released = sandbox::release_all({root});
+        require(checked.registered->updated_objects == 0, "healthy multi-batch tree was rewritten");
+        const auto released = sandbox::detail::filesystem::release_permissions(root);
         if (released.final_error) sandbox::detail::throw_error(sandbox::Error(*released.final_error));
         require(released.path_errors.empty(), "native release lost a batch");
         for (const auto& path : paths)

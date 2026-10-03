@@ -1,4 +1,5 @@
 #include <registry.h>
+#include "filesystem_access.h"
 
 #include "window/error.h"
 #include "window/identity.h"
@@ -123,10 +124,10 @@ namespace
             sandbox::detail::throw_error(sandbox::Error(*result.final_error));
         if (!result.path_errors.empty())
             sandbox::detail::throw_error(sandbox::Error(result.path_errors.front().error));
-        require(result.permissions.size() == 1, "directory registration failed");
+        require(result.registered.has_value(), "directory registration failed");
     }
 
-    void require_release(const sandbox::release_result& result)
+    void require_release(const sandbox::detail::release_result& result)
     {
         if (result.final_error)
             sandbox::detail::throw_error(sandbox::Error(*result.final_error));
@@ -148,8 +149,8 @@ namespace
         const auto file_before = acl_snapshot(file);
         for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
         {
-            const auto rejected = sandbox::registry({{file, sandbox::permission::read_only}}, mode);
-            require(rejected.permissions.empty(), "file root received a capability");
+            const auto rejected = sandbox::registry({file, sandbox::permission::read_only}, mode);
+            require(!rejected.registered.has_value(), "file root received a capability");
             require(rejected.path_errors.size() == 1, "file root rejection was lost");
             const auto& error = rejected.path_errors.front().error;
             require(error.type == "unsupported_path", "file root rejection type changed");
@@ -160,18 +161,18 @@ namespace
         for (const auto access : {sandbox::permission::read_only, sandbox::permission::read_write})
         {
             auto identity = windows::derive_capability_identity(directory, access);
-            require_registration(sandbox::registry({{directory, access}}, sandbox::registry_mode::refresh));
+            require_registration(sandbox::registry({directory, access}, sandbox::registry_mode::refresh));
             require_unprotected(directory);
             require(contains_sid(directory, identity.sid()), "directory capability was not granted");
             require(contains_sid(file, identity.sid()), "directory permission did not reach its child");
             require(acl_snapshot(root) == ancestor_before, "directory registration modified its parent");
             require(acl_snapshot(unrelated) == sibling_before, "directory registration modified a sibling");
-            require_registration(sandbox::registry({{directory, access}}, sandbox::registry_mode::reconcile));
-            require_registration(sandbox::registry({{directory, access}}, sandbox::registry_mode::refresh));
+            require_registration(sandbox::registry({directory, access}, sandbox::registry_mode::reconcile));
+            require_registration(sandbox::registry({directory, access}, sandbox::registry_mode::refresh));
             const auto future = directory / "future.txt";
             write_fixture(future);
             require(contains_sid(future, identity.sid()), "future file lost directory inheritance");
-            require_release(sandbox::release(directory));
+            require_release(sandbox::detail::filesystem::release_permissions(directory));
             require_unprotected(directory);
             require(!contains_sid(file, identity.sid()), "release left a child capability behind");
             require(!contains_sid(future, identity.sid()), "release left future-child permissions behind");
@@ -205,7 +206,7 @@ int main()
             std::error_code code;
             const auto file = root / "runtime";
             if (std::filesystem::exists(file, code))
-                require_release(sandbox::release(file));
+                require_release(sandbox::detail::filesystem::release_permissions(file));
             if (code)
                 sandbox::detail::throw_error(sandbox::detail::make_system_error("exists", code, file));
             std::filesystem::remove_all(root, code);

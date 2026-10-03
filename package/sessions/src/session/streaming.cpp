@@ -17,7 +17,7 @@ namespace sessions
         void fail(detail::SessionData& data)
         {
             detail::fail_session(data, std::current_exception());
-            if (data.failure) detail::emit_session_failure(*data.failure);
+            if (data.failure) detail::emit_session_failure(*data.failure, data.session_id);
         }
         template<class Check>
         auto control_check(detail::SessionData& data, Check&& check)
@@ -44,7 +44,7 @@ namespace sessions
             const auto id = stage.token_;
             data.streaming_turn = std::make_unique<detail::StreamingTurn>(detail::TurnInput{
                 data.credential_signature, data.endpoint, data.model_id, data.selected_provider,
-                data.compaction_prompt, data.session_current, data.tool_definitions, data.history, stage.compact_},
+                data.compaction_prompt, data.session_current, data.tool_definitions, data.history, stage.compact_, data.session_id},
                 id, stage.context_usage_, data.context_limit, data.close_token);
             data.session_current = {{"messages", nlohmann::json::array()}};
             detail::commit_stage(data, SessionState::streaming);

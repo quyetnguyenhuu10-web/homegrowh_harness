@@ -84,7 +84,7 @@ namespace sessions
         {
             detail::fail_session(data, std::current_exception());
             if (data.failure.has_value())
-                detail::emit_session_failure(*data.failure);
+                detail::emit_session_failure(*data.failure, data.session_id);
             throw;
         }
     }

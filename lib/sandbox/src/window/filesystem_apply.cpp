@@ -1,4 +1,5 @@
 #include "filesystem_operations.h"
+#include "../permission_resource.h"
 #include "acl.h"
 #include "acl_tree.h"
 #include "acl_lock.h"
@@ -32,8 +33,12 @@ namespace sandbox::detail::filesystem::windows
                 if (batch.finished)
                 {
                     if (result.path_errors.size() != errors_before) return false;
-                    result.permissions.push_back({root, request.access,
-                        std::move(identity.name), std::move(identity.sid_string), changed});
+                    auto resource = std::make_shared<sandbox::detail::permission_resource>();
+                    resource->path = root;
+                    resource->sid = identity.sid_string;
+                    result.registered = registered_permission{root, request.access,
+                        std::move(identity.name), std::move(identity.sid_string), changed,
+                        std::move(resource), request.path};
                     return true;
                 }
             }

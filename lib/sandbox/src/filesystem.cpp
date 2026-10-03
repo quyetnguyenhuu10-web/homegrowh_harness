@@ -10,12 +10,12 @@
 namespace sandbox::detail::filesystem
 {
     registry_result apply_permissions(
-        const std::vector<registry_request>& requests, registry_mode mode)
+        const registry_request& request, registry_mode mode)
     {
 #if defined(_WIN32)
-        return windows::apply_permissions(requests, mode);
+        return windows::apply_permissions(request, mode);
 #elif defined(__linux__)
-        return linux::apply_permissions(requests, mode);
+        return linux::apply_permissions(request, mode);
 #endif
     }
 

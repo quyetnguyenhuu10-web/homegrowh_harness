@@ -9,13 +9,12 @@ namespace sessions_runtime
 {
     nlohmann::json Runtime::declare_request()
     {
-        require_session();
+        auto& entry = active_session();
         require_no_pending_stage();
 
-        request_stage_.emplace(
-            sessions::declare_request(*session_));
+        entry.stage.emplace(sessions::declare_request(*entry.session));
 
-        const sessions::RequestStage& stage = *request_stage_;
+        const sessions::RequestStage& stage = *entry.stage;
         return nlohmann::json{
             {"compact", stage.compact()},
             {"context_usage", stage.context_usage()},
@@ -27,17 +26,17 @@ namespace sessions_runtime
 
     nlohmann::json Runtime::start_request()
     {
-        require_session();
-        if (!request_stage_) throw std::logic_error("no declared request stage");
-        auto stage = std::move(*request_stage_);
-        request_stage_.reset();
-        return {{"turn_id", sessions::start_request(*session_, std::move(stage))}};
+        auto& entry = active_session();
+        if (!entry.stage) throw std::logic_error("no declared request stage");
+        auto stage = std::move(*entry.stage);
+        entry.stage.reset();
+        return {{"turn_id", sessions::start_request(*entry.session, std::move(stage))}};
     }
 
     nlohmann::json Runtime::request_status()
     {
-        require_session();
-        const auto status = sessions::request_status(*session_);
+        auto& entry = active_session();
+        const auto status = sessions::request_status(*entry.session);
         return {{"turn_id", status.turn_id}, {"model_finished", status.model_finished},
             {"tools_seen", status.tools_seen}, {"tools_completed", status.tools_completed},
             {"next_tool", status.next_tool ? *status.next_tool : nlohmann::json(nullptr)},
@@ -47,16 +46,16 @@ namespace sessions_runtime
 
     nlohmann::json Runtime::approve_tool(const nlohmann::json& payload)
     {
-        require_session();
-        sessions::approve_tool(*session_, payload.at("turn_id").get<std::uint64_t>(),
+        auto& entry = active_session();
+        sessions::approve_tool(*entry.session, payload.at("turn_id").get<std::uint64_t>(),
             payload.at("tool_index").get<std::uint64_t>());
         return request_status();
     }
 
     nlohmann::json Runtime::complete_request(const nlohmann::json& payload)
     {
-        require_session();
-        sessions::complete_request(*session_, payload.at("turn_id").get<std::uint64_t>());
+        auto& entry = active_session();
+        sessions::complete_request(*entry.session, payload.at("turn_id").get<std::uint64_t>());
         return nlohmann::json::object();
     }
 }

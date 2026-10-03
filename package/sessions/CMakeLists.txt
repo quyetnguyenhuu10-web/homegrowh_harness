@@ -25,6 +25,8 @@ add_library(sessions
     src/session/session_timeout.cpp
     src/session/session_timeout.h
     src/session/session.cpp
+    src/session/registration.cpp
+    src/session/registration.h
     src/session/runtime_requirements.cpp
     src/session/runtime_requirements.h
     src/session/session.h
@@ -74,6 +76,7 @@ add_executable(session_runtime
     excutable/runtime/runtime.h
     excutable/runtime/runtime_request.cpp
     excutable/runtime/runtime_session.cpp
+    excutable/runtime/runtime_registration.cpp
     excutable/runtime/wire_json.cpp
     excutable/runtime/wire_json.h
 )
@@ -88,6 +91,15 @@ if(SESSIONS_BUILD_TESTS)
     target_include_directories(sessions_runtime_requirements_test PRIVATE src)
     target_link_libraries(sessions_runtime_requirements_test PRIVATE sessions)
     add_test(NAME sessions_runtime_requirements COMMAND sessions_runtime_requirements_test)
+    add_executable(sessions_runtime_config_test tests/runtime_config_test.cpp
+        excutable/runtime/config_parser.cpp excutable/runtime/command.cpp
+        excutable/runtime/runtime.cpp excutable/runtime/runtime_event.cpp
+        excutable/runtime/runtime_request.cpp excutable/runtime/runtime_session.cpp
+        excutable/runtime/runtime_registration.cpp excutable/runtime/wire_json.cpp)
+    target_include_directories(sessions_runtime_config_test PRIVATE src excutable/runtime)
+    target_link_libraries(sessions_runtime_config_test PRIVATE sessions ipc)
+    add_test(NAME sessions_runtime_config COMMAND sessions_runtime_config_test)
+    set_tests_properties(sessions_runtime_config PROPERTIES TIMEOUT 60)
 
     add_executable(sessions_error_boundary_test
         tests/error_boundary_test.cpp
@@ -97,6 +109,7 @@ if(SESSIONS_BUILD_TESTS)
         excutable/runtime/runtime_event.cpp
         excutable/runtime/runtime_request.cpp
         excutable/runtime/runtime_session.cpp
+        excutable/runtime/runtime_registration.cpp
         excutable/runtime/wire_json.cpp)
     target_include_directories(sessions_error_boundary_test PRIVATE src excutable/runtime)
     target_link_libraries(sessions_error_boundary_test PRIVATE sessions ipc)
