@@ -1,8 +1,9 @@
-#include <registry.h>
-#include "filesystem_access.h"
+#include "access/registry.h"
+#include "access/filesystem_access.h"
+#include "error/error_schema.h"
 
-#include "window/error.h"
-#include "window/identity.h"
+#include "windows/access/error.h"
+#include "windows/access/identity.h"
 
 #include <chrono>
 #include <cerrno>
@@ -16,11 +17,21 @@ namespace
 {
     namespace windows = sandbox::detail::filesystem::windows;
 
+    [[noreturn]] void fail_error(sandbox::Error error)
+    {
+        std::cerr << nlohmann::json(error).dump(2) << '\n';
+        std::exit(1);
+    }
+
     void require(bool condition, const char* message)
     {
         if (!condition)
-            sandbox::detail::throw_error(sandbox::detail::make_error(
-                "directory_scope_test", "assertion_error", message));
+        {
+            fail_error(sandbox::detail::make_error(
+                "directory_scope_test",
+                "assertion_error",
+                message));
+        }
     }
 
     std::vector<BYTE> descriptor(const std::filesystem::path& path)
@@ -30,12 +41,20 @@ namespace
         {
             const DWORD code = GetLastError();
             if (code != ERROR_INSUFFICIENT_BUFFER)
-                windows::throw_win32("GetFileSecurityW(size)", code, path);
+                fail_error(windows::win32_error("GetFileSecurityW(size)", code, path));
         }
         require(size != 0, "security descriptor size is zero");
         std::vector<BYTE> bytes(size);
-        if (!GetFileSecurityW(path.c_str(), DACL_SECURITY_INFORMATION, bytes.data(), size, &size))
-            windows::throw_win32("GetFileSecurityW", GetLastError(), path);
+        if (!GetFileSecurityW(
+                path.c_str(),
+                DACL_SECURITY_INFORMATION,
+                bytes.data(),
+                size,
+                &size))
+        {
+            fail_error(windows::win32_error(
+                "GetFileSecurityW", GetLastError(), path));
+        }
         return bytes;
     }
 
@@ -45,7 +64,7 @@ namespace
         BOOL defaulted = FALSE;
         PACL acl = nullptr;
         if (!GetSecurityDescriptorDacl(bytes.data(), &present, &acl, &defaulted))
-            windows::throw_win32("GetSecurityDescriptorDacl", GetLastError());
+            fail_error(windows::win32_error("GetSecurityDescriptorDacl", GetLastError()));
         require(present && acl != nullptr, "test fixture has no DACL");
         return acl;
     }
@@ -54,7 +73,7 @@ namespace
     {
         void* ace = nullptr;
         if (!GetAce(acl, index, &ace))
-            windows::throw_win32("GetAce", GetLastError());
+            fail_error(windows::win32_error("GetAce", GetLastError()));
         return ace;
     }
 
@@ -100,7 +119,10 @@ namespace
         SECURITY_DESCRIPTOR_CONTROL control = 0;
         DWORD revision = 0;
         if (!GetSecurityDescriptorControl(bytes.data(), &control, &revision))
-            windows::throw_win32("GetSecurityDescriptorControl", GetLastError(), path);
+        {
+            fail_error(windows::win32_error(
+                "GetSecurityDescriptorControl", GetLastError(), path));
+        }
         require((control & SE_DACL_PROTECTED) == 0, "DACL inheritance was disabled");
     }
 
@@ -109,30 +131,50 @@ namespace
         errno = 0;
         std::ofstream file(path, std::ios::binary);
         if (!file)
-            sandbox::detail::throw_error(sandbox::detail::make_system_error(
-                "open_test_fixture", {errno, std::generic_category()}, path));
+        {
+            fail_error(sandbox::detail::make_system_error(
+                "open_test_fixture",
+                {errno, std::generic_category()},
+                path));
+        }
         file << "sandbox ACL fixture";
         file.close();
         if (!file)
-            sandbox::detail::throw_error(sandbox::detail::make_system_error(
-                "write_test_fixture", {errno, std::generic_category()}, path));
+        {
+            fail_error(sandbox::detail::make_system_error(
+                "write_test_fixture",
+                {errno, std::generic_category()},
+                path));
+        }
     }
 
-    void require_registration(const sandbox::registry_result& result)
+    const sandbox::registered_permission& require_registration(
+        const sandbox::registry_result& result)
     {
         if (result.final_error)
-            sandbox::detail::throw_error(sandbox::Error(*result.final_error));
+            fail_error(sandbox::Error(*result.final_error));
         if (!result.path_errors.empty())
-            sandbox::detail::throw_error(sandbox::Error(result.path_errors.front().error));
+            fail_error(sandbox::Error(result.path_errors.front().error));
         require(result.registered.has_value(), "directory registration failed");
+        return *result.registered;
     }
 
     void require_release(const sandbox::detail::release_result& result)
     {
         if (result.final_error)
-            sandbox::detail::throw_error(sandbox::Error(*result.final_error));
+            fail_error(sandbox::Error(*result.final_error));
         if (!result.path_errors.empty())
-            sandbox::detail::throw_error(sandbox::Error(result.path_errors.front().error));
+            fail_error(sandbox::Error(result.path_errors.front().error));
+    }
+
+    windows::capability_identity identity(
+        const std::filesystem::path& directory,
+        sandbox::filesystem_access access)
+    {
+        auto result = windows::derive_capability_identity(directory, access);
+        if (result.error)
+            fail_error(std::move(*result.error));
+        return std::move(*result.value);
     }
 
     void run_fixture(const std::filesystem::path& root)
@@ -140,95 +182,104 @@ namespace
         const auto directory = root / "runtime";
         const auto file = directory / "tool.exe";
         const auto unrelated = root / "unrelated" / "probe.txt";
-        std::filesystem::create_directories(directory);
-        std::filesystem::create_directories(unrelated.parent_path());
+
+        std::error_code fs_error;
+        std::filesystem::create_directories(directory, fs_error);
+        if (fs_error)
+            fail_error(sandbox::detail::make_system_error("create_directories", fs_error, directory));
+        std::filesystem::create_directories(unrelated.parent_path(), fs_error);
+        if (fs_error)
+            fail_error(sandbox::detail::make_system_error(
+                "create_directories", fs_error, unrelated.parent_path()));
+
         write_fixture(file);
         write_fixture(unrelated);
         const auto ancestor_before = acl_snapshot(root);
         const auto sibling_before = acl_snapshot(unrelated);
         const auto file_before = acl_snapshot(file);
-        for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
+
+        for (const auto mode : {
+                 sandbox::registry_mode::refresh,
+                 sandbox::registry_mode::reconcile})
         {
-            const auto rejected = sandbox::registry({file, sandbox::permission::read_only}, mode);
+            const auto rejected = sandbox::registry(
+                {file, sandbox::filesystem_access::read_only}, mode);
             require(!rejected.registered.has_value(), "file root received a capability");
             require(rejected.path_errors.size() == 1, "file root rejection was lost");
             const auto& error = rejected.path_errors.front().error;
             require(error.type == "unsupported_path", "file root rejection type changed");
-            require(error.data.front().at("reason") == "not_directory", "file rejection reason changed");
-            require(acl_snapshot(file) == file_before, "file rejection changed the file ACL");
-            require(acl_snapshot(root) == ancestor_before, "file rejection changed an ancestor ACL");
+            require(error.data.front().at("reason") == "not_directory",
+                "file rejection reason changed");
+            require(acl_snapshot(file) == file_before,
+                "file rejection changed the file ACL");
+            require(acl_snapshot(root) == ancestor_before,
+                "file rejection changed an ancestor ACL");
         }
-        for (const auto access : {sandbox::permission::read_only, sandbox::permission::read_write})
+
+        for (const auto access : {
+                 sandbox::filesystem_access::read_only,
+                 sandbox::filesystem_access::read_write})
         {
-            auto identity = windows::derive_capability_identity(directory, access);
-            require_registration(sandbox::registry({directory, access}, sandbox::registry_mode::refresh));
+            auto capability = identity(directory, access);
+            require_registration(sandbox::registry(
+                {directory, access}, sandbox::registry_mode::refresh));
             require_unprotected(directory);
-            require(contains_sid(directory, identity.sid()), "directory capability was not granted");
-            require(contains_sid(file, identity.sid()), "directory permission did not reach its child");
-            require(acl_snapshot(root) == ancestor_before, "directory registration modified its parent");
-            require(acl_snapshot(unrelated) == sibling_before, "directory registration modified a sibling");
-            require_registration(sandbox::registry({directory, access}, sandbox::registry_mode::reconcile));
-            require_registration(sandbox::registry({directory, access}, sandbox::registry_mode::refresh));
+            require(contains_sid(directory, capability.sid()),
+                "directory capability was not granted");
+            require(contains_sid(file, capability.sid()),
+                "directory permission did not reach its child");
+            require(acl_snapshot(root) == ancestor_before,
+                "directory registration modified its parent");
+            require(acl_snapshot(unrelated) == sibling_before,
+                "directory registration modified a sibling");
+
+            require_registration(sandbox::registry(
+                {directory, access}, sandbox::registry_mode::reconcile));
+            require_registration(sandbox::registry(
+                {directory, access}, sandbox::registry_mode::refresh));
+
             const auto future = directory / "future.txt";
             write_fixture(future);
-            require(contains_sid(future, identity.sid()), "future file lost directory inheritance");
+            require(contains_sid(future, capability.sid()),
+                "future file lost directory inheritance");
+
             require_release(sandbox::detail::filesystem::release_permissions(directory));
             require_unprotected(directory);
-            require(!contains_sid(file, identity.sid()), "release left a child capability behind");
-            require(!contains_sid(future, identity.sid()), "release left future-child permissions behind");
-            require(acl_snapshot(root) == ancestor_before, "release modified its parent");
-            require(acl_snapshot(unrelated) == sibling_before, "release modified a sibling");
+            require(!contains_sid(file, capability.sid()),
+                "release left a child capability behind");
+            require(!contains_sid(future, capability.sid()),
+                "release left future-child permissions behind");
+            require(acl_snapshot(root) == ancestor_before,
+                "release modified its parent");
+            require(acl_snapshot(unrelated) == sibling_before,
+                "release modified a sibling");
         }
     }
 }
 
 int main()
 {
-    std::filesystem::path root;
-    std::optional<sandbox::Error> failure;
-    try
-    {
-        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        root = std::filesystem::current_path() / ("sandbox-directory-scope-" + std::to_string(stamp));
-        std::filesystem::create_directories(root);
-        run_fixture(root);
-    }
-    catch (...)
-    {
-        failure = sandbox::detail::capture_exception("directory_scope_test", std::current_exception());
-    }
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto root = std::filesystem::current_path()
+        / ("sandbox-directory-scope-" + std::to_string(stamp));
 
-    // Keep cleanup scoped to the unique fixture.
-    if (!root.empty())
-    {
-        try
-        {
-            std::error_code code;
-            const auto file = root / "runtime";
-            if (std::filesystem::exists(file, code))
-                require_release(sandbox::detail::filesystem::release_permissions(file));
-            if (code)
-                sandbox::detail::throw_error(sandbox::detail::make_system_error("exists", code, file));
-            std::filesystem::remove_all(root, code);
-            if (code)
-                sandbox::detail::throw_error(sandbox::detail::make_system_error("remove_all", code, root));
-        }
-        catch (...)
-        {
-            auto cleanup = sandbox::detail::capture_exception("directory_scope_cleanup", std::current_exception());
-            if (failure)
-                failure->causes.push_back(std::move(cleanup));
-            else
-                failure = std::move(cleanup);
-        }
-    }
-    if (failure)
-    {
-        std::cerr << nlohmann::json(*failure).dump() << '\n';
-        return 1;
-    }
+    std::error_code fs_error;
+    std::filesystem::create_directories(root, fs_error);
+    if (fs_error)
+        fail_error(sandbox::detail::make_system_error("create_directories", fs_error, root));
+
+    run_fixture(root);
+
+    const auto runtime = root / "runtime";
+    if (std::filesystem::exists(runtime, fs_error))
+        require_release(sandbox::detail::filesystem::release_permissions(runtime));
+    if (fs_error)
+        fail_error(sandbox::detail::make_system_error("exists", fs_error, runtime));
+
+    std::filesystem::remove_all(root, fs_error);
+    if (fs_error)
+        fail_error(sandbox::detail::make_system_error("remove_all", fs_error, root));
+
     std::cout << "sandbox ACL scope tests passed\n";
     return 0;
 }
-
-

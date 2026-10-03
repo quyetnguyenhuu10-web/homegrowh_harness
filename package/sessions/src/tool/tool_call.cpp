@@ -1,6 +1,5 @@
 #include "tool_call.h"
 #include "tool_worker.h"
-#include <session/registration.h>
 
 #include <event_port>
 #include <error/event_port.h>
@@ -34,20 +33,20 @@ namespace sessions::detail
         const std::filesystem::path& tool_runtime_executable,
         const std::filesystem::path& settings_path,
         const nlohmann::json& tool_definitions,
-        const sandbox::config& requested_permissions,
+        const sandbox::config& workspace_config,
         const sandbox::config& runtime_config,
+        sandbox::network_access network_access,
         std::uint32_t tool_result_timeout_ms,
-        std::stop_token close_token,
-        std::optional<std::uint64_t> session_id)
+        std::stop_token close_token)
         : workspace_path_(workspace_path),
           tool_runtime_executable_(tool_runtime_executable),
           settings_path_(settings_path),
           tool_definitions_(tool_definitions),
-          requested_permissions_(requested_permissions),
+          workspace_config_(workspace_config),
           runtime_config_(runtime_config),
+          network_access_(network_access),
           tool_result_timeout_ms_(tool_result_timeout_ms),
-          close_token_(close_token),
-          session_id_(session_id)
+          close_token_(close_token)
     {
     }
 
@@ -60,7 +59,7 @@ namespace sessions::detail
             "sessions",
             event_port::Level::info,
             "tool_call",
-            session_references(session_id_),
+            {},
             nlohmann::json{
                 {"call_id", call_id},
                 {"tool_call", handled.tool_call}
@@ -70,7 +69,7 @@ namespace sessions::detail
             "sessions",
             event_port::Level::info,
             "tool_result",
-            session_references(session_id_),
+            {},
             nlohmann::json{
                 {"call_id", call_id},
                 {"result", handled.result_message}
@@ -91,8 +90,9 @@ namespace sessions::detail
             {"settings_path", std::string(settings.begin(), settings.end())},
             {"tool_definitions", tool_definitions_}}.dump() + "\n";
         process.timeout = std::chrono::milliseconds((std::numeric_limits<std::uint32_t>::max)());
-        process.config = requested_permissions_;
+        process.config = workspace_config_;
         process.runtime_config = runtime_config_;
+        process.network = network_access_;
         return process;
     }
     HandledToolCall ToolCallHandler::execute(const nlohmann::json& raw_tool_call)
@@ -108,4 +108,3 @@ namespace sessions::detail
     }
     void ToolCallHandler::cancel_worker() noexcept { worker_.reset(); }
 }
-

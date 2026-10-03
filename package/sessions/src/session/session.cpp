@@ -22,6 +22,88 @@ namespace sessions::detail
 {
     namespace
     {
+        [[noreturn]] void sandbox_failure(sandbox::Error error)
+        {
+            throw ErrorException(convert_error<Error>(std::move(error)));
+        }
+
+        const char* filesystem_access_name(
+            sandbox::filesystem_access access) noexcept
+        {
+            switch (access)
+            {
+                case sandbox::filesystem_access::none: return "none";
+                case sandbox::filesystem_access::read_only: return "read_only";
+                case sandbox::filesystem_access::read_write: return "read_write";
+            }
+            return "unknown";
+        }
+
+        const char* registry_mode_name(
+            sandbox::registry_mode mode) noexcept
+        {
+            switch (mode)
+            {
+                case sandbox::registry_mode::refresh: return "refresh";
+                case sandbox::registry_mode::reconcile: return "reconcile";
+            }
+            return "unknown";
+        }
+
+        void emit_workspace_access_ready(
+            const std::filesystem::path& workspace_path,
+            sandbox::filesystem_access access,
+            bool apply,
+            sandbox::registry_mode mode)
+        {
+            checked_port(event_port::Emit{
+                "sessions",
+                event_port::Level::info,
+                "workspace_access_ready",
+                {},
+                {
+                    {"workspace_path", workspace_path.string()},
+                    {"filesystem_access", filesystem_access_name(access)},
+                    {"apply", apply},
+                    {"registry_mode", registry_mode_name(mode)}
+                }
+            });
+        }
+
+        sandbox::config prepare_runtime_permissions(RuntimeRequirements& requirements)
+        {
+            sandbox::config config;
+            for (const RuntimePermission& permission : requirements.permissions)
+            {
+                auto added = config.add(permission.path, permission.access);
+                if (added.error)
+                    sandbox_failure(std::move(*added.error));
+
+                auto registered = sandbox::registry(
+                    {permission.path, permission.access},
+                    requirements.registry_mode);
+                if (registered.final_error)
+                    sandbox_failure(std::move(*registered.final_error));
+                if (!registered.path_errors.empty())
+                    sandbox_failure(std::move(registered.path_errors.front().error));
+                if (!registered.registered)
+                {
+                    throw ErrorException(Error{
+                        "sessions",
+                        "register_session",
+                        "operation_failed",
+                        "Runtime filesystem permission was not registered",
+                        {{{"path", permission.path.string()}}},
+                        {}});
+                }
+
+                auto used = config.use(registered);
+                if (used.error)
+                    sandbox_failure(std::move(*used.error));
+            }
+            return config;
+        }
+
         const char* state_name(SessionState state) noexcept
         {
             switch (state)
@@ -158,6 +240,23 @@ namespace sessions
         detail::RuntimeRequirements runtime_requirements =
             detail::load_runtime_requirements(settings_path);
 
+        auto workspace_access = sandbox::apply_access(
+            config.workspace_path,
+            config.filesystem_access,
+            config.apply,
+            config.workspace_registry_mode);
+        if (workspace_access.error)
+            detail::sandbox_failure(std::move(*workspace_access.error));
+
+        detail::emit_workspace_access_ready(
+            config.workspace_path,
+            config.filesystem_access,
+            config.apply,
+            config.workspace_registry_mode);
+
+        sandbox::config runtime_config =
+            detail::prepare_runtime_permissions(runtime_requirements);
+
         const std::uint32_t tool_result_timeout_ms = detail::normalize_timeout_ms(
             config.tool_result_timeout_ms,
             "tool_result_timeout_ms");
@@ -188,13 +287,13 @@ namespace sessions
             std::move(config.workspace_path),
             std::move(runtime_requirements.tool_runtime_executable),
             std::move(settings_path),
-            std::move(config.sandbox_config),
-            std::move(config.runtime_config),
+            std::move(workspace_access.value->filesystem),
+            std::move(runtime_config),
+            config.network_access,
             std::move(config.credential_signature),
             tools_estimate,
             usage_checkpoint,
-            config.close_token,
-            config.session_id));
+            config.close_token));
     }
 
     SessionResult close_session(Session&& session)

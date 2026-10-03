@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { PassThrough } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { ToolApprovalGate } from "./approval.ts";
-import type { HHError } from "@hh/plugin-loader";
 
 test("one typed approval permits only the tool currently waiting", async () => {
     const input = new PassThrough();
@@ -26,11 +25,8 @@ test("one typed approval permits only the tool currently waiting", async () => {
         assert.equal(gate.ready(8, 0), false);
         input.end();
         await nextTurn();
-        assert.throws(() => gate.ready(8, 0), error => {
-            const failure = error as HHError;
-            return failure.source === "session_runtime_cli" && failure.type === "state_error"
-                && (failure.data[0] as { turn_id: number }).turn_id === 8;
-        });
+        assert.throws(() => gate.ready(8, 0), error => error.source === "session_runtime_cli"
+            && error.type === "state_error" && error.data[0].turn_id === 8);
     } finally { gate.close(); }
 });
 
@@ -50,12 +46,7 @@ test("approval input failures retain their original native data", () => {
         assert.equal(gate.ready(1, 0), false);
         const native = Object.assign(new Error("original input failure"), { code: "EIO", syscall: "read", path: "stdin" });
         input.emit("error", native);
-        assert.throws(() => gate.ready(1, 0), error => {
-            const failure = error as HHError;
-            return failure.message === native.message && failure.data.some(value => {
-                const data = value as { code?: string; syscall?: string; path?: string } | null;
-                return data?.code === "EIO" && data.syscall === "read" && data.path === "stdin";
-            });
-        });
+        assert.throws(() => gate.ready(1, 0), error => error.message === native.message
+            && error.data.some(d => d?.code === "EIO" && d.syscall === "read" && d.path === "stdin"));
     } finally { gate.close(); input.destroy(); }
 });

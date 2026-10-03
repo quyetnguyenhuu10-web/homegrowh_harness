@@ -1,6 +1,5 @@
 #include <session>
 #include <error/error.h>
-#include <session/registration.h>
 #include "util/terminal_event_ui.h"
 
 #include <cstdint>
@@ -119,83 +118,32 @@ namespace
         return load_json_file(path, label);
     }
 
-    sandbox::config load_sandbox_config(const nlohmann::json& input)
+    bool required_bool(const nlohmann::json& config, const char* key)
     {
-        if (!input.is_object())
-        {
-            throw std::invalid_argument(
-                "sandbox_config must be a JSON object");
-        }
-
-        sandbox::config config;
-
-        const auto add_paths = [&](const char* key, bool read_write)
-        {
-            const auto paths = input.find(key);
-            if (paths == input.end())
-                return;
-            if (!paths->is_array())
-            {
-                throw std::invalid_argument(
-                    std::string("sandbox_config.") + key +
-                    " must be an array");
-            }
-
-            for (const nlohmann::json& item : *paths)
-            {
-                if (!item.is_string())
-                {
-                    throw std::invalid_argument(
-                        std::string("sandbox_config.") + key +
-                        " entries must be strings");
-                }
-
-                const std::filesystem::path path =
-                    item.get_ref<const std::string&>();
-                auto added = config.add(
-                    read_write
-                        ? sandbox::config_option(sandbox::read_write(path))
-                        : sandbox::config_option(sandbox::read_only(path)));
-                if (added.error) throw sessions::ErrorException(
-                    sessions::detail::convert_error<sessions::Error>(std::move(*added.error)));
-            }
-        };
-
-        add_paths("read_only", false);
-        add_paths("read_write", true);
-
-        const auto network = input.find("network");
-        if (network == input.end() || !network->is_string())
-        {
-            throw std::invalid_argument(
-                "sandbox_config.network must be none or internet_client");
-        }
-
-        const std::string& network_value =
-            network->get_ref<const std::string&>();
-        if (network_value == "none")
-        {
-            auto added = config.add(sandbox::network(
-                sandbox::network_access::none));
-            if (added.error) throw sessions::ErrorException(
-                sessions::detail::convert_error<sessions::Error>(std::move(*added.error)));
-        }
-        else if (network_value == "internet_client")
-        {
-            auto added = config.add(sandbox::network(
-                sandbox::network_access::internet_client));
-            if (added.error) throw sessions::ErrorException(
-                sessions::detail::convert_error<sessions::Error>(std::move(*added.error)));
-        }
-        else
-        {
-            throw std::invalid_argument(
-                "sandbox_config.network must be none or internet_client");
-        }
-
-        return config;
+        const auto& value = required_field(config, key);
+        if (!value.is_boolean())
+            throw std::invalid_argument(std::string(key) + " must be a boolean");
+        return value.get<bool>();
     }
 
+    sandbox::filesystem_access required_filesystem_access(
+        const nlohmann::json& config, const char* key)
+    {
+        const auto value = required_string(config, key);
+        if (value == "none") return sandbox::filesystem_access::none;
+        if (value == "read_only") return sandbox::filesystem_access::read_only;
+        if (value == "read_write") return sandbox::filesystem_access::read_write;
+        throw std::invalid_argument(std::string(key) + " must be none, read_only or read_write");
+    }
+
+    sandbox::network_access required_network_access(
+        const nlohmann::json& config, const char* key)
+    {
+        const auto value = required_string(config, key);
+        if (value == "none") return sandbox::network_access::none;
+        if (value == "internet_client") return sandbox::network_access::internet_client;
+        throw std::invalid_argument(std::string(key) + " must be none or internet_client");
+    }
     std::filesystem::path load_workspace_path(const std::string& value)
     {
         const std::filesystem::path path(value);
@@ -292,29 +240,11 @@ int main(int argc, char** argv)
 
         std::string compaction_prompt = load_text_file(
             required_string(input, "compaction_prompt_path"));
-        sandbox::config sandbox_config = load_sandbox_config(
-            required_field(input, "sandbox_config"));
-        if (const auto workspaces = input.find("workspaces"); workspaces != input.end())
-        {
-            if (!workspaces->is_array()) throw std::invalid_argument("workspaces must be an array");
-            for (const auto& workspace : *workspaces)
-            {
-                const auto access = required_string(workspace, "filesystem_access");
-                if (access != "read_only" && access != "read_write")
-                    throw std::invalid_argument("workspace filesystem_access must be read_only or read_write");
-                const auto network = required_string(workspace, "network_access");
-                if (network != "none" && network != "internet_client")
-                    throw std::invalid_argument("workspace network_access must be none or internet_client");
-                auto registered = sandbox::registry(sandbox::registry_request{
-                    required_string(workspace, "path"), access == "read_only"
-                        ? sandbox::permission::read_only : sandbox::permission::read_write},
-                    optional_registry_mode(workspace, "registry_mode"));
-                sessions::detail::require_registration(registered);
-                auto used = sandbox_config.use(registered);
-                if (used.error) throw sessions::ErrorException(
-                    sessions::detail::convert_error<sessions::Error>(std::move(*used.error)));
-            }
-        }
+        const auto filesystem_access = required_filesystem_access(input, "filesystem_access");
+        const auto network_access = required_network_access(input, "network_access");
+        const bool apply = required_bool(input, "apply");
+        const auto workspace_registry_mode =
+            optional_registry_mode(input, "workspace_registry_mode");
         const int tool_result_timeout_ms =
             optional_int(input, "tool_result_timeout_ms", -1);
         const int session_timeout_ms =
@@ -337,8 +267,10 @@ int main(int argc, char** argv)
         config.compaction_prompt = std::move(compaction_prompt);
         config.workspace_path = workspace_path;
         config.settings_path = settings_path;
-        config.sandbox_config = std::move(sandbox_config);
-        sessions::register_runtime_permissions(config);
+        config.filesystem_access = filesystem_access;
+        config.network_access = network_access;
+        config.apply = apply;
+        config.workspace_registry_mode = workspace_registry_mode;
         (void)sessions::loop(std::move(config));
 
         terminal.stop();
@@ -355,4 +287,3 @@ int main(int argc, char** argv)
         return 1;
     }
 }
-

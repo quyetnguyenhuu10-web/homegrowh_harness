@@ -1,5 +1,5 @@
 import { appendFileSync, mkdirSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,8 +13,8 @@ import { runSessionLanes } from "./campaign.ts";
 type SessionState = "request" | "streaming" | "finished" | "closed";
 type RuntimeHandle = { runtime_id: number | bigint };
 type RuntimeCloseResult = { code: number | null; signal: string | null };
-type CommandResult = { command_id: number | bigint; session_id?: number | bigint;
-    state: SessionState | "unregistered" | "registering"; result: unknown };
+type CommandResult = { command_id: number | bigint;
+    state: SessionState | "unregistered"; result: unknown };
 type RequestStatus = {
     turn_id: number | bigint;
     model_finished: boolean;
@@ -27,6 +27,28 @@ type RuntimeEvent = {
     source?: unknown;
     type?: unknown;
     data?: unknown;
+    workspace_path?: unknown;
+    filesystem_access?: unknown;
+    apply?: unknown;
+    registry_mode?: unknown;
+};
+
+type StaticSessionConfig = {
+    credential_signature: string;
+    tool_definitions: unknown[];
+    provider: string;
+    endpoint: string;
+    model_id: string;
+    context_limit: number | bigint;
+    compact_threshold: number | bigint;
+    tool_result_timeout_ms: number;
+    session_timeout_ms: number;
+    compaction_prompt: string;
+    workspace_path: string;
+    settings_path: string;
+    filesystem_access: "none" | "read_only" | "read_write";
+    network_access: "none" | "internet_client";
+    workspace_registry_mode: "refresh" | "reconcile";
 };
 
 type WrongReason = "no_result" | "hang" | "timeout" | "session_dead" | "unexpected_success" | "invalid_result";
@@ -60,8 +82,6 @@ type FailureRecord = {
 const stressDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(stressDirectory, "..", "..");
 const sessionApiManifest = resolve(repositoryRoot, "plugins", "session-api", "plugin.json");
-const toolDefinitionsPath = resolve(repositoryRoot, "executable", "tool_runtime_tools", "tool_definitions.json");
-const compactionPromptPath = resolve(repositoryRoot, "COMPACTION.md");
 
 function objectValue(value: unknown): Record<string, unknown> | null {
     return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -221,6 +241,39 @@ class RuntimeActivity {
         return new Promise<void>((resolve, reject) => {
             this.#waiters.add({ resolve, reject });
         });
+    }
+}
+
+class WorkspaceAccessGate {
+    #ready = false;
+    #resolveReady!: () => void;
+    readonly #readyPromise: Promise<void>;
+
+    constructor() {
+        this.#readyPromise = new Promise<void>((resolveReady) => {
+            this.#resolveReady = resolveReady;
+        });
+    }
+
+    get ready(): boolean { return this.#ready; }
+
+    markReady(event: RuntimeEvent, workspace: string): void {
+        if (event.kind !== "workspace_access_ready") return;
+        if (event.workspace_path !== workspace) {
+            throw new Error(`workspace access event path mismatch: expected ${workspace}, got ${String(event.workspace_path)}`);
+        }
+        if (event.filesystem_access !== "read_write") {
+            throw new Error(`workspace access event is not read_write: ${String(event.filesystem_access)}`);
+        }
+        if (!this.#ready) {
+            this.#ready = true;
+            this.#resolveReady();
+        }
+    }
+
+    async followerApply(): Promise<false> {
+        if (!this.#ready) await this.#readyPromise;
+        return false;
     }
 }
 
@@ -849,15 +902,14 @@ async function cleanupCase(testCase: ActiveCase, workspace: string): Promise<voi
 function sessionConfig(
     options: Options,
     endpoint: string,
-    toolDefinitions: unknown[],
-    compactionPrompt: string,
+    staticConfig: StaticSessionConfig,
     workspace = options.workspace,
 ): Record<string, unknown> {
     return {
+        ...staticConfig,
         credential_signature: "hh-stress/local",
         history: [],
         session_current: { messages: [{ role: "user", content: "Run the deterministic local stress tool loop." }] },
-        tool_definitions: toolDefinitions,
         provider: "openai",
         endpoint,
         model_id: "hh-stress-model",
@@ -865,14 +917,11 @@ function sessionConfig(
         compact_threshold: options.compactThreshold,
         tool_result_timeout_ms: options.toolTimeoutMs,
         session_timeout_ms: -1,
-        compaction_prompt: compactionPrompt,
         workspace_path: workspace,
         settings_path: options.settings,
-        sandbox_config: {
-            read_only: [],
-            read_write: [workspace],
-            network: "none",
-        },
+        filesystem_access: "read_write",
+        network_access: "none",
+        workspace_registry_mode: options.workspaceRegistryMode,
     };
 }
 
@@ -881,6 +930,8 @@ async function eventPump(
     runtimeId: number | bigint,
     metrics: Metrics,
     activity: RuntimeActivity,
+    accessGate: WorkspaceAccessGate,
+    workspace: string,
 ): Promise<void> {
     try {
         for (;;) {
@@ -890,6 +941,7 @@ async function eventPump(
                 return;
             }
             const event = await pluginCall<RuntimeEvent>(plugin, "parse_event", raw);
+            accessGate.markReady(event, workspace);
             activity.event(event);
             const data = objectValue(event.data);
             if (event.source === "sessions" && event.type === "tool_ready") {
@@ -939,6 +991,8 @@ async function runGeneration(
     endpoint: MockEndpointHandle,
     options: Options,
     workspace: string,
+    accessGate: WorkspaceAccessGate,
+    resolveApply: () => Promise<boolean>,
     stop: () => boolean,
 ): Promise<boolean> {
     let opened: RuntimeHandle;
@@ -958,26 +1012,26 @@ async function runGeneration(
     }
     const runtimeId = opened.runtime_id;
     const activity = new RuntimeActivity();
-    const events = eventPump(plugin, runtimeId, metrics, activity);
+    const events = eventPump(plugin, runtimeId, metrics, activity, accessGate, workspace);
     void events.catch(() => {});
     let nextCommandId = 1n;
     const command = <T = CommandResult>(name: string, ...args: unknown[]): Promise<T> => {
         const id = nextCommandId++;
-        const selected = name === "register_session" || name === "close" ? args : [0n, ...args];
-        return within(pluginCall<T>(plugin, name, runtimeId, id, ...selected), options.operationTimeoutMs, name);
+        return within(pluginCall<T>(plugin, name, runtimeId, id, ...args), options.operationTimeoutMs, name);
     };
 
     try {
-        const registered = await command<CommandResult>("register_session", {
-            sessions: [config],
-            workspaces: [{ path: workspace, filesystem_access: "read_write", network_access: "none", registry_mode: options.workspaceRegistryMode }],
-        });
-        const result = registered.result as { sessions: Array<{ session_id: number | bigint; state: SessionState | "registering" }> };
-        let state = result.sessions[0].state;
+        const apply = await within(
+            resolveApply(),
+            options.startupTimeoutMs,
+            `session_${metrics.session}_workspace_access`,
+        );
+        const registered = await command<CommandResult>("register_session", config, apply);
+        let state = registered.state as SessionState;
         let turnStarted = false;
 
         while (!stop()) {
-            if (state === "request" || state === "registering") {
+            if (state === "request") {
                 if (turnStarted) break;
                 await command("declare_request");
                 metrics.sessionStarted();
@@ -1065,8 +1119,7 @@ async function runMultiSessionCampaign(
     plugin: PluginHandle,
     options: Options,
     endpoint: MockEndpointHandle,
-    toolDefinitions: unknown[],
-    compactionPrompt: string,
+    staticConfig: StaticSessionConfig,
     failureLog: FailureJsonl,
     startedAt: number,
 ): Promise<Metrics[]> {
@@ -1089,6 +1142,7 @@ async function runMultiSessionCampaign(
     process.once("SIGINT", requestStop);
     process.once("SIGTERM", requestStop);
     dashboard.start(requestStop);
+    const accessGate = new WorkspaceAccessGate();
 
     try {
         const runLane = async (metric: Metrics, laneOptions: Options): Promise<void> => {
@@ -1096,8 +1150,7 @@ async function runMultiSessionCampaign(
             const config = sessionConfig(
                 laneOptions,
                 endpoint.endpoint,
-                toolDefinitions,
-                compactionPrompt,
+                staticConfig,
                 options.workspace,
             );
             while (!multiCampaignComplete(metrics, options, startedAt, stopRequested)) {
@@ -1111,6 +1164,12 @@ async function runMultiSessionCampaign(
                         endpoint,
                         laneOptions,
                         options.workspace,
+                        accessGate,
+                        () => accessGate.ready
+                            ? Promise.resolve(false)
+                            : metric.session === 1
+                                ? Promise.resolve(true)
+                                : accessGate.followerApply(),
                         () => multiCampaignComplete(metrics, options, startedAt, stopRequested),
                     );
                 } catch (error) {
@@ -1207,8 +1266,25 @@ async function main(): Promise<void> {
         if (loaded.error !== null) throw loaded.error;
         const plugin = loaded.value;
         await pluginCall<true>(plugin, "set_credential", options.settings, "hh-stress/local", "local-stress-key");
-        const toolDefinitions = JSON.parse(await readFile(toolDefinitionsPath, "utf8")) as unknown[];
-        const compactionPrompt = await readFile(compactionPromptPath, "utf8");
+        const staticConfig = await pluginCall<StaticSessionConfig>(
+            plugin,
+            "map_static_config",
+            options.workspace,
+            options.settings,
+        );
+        if (staticConfig.filesystem_access !== "read_write") {
+            throw {
+                source: "stress_harness",
+                operation: "map_static_config",
+                type: "configuration_error",
+                message: "Stress workspace must resolve to read_write access",
+                data: [{
+                    workspace_path: options.workspace,
+                    filesystem_access: staticConfig.filesystem_access,
+                }],
+                causes: [],
+            } satisfies HHError;
+        }
 
         if (options.sessions > 1) {
             let multiMetrics: Metrics[] = [];
@@ -1217,8 +1293,7 @@ async function main(): Promise<void> {
                     plugin,
                     options,
                     endpoint,
-                    toolDefinitions,
-                    compactionPrompt,
+                    staticConfig,
                     failureLog,
                     harnessStartedAt,
                 );
@@ -1265,8 +1340,9 @@ async function main(): Promise<void> {
         process.once("SIGINT", requestStop);
         process.once("SIGTERM", requestStop);
         dashboard.start();
+        const accessGate = new WorkspaceAccessGate();
         try {
-            const config = sessionConfig(options, endpoint.endpoint, toolDefinitions, compactionPrompt);
+            const config = sessionConfig(options, endpoint.endpoint, staticConfig);
             while (!campaignComplete(metrics, options, stopRequested)) {
                 let clean = false;
                 try {
@@ -1278,6 +1354,8 @@ async function main(): Promise<void> {
                         endpoint,
                         options,
                         options.workspace,
+                        accessGate,
+                        () => Promise.resolve(!accessGate.ready),
                         () => shouldAbortActiveTurn(metrics, options, stopRequested),
                     );
                 } catch (error) {

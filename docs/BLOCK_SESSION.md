@@ -180,16 +180,15 @@ plugin và CLI giữ nguyên error này trong Result và error event. Lỗi clea
 ## 8. Runtime IPC và caller
 
 Runtime protocol version là 4. Config đăng ký là
-`{sessions:[...],workspaces:[{path,filesystem_access,network_access,registry_mode}]}`.
+`{sessions:[...],workspaces:[{path,filesystem_access,registry_mode}]}`.
 Luồng registrar của Session gọi registry tuần tự từng workspace. Dependency lấy
 từ `sandbox_config`, khớp exact path + access, bind bằng `config::use`; đủ toàn bộ
-filesystem root và network dependency mới publish Session. RO không thay RW và
-RW không thay RO.
+filesystem root mới publish Session. RO không thay RW và RW không thay RO.
 Session thiếu kết quả tương ứng giữ pending tới close/cancel; lỗi registry chỉ
 đến Session yêu cầu đúng capability đó. `workspace_registration_failed` giữ lỗi
-workspace không có Session phụ thuộc và không đóng runtime. Network không có
-registry riêng: `none` không yêu cầu capability; `internet_client` chỉ ready khi
-workspace của Session hoàn tất với `network_access=internet_client`.
+workspace không có Session phụ thuộc và không đóng runtime. Network không đi qua
+workspace registry; `SessionConfig::network_access` được chuyển trực tiếp xuống
+`process_request::network` và enforce khi tạo child process.
 Registrar/bootstrap gọi `register_runtime_permissions`
 riêng trước khi tạo Session. `register_session` consume `runtime_config`, không
 đăng ký quyền; tool worker chỉ dùng quyền. Các command theo Session nhận `session_id` là index uint64 từ 0;

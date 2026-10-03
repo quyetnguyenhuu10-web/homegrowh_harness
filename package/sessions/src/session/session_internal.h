@@ -35,13 +35,13 @@ namespace sessions::detail
             std::filesystem::path&& workspace_path_value,
             std::filesystem::path&& tool_runtime_executable_value,
             std::filesystem::path&& settings_path_value,
-            sandbox::config&& requested_permissions_value,
+            sandbox::config&& workspace_config_value,
             sandbox::config&& runtime_config_value,
+            sandbox::network_access network_access_value,
             std::string&& credential_signature_value,
             std::uint64_t tools_estimate_value,
             std::uint64_t usage_checkpoint_value,
-            std::stop_token close_token_value,
-            std::optional<std::uint64_t> session_id_value)
+            std::stop_token close_token_value)
             : history(std::move(history_value)),
               session_current(std::move(session_current_value)),
               tool_definitions(std::move(tool_definitions_value)),
@@ -56,23 +56,23 @@ namespace sessions::detail
               workspace_path(std::move(workspace_path_value)),
               tool_runtime_executable(std::move(tool_runtime_executable_value)),
               settings_path(std::move(settings_path_value)),
-              requested_permissions(std::move(requested_permissions_value)),
+              workspace_config(std::move(workspace_config_value)),
               runtime_config(std::move(runtime_config_value)),
+              network_access(network_access_value),
               credential_signature(std::move(credential_signature_value)),
               tools_estimate(tools_estimate_value),
               usage_checkpoint(usage_checkpoint_value),
               close_token(close_token_value),
-              session_id(session_id_value),
               tool_handler(
                   workspace_path,
                   tool_runtime_executable,
                   settings_path,
                   tool_definitions,
-                  requested_permissions,
+                  workspace_config,
                   runtime_config,
+                  network_access,
                   tool_result_timeout_ms,
-                  close_token,
-                  session_id),
+                  close_token),
               session_timeout(session_timeout_ms)
         {
             close_callback.emplace(
@@ -99,14 +99,14 @@ namespace sessions::detail
         std::filesystem::path workspace_path;
         std::filesystem::path tool_runtime_executable;
         std::filesystem::path settings_path;
-        sandbox::config requested_permissions;
+        sandbox::config workspace_config;
         sandbox::config runtime_config;
+        sandbox::network_access network_access = sandbox::network_access::none;
         std::string credential_signature;
         std::uint64_t tools_estimate = 0;
         std::uint64_t usage_checkpoint = 0;
         provider::RequestUsage last_usage = provider::UsageState::unavailable;
         std::stop_token close_token;
-        std::optional<std::uint64_t> session_id;
 
         ToolCallHandler tool_handler;
         std::optional<SessionFailure> failure;
@@ -127,4 +127,3 @@ namespace sessions::detail
         SessionData& data,
         std::exception_ptr exception) noexcept;
 }
-

@@ -492,27 +492,27 @@ enum class network_access : std::uint32_t {
     internet_client = 1,
 };
 
-auto read_only(std::filesystem::path path);
-auto read_write(std::filesystem::path path);
-auto network(network_access access) noexcept;
+enum class filesystem_access : std::uint8_t {
+    none = 0,
+    read_only = 1,
+    read_write = 2,
+};
 
 class config {
 public:
     config() = default;
-    config(std::initializer_list<config_option> options);
+    config(std::filesystem::path path, filesystem_access access);
 
-    Result<void> add(const config_option& option);
+    Result<void> add(std::filesystem::path path, filesystem_access access);
     const std::optional<Error>& error() const noexcept;
     Result<void> use(const registry_result& registration);
-    bool requests(const std::filesystem::path& path, permission access) const;
-    bool requests(network_access access) const noexcept;
+    bool requests(const std::filesystem::path& path, filesystem_access access) const;
     bool filesystem_bound() const noexcept;
 };
-
-config no_filesystem() noexcept;
 ```
 
-`read_only` và `read_write` nhận root thư mục, áp dụng cho toàn bộ cây bên dưới.
+`filesystem_access::read_only` và `read_write` áp dụng cho root thư mục và toàn bộ
+cây bên dưới. `none` biểu diễn không có filesystem access.
 Truyền một file riêng bị từ chối khi registration với `unsupported_path` và
 `reason = not_directory`, trước khi sửa ACL hoặc tạo process.
 
@@ -520,8 +520,8 @@ Ví dụ:
 
 ```cpp
 sandbox::config policy{
-    sandbox::read_write(workspace),
-    sandbox::network(sandbox::network_access::none),
+    workspace,
+    sandbox::filesystem_access::read_write,
 };
 ```
 
@@ -544,9 +544,8 @@ tra lại path, không thay đổi quyền host. `registry_result::registered` c
 caller gắn resource vào config bằng `config::use(registry_result)`. `config::use(registry_result)` chọn quyền đã có cho config
 khác bằng path/access, không báo lỗi nếu thiếu registration.
 `requests(path, access)` so khớp exact filesystem declaration;
-`requests(network_access)` đọc network declaration; `filesystem_bound` đọc
-filesystem binding trong bộ nhớ cho caller điều phối. Các query này không kiểm tra
-OS; process không dùng chúng.
+`filesystem_bound` đọc filesystem binding trong bộ nhớ cho caller điều phối. Các
+query này không kiểm tra OS; process không dùng chúng.
 
 ### Process
 
@@ -556,6 +555,7 @@ struct process_request {
     std::filesystem::path working_directory;
     sandbox::config config;
     sandbox::config runtime_config;
+    sandbox::network_access network = sandbox::network_access::none;
     std::string stdin_data;
     std::chrono::milliseconds timeout{120000};
     process_results results;
@@ -614,8 +614,7 @@ struct SessionConfig {
 
 struct WorkspaceConfig {
     std::filesystem::path path;
-    sandbox::permission filesystem_access;
-    sandbox::network_access network_access;
+    sandbox::filesystem_access filesystem_access;
     sandbox::registry_mode registry_mode;
 };
 struct SessionRuntimeConfig {
@@ -636,14 +635,12 @@ Session runtime nhận `SessionRuntimeConfig`: `sessions` không rỗng, `worksp
 có thể rỗng. Luồng registrar của Session gọi `sandbox::registry` tuần tự từng
 workspace. Dependency lấy từ `sandbox_config` theo đúng path + filesystem access;
 RO và RW khác nhau. Runtime bind kết quả vào config, đủ mọi root mới publish
-Session khi network dependency cũng đã satisfied, không chờ workspace độc lập.
+Session khi filesystem dependency đã satisfied, không chờ workspace độc lập.
 Requirement chưa có kết quả tương ứng giữ pending tới close/cancel. Lỗi chỉ ảnh
 hưởng đúng Session phụ thuộc capability của workspace; workspace không có Session
 phụ thuộc lỗi thì phát `workspace_registration_failed` nonfatal.
-Network không có registry riêng: `none` không yêu cầu capability và ready ngay;
-`internet_client` chỉ được satisfy khi workspace của Session hoàn tất prepare với
-`network_access=internet_client`. Failure của workspace đó được propagate tới
-Session phụ thuộc network giống dependency filesystem.
+Network không đi qua registry. `SessionConfig::network_access` được chuyển thẳng
+thành `process_request::network` và được enforce lúc tạo child process.
 `workspace_path` chỉ chọn workspace làm việc; tool worker không đăng ký quyền.
 Registrar/bootstrap gọi `register_runtime_permissions(config)` riêng để đăng ký
 runtime executable/config directories từ TOML và chuẩn bị `runtime_config` native.
@@ -888,40 +885,56 @@ qua manifest thay vì import trực tiếp file trong `src/`.
 
 | ID | API | Input chính |
 | ---: | --- | --- |
-| 1 | `register_session` | `runtime_id`, `command_id`, `config` |
-| 2 | `declare_request` | `runtime_id`, `command_id`, `session_id` |
+| 1 | `register_session` | `runtime_id`, `command_id`, `config`, `apply` |
+| 2 | `declare_request` | `runtime_id`, `command_id` |
 | 8 | `close` | `runtime_id`, `command_id` |
 | 9 | `open_runtime` | `settings_path` |
 | 10 | `send` | `runtime_id`, `message` |
-| 11 | `receive` | `runtime_id`, `session_id` |
+| 11 | `receive` | `runtime_id` |
 | 12 | `close_runtime` | `runtime_id` |
 | 13 | `parse_event` | `raw` |
-| 14 | `stream_event` | `runtime_id`, `session_id` |
+| 14 | `stream_event` | `runtime_id` |
 | 15 | `get_error` | `{}` |
-| 16 | `stream_error` | `runtime_id`, `session_id` |
+| 16 | `stream_error` | `runtime_id` |
 | 17 | `set_credential` | `settings_path`, `credential_signature`, `raw_api_key` |
-| 18 | `start_request` | `runtime_id`, `command_id`, `session_id` |
-| 19 | `request_status` | `runtime_id`, `command_id`, `session_id` |
-| 20 | `approve_tool` | `runtime_id`, `command_id`, `session_id`, `turn_id`, `tool_index` |
-| 21 | `complete_request` | `runtime_id`, `command_id`, `session_id`, `turn_id` |
-| 22 | `map_static_config` | cấu hình model/runtime/conversation |
+| 18 | `start_request` | `runtime_id`, `command_id` |
+| 19 | `request_status` | `runtime_id`, `command_id` |
+| 20 | `approve_tool` | `runtime_id`, `command_id`, `turn_id`, `tool_index` |
+| 21 | `complete_request` | `runtime_id`, `command_id`, `turn_id` |
+| 22 | `map_static_config` | `workspace_path`, `runtime_config_path` |
 
-Plugin version 4.0.0 dùng runtime protocol version 4. `register_session.config`
-là `{sessions: SessionConfig[], workspaces: WorkspaceConfig[]}`; kết quả là
-`{sessions:[{session_id,state:"registering"}]}` ngay khi registrar đã khởi động.
-Event `session_runtime/session_ready` mang `{session_id,state,workspace_path}`;
-`session_registration_failed` mang `{session_id,error}` với Error gốc. `session_id`
-là index uint64 từ 0 của mảng; mỗi lệnh chỉ chờ Session đó ready.
-`workspace_registration_failed` mang `{path,filesystem_access,error}` cho lỗi
-workspace không có Session pending phụ thuộc; event này không đóng runtime.
-Mỗi command theo Session nhận selector này; completion/failure mang selector
-trong data và references. Event Session/provider stream có reference `session_id`.
-Opcode close đóng toàn bộ batch và trả `{sessions:[{session_id,history,usage}]}`.
+Plugin version 3.0.0 dùng runtime protocol version 3. Một `runtime_id` ánh xạ tới
+đúng một `session_runtime` process và process đó chứa đúng một Session. Không có
+batch `SessionRuntimeConfig`, `WorkspaceConfig` hoặc selector `session_id`.
+
+`SessionConfig` nhận trực tiếp `workspace_path`, `filesystem_access`
+(`none|read_only|read_write`), `network_access` (`none|internet_client`) và
+`workspace_registry_mode` (`refresh|reconcile`). `register_session` nhận thêm
+`apply: boolean` ngoài config. Session chuyển bộ này vào
+`sandbox::apply_access(workspace_path, filesystem_access, apply, mode)`. Network
+được giữ riêng và áp ở process layer.
+
+`apply=true` thực hiện registration/apply filesystem permission; `apply=false`
+reuse permission đã tồn tại cho cùng path/access mà không reconcile lại quyền OS.
+Plugin không tự quyết định `apply`; caller điều phối giá trị này.
+
+Sau `sandbox::apply_access(...)` thành công, Session emit
+`sessions/workspace_access_ready` qua EventPort. Runtime forward event này qua IPC
+trước `command_finished` của `register_session`. Payload gồm
+`workspace_path`, `filesystem_access`, `apply`, `registry_mode`; `session-api`
+parse thành `RuntimeEvent.kind = "workspace_access_ready"`.
+
+`map_static_config` chỉ là helper resolve cấu hình tĩnh. Nó đọc
+`runtime.toml` → `settings.toml` + `conversation.toml`, chọn active model, load
+tool definitions/compaction prompt và map policy workspace thành
+`filesystem_access`, `network_access`, `workspace_registry_mode`. Kết quả không
+có `history`, `session_current` hoặc `apply`; caller ghép hai phần động rồi gọi
+`register_session`.
 
 `close` là đường kết thúc ưu tiên của Session runtime. IPC thread vẫn tiếp tục
 đọc command trong khi command worker đang bận; khi nhận opcode `close`, runtime
-phát stop signal ngay xuống provider stream và tool sandbox đang chạy, sau đó
-worker hoàn tất teardown từng Session bằng `close_session` và trả mảng kết quả.
+phát stop signal xuống provider stream và tool sandbox đang chạy rồi hoàn tất
+teardown Session hiện tại.
 
 Flow streaming: `declare_request` → `start_request` → `request_status` /
 `approve_tool` → `complete_request`. Runtime opcode tương ứng là 9, 10, 11, 12;
@@ -934,13 +947,10 @@ tại và index đúng. `complete_request` chỉ thành công khi caller xử l�
 và model xong, đóng worker rồi chuyển state `request` nếu có tool, `finished`
 nếu không có tool.
 
-`session-api` giữ một IPC reader cho mỗi runtime rồi demultiplex theo
-`session_id` thành buffer độc lập cho từng Session. `receive`,
-`stream_event` và `stream_error` đều nhận `session_id`; Session chậm không
-buộc caller của Session khác phải lọc qua event của nó. Ready handshake được
-`open_runtime` consume trực tiếp; command completion/failure vẫn resolve
-`command_waiters`; fatal runtime/transport fail toàn bộ Session stream trực tiếp,
-không đi qua global event buffer.
+`session-api` giữ một IPC reader cho mỗi runtime process. `receive`,
+`stream_event` và `stream_error` chỉ nhận `runtime_id`. Ready handshake được
+`open_runtime` consume trực tiếp; command completion/failure resolve theo
+`command_id`; fatal runtime/transport failure đóng stream của runtime đó.
 
 `stream_event` chờ event của đúng Session bằng blocking read. Event `sessions/tool_ready` chứa
 `{turn_id, tool_index, tool_call}`; `sessions/request_finished` chứa `{turn_id}`;
@@ -953,7 +963,7 @@ là usage thực; token của tool result vẫn là estimate tới request tiế
 
 Các API operation trả contract đã khai báo trong manifest; lỗi dùng `HHError`.
 `get_error` drain hàng đợi lỗi của plugin. `stream_event` và `stream_error` là
-hai luồng riêng trên cùng buffer identity của từng Session.
+hai luồng riêng của cùng runtime/Session.
 
 Schema đầy đủ, required field, kiểu uint64 và output shape phải lấy trực tiếp từ
 `plugins/session-api/plugin.json`; tài liệu này không lặp lại toàn bộ JSON Schema.

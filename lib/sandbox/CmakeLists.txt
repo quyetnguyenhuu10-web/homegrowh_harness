@@ -12,20 +12,23 @@ configure_file(
 
 add_library(sandbox STATIC
     "${sandbox_generated_config_dir}/configs/registry_config.h"
-    src/config.cpp
-    src/process_config.cpp
-    src/process_config.h
-    src/permission_resource.h
-    src/process.cpp
-    src/filesystem.cpp
-    src/filesystem_access.h
-    src/error_schema.h
+    src/access/config.cpp
+    src/access/registry.cpp
+    src/access/registry.h
+    src/access/filesystem.cpp
+    src/access/filesystem_access.h
+    src/access/permission_resource.h
+    src/process/process.cpp
+    src/process/process_config.cpp
+    src/process/process_config.h
     src/error/error.h
     src/error/error.cpp
-    src/error/capture.cpp
+    src/error/error_schema.h
     src/process/io_failure.h
     src/process/stream_io.h
-    src/registry.cpp
+    src/access/apply_access.cpp
+    src/access/apply_access.h
+    src/access/bound_permission.h
 )
 
 target_include_directories(sandbox
@@ -43,36 +46,36 @@ target_link_libraries(sandbox
 
 if(WIN32)
     target_sources(sandbox PRIVATE
-        src/window/process.cpp
-        src/window/process.h
-        src/window/process_internal.h
-        src/window/process_io.cpp
-        src/window/process_launch.cpp
-        src/window/appcontainer.cpp
-        src/window/appcontainer.h
-        src/window/job.cpp
-        src/window/job.h
-        src/window/raii.h
-        src/window/filesystem.cpp
-        src/window/filesystem.h
-        src/window/acl.cpp
-        src/window/acl.h
-        src/window/acl_tree.cpp
-        src/window/acl_tree.h
-        src/window/dacl.cpp
-        src/window/dacl.h
-        src/window/filesystem_operations.h
-        src/window/filesystem_apply.cpp
-        src/window/filesystem_release.cpp
-        src/window/identity.cpp
-        src/window/identity.h
-        src/window/acl_lock.cpp
-        src/window/acl_lock.h
-        src/window/acl_object.cpp
-        src/window/acl_object.h
-        src/window/acl_policy.cpp
-        src/window/acl_policy.h
-        src/window/error.h
+        src/windows/process/process.cpp
+        src/windows/process/process.h
+        src/windows/process/process_internal.h
+        src/windows/process/process_io.cpp
+        src/windows/process/process_launch.cpp
+        src/windows/process/appcontainer.cpp
+        src/windows/process/appcontainer.h
+        src/windows/process/job.cpp
+        src/windows/process/job.h
+        src/windows/process/raii.h
+        src/windows/access/identity.cpp
+        src/windows/access/identity.h
+        src/windows/access/error.h
+        src/windows/access/filesystem.cpp
+        src/windows/access/filesystem.h
+        src/windows/access/acl.cpp
+        src/windows/access/acl.h
+        src/windows/access/acl_tree.cpp
+        src/windows/access/acl_tree.h
+        src/windows/access/dacl.cpp
+        src/windows/access/dacl.h
+        src/windows/access/filesystem_operations.h
+        src/windows/access/filesystem_apply.cpp
+        src/windows/access/filesystem_release.cpp
+        src/windows/access/acl_lock.cpp
+        src/windows/access/acl_lock.h
+        src/windows/access/acl_object.cpp
+        src/windows/access/acl_object.h
+        src/windows/access/acl_policy.cpp
+        src/windows/access/acl_policy.h
     )
     target_link_libraries(sandbox PRIVATE
         Advapi32
@@ -81,17 +84,19 @@ if(WIN32)
     )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(sandbox PRIVATE
-        src/linux/process.cpp
-        src/linux/process.h
-        src/linux/process_internal.h
-        src/linux/process_io.cpp
-        src/linux/process_child.cpp
-        src/linux/landlock.cpp
-        src/linux/landlock_policy.h
-        src/linux/filesystem.cpp
-        src/linux/filesystem.h
-        src/linux/identity.cpp
-        src/linux/identity.h
+        src/linux/process/process.cpp
+        src/linux/process/process.h
+        src/linux/process/process_internal.h
+        src/linux/process/process_io.cpp
+        src/linux/process/process_child.cpp
+        src/linux/process/network.cpp
+        src/linux/process/network.h
+        src/linux/access/landlock.cpp
+        src/linux/access/landlock_policy.h
+        src/linux/access/identity.cpp
+        src/linux/access/identity.h
+        src/linux/access/filesystem.cpp
+        src/linux/access/filesystem.h
     )
 endif()
 

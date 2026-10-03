@@ -12,10 +12,9 @@ import {
 import { runWithStreams } from "./session_runtime_cli/lifecycle.ts";
 import { ToolApprovalGate } from "./session_runtime_cli/approval.ts";
 import { RuntimeActivity } from "./session_runtime_cli/activity.ts";
-import { RuntimeReadiness } from "./session_runtime_cli/readiness.ts";
-import { driveRuntime, driveSession, type CommandResult } from "./session_runtime_cli/driver.ts";
-import { runtimeConfigInput, type CliConfig, type CliSessionConfig } from "./session_runtime_cli/config.ts";
-import type { SessionConfig, SessionRuntimeConfig } from "../plugins/session-api/src/commands.ts";
+import { driveSession, type CommandResult } from "./session_runtime_cli/driver.ts";
+import { workspaceRegistryMode } from "./session_runtime_cli/config.ts";
+import type { SandboxRegistryMode } from "../plugins/session-api/src/commands.ts";
 
 type RuntimeHandle = {
     runtime_id: number | bigint;
@@ -30,7 +29,25 @@ type DisplayEvent = {
     source?: unknown;
     type?: unknown;
     data?: unknown;
-    references?: unknown;
+};
+
+type CliConfig = {
+    runtime_config_path: string;
+    provider: string;
+    model_id: string;
+    context_limit: number;
+    compact_threshold: number;
+    history?: unknown[] | string;
+    session_current: unknown | string;
+    tool_definitions: unknown[] | string;
+    compaction_prompt_path: string;
+    workspace_path: string;
+    tool_result_timeout_ms?: number;
+    session_timeout_ms?: number;
+    workspace_registry_mode?: SandboxRegistryMode;
+    filesystem_access: "none" | "read_only" | "read_write";
+    network_access: "none" | "internet_client";
+    apply: boolean;
 };
 
 const testsDirectory = dirname(fileURLToPath(import.meta.url));
@@ -304,16 +321,16 @@ async function loadEndpoint(
     return endpoint;
 }
 
-async function loadSessionConfig(
+async function loadRuntimeConfig(
     credential: CredentialArguments,
-    input: CliSessionConfig,
+    input: CliConfig,
     runtimeSettingsPath: string,
-): Promise<SessionConfig> {
+): Promise<Record<string, unknown>> {
     return {
         credential_signature: credential.credential_signature,
-        history: await jsonValueOrFile(input.history ?? []) as unknown[],
+        history: await jsonValueOrFile(input.history ?? []),
         session_current: await jsonValueOrFile(input.session_current),
-        tool_definitions: await jsonValueOrFile(input.tool_definitions) as unknown[],
+        tool_definitions: await jsonValueOrFile(input.tool_definitions),
         provider: input.provider,
         endpoint: await loadEndpoint(
             credential.settings_path,
@@ -330,21 +347,10 @@ async function loadSessionConfig(
         ),
         workspace_path: input.workspace_path,
         settings_path: runtimeSettingsPath,
-        sandbox_config: {
-            read_only: input.sandbox_config.read_only ?? [],
-            read_write: input.sandbox_config.read_write ?? [],
-            network: input.sandbox_config.network,
-        },
+        filesystem_access: input.filesystem_access,
+        network_access: input.network_access,
+        workspace_registry_mode: workspaceRegistryMode(input.workspace_registry_mode),
     };
-}
-
-async function loadRuntimeConfig(
-    credential: CredentialArguments,
-    input: CliConfig,
-    runtimeSettingsPath: string,
-): Promise<SessionRuntimeConfig> {
-    const sessions = await Promise.all(input.sessions.map(session => loadSessionConfig(credential, session, runtimeSettingsPath)));
-    return { sessions, workspaces: input.workspaces };
 }
 
 async function pluginCall<T>(
@@ -383,10 +389,8 @@ async function pluginCall<T>(
 async function streamEvents(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
-    sessionId: number | bigint,
     terminal: SplitTerminal,
     activity: RuntimeActivity,
-    readiness: RuntimeReadiness,
 ): Promise<void> {
     for (; ;) {
         const raw = await pluginCall<unknown | null>(
@@ -394,10 +398,8 @@ async function streamEvents(
             terminal,
             "stream_event",
             runtimeId,
-            sessionId,
         );
         if (raw === null) {
-            readiness.closeSession(sessionId);
             activity.close();
             return;
         }
@@ -408,7 +410,6 @@ async function streamEvents(
             "parse_event",
             raw,
         );
-        readiness.event(event);
         activity.event(event);
         projectModelEvent(terminal, event);
         terminal.raw(event);
@@ -418,7 +419,6 @@ async function streamEvents(
 async function streamErrors(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
-    sessionId: number | bigint,
     terminal: SplitTerminal,
 ): Promise<void> {
     for (; ;) {
@@ -427,7 +427,6 @@ async function streamErrors(
             terminal,
             "stream_error",
             runtimeId,
-            sessionId,
         );
         if (raw === null) {
             return;
@@ -440,22 +439,19 @@ async function streamErrors(
 async function runSession(
     sessionApi: PluginHandle,
     runtimeId: number | bigint,
-    config: SessionRuntimeConfig,
+    config: Record<string, unknown>,
+    apply: boolean,
     terminal: SplitTerminal,
-    activities: RuntimeActivity[],
-    readiness: RuntimeReadiness,
+    activity: RuntimeActivity,
 ): Promise<void> {
     let nextCommandId = 1;
     const command = (apiName: string, ...args: unknown[]): Promise<CommandResult> =>
         pluginCall<CommandResult>(sessionApi, terminal, apiName, runtimeId, nextCommandId++, ...args);
-    await driveRuntime(command, config, async (sessionId, state, selectedCommand) => {
-        const activity = activities[Number(sessionId)];
-        const approvals = new ToolApprovalGate(process.stdin, process.env.HH_TEST_AUTO_APPROVE_TOOLS === "1",
-            value => terminal.raw({ session_id: sessionId, tool: value }, "[waiting_for_approval]"), () => activity.notify());
-        try {
-            await driveSession(selectedCommand, state, activity, approvals);
-        } finally { approvals.close(); }
-    }, () => readiness.next());
+    const approvals = new ToolApprovalGate(process.stdin, process.env.HH_TEST_AUTO_APPROVE_TOOLS === "1",
+        value => terminal.raw(value, "[waiting_for_approval]"), () => activity.notify());
+    try {
+        await driveSession(command, config, apply, activity, approvals);
+    } finally { approvals.close(); }
 }
 
 async function main(): Promise<void> {
@@ -472,9 +468,18 @@ async function main(): Promise<void> {
 
         const sessionApi = loadedSessionApi.value;
         const credential = credentialArguments();
-        const input = runtimeConfigInput(await loadJson(configPath));
+        const input = await loadJson(configPath) as CliConfig;
+        workspaceRegistryMode(input.workspace_registry_mode);
+        if (typeof input.runtime_config_path !== "string" || input.runtime_config_path.length === 0
+            || input.runtime_config_path.includes("\0")) {
+            throw {
+                source: "session_runtime_cli", operation: "load_runtime_config", type: "configuration_error",
+                message: "runtime_config_path must be a non-empty path",
+                data: [{ path: configPath, field: "runtime_config_path", value: input.runtime_config_path ?? null }],
+                causes: [],
+            } satisfies HHError;
+        }
         const runtimeSettingsPath = resolve(dirname(configPath), input.runtime_config_path);
-        const config = await loadRuntimeConfig(credential, input, runtimeSettingsPath);
         await pluginCall<true>(
             sessionApi,
             terminal,
@@ -489,22 +494,16 @@ async function main(): Promise<void> {
             "open_runtime",
             runtimeSettingsPath,
         );
-        const activities = input.sessions.map((_, index) => new RuntimeActivity(index));
-        const readiness = new RuntimeReadiness(input.sessions.length);
-        const observeFailure = (error: unknown): never => {
-            readiness.fail(error);
-            for (const activity of activities) activity.fail(error);
-            throw error;
-        };
-        const streams = activities.flatMap((activity, sessionId) => [
-            streamEvents(sessionApi, opened.runtime_id, sessionId, terminal, activity, readiness).catch(observeFailure),
-            streamErrors(sessionApi, opened.runtime_id, sessionId, terminal).catch(observeFailure),
-        ]);
+        const activity = new RuntimeActivity();
+        const observeFailure = (error: unknown): never => { activity.fail(error); throw error; };
+        const eventStream = streamEvents(sessionApi, opened.runtime_id, terminal, activity).catch(observeFailure);
+        const errorStream = streamErrors(sessionApi, opened.runtime_id, terminal).catch(observeFailure);
 
         const completed = await runWithStreams(
-            streams,
+            [eventStream, errorStream],
             async () => {
-                await runSession(sessionApi, opened.runtime_id, config, terminal, activities, readiness);
+                const config = await loadRuntimeConfig(credential, input, runtimeSettingsPath);
+                await runSession(sessionApi, opened.runtime_id, config, input.apply, terminal, activity);
             },
             () => pluginCall<RuntimeCloseResult>(
                 sessionApi,

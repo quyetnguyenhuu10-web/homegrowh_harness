@@ -3,7 +3,7 @@ import {
     closeSession, declareRequest, registerSession,
     startRequest, requestStatus, approveTool, completeRequest,
     type CommandId, type SessionCommand,
-    type SessionRuntimeConfig, type UInt64,
+    type SessionConfig, type UInt64,
 } from "./commands.js";
 import { setCredential } from "./credential.js";
 import { failure, makeError, normalizeError, success, type HHError, type Result } from "./error.js";
@@ -12,12 +12,11 @@ import {
     closeRuntime, executeRuntimeCommand, openRuntime, receiveRuntime, sendRuntime,
     streamRuntimeError, streamRuntimeEvent,
 } from "./runtime.js";
-import { mapStaticConfig, type MapStaticConfigInput } from "./static_config.js";
+import { mapStaticConfig, type MapStaticConfigInput, type StaticSessionConfig } from "./static_config.js";
 
 export type { HHError, Result } from "./error.js";
-export type { StaticSessionConfig, MapStaticConfigInput } from "./static_config.js";
-export type { SandboxRegistryMode, SessionConfig, SessionRuntimeConfig, WorkspaceConfig,
-    RegisteredSessions, StreamingRequestStatus } from "./commands.js";
+export type { FilesystemAccess, NetworkAccess, SandboxRegistryMode, SessionConfig, StreamingRequestStatus } from "./commands.js";
+export type { MapStaticConfigInput, StaticSessionConfig } from "./static_config.js";
 
 const Api = {
     register: 1, declareRequest: 2, close: 8, openRuntime: 9,
@@ -30,12 +29,10 @@ const Api = {
 const errors: HHError[] = [];
 
 type CommandInput = { runtime_id: UInt64; command_id: CommandId };
-type RegisterInput = CommandInput & { config: SessionRuntimeConfig };
-type SessionInput = CommandInput & { session_id: UInt64 };
-type TurnInput = SessionInput & { turn_id: UInt64 };
+type RegisterInput = CommandInput & { config: SessionConfig; apply: boolean };
+type TurnInput = CommandInput & { turn_id: UInt64 };
 type ApproveInput = TurnInput & { tool_index: UInt64 };
 type RuntimeInput = { runtime_id: UInt64 };
-type SessionStreamInput = RuntimeInput & { session_id: UInt64 };
 type SendInput = RuntimeInput & { message: unknown };
 type ParseEventInput = { raw: unknown };
 type OpenRuntimeInput = { settings_path: string };
@@ -69,31 +66,31 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
     switch (request.api) {
         case Api.register: {
             const command = input as RegisterInput;
-            return execute(command, registerSession(command.command_id, command.config));
+            return execute(command, registerSession(command.command_id, command.config, command.apply));
         }
         case Api.declareRequest: {
-            const command = input as SessionInput;
-            return execute(command, declareRequest(command.command_id, command.session_id));
+            const command = input as CommandInput;
+            return execute(command, declareRequest(command.command_id));
         }
         case Api.close: {
             const command = input as CommandInput;
             return execute(command, closeSession(command.command_id));
         }
         case Api.startRequest: {
-            const command = input as SessionInput;
-            return execute(command, startRequest(command.command_id, command.session_id));
+            const command = input as CommandInput;
+            return execute(command, startRequest(command.command_id));
         }
         case Api.requestStatus: {
-            const command = input as SessionInput;
-            return execute(command, requestStatus(command.command_id, command.session_id));
+            const command = input as CommandInput;
+            return execute(command, requestStatus(command.command_id));
         }
         case Api.approveTool: {
             const command = input as ApproveInput;
-            return execute(command, approveTool(command.command_id, command.session_id, command.turn_id, command.tool_index));
+            return execute(command, approveTool(command.command_id, command.turn_id, command.tool_index));
         }
         case Api.completeRequest: {
             const command = input as TurnInput;
-            return execute(command, completeRequest(command.command_id, command.session_id, command.turn_id));
+            return execute(command, completeRequest(command.command_id, command.turn_id));
         }
         case Api.openRuntime:
             return openRuntime((input as OpenRuntimeInput).settings_path);
@@ -102,15 +99,15 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             return sendRuntime(send.runtime_id, send.message);
         }
         case Api.receive:
-            return receiveRuntime((input as SessionStreamInput).runtime_id, (input as SessionStreamInput).session_id);
+            return receiveRuntime((input as RuntimeInput).runtime_id);
         case Api.closeRuntime:
             return closeRuntime((input as RuntimeInput).runtime_id);
         case Api.parseEvent:
             return parseEvent((input as ParseEventInput).raw);
         case Api.streamEvent:
-            return streamRuntimeEvent((input as SessionStreamInput).runtime_id, (input as SessionStreamInput).session_id);
+            return streamRuntimeEvent((input as RuntimeInput).runtime_id);
         case Api.streamError:
-            return streamRuntimeError((input as SessionStreamInput).runtime_id, (input as SessionStreamInput).session_id);
+            return streamRuntimeError((input as RuntimeInput).runtime_id);
         case Api.setCredential: {
             const credential = input as SetCredentialInput;
             return setCredential(
@@ -120,7 +117,7 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             );
         }
         case Api.mapStaticConfig:
-            return mapStaticConfig(input as MapStaticConfigInput);
+            return mapStaticConfig(input as MapStaticConfigInput) as Promise<Result<StaticSessionConfig>>;
         default:
             return failure(makeError("invoke", "validation_error", "Session API is unsupported", [{ api_id: request.api }]));
     }

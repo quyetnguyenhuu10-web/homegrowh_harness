@@ -13,9 +13,10 @@ Serialization/deserialization preserves the complete shape and cause tree.
 
 ## Configuration and processes
 
-`config::add(const config_option&)` returns `Result<void>` and retains its first
-failure in `config::error()`. Invalid configuration returns that original
-failure before creating a child.
+Filesystem access is one enum: `filesystem_access::{none, read_only, read_write}`.
+`config(path, access)` and `config::add(path, access)` retain their first failure
+in `config::error()`. Invalid configuration returns that original failure before
+creating a child.
 
 `registry()` registers permissions and reports every filesystem-path failure in
 `registry_result.path_errors`. `process()` only uses permissions: it never calls
@@ -23,8 +24,11 @@ registry, scans a tree, repairs ACLs or checks whether registration happened.
 Missing grants surface naturally as `ACCESS_DENIED`/`EACCES` in child/tool results.
 
 ```cpp
-sandbox::config workspace_policy{sandbox::read_write(workspace)};
-auto registration = sandbox::registry({workspace, sandbox::permission::read_write},
+sandbox::config workspace_policy{
+    workspace,
+    sandbox::filesystem_access::read_write};
+auto registration = sandbox::registry(
+    {workspace, sandbox::filesystem_access::read_write},
     sandbox::registry_mode::reconcile);
 // After handling registration errors:
 auto bound = workspace_policy.use(registration);
@@ -43,7 +47,8 @@ retains `config`/`runtime_config`; registration modes belong only to registry.
 `config::requests(path, access)` matches exact filesystem declarations;
 `config::filesystem_bound()` reads whether all declared roots have resources.
 Both are memory-only helpers for caller orchestration. Process does not call them.
-Network comes directly from the requested config and needs no registry call.
+Network is independent of filesystem config and comes from
+`process_request::network`; it needs no registry call.
 
 `process(process_request&)` fills lifecycle state and partial stdout/stderr.
 Native launch, IO, cleanup and timeout errors remain available in both the

@@ -1,4 +1,4 @@
-#include "../error_schema.h"
+#include "error_schema.h"
 
 #include <array>
 #include <string_view>
@@ -74,47 +74,23 @@ namespace sandbox
 
     void to_json(nlohmann::json& json, const Error& error)
     {
-        try
-        {
-            json = nlohmann::json{
-                {"source", error.source},
-                {"operation", error.operation},
-                {"type", error.type},
-                {"message", error.message},
-                {"data", error.data},
-                {"causes", error.causes},
-            };
-        }
-        catch (...)
-        {
-            detail::throw_error(detail::capture_exception(
-                "serialize_error", std::current_exception()));
-        }
+        json = nlohmann::json{
+            {"source", error.source},
+            {"operation", error.operation},
+            {"type", error.type},
+            {"message", error.message},
+            {"data", error.data},
+            {"causes", error.causes},
+        };
     }
 
     Result<nlohmann::json> serialize_error(const Error& error)
     {
-        try
-        {
-            return Result<nlohmann::json>::success(nlohmann::json(error));
-        }
-        catch (...)
-        {
-            return Result<nlohmann::json>::failure(
-                detail::capture_exception("serialize_error", std::current_exception()));
-        }
+        return Result<nlohmann::json>::success(nlohmann::json(error));
     }
 
     Result<Error> deserialize_error(const nlohmann::json& json)
     {
-        try
-        {
-            return decode(json, "$", json);
-        }
-        catch (...)
-        {
-            return Result<Error>::failure(detail::capture_exception(
-                "deserialize_error", std::current_exception(), {{"payload", json}}));
-        }
+        return decode(json, "$", json);
     }
 }

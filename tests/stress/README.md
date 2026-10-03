@@ -19,16 +19,20 @@ Nó không gọi tool trực tiếp.
   gốc theo path và không đọc/ghi registry state, journal, pending hay file lock.
   Linux dùng Landlock riêng cho từng child. Process và tool không tự đăng ký quyền.
 - Multi-session mode (`--sessions=N`) chạy N runtime/session độc lập song song trên
-  cùng workspace và cùng runtime TOML. Các lane khởi động đồng thời với mode caller
-  chọn; mọi lane kiểm tra/cấp quyền trực tiếp qua native OS.
-- Mỗi runtime đăng ký `{sessions: [config], workspaces: [{path, filesystem_access, network_access, registry_mode}]}`
-  một lần. Command đăng ký trả `registering` ngay; registrar đăng ký quyền riêng
-  và publish `session_ready` hoặc `session_registration_failed`. Workspace
-  registration tách khỏi SessionConfig; `sandbox_config` của Session khai báo
-  yêu cầu, chỉ bind đúng `(path, access)` và chờ đủ filesystem dependency.
-  Network request được process consume trực tiếp. Mọi lệnh request chọn `session_id = 0`
-  trong batch riêng của lane. `declare_request` chờ riêng Session đó; `close` đóng
-  cả batch và dừng/join registrar.
+  cùng workspace và cùng runtime TOML. Mỗi lane là đúng một `session_runtime.exe`
+  chứa một Session; không có batch hoặc `session_id` selector.
+- Harness gọi `map_static_config(workspace, runtime.toml)` một lần để resolve tool
+  definitions, compaction prompt và static Session config. Các field dành riêng
+  cho stress (mock provider/endpoint/model, timeout/context) được override sau đó.
+- Lane 1 đăng ký Session đầu với `apply=true`. Ngay khi Session emit
+  `sessions/workspace_access_ready`, harness mở gate cho các lane còn lại; chúng
+  gọi `register_session(..., config, false)` ngay, không chờ lane 1 hoàn tất toàn
+  bộ `register_session` và không reconcile/apply lại ACL/tree.
+- Sau khi gate đã mở, mọi generation recovery của tất cả lane cũng dùng
+  `apply=false`. Như vậy một workspace chỉ chịu pha apply/reconcile filesystem
+  một lần trong cả campaign; mỗi Session/process chỉ reuse resource cần thiết.
+- Network request nằm trực tiếp trong SessionConfig và được process consume ở
+  process layer. Stress giữ tool network là `none`.
 - Multi-session startup có barrier: endpoint giữ stream sau tool result đầu tiên
   của mỗi lane. Khi đủ N session đều sống, barrier mở và toàn bộ N session tiếp tục
   loop song song.
@@ -46,7 +50,7 @@ Nó không gọi tool trực tiếp.
 - Tool result được đọc từ envelope thật của `tool_runtime` (`results[0].ok`).
 - Khi generation hiện tại hỏng, harness đóng runtime cũ trước rồi mới tạo session mới.
 - Nếu runtime cũ không thể đóng sau retry, harness dừng thay vì tạo session thứ hai.
-- Luồng Session IPC dùng protocol 4; handshake từ chối executable cũ. Giữ `stream_event` blocking reader hoạt động
+- Luồng Session IPC dùng protocol 3; handshake từ chối executable không đúng version. Giữ `stream_event` blocking reader hoạt động
   liên tục; chỉ đọc `request_status` snapshot khi nhận `tool_ready`,
   `request_finished` hoặc `request_failed`. Harness không polling status theo timer.
 - Snapshot dùng activity version để không làm mất event đến đúng lúc

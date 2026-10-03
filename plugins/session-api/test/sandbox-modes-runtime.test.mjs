@@ -21,13 +21,15 @@ const config = {
     provider: "openai", endpoint: "http://127.0.0.1/", model_id: "fixture-model",
     context_limit: 64000, compact_threshold: 63000, tool_result_timeout_ms: 1000, session_timeout_ms: -1,
     compaction_prompt: "", workspace_path: root, settings_path: runtimeSettings,
-    sandbox_config: { read_only: [], read_write: [], network: "none" },
+    filesystem_access: "none", network_access: "none", workspace_registry_mode: "reconcile",
 };
 
 async function open(t) {
     const api = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
     const id = valueOf(valueOf(await api.call("open_runtime", runtimeSettings))).runtime_id;
     t.after(async () => { valueOf(valueOf(await api.call("close_runtime", id))); });
+    const ready = valueOf(valueOf(await api.call("receive", id)));
+    assert.equal(ready.protocol_version, 3);
     return { api, id };
 }
 
@@ -37,47 +39,63 @@ function errorTree(error) {
 }
 
 for (const mode of ["refresh", "reconcile"]) {
-    test(`native runtime accepts explicit ${mode} workspace registration without requesting a provider`, { skip: !enabled, timeout: 15000 }, async t => {
+    test(`native runtime accepts ${mode} SessionConfig without requesting a provider`, { skip: !enabled, timeout: 15000 }, async t => {
         const { api, id } = await open(t);
-        const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
-        const workspace = path.join(fixtures, `native-workspace-${randomUUID()}`);
-        try { await mkdir(workspace); }
-        catch (error) { throw normalizeError(error, "test_workspace_create", "system_error", [{ path: workspace }]); }
-        t.after(async () => {
-            assert.ok(path.resolve(workspace).startsWith(path.resolve(fixtures) + path.sep));
-            try { await rm(workspace, { recursive: true, force: true }); }
-            catch (error) { throw normalizeError(error, "test_workspace_cleanup", "system_error", [{ path: workspace }]); }
-        });
-        const result = valueOf(valueOf(await api.call("register_session", id, 1n, {
-            sessions: [{ ...config, workspace_path: workspace,
-                sandbox_config: { read_only: [], read_write: [workspace], network: "none" } }],
-            workspaces: [{ path: workspace, filesystem_access: "read_write", network_access: "none", registry_mode: mode }],
-        })));
-        assert.equal(result.state, "registering");
-        assert.equal(result.result.sessions[0].state, "registering");
-        assert.equal(valueOf(valueOf(await api.call("declare_request", id, 2n, 0n))).state, "request");
-        assert.equal(valueOf(valueOf(await api.call("close", id, 3n))).state, "closed");
+        const result = valueOf(valueOf(await api.call("register_session", id, 1n, { ...config, workspace_registry_mode: mode }, true)));
+        assert.equal(result.state, "request");
+        assert.equal(valueOf(valueOf(await api.call("close", id, 2n))).state, "closed");
     });
 }
 
-test("session-api rejects old boolean and unsupported workspace modes before native registration", { skip: !enabled, timeout: 15000 }, async t => {
+test("workspace_access_ready reaches the plugin before register_session finishes", { skip: !enabled, timeout: 15000 }, async t => {
+    const { api, id } = await open(t);
+    const workspace = fileURLToPath(new URL(`./fixtures/native-access-${randomUUID()}/`, import.meta.url));
+    t.after(async () => {
+        try { await rm(workspace, { recursive: true, force: true }); }
+        catch (error) { throw normalizeError(error, "test_workspace_cleanup", "system_error", [{ path: workspace }]); }
+    });
+    await mkdir(workspace, { recursive: true });
+
+    const registering = api.call("register_session", id, 1n, {
+        ...config,
+        workspace_path: workspace,
+        filesystem_access: "read_write",
+        workspace_registry_mode: "reconcile",
+    }, true);
+
+    const accessReady = valueOf(valueOf(await api.call("receive", id)));
+    assert.equal(accessReady.kind, "workspace_access_ready");
+    assert.equal(accessReady.workspace_path, workspace);
+    assert.equal(accessReady.filesystem_access, "read_write");
+    assert.equal(accessReady.apply, true);
+    assert.equal(accessReady.registry_mode, "reconcile");
+
+    const registered = valueOf(valueOf(await registering));
+    assert.equal(registered.state, "request");
+    assert.equal(valueOf(valueOf(await api.call("close", id, 2n))).state, "closed");
+});
+
+test("native IPC rejects old boolean and unsupported workspace modes and preserves the original error through streams", { skip: !enabled, timeout: 15000 }, async t => {
     const { api, id } = await open(t);
     let commandId = 1n;
     for (const mode of [true, false, "reuse", "false", "", null, 1, {}]) {
-        const original = errorOf(await api.call("register_session", id, commandId++, {
-            sessions: [config],
-            workspaces: [{ path: root, filesystem_access: "read_write", network_access: "none", registry_mode: mode }],
-        }));
-        assert.equal(original.type, "validation_error");
+        const sentId = commandId++;
+        // Raw send intentionally bypasses manifest/builder validation to exercise the native wire boundary.
+        valueOf(valueOf(await api.call("send", id, [sentId, 1, { ...config, workspace_registry_mode: mode, apply: true }])));
+        const event = valueOf(valueOf(await api.call("receive", id)));
+        assert.equal(event.kind, "command_failed");
+        assert.equal(BigInt(event.command_id), sentId);
+        const original = valueOf(valueOf(await api.call("stream_error", id)));
+        assert.equal(event.data.error, original);
         assert.ok(errorTree(original).every(error => typeof error.message === "string" && typeof error.type === "string"));
         assert.deepEqual(JSON.parse(JSON.stringify(original)), original);
     }
 });
 
 test("native runtime TOML rejects old boolean and unsupported modes with the original path", { skip: !enabled, timeout: 15000 }, async t => {
+    const { api, id } = await open(t);
+    let commandId = 1n;
     for (const entry of ["true", "false", '"reuse"', '""']) {
-        const { api, id } = await open(t);
-        let commandId = 1n;
         const settings = fileURLToPath(new URL(`./fixtures/native-mode-settings-${randomUUID()}.toml`, import.meta.url));
         t.after(async () => {
             try { await rm(settings, { force: true }); }
@@ -85,16 +103,11 @@ test("native runtime TOML rejects old boolean and unsupported modes with the ori
         });
         try { await writeFile(settings, `[runtime]\nregistry_mode = ${entry}\n`, "utf8"); }
         catch (error) { throw normalizeError(error, "test_settings_write", "system_error", [{ path: settings }]); }
-        const registered = valueOf(valueOf(await api.call("register_session", id, commandId++, {
-            sessions: [{ ...config, settings_path: settings }], workspaces: [],
-        })));
-        assert.equal(registered.state, "registering");
-        const failed = valueOf(await api.call("declare_request", id, commandId++, 0n));
+        const failed = valueOf(await api.call("register_session", id, commandId++, { ...config, settings_path: settings }, true));
         const original = errorOf(failed);
         assert.ok(errorTree(original).some(error => error.operation === "load_runtime_requirements"
             && error.data.some(data => data?.field === "runtime.registry_mode" && data.path === settings)));
-        assert.deepEqual(valueOf(valueOf(await api.call("stream_error", id, 0n))), original);
+        assert.equal(valueOf(valueOf(await api.call("stream_error", id))), original);
         assert.equal(valueOf(await api.call("get_error"))[0], original);
-        valueOf(valueOf(await api.call("close", id, commandId++)));
     }
 });

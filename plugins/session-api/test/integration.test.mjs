@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { PluginRegistry } from "@hh/plugin-loader";
 import { plugin } from "../dist/index.js";
-import { normalizeError } from "../dist/error.js";
 import { errorOf, valueOf } from "./support.mjs";
 
 const fixturePath = fileURLToPath(new URL("./fixtures/runtime.mjs", import.meta.url));
@@ -16,29 +15,23 @@ const repositoryRuntimeConfig = fileURLToPath(new URL("../../../configs/runtime.
 
 async function settingsFor(t, executable) {
     const settings = path.join(path.dirname(fixturePath), `settings-${randomUUID()}.toml`);
-    try { await writeFile(
+    await writeFile(
         settings,
         `[runtime]\nregistry_mode = "reconcile"\nsession_runtime_executable = { path = ${JSON.stringify(executable.replaceAll("\\", "/"))} }\n`,
         "utf8",
-    ); } catch (error) { throw normalizeError(error, "test_settings_write", "system_error", [{ path: settings }]); }
-    t.after(async () => {
-        try { await unlink(settings); }
-        catch (error) { throw normalizeError(error, "test_settings_cleanup", "system_error", [{ path: settings }]); }
-    });
+    );
+    t.after(() => unlink(settings).catch(() => {}));
     return settings;
 }
 
 async function credentialSettingsFor(t, executable) {
     const settings = path.join(path.dirname(fixturePath), `credential-settings-${randomUUID()}.toml`);
-    try { await writeFile(
+    await writeFile(
         settings,
         `[runtime]\nregistry_mode = "reconcile"\ncredential_executable = { path = ${JSON.stringify(executable.replaceAll("\\", "/"))} }\n`,
         "utf8",
-    ); } catch (error) { throw normalizeError(error, "test_settings_write", "system_error", [{ path: settings }]); }
-    t.after(async () => {
-        try { await unlink(settings); }
-        catch (error) { throw normalizeError(error, "test_settings_cleanup", "system_error", [{ path: settings }]); }
-    });
+    );
+    t.after(() => unlink(settings).catch(() => {}));
     return settings;
 }
 
@@ -65,22 +58,22 @@ test("real child process and IPC preserve command errors, get_error identity and
     t.after(async () => {
         if (!closed) await plugin.invoke({ api: 12, input: { runtime_id: id } });
     });
+    const ready = valueOf(valueOf(await loaded.call("receive", id)));
+    assert.equal(ready.kind, "ready");
+    assert.equal(ready.protocol_version, 3);
     const config = {
         credential_signature: "fixture-key", history: [], session_current: { messages: [{ role: "user", content: "fixture" }] }, tool_definitions: [],
         provider: "openai", endpoint: "https://example.test", model_id: "fixture-model",
         context_limit: 100n, compact_threshold: 60n, tool_result_timeout_ms: 1000,
         session_timeout_ms: 1000, compaction_prompt: "", workspace_path: process.cwd(),
         settings_path: repositoryRuntimeConfig,
-        sandbox_config: { read_only: [], read_write: [], network: "none" },
+        filesystem_access: "none", network_access: "none", workspace_registry_mode: "reconcile",
     };
-    const registered = valueOf(valueOf(await loaded.call("register_session", id, 1n, { sessions: [config], workspaces: [] })));
-    assert.equal(registered.state, "registering");
-    assert.equal(BigInt(registered.result.sessions[0].session_id), 0n);
+    assert.equal(valueOf(valueOf(await loaded.call("register_session", id, 1n, config, true))).result.kind, 1);
     const commands = ["declare_request", "start_request", "request_status"];
     let commandId = 2n;
     for (const name of commands) {
-        const result = valueOf(valueOf(await loaded.call(name, id, commandId++, 0n)));
-        assert.equal(BigInt(result.session_id), 0n);
+        const result = valueOf(valueOf(await loaded.call(name, id, commandId++)));
         if (name === "declare_request") assert.equal(result.state, "request");
         if (name === "start_request") {
             assert.equal(result.state, "streaming");
@@ -89,7 +82,7 @@ test("real child process and IPC preserve command errors, get_error identity and
         if (name === "request_status") assert.equal(result.result.next_tool.ready, true);
     }
 
-    const failed = valueOf(await loaded.call("approve_tool", id, commandId, 0n, 2n, 0n));
+    const failed = valueOf(await loaded.call("approve_tool", id, commandId, 2n, 0n));
     const primary = errorOf(failed);
     assert.equal(primary.source, "sessions");
     assert.equal(primary.operation, "approve_tool");
@@ -97,8 +90,8 @@ test("real child process and IPC preserve command errors, get_error identity and
     assert.equal(primary.causes[0].data[0].status_code, 429);
     assert.deepEqual(primary.causes[0].data[0].body, { original: ["provider", null, true] });
     assert.deepEqual(primary.data, [null, true, 12, "text", [1, { arbitrary: "JSON" }]]);
-    assert.equal(valueOf(valueOf(await loaded.call("stream_error", id, 0n))), primary);
-    const secondary = valueOf(valueOf(await loaded.call("stream_error", id, 0n)));
+    assert.equal(valueOf(valueOf(await loaded.call("stream_error", id))), primary);
+    const secondary = valueOf(valueOf(await loaded.call("stream_error", id)));
     assert.equal(secondary.source, "sandbox");
     assert.equal(secondary.operation, "release");
     assert.equal(secondary.data[0].code, 5);
@@ -110,7 +103,7 @@ test("real child process and IPC preserve command errors, get_error identity and
 
     const events = [];
     for (let index = 0; index < commands.length + 3; index++) {
-        events.push(valueOf(valueOf(await loaded.call("stream_event", id, 0n))));
+        events.push(valueOf(valueOf(await loaded.call("stream_event", id))));
     }
     const commandFailed = events.find(event => event[4] === "command_failed");
     const secondaryEvent = events.find(event => event[4] === "secondary_error");
@@ -145,7 +138,7 @@ test("real missing executable returns original spawn code, path and arguments th
 });
 
 test("mock child IPC rejects older and unknown protocol versions with the original ready packet", { timeout: 15000 }, async t => {
-    for (const version of [1, 2, 3, 5]) {
+    for (const version of [1, 2, 4]) {
         await t.test(`protocol ${version}`, async t => {
             fixtureSpawn(t, args => [fixturePath, ...args, String(version)]);
             await plugin.invoke({ api: 15 });
@@ -153,7 +146,7 @@ test("mock child IPC rejects older and unknown protocol versions with the origin
             const error = errorOf(await plugin.invoke({ api: 9, input: { settings_path: settings } }));
             assert.equal(error.operation, "open_runtime");
             assert.equal(error.type, "protocol_error");
-            assert.equal(error.data[0].expected_protocol_version, 4);
+            assert.equal(error.data[0].expected_protocol_version, 3);
             assert.equal(error.data[0].protocol_version, version);
             assert.equal(error.data[0].raw[6].protocol_version, version);
             assert.equal((await plugin.invoke({ api: 15 }))[0], error);

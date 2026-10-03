@@ -29,7 +29,7 @@ export function nativeError(message = "original native failure") {
         spawnargs: ["original-argument"], detail: { original: [1, null] },
     });
 }
-export function wire(type = "ready", data = { protocol_version: 4 }, source = "session_runtime", level = 2) {
+export function wire(type = "ready", data = { protocol_version: 3 }, source = "session_runtime", level = 2) {
     return [1n, 2n, source, level, type, [["runtime", "example"]], data];
 }
 
@@ -152,5 +152,7 @@ export function fakeHost(options = {}) {
 export async function opened(options = {}) {
     const fixture = fakeHost(options);
     fixture.id = valueOf(await fixture.host.openRuntime("test-executable")).runtime_id;
+    // Most lifecycle tests start after the caller has consumed its handshake.
+    valueOf(await fixture.host.receiveRuntime(fixture.id));
     return fixture;
 }

@@ -2,7 +2,6 @@
 #include <request/request.h>
 #include <tool/tool_stream_parser.h>
 #include <error/error.h>
-#include <session/registration.h>
 
 #include <event_port>
 #include <error/event_port.h>
@@ -20,10 +19,9 @@ namespace sessions::detail
     {
         std::atomic<std::uint64_t> next_stream_id{0};
 
-        event_port::References stream_references(const std::string& stream_id,
-            const std::optional<std::uint64_t>& session_id)
+        event_port::References stream_references(const std::string& stream_id)
         {
-            auto references = session_references(session_id);
+            event_port::References references;
             std::string type = "stream_id";
             std::string value = stream_id;
             references.emplace_back(std::move(type), std::move(value));
@@ -38,7 +36,6 @@ namespace sessions::detail
             ToolStreamParser* tool_parser = nullptr;
             std::uint64_t delta_sequence = 0;
             const std::function<void(const nlohmann::json&)>* on_tools = nullptr;
-            std::optional<std::uint64_t> session_id;
         };
 
         event_port::EventPtr publish_port_event(
@@ -51,7 +48,7 @@ namespace sessions::detail
                 "provider",
                 level,
                 std::move(type),
-                stream_references(*context.stream_id, context.session_id),
+                stream_references(*context.stream_id),
                 std::move(data)
             });
         }
@@ -150,8 +147,7 @@ namespace sessions::detail
         }
     }
 
-    void emit_session_failure(const SessionFailure& failure,
-        std::optional<std::uint64_t> session_id) noexcept
+    void emit_session_failure(const SessionFailure& failure) noexcept
     {
         try
         {
@@ -164,7 +160,7 @@ namespace sessions::detail
                 "sessions",
                 event_port::Level::error,
                 "failed",
-                session_references(session_id),
+                {},
                 std::move(payload)
             });
         }
@@ -184,8 +180,7 @@ namespace sessions::detail
         bool compact,
         const nlohmann::json& history,
         const std::function<void(const nlohmann::json&)>& on_tools,
-        std::stop_token stop,
-        std::optional<std::uint64_t> session_id)
+        std::stop_token stop)
     {
         const bool has_summary = compact && !history.empty();
         ToolStreamParser tool_parser(selected_provider);
@@ -208,8 +203,6 @@ namespace sessions::detail
             nullptr
         };
         request_context.on_tools = &on_tools;
-        request_context.session_id = session_id;
-        summary_context.session_id = session_id;
 
         if (has_summary)
         {

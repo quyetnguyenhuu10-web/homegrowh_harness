@@ -6,9 +6,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { RuntimeActivity } from "./activity.ts";
 import type { HHError } from "@hh/plugin-loader";
 import { ToolApprovalGate } from "./approval.ts";
-import { driveRuntime, driveSession, type RequestStatus, type SessionCommand } from "./driver.ts";
-import type { SessionRuntimeConfig } from "../../plugins/session-api/src/commands.ts";
-import { RuntimeReadiness } from "./readiness.ts";
+import { driveSession, type RequestStatus, type SessionCommand } from "./driver.ts";
 
 function fixture(onStatus?: (status: RequestStatus, activity: RuntimeActivity) => void) {
     const activity = new RuntimeActivity();
@@ -49,7 +47,7 @@ test("IPC caller stays idle and sends one permit per explicit approval", { timeo
     const input = new PassThrough();
     const gate = new ToolApprovalGate(input, false, () => {}, () => f.activity.notify());
     const firstRead = once(f.signals, "status");
-    const running = driveSession(f.command, "request", f.activity, gate);
+    const running = driveSession(f.command, {}, true, f.activity, gate);
     running.catch(() => {});
     try {
         await firstRead;
@@ -75,8 +73,7 @@ test("IPC caller stays idle and sends one permit per explicit approval", { timeo
         f.status.model_finished = true;
         f.activity.event({ source: "sessions", type: "request_finished" });
         await running;
-        assert.equal(f.calls.at(-1)?.name, "complete_request");
-        assert.equal(f.calls.some(c => c.name === "close"), false);
+        assert.equal(f.calls.at(-1)?.name, "close");
     } finally { gate.close(); input.destroy(); }
 });
 
@@ -89,7 +86,7 @@ test("tool readiness during the status command wakes the next inspection", { tim
         status.model_finished = true;
         activity.event({ source: "sessions", type: "tool_ready" });
     });
-    await driveSession(f.command, "request", f.activity, { ready: () => true });
+    await driveSession(f.command, {}, true, f.activity, { ready: () => true });
     assert.deepEqual(f.calls.filter(c => c.name === "approve_tool").map(c => c.args), [[1, 0], [1, 1]]);
     assert.equal(f.calls.filter(c => c.name === "request_status").length, 5);
 });
@@ -100,7 +97,7 @@ test("closing approval input wakes a caller waiting for permission", { timeout: 
     const input = new PassThrough();
     const gate = new ToolApprovalGate(input, false, () => {}, () => f.activity.notify());
     const inspected = once(f.signals, "status");
-    const running = driveSession(f.command, "request", f.activity, gate);
+    const running = driveSession(f.command, {}, true, f.activity, gate);
     const rejected = assert.rejects(running, error => (error as HHError).operation === "approve_tool"
         && (error as HHError).type === "state_error");
     try {
@@ -119,7 +116,7 @@ for (const closed of [false, true]) {
         const inspected = once(f.signals, "status");
         const original = { source: "ipc_client", operation: "receive", type: "system_error",
             message: "original receive error", data: [{ code: "EPIPE" }], causes: [] };
-        const running = driveSession(f.command, "request", f.activity, { ready: () => true });
+        const running = driveSession(f.command, {}, true, f.activity, { ready: () => true });
         const rejected = assert.rejects(running, error => closed ? (error as HHError).type === "state_error" : error === original);
         await inspected;
         if (closed) f.activity.close(); else f.activity.fail(original);
@@ -127,66 +124,3 @@ for (const closed of [false, true]) {
         assert.equal(f.calls.filter(c => c.name === "request_status").length, 1);
     });
 }
-
-test("batch driver registers once, targets zero-based sessions and closes the whole batch once", async () => {
-    const config = { sessions: [{}, {}], workspaces: [] } as unknown as SessionRuntimeConfig;
-    const calls: { name: string; args: unknown[] }[] = [];
-    const command: SessionCommand = async (name, ...args) => {
-        calls.push({ name, args });
-        return { command_id: calls.length, state: name === "register_session" ? "registering" : "closed",
-            result: name === "register_session" ? { sessions: [{ session_id: 0, state: "registering" },
-                { session_id: 1n, state: "registering" }] } : { sessions: [] } };
-    };
-    const selected: (number | bigint)[] = [];
-    await driveRuntime(command, config, async (sessionId, state, command) => {
-        assert.equal(state, "request");
-        selected.push(sessionId);
-        await command("declare_request");
-        await command("approve_tool", 7n, 2n);
-    }, async () => ({ session_id: selected.length === 0 ? 0 : 1n, state: "request", error: null }));
-    assert.deepEqual(selected, [0, 1n]);
-    assert.deepEqual(calls, [
-        { name: "register_session", args: [config] },
-        { name: "declare_request", args: [0] },
-        { name: "approve_tool", args: [0, 7n, 2n] },
-        { name: "declare_request", args: [1n] },
-        { name: "approve_tool", args: [1n, 7n, 2n] },
-        { name: "close", args: [] },
-    ]);
-});
-
-test("batch driver rejects response indices that cannot identify the configured sessions", async () => {
-    const config = { sessions: [{}], workspaces: [] } as unknown as SessionRuntimeConfig;
-    let ran = false;
-    const response = { command_id: 1, state: "registering" as const, result: { sessions: [{ session_id: 1, state: "registering" }] } };
-    await assert.rejects(driveRuntime(async () => response, config, async () => { ran = true; },
-        async () => ({ session_id: 0, state: "request", error: null })),
-        error => (error as HHError).operation === "register_session" && (error as HHError).type === "protocol_error");
-    assert.equal(ran, false);
-});
-
-test("a ready session runs before an earlier pending workspace and survives that workspace failure", async () => {
-    const config = { sessions: [{}, {}], workspaces: [] } as unknown as SessionRuntimeConfig;
-    const readiness = new RuntimeReadiness(2);
-    const original: HHError = { source: "sandbox", operation: "registry", type: "system_error",
-        message: "Original workspace failure", data: [{ code: 5, path: "first-workspace" }], causes: [] };
-    const calls: string[] = [];
-    const command: SessionCommand = async name => {
-        calls.push(name);
-        return { command_id: calls.length, state: name === "register_session" ? "registering" : "closed",
-            result: { sessions: name === "register_session" ? [{ session_id: 0, state: "registering" },
-                { session_id: 1, state: "registering" }] : [] } };
-    };
-    let began!: () => void;
-    const firstStarted = new Promise<void>(resolve => { began = resolve; });
-    const ran: (number | bigint)[] = [];
-    const running = driveRuntime(command, config, async sessionId => { ran.push(sessionId); began(); }, () => readiness.next());
-    const rejected = assert.rejects(running, error => error === original);
-    readiness.event({ source: "session_runtime", type: "session_ready", data: { session_id: 1, state: "request" } });
-    await firstStarted;
-    assert.deepEqual(ran, [1]);
-    assert.deepEqual(calls, ["register_session"]);
-    readiness.event({ source: "session_runtime", type: "session_registration_failed", data: { session_id: 0, error: original } });
-    await rejected;
-    assert.deepEqual(calls, ["register_session", "close"]);
-});

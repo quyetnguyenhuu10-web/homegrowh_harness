@@ -3,13 +3,16 @@ import { dirname, isAbsolute, join, resolve, win32 } from "node:path";
 
 import { parse } from "smol-toml";
 
-import type { SandboxConfig, SandboxRegistryMode, SessionConfig, WorkspaceConfig } from "./commands.js";
+import type {
+    FilesystemAccess,
+    NetworkAccess,
+    SandboxRegistryMode,
+    SessionConfig,
+} from "./commands.js";
 import { failure, makeError, normalizeError, success, type Result } from "./error.js";
 
 type ObjectValue = Record<string, unknown>;
-export type StaticSessionConfig = Omit<SessionConfig, "history" | "session_current"> & {
-    workspace_registration: WorkspaceConfig;
-};
+export type StaticSessionConfig = Omit<SessionConfig, "history" | "session_current">;
 type ConversationAccess = "approval_required" | "full_access" | "read_only";
 type ConversationRepoAccess = ConversationAccess | "default";
 
@@ -92,21 +95,14 @@ function repoEntries(value: unknown, field: string): Array<{ path: string; acces
     });
 }
 
-function sandboxConfig(workspacePath: string, access: ConversationAccess): SandboxConfig {
-    if (access === "read_only") {
-        return { read_only: [workspacePath], read_write: [], network: "none" };
-    }
-    return {
-        read_only: [],
-        read_write: [workspacePath],
-        network: access === "full_access" ? "internet_client" : "none",
-    };
-}
-
-function activeConversation(
+function sandboxPolicy(
     source: ObjectValue,
     workspacePath: string,
-): { sandbox_config: SandboxConfig; workspace_registration: WorkspaceConfig } {
+): {
+    filesystem_access: FilesystemAccess;
+    network_access: NetworkAccess;
+    workspace_registry_mode: SandboxRegistryMode;
+} {
     const conversations = objectValue(source.conversation, "conversation");
     const activeId = stringValue(conversations.active_id, "conversation.active_id");
     const active = objectValue(conversations[activeId], `conversation.${activeId}`);
@@ -127,18 +123,16 @@ function activeConversation(
     ];
     const key = pathKey(workspacePath);
     const matches = entries.filter((entry) => pathKey(entry.path) === key);
-    if (matches.length > 1) throw new Error(`workspace path is duplicated in active conversation: ${workspacePath}`);
+    if (matches.length > 1) {
+        throw new Error(`workspace path is duplicated in active conversation: ${workspacePath}`);
+    }
 
     const selected = matches[0]?.access ?? defaultAccess;
     const effective = selected === "default" ? defaultAccess : selected;
     return {
-        sandbox_config: sandboxConfig(workspacePath, effective),
-        workspace_registration: {
-            path: workspacePath,
-            filesystem_access: effective === "read_only" ? "read_only" : "read_write",
-            network_access: effective === "full_access" ? "internet_client" : "none",
-            registry_mode: workspaceRegistryMode,
-        },
+        filesystem_access: effective === "read_only" ? "read_only" : "read_write",
+        network_access: effective === "full_access" ? "internet_client" : "none",
+        workspace_registry_mode: workspaceRegistryMode,
     };
 }
 
@@ -172,7 +166,11 @@ function activeModel(settings: ObjectValue): {
 
 export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Result<StaticSessionConfig>> {
     const operation = "map_static_config";
-    if (typeof input.workspace_path !== "string" || input.workspace_path.length === 0 || input.workspace_path.includes("\0")) {
+    if (
+        typeof input.workspace_path !== "string"
+        || input.workspace_path.length === 0
+        || input.workspace_path.includes("\0")
+    ) {
         return failure(makeError(operation, "validation_error", "workspace_path must be a non-empty path"));
     }
     if (
@@ -203,7 +201,7 @@ export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Resu
         const settings = parse(settingsText) as ObjectValue;
         const conversation = parse(conversationText) as ObjectValue;
         const model = activeModel(settings);
-        const policy = activeConversation(conversation, input.workspace_path);
+        const policy = sandboxPolicy(conversation, input.workspace_path);
 
         const toolDefinitionsPath = configuredPath(
             settingsPath,
@@ -220,7 +218,9 @@ export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Resu
             readFile(compactionPromptPath, "utf8"),
         ]);
         const toolDefinitions: unknown = JSON.parse(toolDefinitionsText);
-        if (!Array.isArray(toolDefinitions)) throw new Error("tool_definitions_path must contain a JSON array");
+        if (!Array.isArray(toolDefinitions)) {
+            throw new Error("tool_definitions_path must contain a JSON array");
+        }
 
         return success({
             credential_signature: model.credential_signature,
@@ -230,13 +230,22 @@ export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Resu
             model_id: model.model_id,
             context_limit: model.context_limit,
             compact_threshold: model.compact_threshold,
-            tool_result_timeout_ms: integerValue(runtime.tool_result_timeout_ms, "runtime.tool_result_timeout_ms", true),
-            session_timeout_ms: integerValue(runtime.session_timeout_ms, "runtime.session_timeout_ms", true),
+            tool_result_timeout_ms: integerValue(
+                runtime.tool_result_timeout_ms,
+                "runtime.tool_result_timeout_ms",
+                true,
+            ),
+            session_timeout_ms: integerValue(
+                runtime.session_timeout_ms,
+                "runtime.session_timeout_ms",
+                true,
+            ),
             compaction_prompt: compactionPrompt,
             workspace_path: input.workspace_path,
             settings_path: runtimeConfigPath,
-            sandbox_config: policy.sandbox_config,
-            workspace_registration: policy.workspace_registration,
+            filesystem_access: policy.filesystem_access,
+            network_access: policy.network_access,
+            workspace_registry_mode: policy.workspace_registry_mode,
         });
     } catch (error) {
         return failure(normalizeError(error, operation, "configuration_error", [{

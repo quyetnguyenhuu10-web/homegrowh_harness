@@ -7,21 +7,13 @@
 
 namespace sessions_runtime
 {
-    Runtime::~Runtime()
-    {
-        request_close();
-        if (registrar_.joinable()) registrar_.join();
-    }
-
     void Runtime::request_close() noexcept
     {
         close_source_.request_stop();
-        registration_ready_.notify_all();
     }
 
     bool Runtime::execute(Command&& command)
     {
-        active_session_id_.reset();
         if (command.id <= last_command_id_)
         {
             emit_failed(
@@ -35,8 +27,6 @@ namespace sessions_runtime
         try
         {
             nlohmann::json result;
-            if (command.opcode != CommandOpcode::register_session && command.opcode != CommandOpcode::close)
-                active_session_id_ = command.payload.at("session_id").get<std::uint64_t>();
 
             switch (command.opcode)
             {
@@ -64,8 +54,7 @@ namespace sessions_runtime
                         {{{"opcode", static_cast<std::uint8_t>(command.opcode)}}}, {}});
             }
 
-            emit_finished(command, std::move(result),
-                command.opcode == CommandOpcode::register_session ? "registering" : nullptr);
+            emit_finished(command, std::move(result));
             return false;
         }
         catch (...)
@@ -75,24 +64,16 @@ namespace sessions_runtime
         }
     }
 
-    Runtime::SessionSlot& Runtime::active_session()
+    void Runtime::require_session() const
     {
-        if (!active_session_id_ || *active_session_id_ >= sessions_.size())
-            throw std::logic_error("session_id is not registered");
-        auto& entry = *sessions_[static_cast<std::size_t>(*active_session_id_)];
-        std::unique_lock lock(registration_mutex_);
-        registration_ready_.wait(lock, [&] { return entry.ready || close_source_.stop_requested(); });
-        if (!entry.ready) throw sessions::ErrorException(sessions::Error{
-            "session_runtime", "register_session", "cancelled", "Session registration was cancelled", {}, {}});
-        if (entry.failure) std::rethrow_exception(entry.failure);
-        return entry;
+        if (!session_.has_value())
+            throw std::logic_error("session is not registered");
     }
 
     void Runtime::require_no_pending_stage() const
     {
         if (
-            active_session_id_ && *active_session_id_ < sessions_.size()
-                && sessions_[static_cast<std::size_t>(*active_session_id_)]->stage.has_value())
+            request_stage_.has_value())
         {
             throw std::logic_error(
                 "a declared stage is still pending");
@@ -101,16 +82,8 @@ namespace sessions_runtime
 
     std::string Runtime::state_name() const
     {
-        std::lock_guard lock(registration_mutex_);
-        if (sessions_.empty())
+        if (!session_.has_value())
             return "unregistered";
-        if (!active_session_id_ || *active_session_id_ >= sessions_.size())
-        {
-            for (const auto& entry : sessions_) if (!entry->ready) return "registering";
-            return "registered";
-        }
-        const auto& entry = *sessions_[static_cast<std::size_t>(*active_session_id_)];
-        if (!entry.ready) return "registering";
-        return entry.failure ? "closed" : session_state_name(entry.session->state());
+        return session_state_name(session_->state());
     }
 }

@@ -84,7 +84,7 @@ symbolic link, junction/reparse point và hard link, không theo hoặc sửa qu
 `sandbox::registry()` đăng ký quyền và trả lỗi từng path. `sandbox::process()`
 chỉ dùng config đã chuẩn bị; bỏ qua registry để child nhận ACCESS_DENIED/EACCES
 tự nhiên khi truy cập. Session runtime protocol 4 nhận
-`{sessions:[...],workspaces:[{path,filesystem_access,network_access,registry_mode}]}` và dùng `session_id`
+`{sessions:[...],workspaces:[{path,filesystem_access,registry_mode}]}` và dùng `session_id`
 để định tuyến từng Session. Registrar chạy riêng, đăng ký từng workspace tuần tự;
 Session bind đúng path + access từ `sandbox_config`, đủ mọi root mới ready;
 workspace độc lập chưa xong không ngăn Session chạy. Network dùng trực tiếp từ

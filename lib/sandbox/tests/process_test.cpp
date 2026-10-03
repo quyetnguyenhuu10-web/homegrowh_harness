@@ -1,7 +1,7 @@
 #include <sandbox>
 #include "link_fixture.h"
-#include <registry.h>
-#include "error_schema.h"
+#include "access/registry.h"
+#include "error/error_schema.h"
 
 #include <chrono>
 #include <array>
@@ -11,9 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <stdexcept>
 #include <string>
-#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -25,10 +23,21 @@
 
 namespace
 {
+    [[noreturn]] void fail_error(sandbox::Error error)
+    {
+        std::cerr << nlohmann::json(error).dump(2) << '\n';
+        std::exit(1);
+    }
+
     void require(bool value, const char* message)
     {
         if (!value)
-            throw std::runtime_error(message);
+        {
+            fail_error(sandbox::detail::make_error(
+                "sandbox_process_test",
+                "assertion_error",
+                message));
+        }
     }
 
     std::filesystem::path current_executable()
@@ -41,10 +50,8 @@ namespace
             static_cast<DWORD>(buffer.size()));
         if (written == 0 || written >= buffer.size())
         {
-            throw std::system_error(
-                static_cast<int>(GetLastError()),
-                std::system_category(),
-                "GetModuleFileNameW");
+            fail_error(sandbox::detail::make_native_error(
+                "GetModuleFileNameW", GetLastError()));
         }
         buffer.resize(written);
         return std::filesystem::path(buffer);
@@ -56,10 +63,9 @@ namespace
             buffer.size());
         if (written < 0)
         {
-            throw std::system_error(
-                errno,
-                std::generic_category(),
-                "readlink(/proc/self/exe)");
+            fail_error(sandbox::detail::make_system_error(
+                "readlink(/proc/self/exe)",
+                std::error_code(errno, std::generic_category())));
         }
         buffer.resize(static_cast<std::size_t>(written));
         return std::filesystem::path(buffer);
@@ -101,7 +107,12 @@ int run_test(int argc, char* argv[])
                         "CreateFileW", GetLastError(), path)}}.dump();
                 else
                 {
-                    if (!CloseHandle(file)) throw std::system_error(GetLastError(), std::system_category(), "CloseHandle");
+                    if (!CloseHandle(file))
+                    {
+                        std::cout << nlohmann::json{{"error", sandbox::detail::make_native_error(
+                            "CloseHandle", GetLastError(), path)}}.dump();
+                        return 6;
+                    }
                     std::cout << nlohmann::json{{"error", nullptr}}.dump();
                 }
 #else
@@ -111,7 +122,12 @@ int run_test(int argc, char* argv[])
                         "open", {errno, std::generic_category()}, path)}}.dump();
                 else
                 {
-                    if (::close(file) != 0) throw std::system_error(errno, std::generic_category(), "close");
+                    if (::close(file) != 0)
+                    {
+                        std::cout << nlohmann::json{{"error", sandbox::detail::make_system_error(
+                            "close", {errno, std::generic_category()}, path)}}.dump();
+                        return 6;
+                    }
                     std::cout << nlohmann::json{{"error", nullptr}}.dump();
                 }
 #endif
@@ -167,14 +183,18 @@ int run_test(int argc, char* argv[])
     std::filesystem::remove_all(root, cleanup_error);
 #ifdef _WIN32
     if (_wputenv_s(L"HOMEGROWPH_SANDBOX_PROCESS_TEST_CHILD", L"1") != 0)
-        throw std::runtime_error("could not set process test child marker");
+    {
+        fail_error(sandbox::detail::make_error(
+            "set_process_test_child_marker",
+            "operation_failed",
+            "could not set process test child marker"));
+    }
 #else
     if (setenv("HOMEGROWPH_SANDBOX_PROCESS_TEST_CHILD", "1", 1) != 0)
     {
-        throw std::system_error(
-            errno,
-            std::generic_category(),
-            "setenv(process test child marker)");
+        fail_error(sandbox::detail::make_system_error(
+            "setenv(process test child marker)",
+            std::error_code(errno, std::generic_category())));
     }
 #endif
     std::filesystem::create_directories(root);
@@ -205,9 +225,9 @@ int run_test(int argc, char* argv[])
 #endif
     }
 
-    const auto runtime_registration = sandbox::registry({executable.parent_path(), sandbox::permission::read_only},
+    const auto runtime_registration = sandbox::registry({executable.parent_path(), sandbox::filesystem_access::read_only},
         sandbox::registry_mode::refresh);
-    const auto workspace_registration = sandbox::registry({root, sandbox::permission::read_write},
+    const auto workspace_registration = sandbox::registry({root, sandbox::filesystem_access::read_write},
         sandbox::registry_mode::refresh);
     require(runtime_registration.registered && workspace_registration.registered,
         "process test registration failed");
@@ -217,10 +237,11 @@ int run_test(int argc, char* argv[])
     normal.stdin_data = nlohmann::json{{"mode", "echo"}}.dump();
     normal.working_directory = root;
     normal.config = sandbox::config{
-        sandbox::read_only(executable.parent_path()),
-        sandbox::read_write(root),
-        sandbox::network(sandbox::network_access::none),
-    };
+        executable.parent_path(),
+        sandbox::filesystem_access::read_only};
+    require(!normal.config.add(root, sandbox::filesystem_access::read_write).error,
+        "workspace permission config failed");
+    normal.network = sandbox::network_access::none;
     normal.timeout = std::chrono::seconds(5);
     require(!normal.config.use(runtime_registration).error && !normal.config.use(workspace_registration).error, "explicit registration binding failed");
 
@@ -237,11 +258,23 @@ int run_test(int argc, char* argv[])
         normal_result.stdout_text == "sandbox-process-ok",
         "normal sandbox process stdout mismatch");
 
+    sandbox::process_request networked = normal;
+    networked.network = sandbox::network_access::internet_client;
+    const auto networked_status = sandbox::process(networked);
+    require(networked_status.value.has_value() && !networked_status.error,
+        "process API rejected internet_client network access");
+    require(networked.results.state.started
+            && networked.results.state.exit_code == 0
+            && networked.results.stdout_text == "sandbox-process-ok",
+        "process API did not apply network access at process launch");
+
     sandbox::process_request file_root;
     file_root.executable = executable;
     file_root.working_directory = root;
-    file_root.runtime_config = sandbox::config{sandbox::read_only(executable)};
-    const auto file_root_status = sandbox::registry({executable, sandbox::permission::read_only}, sandbox::registry_mode::refresh);
+    file_root.runtime_config = sandbox::config{
+        executable,
+        sandbox::filesystem_access::read_only};
+    const auto file_root_status = sandbox::registry({executable, sandbox::filesystem_access::read_only}, sandbox::registry_mode::refresh);
     require(file_root_status.path_errors.size() == 1,
         "file runtime root rejection was lost");
     require(file_root_status.path_errors.front().error.type == "unsupported_path",
@@ -253,23 +286,23 @@ int run_test(int argc, char* argv[])
     nlohmann::json file_paths = nlohmann::json::array();
     sandbox::config directory_config;
     require(
-        !directory_config.add(sandbox::read_only(executable.parent_path())).error,
+        !directory_config.add(
+            executable.parent_path(),
+            sandbox::filesystem_access::read_only).error,
         "directory-tree executable permission config failed");
     for (const std::filesystem::path& path : directory_targets)
         file_paths.push_back(path.string());
-    require(!directory_config.add(sandbox::read_only(directory_parent)).error,
+    require(!directory_config.add(
+            directory_parent,
+            sandbox::filesystem_access::read_only).error,
         "directory permission config failed");
-    require(
-        !directory_config.add(
-            sandbox::network(sandbox::network_access::none)).error,
-        "directory-tree network config failed");
     directory.stdin_data = nlohmann::json{
         {"mode", "read_files"},
         {"paths", std::move(file_paths)},
     }.dump();
     directory.working_directory = root;
     directory.config = std::move(directory_config);
-    const auto directory_registered = sandbox::registry({directory_parent, sandbox::permission::read_only}, sandbox::registry_mode::refresh);
+    const auto directory_registered = sandbox::registry({directory_parent, sandbox::filesystem_access::read_only}, sandbox::registry_mode::refresh);
     require(directory_registered.registered.has_value(), "directory registry failed");
     require(!directory.config.use(directory_registered).error && !directory.config.use(runtime_registration).error,
         "directory binding failed");
@@ -358,11 +391,15 @@ int run_test(int argc, char* argv[])
     sandbox::process_request probe;
     probe.executable = executable;
     probe.working_directory = root;
-    probe.runtime_config = sandbox::config{sandbox::read_only(executable.parent_path())};
+    probe.runtime_config = sandbox::config{
+        executable.parent_path(),
+        sandbox::filesystem_access::read_only};
     require(!probe.runtime_config.use(runtime_registration).error, "runtime binding failed");
-    probe.config = sandbox::config{sandbox::read_only(unregistered)};
-    require(probe.config.requests(unregistered, sandbox::permission::read_only)
-        && !probe.config.requests(unregistered, sandbox::permission::read_write)
+    probe.config = sandbox::config{
+        unregistered,
+        sandbox::filesystem_access::read_only};
+    require(probe.config.requests(unregistered, sandbox::filesystem_access::read_only)
+        && !probe.config.requests(unregistered, sandbox::filesystem_access::read_write)
         && !probe.config.filesystem_bound(), "filesystem declarations lost exact access");
     probe.stdin_data = nlohmann::json{{"mode", "probe_access"}, {"path", (unregistered / "file.txt").string()}}.dump();
     probe.timeout = std::chrono::seconds(5);
@@ -377,9 +414,11 @@ int run_test(int argc, char* argv[])
 #endif
     require(native_denied.size() == 6 && native_denied.at("data").at(0).at("path")
         == sandbox::detail::error_path_text(unregistered / "file.txt"), "native denied error path was lost");
-    const auto granted = sandbox::registry({unregistered, sandbox::permission::read_only}, sandbox::registry_mode::reconcile);
+    const auto granted = sandbox::registry({unregistered, sandbox::filesystem_access::read_only}, sandbox::registry_mode::reconcile);
     require(granted.registered.has_value(), "explicit workspace registry failed");
-    sandbox::config different_access{sandbox::read_write(unregistered)};
+    sandbox::config different_access{
+        unregistered,
+        sandbox::filesystem_access::read_write};
     require(!different_access.use(granted).error && !different_access.filesystem_bound(),
         "read-only registration satisfied a read-write declaration");
     require(!probe.config.use(granted).error, "explicit workspace binding failed");
@@ -391,13 +430,21 @@ int run_test(int argc, char* argv[])
     const auto external = root / "outside-link-policy";
     std::filesystem::create_directory(link_root);
     std::filesystem::create_directory(external);
-    sandbox_test::directory_link(external, link_root / "directory-link");
+    const auto linked_fixture = sandbox_test::directory_link(
+        external, link_root / "directory-link");
+    if (linked_fixture.error)
+        fail_error(std::move(*linked_fixture.error));
     for (const auto mode : {sandbox::registry_mode::refresh, sandbox::registry_mode::reconcile})
     {
         sandbox::process_request linked = normal;
-        linked.config = sandbox::config{sandbox::read_only(executable.parent_path()),
-            sandbox::read_only(link_root), sandbox::network(sandbox::network_access::none)};
-        const auto registered = sandbox::registry({link_root, sandbox::permission::read_only}, mode);
+        linked.config = sandbox::config{
+            executable.parent_path(),
+            sandbox::filesystem_access::read_only};
+        require(!linked.config.add(
+                link_root,
+                sandbox::filesystem_access::read_only).error,
+            "linked path config failed");
+        const auto registered = sandbox::registry({link_root, sandbox::filesystem_access::read_only}, mode);
         const auto& errors = registered.path_errors;
         require(errors.size() == 1 && errors.front().path == link_root / "directory-link"
             && errors.front().error.type == "unsupported_path", "registry link rejection lost its path");
@@ -415,16 +462,7 @@ int run_test(int argc, char* argv[])
 
 int main(int argc, char* argv[])
 {
-    try
-    {
-        return run_test(argc, argv);
-    }
-    catch (...)
-    {
-        std::cerr << nlohmann::json(sandbox::detail::capture_exception(
-            "process_test", std::current_exception())).dump(2) << '\n';
-        return 1;
-    }
+    return run_test(argc, argv);
 }
 
 

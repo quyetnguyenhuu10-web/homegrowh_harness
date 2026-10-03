@@ -1,33 +1,19 @@
 {
+  "credential_signature": "bonsai/default",
+  "provider": "bonsai",
   "runtime_config_path": "../configs/runtime.toml",
-  "sessions": [
-    {
-      "provider": "bonsai",
-      "model_id": "bonsai2",
-      "context_limit": 64000,
-      "compact_threshold": 50000,
-      "history": [],
-      "session_current": "D:/homegrowh_harness/tests/session_current.review_tool.json",
-      "workspace_path": "D:/tools",
-      "tool_definitions": "D:/homegrowh_harness/lib/tools/src/tool_definitions.json",
-      "compaction_prompt_path": "D:/homegrowh_harness/COMPACTION.md",
-      "tool_result_timeout_ms": -1,
-      "session_timeout_ms": -1,
-      "sandbox_config": {
-        "read_only": [],
-        "read_write": [
-          "D:/tools"
-        ],
-        "network": "none"
-      }
-    }
-  ],
-  "workspaces": [
-    {
-      "path": "D:/tools",
-      "registry_mode": "refresh",
-      "filesystem_access": "read_write",
-      "network_access": "none"
-    }
-  ]
+  "model_id": "bonsai2",
+  "context_limit": 64000,
+  "compact_threshold": 50000,
+  "history": [],
+  "session_current": "D:/homegrowh_harness/tests/session_current.review_tool.json",
+  "workspace_path": "D:/tools",
+  "tool_definitions": "D:/homegrowh_harness/lib/tools/src/tool_definitions.json",
+  "compaction_prompt_path": "D:/homegrowh_harness/COMPACTION.md",
+  "tool_result_timeout_ms": -1,
+  "session_timeout_ms": -1,
+  "filesystem_access": "read_write",
+  "network_access": "none",
+  "apply": true,
+  "workspace_registry_mode": "refresh"
 }

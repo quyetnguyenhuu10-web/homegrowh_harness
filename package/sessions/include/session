@@ -13,7 +13,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include <nlohmann/json.hpp>
 #include <provider>
@@ -66,27 +65,11 @@ namespace sessions
         std::string compaction_prompt;
         std::filesystem::path workspace_path;
         std::filesystem::path settings_path;
-        // Requested workspace capabilities; bind before publishing the Session.
-        sandbox::config sandbox_config;
-        // Native permissions prepared explicitly by the Session registrar/bootstrap.
-        sandbox::config runtime_config;
-        std::stop_token close_token;
-        // Optional event correlation supplied by a runtime owning several Sessions.
-        std::optional<std::uint64_t> session_id;
-    };
-
-    struct WorkspaceConfig
-    {
-        std::filesystem::path path;
-        sandbox::permission filesystem_access = sandbox::permission::read_only;
+        sandbox::filesystem_access filesystem_access = sandbox::filesystem_access::none;
         sandbox::network_access network_access = sandbox::network_access::none;
-        sandbox::registry_mode registry_mode = sandbox::registry_mode::reconcile;
-    };
-
-    struct SessionRuntimeConfig
-    {
-        std::vector<WorkspaceConfig> workspaces;
-        std::vector<SessionConfig> sessions;
+        bool apply = true;
+        sandbox::registry_mode workspace_registry_mode = sandbox::registry_mode::reconcile;
+        std::stop_token close_token;
     };
 
     struct SessionResult
@@ -166,7 +149,6 @@ namespace sessions
     };
 
     Session register_session(SessionConfig&& config);
-    void register_runtime_permissions(SessionConfig& config);
     SessionResult close_session(Session&& session);
 
     RequestStage declare_request(Session& session);
@@ -192,4 +174,3 @@ namespace sessions
 
     LoopResult loop(SessionConfig&& config);
 }
-

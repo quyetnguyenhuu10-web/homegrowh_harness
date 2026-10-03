@@ -1,7 +1,7 @@
 import { uint64 } from "../commands.js";
 import { eventError, parseEvent, type RuntimeEvent } from "../events.js";
 import { combineFailures, failure, makeError, normalizeError, success, type HHError, type Result } from "../error.js";
-import { failCommands, failSessionStreams, finishStreams, pushError, pushEvent, recordFailure, type RuntimeEntry } from "./entry.js";
+import { failCommands, finishStreams, pushError, pushEvent, recordFailure, type RuntimeEntry } from "./entry.js";
 
 function dispatchCommand(entry: RuntimeEntry, event: RuntimeEvent): void {
     const error = eventError(event);
@@ -11,7 +11,6 @@ function dispatchCommand(entry: RuntimeEntry, event: RuntimeEvent): void {
             if (!entry.fatal_errors.includes(error)) entry.fatal_errors.push(error);
             entry.fatal_error = combineFailures("dispatch_command", "Runtime reported multiple fatal failures", entry.fatal_errors);
             failCommands(entry, entry.fatal_error!);
-            failSessionStreams(entry, entry.fatal_error!);
         }
         return;
     }
@@ -27,9 +26,7 @@ function dispatchCommand(entry: RuntimeEntry, event: RuntimeEvent): void {
     if (event.kind === "command_failed") {
         waiter(failure(error!));
     } else {
-        waiter(success({ command_id: event.command_id!,
-            ...(event.session_id === undefined ? {} : { session_id: event.session_id }),
-            state: event.state!, result: event.result }));
+        waiter(success({ command_id: event.command_id!, state: event.state!, result: event.result }));
     }
 }
 
@@ -71,11 +68,9 @@ export async function readEvents(entry: RuntimeEntry): Promise<Result<void>> {
                 abortReader(entry);
                 return failure(entry.reader_error!);
             }
+            pushEvent(entry, received.value);
             const error = eventError(parsed.value);
-            if (parsed.value.session_id !== undefined) {
-                pushEvent(entry, parsed.value.session_id, received.value);
-                if (error !== null) pushError(entry, parsed.value.session_id, error);
-            }
+            if (error !== null) pushError(entry, error);
             dispatchCommand(entry, parsed.value);
         }
     } catch (value) {

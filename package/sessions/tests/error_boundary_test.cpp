@@ -42,8 +42,6 @@ namespace
     event_port::EventPtr read_error(event_port::Registration& registration)
     {
         auto event = sessions::detail::checked_port(event_port::Read{registration});
-        while (event && event->level < event_port::Level::error)
-            event = sessions::detail::checked_port(event_port::Read{registration});
         require(event != nullptr, "Missing emitted error event");
         require(event->level >= event_port::Level::error, "Expected error event level");
         require(!event->data.contains("raw"), "Error event still contains legacy raw");
@@ -210,10 +208,10 @@ namespace
         require(invalid->data.at("error").at("operation") == "register_session",
             "Registration error lost the operation");
 
-        require(!runtime.execute({2, sessions_runtime::CommandOpcode::declare_request, {{"session_id", 0}}}),
+        require(!runtime.execute({2, sessions_runtime::CommandOpcode::declare_request, nullptr}),
             "Missing session must not close the runtime");
         const auto logic = read_error(runtime_events);
-        require(logic->data.at("error").at("message") == "session_id is not registered",
+        require(logic->data.at("error").at("message") == "session is not registered",
             "Logic exception message was lost");
         require(logic->data.at("error").at("operation") == "declare_request",
             "Command error operation was lost");
@@ -224,23 +222,16 @@ namespace
             {"context_limit", 10}, {"compact_threshold", 8}, {"tool_result_timeout_ms", -1},
             {"session_timeout_ms", -1}, {"compaction_prompt", ""}, {"workspace_path", "."},
             {"settings_path", "unused-settings.toml"},
-            {"sandbox_config", {{"read_only", json::array()}, {"read_write", json::array()}, {"network", "none"}}}};
-        require(!runtime.execute({3, sessions_runtime::CommandOpcode::register_session,
-            {{"sessions", json::array({std::move(config)})}, {"workspaces", json::array()}}}),
+            {"filesystem_access", "none"}, {"network_access", "none"},
+            {"apply", true},
+            {"workspace_registry_mode", "reconcile"}};
+        require(!runtime.execute({3, sessions_runtime::CommandOpcode::register_session, std::move(config)}),
             "Filesystem registration failure must not close the runtime");
         const auto filesystem = read_error(runtime_events);
-        sessions::SessionConfig bootstrap;
-        bootstrap.settings_path = "unused-settings.toml";
-        std::optional<sessions::Error> original;
-        try { sessions::register_runtime_permissions(bootstrap); }
-        catch (const sessions::ErrorException& error) { original = error.error(); }
-        require(original.has_value(), "Missing runtime settings did not fail explicit bootstrap");
-        require(filesystem->type == "session_registration_failed"
-            && filesystem->data.at("session_id") == 0, "Registration error lost its Session selector");
-        require(filesystem->data.at("error") == json(*original),
-            "Runtime boundary changed the original bootstrap error");
-        require(original->type == "system_error" && original->data.at(0).at("path") ==
-            "unused-settings.toml", "Registration filesystem facts were lost");
+        require(filesystem->data.at("error").at("type") == "filesystem_error",
+            "Registration filesystem failure did not reach the boundary");
+        require(filesystem->data.at("error").at("data").at(0).at("path1") ==
+            "unused-settings.toml", "Registration filesystem path was lost");
     }
 }
 
@@ -261,4 +252,3 @@ int main(int argc, char** argv)
         return 1;
     }
 }
-

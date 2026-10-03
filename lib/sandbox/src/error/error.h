@@ -37,6 +37,11 @@ namespace sandbox
             return Result(std::nullopt, std::move(error));
         }
 
+        [[nodiscard]] explicit operator bool() const noexcept
+        {
+            return value.has_value() && !error.has_value();
+        }
+
     private:
         Result(std::optional<T>&& value, std::optional<Error>&& error)
             : value(std::move(value)), error(std::move(error))
@@ -59,6 +64,11 @@ namespace sandbox
         [[nodiscard]] static Result failure(Error&& error)
         {
             return Result(std::nullopt, std::move(error));
+        }
+
+        [[nodiscard]] explicit operator bool() const noexcept
+        {
+            return value.has_value() && !error.has_value();
         }
 
     private:

@@ -66,13 +66,13 @@ namespace sessions::detail
             return checked_path(path, kind, settings_path, field + ".path");
         }
 
-        sandbox::config_option directory_permission(
+        sandbox::filesystem_access directory_permission(
             const toml::table& settings, const std::filesystem::path& settings_path,
             const std::string& field, const std::filesystem::path& directory)
         {
             const auto access = settings["runtime"][field]["access"].value<std::string>();
-            if (access == "read_only") return sandbox::read_only(directory);
-            if (access == "read_write") return sandbox::read_write(directory);
+            if (access == "read_only") return sandbox::filesystem_access::read_only;
+            if (access == "read_write") return sandbox::filesystem_access::read_write;
             configuration_error(settings_path, field + ".access",
                 "runtime directory access must be read_only or read_write",
                 {{"value", access ? nlohmann::json(*access) : nlohmann::json(nullptr)}});
@@ -133,16 +133,12 @@ namespace sessions::detail
         const auto tools = entry_path(settings, settings_path, "tool_runtime_tools", PathKind::directory);
         require_contained(tools, executable, settings_path, "tool_runtime_tools.path");
 
-        for (const auto& entry : {std::pair{"executable_directory", executable},
-                                  std::pair{"config_directory", config}})
-        {
-            auto added = result.permissions.add(directory_permission(settings, settings_path, entry.first, entry.second));
-            if (added.error) throw ErrorException(convert_error<Error>(std::move(*added.error)));
-            result.registrations.push_back({entry.second,
-                settings["runtime"][entry.first]["access"].value<std::string>() == "read_only"
-                    ? sandbox::permission::read_only : sandbox::permission::read_write});
-        }
+        result.permissions.push_back({
+            executable,
+            directory_permission(settings, settings_path, "executable_directory", executable)});
+        result.permissions.push_back({
+            config,
+            directory_permission(settings, settings_path, "config_directory", config)});
         return result;
     }
 }
-

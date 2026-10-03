@@ -174,7 +174,7 @@ result. Không còn executable broker `sandbox_process`.
 ## 8. Filesystem modes
 
 Session runtime config chứa `sessions` và `workspaces`. Mỗi workspace khai báo
-`path`, `filesystem_access`, `network_access` và `registry_mode` (`refresh` hoặc `reconcile`). Sandbox registry
+`path`, `filesystem_access` và `registry_mode` (`refresh` hoặc `reconcile`). Sandbox registry
 chỉ đăng ký một root/quyền. Session sở hữu batch và gọi API này tuần tự trên luồng
 registrar riêng; kết quả bind theo exact path + access trong `sandbox_config`.
 Session chỉ được công bố ready sau khi đủ mọi filesystem root nó yêu cầu để

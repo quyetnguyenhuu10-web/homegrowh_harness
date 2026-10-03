@@ -1,6 +1,6 @@
 #include <sandbox>
 
-#include "error_schema.h"
+#include "error/error_schema.h"
 #include "process/io_failure.h"
 
 #if defined(_WIN32)
@@ -8,26 +8,36 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
-#include "window/acl_lock.h"
+#include "windows/access/acl_lock.h"
 #include "configs/registry_config.h"
 #else
 #include <sys/stat.h>
 #endif
 
-#include <cerrno>
 #include <atomic>
+#include <cerrno>
+#include <cstdlib>
 #include <iostream>
-#include <fstream>
 #include <memory>
-#include <stdexcept>
 #include <thread>
 
 namespace
 {
+    [[noreturn]] void fail_error(sandbox::Error error)
+    {
+        std::cerr << nlohmann::json(error).dump(2) << '\n';
+        std::exit(1);
+    }
+
     void require(bool condition, const char* message)
     {
         if (!condition)
-            throw std::runtime_error(message);
+        {
+            fail_error(sandbox::detail::make_error(
+                "sandbox_error_schema_test",
+                "assertion_error",
+                message));
+        }
     }
 
     sandbox::Error sample_error()
@@ -54,17 +64,21 @@ namespace
         require(encoded.value->size() == 6, "error field count");
         require(encoded.value->at("data").is_array(), "data must be an array");
         require(encoded.value->at("causes").is_array(), "causes must be an array");
+
         const auto decoded = sandbox::deserialize_error(*encoded.value);
         require(decoded.value.has_value() && !decoded.error, "deserialize Result branch");
-        require(nlohmann::json(*decoded.value) == *encoded.value, "round trip lost error identity");
+        require(nlohmann::json(*decoded.value) == *encoded.value,
+            "round trip lost error identity");
 
         auto invalid = *encoded.value;
         invalid["causes"][1]["data"] = nlohmann::json::object();
         const auto rejected = sandbox::deserialize_error(invalid);
         require(!rejected.value && rejected.error.has_value(), "invalid data accepted");
         require(rejected.error->type == "protocol_error", "schema error type");
-        require(rejected.error->data.at(0).at("path") == "$.causes[1].data", "schema error path");
-        require(rejected.error->data.at(0).at("payload") == invalid, "malformed payload lost");
+        require(rejected.error->data.at(0).at("path") == "$.causes[1].data",
+            "schema error path");
+        require(rejected.error->data.at(0).at("payload") == invalid,
+            "malformed payload lost");
 
         invalid = *encoded.value;
         invalid["code"] = 5;
@@ -81,85 +95,65 @@ namespace
         require(sandbox::deserialize_error(nullptr).error.has_value(), "non-object error accepted");
     }
 
-    void native_exception_details()
+    void standard_error_details()
     {
         const auto native = sandbox::detail::make_native_error("NativeApi", 0xffff0001u);
         require(native.data.at(0).at("code") == 0xffff0001u, "DWORD was narrowed");
         require(native.data.at(0).at("api") == "NativeApi", "native API was lost");
 
-        const std::filesystem::filesystem_error filesystem(
-            "rename failed", std::filesystem::path("old-path"),
-            std::filesystem::path("new-path"), std::error_code(EACCES, std::generic_category()));
-        const auto captured = sandbox::detail::make_exception_error("rename", filesystem);
-        require(captured.message == filesystem.what(), "native exception message lost");
-        require(captured.data.at(0).at("code") == EACCES, "native errno lost");
-        require(captured.data.at(0).at("category") == "generic", "native category lost");
-        require(captured.data.at(0).at("path1") == "old-path", "native first path lost");
-        require(captured.data.at(0).at("path2") == "new-path", "native second path lost");
+        const auto system = sandbox::detail::make_system_error(
+            "rename",
+            std::error_code(EACCES, std::generic_category()),
+            std::filesystem::path("old-path"));
+        require(system.type == "system_error", "system error type changed");
+        require(system.data.at(0).at("code") == EACCES, "native errno lost");
+        require(system.data.at(0).at("category") == "generic", "native category lost");
+        require(system.data.at(0).at("path") == "old-path", "native path lost");
 
-        try
-        {
-            const auto parsed = nlohmann::json::parse("{");
-            static_cast<void>(parsed);
-            require(false, "invalid JSON accepted");
-        }
-        catch (const nlohmann::json::parse_error& exception)
-        {
-            const auto error = sandbox::detail::capture_exception(
-                "parse", std::current_exception(), {{"body", "{"}});
-            require(error.type == "protocol_error", "JSON exception type");
-            require(error.message == exception.what(), "JSON message lost");
-            require(error.data.at(0).at("id") == exception.id, "JSON exception id lost");
-            require(error.data.at(0).at("byte") == exception.byte, "JSON exception byte lost");
-            require(error.data.at(1).at("body") == "{", "JSON input lost");
-        }
-
-        std::exception_ptr structured;
-        try
-        {
-            sandbox::detail::throw_error(sample_error());
-        }
-        catch (...)
-        {
-            structured = std::current_exception();
-        }
-        const auto first = sandbox::detail::capture_exception("outer", structured);
-        const auto second = sandbox::detail::capture_exception("outer", structured);
-        require(nlohmann::json(first) == nlohmann::json(sample_error()), "structured error was wrapped");
-        require(nlohmann::json(second) == nlohmann::json(first), "observing exception consumed it");
+        std::optional<sandbox::Error> merged = sample_error();
+        sandbox::detail::merge_error(
+            merged,
+            sandbox::detail::make_error("cleanup", "operation_failed", "cleanup failed"),
+            "outer",
+            "primary and cleanup failed");
+        require(merged.has_value() && merged->causes.size() == 2,
+            "standard cause merge lost errors");
     }
 
     void result_and_config()
     {
         auto owned = sandbox::Result<std::unique_ptr<int>>::success(std::make_unique<int>(42));
-        require(owned.value.has_value() && !owned.error && **owned.value == 42, "move-only Result");
+        require(owned.value.has_value() && !owned.error && **owned.value == 42,
+            "move-only Result");
         const auto failed = sandbox::Result<int>::failure(sample_error());
         require(!failed.value && failed.error.has_value(), "failure Result branch");
         const auto success = sandbox::Result<void>::success();
         require(success.value.has_value() && !success.error, "void Result branch");
 
         sandbox::config config;
-        require(config.add(sandbox::read_only("sample-path")).value.has_value(), "valid config");
-        const auto conflict = config.add(sandbox::read_write("sample-path"));
+        require(config.add("sample-path", sandbox::filesystem_access::read_only).value.has_value(), "valid config");
+        const auto conflict = config.add("sample-path", sandbox::filesystem_access::read_write);
         require(conflict.error.has_value() && !conflict.value, "conflicting config accepted");
         require(config.error().has_value(), "config did not retain error");
         require(conflict.error->data.at(0).at("path") == "sample-path", "config path lost");
 
-        sandbox::config invalid_network;
-        const auto invalid = invalid_network.add(sandbox::network(
-            static_cast<sandbox::network_access>(99)));
-        require(invalid.error.has_value(), "invalid network policy accepted");
-        require(invalid.error->data.at(0).at("requested_access") == 99, "network policy lost");
-
         sandbox::process_request request;
-        request.config = sandbox::config{sandbox::read_only(std::filesystem::path{})};
+        request.config = sandbox::config{
+            std::filesystem::path{},
+            sandbox::filesystem_access::read_only};
         require(request.config.error().has_value(), "constructor error was not retained");
         const auto process = sandbox::process(request);
         require(process.error.has_value() && !process.value, "invalid config process accepted");
         require(!request.results.state.started, "invalid config started a process");
         require(nlohmann::json(*process.error) == nlohmann::json(*request.config.error()),
-                "config error was not forwarded");
-        require(request.results.state.final_error.has_value(), "process error lost");
+            "config error was not forwarded");
+
+        sandbox::process_request invalid_network;
+        invalid_network.network = static_cast<sandbox::network_access>(99);
+        const auto invalid = sandbox::process(invalid_network);
+        require(invalid.error.has_value(), "invalid process network policy accepted");
+        require(invalid.error->data.at(0).at("requested_access") == 99,
+            "process network policy lost");
     }
 
     void io_failure_details()
@@ -173,86 +167,81 @@ namespace
         require(!stalled->data.at(0).contains("code"), "zero-byte write fabricated an OS code");
         require(stalled->data.at(0).at("api") == "write", "write API lost");
 
-        sandbox::detail::io_failure<int> allocation;
-        std::thread worker([&]
-        {
-            try
-            {
-                // Simulate a native allocation failure in an output worker.
-                throw std::bad_alloc();
-            }
-            catch (...)
-            {
-                allocation.record_exception();
-            }
-        });
-        worker.join();
-        const auto error = allocation.observe("read(stdout)", std::generic_category());
-        require(error.has_value() && error->type == "resource_error", "worker exception lost");
-        require(error->data.at(0).contains("exception_type"), "worker native type lost");
+        sandbox::detail::io_failure<int> callback;
+        callback.record_error(sandbox::detail::make_error(
+            "output_callback",
+            "resource_error",
+            "output callback failed"));
+        const auto error = callback.observe("read(stdout)", std::generic_category());
+        require(error.has_value() && error->type == "resource_error", "callback error lost");
 
-        allocation.store(EACCES);
-        const auto multiple = allocation.observe("read(stdout)", std::generic_category());
-        require(multiple.has_value() && multiple->causes.size() == 2, "independent I/O errors lost");
+        callback.store(EACCES);
+        const auto multiple = callback.observe("read(stdout)", std::generic_category());
+        require(multiple.has_value() && multiple->causes.size() == 2,
+            "independent I/O errors lost");
         require(multiple->causes.at(0).data.at(0).at("code") == EACCES, "I/O errno lost");
-        require(multiple->causes.at(1).type == "resource_error", "I/O exception cause lost");
+        require(multiple->causes.at(1).type == "resource_error", "callback error cause lost");
         require(sandbox::detail::io_already_observed(*stalled, stalled),
-                "pre-termination error was duplicated");
+            "pre-termination error was duplicated");
         require(!sandbox::detail::io_already_observed(*error, stalled),
-                "new I/O error was discarded");
+            "new I/O error was discarded");
     }
 
     void native_path_error_payload()
     {
         const auto missing = std::filesystem::temp_directory_path()
-            / ("sandbox-missing-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        const auto result = sandbox::registry({missing, sandbox::permission::read_only},
+            / ("sandbox-missing-" + std::to_string(
+                std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto result = sandbox::registry(
+            {missing, sandbox::filesystem_access::read_only},
             sandbox::registry_mode::reconcile);
-        require(!result.registered.has_value() && result.path_errors.size() == 1, "missing path failure lost");
+        require(!result.registered.has_value() && result.path_errors.size() == 1,
+            "missing path failure lost");
         const auto& error = result.path_errors.front().error;
         require(result.path_errors.front().path == missing, "failed path changed");
 #ifdef _WIN32
-        require(GetFileAttributesW(missing.c_str()) == INVALID_FILE_ATTRIBUTES, "missing fixture exists");
-        const std::error_code original(static_cast<int>(GetLastError()), std::system_category());
-        require(error.source == "sandbox" && error.operation == "GetFileAttributesW", "native error identity changed");
+        require(GetFileAttributesW(missing.c_str()) == INVALID_FILE_ATTRIBUTES,
+            "missing fixture exists");
+        const std::error_code original(
+            static_cast<int>(GetLastError()),
+            std::system_category());
+        require(error.source == "sandbox" && error.operation == "GetFileAttributesW",
+            "native error identity changed");
 #else
         struct stat info{};
         require(::lstat(missing.c_str(), &info) != 0, "missing fixture exists");
         const std::error_code original(errno, std::generic_category());
-        require(error.source == "sandbox" && error.operation == "lstat", "native error identity changed");
+        require(error.source == "sandbox" && error.operation == "lstat",
+            "native error identity changed");
 #endif
         require(error.data.front().at("code") == original.value(), "native path code changed");
-        require(error.data.front().at("category") == original.category().name(), "native category changed");
+        require(error.data.front().at("category") == original.category().name(),
+            "native category changed");
         const auto encoded = sandbox::serialize_error(error);
-        require(encoded.value.has_value() && encoded.value->size() == 6, "native path error serialization failed");
+        require(encoded.value.has_value() && encoded.value->size() == 6,
+            "native path error serialization failed");
         const auto decoded = sandbox::deserialize_error(*encoded.value);
-        require(decoded.value.has_value() && nlohmann::json(*decoded.value) == nlohmann::json(error),
+        require(decoded.value.has_value()
+                && nlohmann::json(*decoded.value) == nlohmann::json(error),
             "native path error round trip changed payload");
     }
 
 #if defined(_WIN32)
     void acl_lock_timeout_schema()
     {
-        constexpr wchar_t mutex_name[] =
-            L"Local\\Sandbox.FilesystemAcl";
+        constexpr wchar_t mutex_name[] = L"Local\\Sandbox.FilesystemAcl";
         constexpr DWORD timeout_ms = sandbox::detail::configs::registry_lock_timeout_ms;
 
         HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (ready == nullptr)
-            throw std::system_error(
-                static_cast<int>(GetLastError()),
-                std::system_category(),
-                "CreateEventW(ready)");
+            fail_error(sandbox::detail::make_native_error("CreateEventW(ready)", GetLastError()));
 
         HANDLE release = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (release == nullptr)
         {
-            const DWORD error = GetLastError();
+            const DWORD code = GetLastError();
             CloseHandle(ready);
-            throw std::system_error(
-                static_cast<int>(error),
-                std::system_category(),
-                "CreateEventW(release)");
+            fail_error(sandbox::detail::make_native_error("CreateEventW(release)", code));
         }
 
         std::atomic<DWORD> owner_wait{WAIT_FAILED};
@@ -287,15 +276,12 @@ namespace
             && (owner_wait.load(std::memory_order_acquire) == WAIT_OBJECT_0
                 || owner_wait.load(std::memory_order_acquire) == WAIT_ABANDONED))
         {
-            try
-            {
-                sandbox::detail::filesystem::windows::acl_lock lock;
-                static_cast<void>(lock);
-            }
-            catch (const sandbox::detail::error_exception& exception)
-            {
-                timeout_error = exception.error();
-            }
+            sandbox::detail::filesystem::windows::acl_lock lock;
+            auto acquired = lock.acquire();
+            if (acquired.error)
+                timeout_error = std::move(*acquired.error);
+            if (auto cleanup = lock.close())
+                fail_error(std::move(*cleanup));
         }
 
         SetEvent(release);
@@ -304,63 +290,37 @@ namespace
         CloseHandle(ready);
 
         require(ready_wait == WAIT_OBJECT_0, "registry lock owner did not become ready");
-        require(
-            owner_error.load(std::memory_order_acquire) == ERROR_SUCCESS,
+        require(owner_error.load(std::memory_order_acquire) == ERROR_SUCCESS,
             "registry lock owner failed");
         require(timeout_error.has_value(), "registry lock contention did not time out");
         require(timeout_error->source == "sandbox", "registry timeout source mismatch");
-        require(
-            timeout_error->operation == "acquire_acl_lock",
+        require(timeout_error->operation == "acquire_acl_lock",
             "registry timeout operation mismatch");
         require(timeout_error->type == "timeout", "registry timeout type mismatch");
-        require(
-            timeout_error->message == "sandbox ACL lock acquisition timed out",
+        require(timeout_error->message == "sandbox ACL lock acquisition timed out",
             "registry timeout message mismatch");
         require(timeout_error->data.size() == 1, "registry timeout data shape mismatch");
-        require(
-            timeout_error->data.at(0).at("api") == "WaitForSingleObject",
+        require(timeout_error->data.at(0).at("api") == "WaitForSingleObject",
             "registry timeout API missing");
-        require(
-            timeout_error->data.at(0).at("mutex")
-                == "Local\\Sandbox.FilesystemAcl",
+        require(timeout_error->data.at(0).at("mutex") == "Local\\Sandbox.FilesystemAcl",
             "registry timeout mutex missing");
-        require(
-            timeout_error->data.at(0).at("timeout_ms") == timeout_ms,
+        require(timeout_error->data.at(0).at("timeout_ms") == timeout_ms,
             "registry timeout duration missing");
         require(timeout_error->causes.empty(), "registry timeout has unexpected causes");
-
-        const auto encoded = sandbox::serialize_error(*timeout_error);
-        require(encoded.value.has_value() && !encoded.error, "registry timeout serialization failed");
-        require(encoded.value->size() == 6, "registry timeout schema field count mismatch");
-        const auto decoded = sandbox::deserialize_error(*encoded.value);
-        require(decoded.value.has_value() && !decoded.error, "registry timeout deserialization failed");
-        require(
-            nlohmann::json(*decoded.value) == nlohmann::json(*timeout_error),
-            "registry timeout round trip changed the error");
     }
 #endif
 }
 
 int main()
 {
-    try
-    {
-        schema_round_trip();
-        native_exception_details();
-        result_and_config();
-        io_failure_details();
-        native_path_error_payload();
+    schema_round_trip();
+    standard_error_details();
+    result_and_config();
+    io_failure_details();
+    native_path_error_payload();
 #if defined(_WIN32)
-        acl_lock_timeout_schema();
+    acl_lock_timeout_schema();
 #endif
-        std::cout << "Sandbox error schema tests passed\n";
-        return 0;
-    }
-    catch (const std::exception& exception)
-    {
-        std::cerr << exception.what() << '\n';
-        return 1;
-    }
+    std::cout << "Sandbox error schema tests passed\n";
+    return 0;
 }
-
-

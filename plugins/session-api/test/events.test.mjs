@@ -50,43 +50,32 @@ test("request_failed preserves its turn id and the original error tree", () => {
     assert.ok(isErrorEvent(event));
 });
 
-test("generic Session/provider events lift session_id from EventPort references", () => {
-    const raw = wire("tool_ready", { turn_id: 7n, tool_index: 0n, tool_call: {} }, "sessions", 2);
-    raw[5].push(["session_id", "12"]);
-    const event = valueOf(parseEvent(raw));
-    assert.equal(event.session_id, 12n);
-    assert.equal(event.type, "tool_ready");
-});
-
 test("command success and failure retain command correlation and authoritative result/error", () => {
     const result = { original: [1, 2] };
-    const successEvent = valueOf(parseEvent(wire("command_finished", { command_id: 12n, session_id: 0n, state: "request", result })));
+    const successEvent = valueOf(parseEvent(wire("command_finished", { command_id: 12n, state: "ready", result })));
     assert.equal(successEvent.command_id, 12n);
-    assert.equal(successEvent.session_id, 0n);
     assert.equal(successEvent.result, result);
     const error = hhError();
-    const failedEvent = valueOf(parseEvent(wire("command_failed", { command_id: 12n, session_id: 1n, error }, "session_runtime", 4)));
+    const failedEvent = valueOf(parseEvent(wire("command_failed", { command_id: 12n, error }, "session_runtime", 4)));
     assert.equal(failedEvent.command_id, 12n);
-    assert.equal(failedEvent.session_id, 1n);
     assert.equal(eventError(failedEvent), error);
 });
 
-test("registrar notifications retain the session selector and the original workspace error", () => {
-    const ready = valueOf(parseEvent(wire("session_ready", { session_id: 0n, state: "request", workspace_path: "workspace" })));
-    assert.equal(ready.kind, "session_ready");
-    assert.equal(ready.session_id, 0n);
-    assert.equal(ready.state, "request");
-    const original = hhError();
-    const failed = valueOf(parseEvent(wire("session_registration_failed", { session_id: 1n, error: original }, "session_runtime", 4)));
-    assert.equal(failed.kind, "session_registration_failed");
-    const workspace = { path: "unrelated", filesystem_access: "read_only", error: original };
-    const workspaceFailure = valueOf(parseEvent(wire("workspace_registration_failed", workspace, "session_runtime", 4)));
-    assert.equal(workspaceFailure.kind, "workspace_registration_failed");
-    assert.equal(workspaceFailure.session_id, undefined);
-    assert.equal(workspaceFailure.data.error, original);
-    assert.equal(workspaceFailure.data, workspace);
-    assert.equal(failed.session_id, 1n);
-    assert.equal(eventError(failed), original);
+test("workspace_access_ready exposes the completed workspace access stage", () => {
+    const raw = wire("workspace_access_ready", {
+        workspace_path: "D:/workspace",
+        filesystem_access: "read_write",
+        apply: true,
+        registry_mode: "reconcile",
+    }, "sessions", 2);
+    const event = valueOf(parseEvent(raw));
+    assert.equal(event.kind, "workspace_access_ready");
+    assert.equal(event.workspace_path, "D:/workspace");
+    assert.equal(event.filesystem_access, "read_write");
+    assert.equal(event.apply, true);
+    assert.equal(event.registry_mode, "reconcile");
+    assert.equal(event.data, raw[6]);
+    assert.equal(isErrorEvent(event), false);
 });
 
 for (const [label, raw, path] of [
@@ -101,12 +90,18 @@ for (const [label, raw, path] of [
     ["missing command state", wire("command_finished", { command_id: 1n }), "data.state"],
     ["missing command result", wire("command_finished", { command_id: 1n, state: "ready" }), "data.result"],
     ["missing command id", wire("command_failed", { error: hhError() }, "session_runtime", 4), "data.command_id"],
-    ["negative session selector", wire("command_finished", { command_id: 1n, session_id: -1, state: "request", result: {} }), "data.session_id"],
-    ["missing registration selector", wire("session_ready", { state: "request", workspace_path: "workspace" }), "data.session_id"],
-    ["missing ready workspace", wire("session_ready", { session_id: 0, state: "request" }), "data.workspace_path"],
-    ["incorrect ready state", wire("session_ready", { session_id: 0, state: "registering", workspace_path: "workspace" }), "data.state"],
-    ["missing workspace failure path", wire("workspace_registration_failed", { filesystem_access: "read_only", error: hhError() }), "data.path"],
-    ["incorrect workspace failure access", wire("workspace_registration_failed", { path: "workspace", filesystem_access: "default", error: hhError() }), "data.filesystem_access"],
+    ["workspace access path", wire("workspace_access_ready", {
+        workspace_path: "", filesystem_access: "read_write", apply: true, registry_mode: "reconcile",
+    }, "sessions", 2), "data.workspace_path"],
+    ["workspace access permission", wire("workspace_access_ready", {
+        workspace_path: "D:/workspace", filesystem_access: "invalid", apply: true, registry_mode: "reconcile",
+    }, "sessions", 2), "data.filesystem_access"],
+    ["workspace access apply", wire("workspace_access_ready", {
+        workspace_path: "D:/workspace", filesystem_access: "read_write", apply: "true", registry_mode: "reconcile",
+    }, "sessions", 2), "data.apply"],
+    ["workspace access mode", wire("workspace_access_ready", {
+        workspace_path: "D:/workspace", filesystem_access: "read_write", apply: true, registry_mode: "reuse",
+    }, "sessions", 2), "data.registry_mode"],
 ]) {
     test(`invalid ${label} returns HHError with the original packet and validation location`, () => {
         const error = errorOf(parseEvent(raw));

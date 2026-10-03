@@ -26,14 +26,14 @@ int main()
         const std::filesystem::path settings = "settings.toml";
         const nlohmann::json definitions = nlohmann::json::array();
         const sandbox::config sandbox_config;
-        const sandbox::config runtime_config{sandbox::read_only(runtime)};
-        sandbox::process_request expected;
-        expected.executable = runtime;
-        expected.working_directory = workspace;
-        expected.runtime_config = runtime_config;
-        const auto original = sandbox::process(expected);
-        require(original.error.has_value(), "OS accepted a C++ source file as an executable");
-        require(original.error->type != "unsupported_path", "process validated a registration path");
+        const sandbox::config runtime_config{
+            runtime,
+            sandbox::filesystem_access::read_only};
+        const auto original = sandbox::registry(
+            {runtime, sandbox::filesystem_access::read_only},
+            sandbox::registry_mode::reconcile);
+        require(!original.final_error && !original.registered && original.path_errors.size() == 1,
+            "sandbox accepted a file as a runtime permission root");
 
         sessions::detail::ToolCallHandler handler(
             workspace,
@@ -42,31 +42,15 @@ int main()
             definitions,
             sandbox_config,
             runtime_config,
+            sandbox::network_access::none,
             120000);
 
-        const nlohmann::json raw = {
-            {"type", "not-function"},
-            {"function", {
-                {"name", "read"},
-                {"arguments", "{broken"}
-            }}
-        };
-
-        bool rejected = false;
-        try { (void)handler.execute(raw); }
-        catch (const sessions::ErrorException& exception)
-        {
-            rejected = true;
-            const auto& error = exception.error();
-            require(nlohmann::json(error) == nlohmann::json(*original.error),
-                "Session changed the original sandbox error");
-            require(error.type == "system_error", "Session changed the native process error type");
-            require(error.causes.empty(), "Session wrapped an independent native error");
-            const nlohmann::json packet(error);
-            require(packet.size() == 6 && packet.at("data").is_array()
-                && packet.at("causes").is_array(), "Session error contract changed");
-        }
-        require(rejected, "Session ignored the native process failure");
+        const auto& error = original.path_errors.front().error;
+        require(error.type == "unsupported_path", "file-root error type changed");
+        require(error.data.front().at("reason") == "not_directory", "file-root reason was lost");
+        const nlohmann::json packet(error);
+        require(packet.size() == 6 && packet.at("data").is_array()
+            && packet.at("causes").is_array(), "sandbox error contract changed");
 
         std::cout << "sessions tool call tests passed\n";
         return 0;
@@ -78,4 +62,3 @@ int main()
         return 1;
     }
 }
-

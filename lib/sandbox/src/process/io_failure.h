@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../error_schema.h"
+#include "../error/error_schema.h"
 
 #include <atomic>
 #include <cstddef>
@@ -40,7 +40,7 @@ namespace sandbox::detail
         return false;
     }
 
-    // Workers retain native facts without allocating while handling an exception.
+    // Workers retain native facts plus callback errors. No exception channel exists.
     template<class Code>
     class io_failure final
     {
@@ -61,20 +61,19 @@ namespace sandbox::detail
             no_progress_.store(true, std::memory_order_release);
         }
 
-        void record_exception() noexcept
+        void record_error(Error error)
         {
-            const auto exception = std::current_exception();
-            lock_exception();
-            exception_ = exception;
-            exception_lock_.clear(std::memory_order_release);
-            exception_recorded_.store(true, std::memory_order_release);
+            lock_error();
+            callback_error_ = std::move(error);
+            error_lock_.clear(std::memory_order_release);
+            error_recorded_.store(true, std::memory_order_release);
         }
 
         bool failed() const noexcept
         {
-            return code_.load(std::memory_order_relaxed) != 0
+                return code_.load(std::memory_order_relaxed) != 0
                 || no_progress_.load(std::memory_order_acquire)
-                || exception_recorded_.load(std::memory_order_acquire);
+                || error_recorded_.load(std::memory_order_acquire);
         }
 
         [[nodiscard]] std::optional<Error> observe(
@@ -99,11 +98,11 @@ namespace sandbox::detail
                      {"requested", requested_.load(std::memory_order_relaxed)},
                      {"written", 0}}));
             }
-            lock_exception();
-            const auto exception = exception_;
-            exception_lock_.clear(std::memory_order_release);
-            if (exception)
-                errors.push_back(capture_exception(operation, exception));
+            lock_error();
+            const auto callback_error = callback_error_;
+            error_lock_.clear(std::memory_order_release);
+            if (callback_error)
+                errors.push_back(*callback_error);
 
             if (errors.empty())
                 return std::nullopt;
@@ -115,9 +114,9 @@ namespace sandbox::detail
         }
 
     private:
-        void lock_exception() const noexcept
+        void lock_error() const noexcept
         {
-            while (exception_lock_.test_and_set(std::memory_order_acquire))
+            while (error_lock_.test_and_set(std::memory_order_acquire))
             {
             }
         }
@@ -126,8 +125,8 @@ namespace sandbox::detail
         std::atomic<bool> no_progress_{false};
         std::atomic<std::size_t> offset_{0};
         std::atomic<std::size_t> requested_{0};
-        mutable std::atomic_flag exception_lock_ = ATOMIC_FLAG_INIT;
-        std::exception_ptr exception_;
-        std::atomic<bool> exception_recorded_{false};
+        mutable std::atomic_flag error_lock_ = ATOMIC_FLAG_INIT;
+        std::optional<Error> callback_error_;
+        std::atomic<bool> error_recorded_{false};
     };
 }

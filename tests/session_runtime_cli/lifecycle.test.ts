@@ -80,12 +80,10 @@ test("CLI preserves a tool failure when its event stream rejects first", () => {
         const original = ${JSON.stringify(original)};
         const config = {
             runtime_config_path: "fixture-runtime.toml",
-            sessions: [{
             provider: "fixture", model_id: "fixture", history: [],
             session_current: {}, tool_definitions: [],
             compaction_prompt_path: "fixture-prompt", workspace_path: ".",
-            sandbox_config: { read_only: [], read_write: [], network: "none" },
-            }], workspaces: [],
+            filesystem_access: "none", network_access: "none", apply: true,
         };
         fs.readFile = async path => String(path).endsWith("session.json")
             ? JSON.stringify(config) : path === "fixture-settings"
@@ -103,11 +101,9 @@ test("CLI preserves a tool failure when its event stream rejects first", () => {
                     return success(name === "set_credential" ? true : { runtime_id: 1 });
                 }
                 if (name === "register_session") {
-                    assert.equal(String(args[2].sessions[0].settings_path).endsWith("fixture-runtime.toml"), true);
-                    assert.equal(args[2].sessions[0].endpoint, "http://fixture.test");
-                    assert.deepEqual(args[2].sessions[0].sandbox_config, { read_only: [], read_write: [], network: "none" });
-                    assert.deepEqual(args[2].workspaces, []);
-                    return success({ command_id: 1, state: "registering", result: { sessions: [{ session_id: 0, state: "registering" }] } });
+                    assert.equal(String(args[2].settings_path).endsWith("fixture-runtime.toml"), true);
+                    assert.equal(args[2].endpoint, "http://fixture.test");
+                    assert.equal(args[3], true);
                 }
                 if (name === "stream_event") return failure();
                 if (name === "stream_error") { await closed; return success(null); }
@@ -118,7 +114,6 @@ test("CLI preserves a tool failure when its event stream rejects first", () => {
                     next_tool: { tool_index: 0, ready: true, tool_call: {} },
                 } });
                 if (name === "close_runtime") { eof(); return success({ code: 0, signal: null }); }
-                if (name === "close") return success({ command_id: 1, state: "closed", result: { sessions: [] } });
                 return success({ command_id: 1, state: "request", result: {} });
             },
         }});

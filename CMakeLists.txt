@@ -31,7 +31,6 @@ set(SESSIONS_BUILD_TESTS ${HH_BUILD_TESTS} CACHE BOOL "" FORCE)
 set(TOOL_RUNTIME_PACKAGE_WORKERS ${HH_PACKAGE_RUNTIME_TOOLS} CACHE BOOL "" FORCE)
 
 # Each package declares its own target; all dependencies are shared here.
-add_subdirectory(lib/context_usage)
 add_subdirectory(lib/event_port)
 add_subdirectory(lib/ipc)
 add_subdirectory(lib/provider)
@@ -41,6 +40,7 @@ set(TOOL_RUNTIME_NODE_EXECUTABLE "${HH_NODE_EXECUTABLE}")
 set(TOOL_RUNTIME_NPM_CLI "${HH_NPM_CLI}")
 add_subdirectory(lib/tool_runtime)
 add_subdirectory(lib/sandbox)
+add_subdirectory(lib/context_usage)
 add_subdirectory(package/sessions)
 
 add_library(homegrowh_harness INTERFACE)

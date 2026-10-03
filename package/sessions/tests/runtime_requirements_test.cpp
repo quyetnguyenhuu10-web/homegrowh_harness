@@ -77,7 +77,9 @@ tool_runtime_tools = { path = "../executable/tools" }
         const auto settings = config / "settings.toml";
         write(settings, valid_settings);
         auto loaded = sessions::detail::load_runtime_requirements(settings);
-        require(loaded.registry_mode == sandbox::registry_mode::refresh && !loaded.permissions.error(), "directory permissions failed to load");
+        require(loaded.registry_mode == sandbox::registry_mode::refresh
+                && loaded.permissions.size() == 2,
+            "directory permissions failed to load");
         write(settings, replace("registry_mode = \"refresh\"", "registry_mode = \"reconcile\""));
         require(sessions::detail::load_runtime_requirements(settings).registry_mode == sandbox::registry_mode::reconcile,
             "reconcile mode failed to load");
@@ -93,13 +95,15 @@ tool_runtime_tools = { path = "../executable/tools" }
         if (std::filesystem::exists(executable / "NODE/NODE.EXE"))
         {
             write(settings, replace("../executable/node/node.exe", "../EXECUTABLE/NODE/NODE.EXE"));
-            require(!sessions::detail::load_runtime_requirements(settings).permissions.error(),
+            require(sessions::detail::load_runtime_requirements(settings).permissions.size() == 2,
                 "Windows path casing changed directory containment");
         }
 #endif
 
         write(settings, replace("access = \"read_only\"", "access = \"read_write\""));
-        require(!sessions::detail::load_runtime_requirements(settings).permissions.error(),
+        const auto writable = sessions::detail::load_runtime_requirements(settings);
+        require(writable.permissions.size() == 2
+                && writable.permissions.front().access == sandbox::filesystem_access::read_write,
             "explicit directory read_write access was rejected");
         write(settings, replace(", access = \"read_only\"", ""));
         expect_failure(settings, "configuration_error", "runtime.executable_directory.access");

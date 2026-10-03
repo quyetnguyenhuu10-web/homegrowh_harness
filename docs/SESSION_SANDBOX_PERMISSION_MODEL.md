@@ -83,8 +83,7 @@ struct SessionRuntimeConfig
 struct WorkspaceConfig
 {
     std::filesystem::path path;
-    sandbox::permission filesystem_access = sandbox::permission::read_only;
-    sandbox::network_access network_access = sandbox::network_access::none;
+    sandbox::filesystem_access filesystem_access = sandbox::filesystem_access::read_only;
     sandbox::registry_mode registry_mode = sandbox::registry_mode::reconcile;
 };
 ~~~
@@ -330,33 +329,13 @@ Filesystem permission và network permission khác lifecycle.
 
 Filesystem cần registry vì có host filesystem state phải chuẩn bị.
 
-Network capability không cần filesystem traversal/ACL registration. Network vẫn
-nằm trong `sandbox_config` của Session và được process consume theo policy sandbox.
-`WorkspaceConfig::network_access` là policy mạng đã chuẩn bị cho workspace đó.
+Network không cần filesystem traversal/ACL registration và không thuộc workspace
+registration. `SessionConfig::network_access` được giữ riêng khỏi
+`sandbox::config`, sau đó chuyển trực tiếp thành `process_request::network`.
 
-`internet_client` là một capability thật. Session yêu cầu nó chỉ được ready sau
-khi một `WorkspaceConfig` cùng workspace hoàn thành pha chuẩn bị với:
-
-~~~text
-session.workspace_path == workspace.path
-và
-workspace.network_access == internet_client
-~~~
-
-`network = none` không yêu cầu capability mạng nào nên được xem là satisfied
-ngay từ đầu.
-
-Network không có `sandbox::registry_network()`. Registry mode vẫn chỉ áp dụng
-cho filesystem. Session runtime giữ một readiness bit riêng cho network và kết
-hợp nó với trạng thái filesystem:
-
-~~~text
-network_ready && sandbox_config.filesystem_bound()
-  -> publish Session
-~~~
-
-Do đó readiness của filesystem không được biến thành một lý do để đưa network
-registration giả vào cùng flow.
+`internet_client` và `none` vì vậy được enforce ở process launch. Registry mode
+chỉ áp dụng cho filesystem; Session readiness không còn một `network_ready` bit
+hay dependency mạng giả ở phase registration.
 
 ## 11. Phase 2 - chạy Session
 
@@ -466,7 +445,7 @@ Session Runtime
           | session.sandbox_config.use(result)      |
           |                 |                       |
           |                 v                       |
-          | filesystem_bound() && network_ready?     |
+          |       filesystem_bound()?               |
           |                 | yes                   |
           |                 v                       |
           |         register_session()              |
