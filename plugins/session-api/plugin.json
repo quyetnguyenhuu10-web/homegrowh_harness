@@ -1,6 +1,6 @@
 {
   "id": "session-api",
-  "version": "3.0.0",
+  "version": "3.2.0",
   "api_version": 1,
   "execution": {
     "mode": "module",
@@ -2293,6 +2293,10 @@
           "runtime_config_path": {
             "type": "string",
             "minLength": 1
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -2321,9 +2325,9 @@
                   "compaction_prompt",
                   "workspace_path",
                   "settings_path",
+                  "workspace_registry_mode",
                   "filesystem_access",
-                  "network_access",
-                  "workspace_registry_mode"
+                  "network_access"
                 ],
                 "properties": {
                   "credential_signature": {
@@ -2389,6 +2393,13 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "workspace_registry_mode": {
+                    "type": "string",
+                    "enum": [
+                      "refresh",
+                      "reconcile"
+                    ]
+                  },
                   "filesystem_access": {
                     "enum": [
                       "none",
@@ -2401,15 +2412,222 @@
                       "none",
                       "internet_client"
                     ]
-                  },
-                  "workspace_registry_mode": {
-                    "enum": [
-                      "refresh",
-                      "reconcile"
-                    ]
                   }
-                },
-                "additionalProperties": false
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 23,
+      "input": {
+        "properties": {
+          "runtime_config_path": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runtime_config_path"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "provider",
+                    "model_id",
+                    "name",
+                    "credential_signature"
+                  ],
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "credential_signature": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "name": "list_models"
+    },
+    {
+      "id": 24,
+      "name": "set_active_model",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_config_path",
+          "model_id"
+        ],
+        "properties": {
+          "runtime_config_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "const": true
               },
               "error": {
                 "type": "null"

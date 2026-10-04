@@ -23,3 +23,9 @@ export type AppendConversationArrayInput = { conversation_id: string; repository
 export type InsertConversationArrayInput = AppendConversationArrayInput & { after_path: string };
 export type DeleteConversationArrayInput = { conversation_id: string; path: string; state: RepoState };
 export type DeleteConversationInput = { conversation_id: string };
+export type GetConversationInput = { conversation_id: string };
+export type SetActiveConversationInput = { conversation_id: string };
+
+export type ConversationStorage = {
+    conversation_db_directory: string;
+};

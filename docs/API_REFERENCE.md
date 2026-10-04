@@ -914,13 +914,15 @@ batch `SessionRuntimeConfig`, `WorkspaceConfig` hoặc selector `session_id`.
 `sandbox::apply_access(workspace_path, filesystem_access, apply, mode)`. Network
 được giữ riêng và áp ở process layer.
 
-`apply=true` thực hiện registration/apply filesystem permission; `apply=false`
-reuse permission đã tồn tại cho cùng path/access mà không reconcile lại quyền OS.
-Plugin không tự quyết định `apply`; caller điều phối giá trị này.
+`apply=true` thực hiện registration/apply cho cả workspace permission và runtime
+filesystem permissions (`executable_directory`, `config_directory`) của Session;
+`apply=false` reuse toàn bộ permission đã tồn tại mà không gọi filesystem
+registry/reconcile lại quyền OS. Plugin không tự quyết định `apply`; caller điều
+phối giá trị này.
 
-Sau `sandbox::apply_access(...)` thành công, Session emit
-`sessions/workspace_access_ready` qua EventPort. Runtime forward event này qua IPC
-trước `command_finished` của `register_session`. Payload gồm
+Sau khi workspace và runtime filesystem permissions đều apply/reuse thành công,
+Session emit `sessions/workspace_access_ready` qua EventPort. Runtime forward
+event này qua IPC trước `command_finished` của `register_session`. Payload gồm
 `workspace_path`, `filesystem_access`, `apply`, `registry_mode`; `session-api`
 parse thành `RuntimeEvent.kind = "workspace_access_ready"`.
 

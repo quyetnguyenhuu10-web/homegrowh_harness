@@ -62,7 +62,14 @@ namespace sessions::detail
         {
             const auto index = item.at("tool_index").get<std::uint64_t>();
             auto& entry = queue_[index];
-            entry.call = item.at("tool_call");
+            const auto& next_call = item.at("tool_call");
+            if (entry.call != next_call)
+            {
+                entry.call = next_call;
+                checked_port(event_port::Emit{"sessions", event_port::Level::info, "tool_delta", {},
+                    {{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.call},
+                        {"ready", item.at("ready")}}});
+            }
             if (!entry.ready && item.at("ready").get<bool>())
             {
                 entry.ready = true;

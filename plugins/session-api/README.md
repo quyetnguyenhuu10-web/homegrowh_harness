@@ -44,19 +44,21 @@ cùng file runtime này; `configs/settings.toml` chứa cấu hình model/app.
 chỉ nhận `"refresh"` hoặc `"reconcile"`.
 
 `register_session` nhận thêm một tham số `apply: boolean` ở ngoài
-`SessionConfig`. `apply=true` yêu cầu sandbox áp/đăng ký quyền filesystem cho
-`workspace_path`; `apply=false` yêu cầu sandbox reuse quyền đã tồn tại cho đúng
-path + access. Plugin không batch Session và không thêm `session_id`: mỗi runtime
-process chứa đúng một Session, còn caller/plugin cấp `apply` theo ownership của
-workspace. Network không đi qua registry filesystem; nó được truyền tới
-`process_request.network` khi process tool được tạo.
+`SessionConfig`. `apply=true` yêu cầu sandbox áp/đăng ký toàn bộ filesystem
+permission mà Session cần: workspace cùng các runtime permission được resolve từ
+`runtime.toml`. `apply=false` reuse toàn bộ các permission đó và không gọi
+filesystem registry. Plugin không batch Session và không thêm `session_id`: mỗi
+runtime process chứa đúng một Session, còn caller/plugin cấp `apply` theo
+ownership của permission set. Network không đi qua registry filesystem; nó được
+truyền tới `process_request.network` khi process tool được tạo.
 
-Ngay sau khi `sandbox::apply_access(...)` thành công, Session emit event
-`sessions/workspace_access_ready` trước khi tiếp tục chuẩn bị runtime permission
-và trước `command_finished(register_session)`. Plugin parse event này thành kind
+Sau khi workspace **và toàn bộ runtime filesystem permission** đã apply/reuse
+thành công, Session emit event `sessions/workspace_access_ready` trước
+`command_finished(register_session)`. Plugin parse event này thành kind
 `workspace_access_ready` với `workspace_path`, `filesystem_access`, `apply` và
 `registry_mode`, nên caller có thể bắt đầu Session khác với `apply=false` ngay khi
-quyền workspace đã sẵn sàng thay vì chờ toàn bộ registration hoàn tất.
+toàn bộ permission set dùng chung đã sẵn sàng thay vì chờ phần còn lại của
+registration hoàn tất.
 
 `map_static_config(workspace_path, runtime_config_path)` là helper tiện ích để
 resolve phần cấu hình tĩnh của một Session từ `runtime.toml`, `settings.toml` và

@@ -142,4 +142,44 @@ namespace sandbox
         }
         return Result<void>::success();
     }
+
+    Result<void> config::merge(config&& other)
+    {
+        if (error_) return Result<void>::failure(Error(*error_));
+        if (other.error_) return Result<void>::failure(Error(*other.error_));
+
+        for (auto& incoming : other.filesystem_)
+        {
+            const auto found = std::find_if(
+                filesystem_.begin(),
+                filesystem_.end(),
+                [&](const detail::filesystem_config& item)
+                {
+                    return same_path(item.path, incoming.path);
+                });
+
+            if (found == filesystem_.end())
+            {
+                filesystem_.push_back(std::move(incoming));
+                continue;
+            }
+
+            if (found->access != incoming.access)
+            {
+                Error error = detail::make_error(
+                    "config.merge",
+                    "invalid_argument",
+                    "sandbox config cannot merge conflicting filesystem access",
+                    {{{"path", detail::error_path_text(incoming.path)},
+                      {"existing_access", filesystem_access_name(found->access)},
+                      {"incoming_access", filesystem_access_name(incoming.access)}}});
+                error_ = error;
+                return Result<void>::failure(std::move(error));
+            }
+
+            if (found->resource == nullptr)
+                found->resource = std::move(incoming.resource);
+        }
+        return Result<void>::success();
+    }
 }

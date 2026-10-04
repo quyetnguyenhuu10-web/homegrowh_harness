@@ -1,6 +1,6 @@
 {
   "name": "@hh/session-api",
-  "version": "3.0.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,3 +18,4 @@
     "typescript": "^7.0.2"
   }
 }
+

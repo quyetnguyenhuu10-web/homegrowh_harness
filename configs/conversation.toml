@@ -19,19 +19,27 @@
 conversation_db_directory = "D:/hhdatabse"
 
 [conversation]
-active_id = "<conversation_id>"
+active_id = "9121d59c-0a3f-4bbe-a6b6-0140118a15b0"
 
-[conversation."<conversation_id>"]
+[conversation."d9ab2119-7ca9-4be8-a37d-bbcdf205930a"]
 sandbox = { registry_mode = "reconcile" }
-access_defauls = "approval_required"
-db_path = "D:/hhdatabse/<conversation_id>/"
+access_defauls = "read_only"
+db_path = "D:\\hhdatabse\\d9ab2119-7ca9-4be8-a37d-bbcdf205930a"
 # access = "default" dùng giá trị của access_defauls.
 internal_repo = [
-    { path = "D:/homegrowh_harness", access = "full_access" },
-    { path = "D:/another/internal_repo", access = "default" },
+    { path = "D:\\tools", access = "full_access" },
 ]
 external_repo = [
-    { path = "D:/md_ai", access = "read_only" },
-    { path = "D:/tools", access = "full_access" },
-    { path = "D:/path/to/repository", access = "approval_required" },
 ]
+
+[conversation."9121d59c-0a3f-4bbe-a6b6-0140118a15b0"]
+sandbox = { registry_mode = "reconcile" }
+access_defauls = "approval_required"
+db_path = "D:\\hhdatabse\\9121d59c-0a3f-4bbe-a6b6-0140118a15b0"
+# access = "default" dùng giá trị của access_defauls.
+internal_repo = [
+    { path = "D:\\tools", access = "full_access" },
+]
+external_repo = [
+]
+

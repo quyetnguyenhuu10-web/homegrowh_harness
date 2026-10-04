@@ -5,14 +5,17 @@ import {
     type PluginRequest,
     type Result,
 } from "@hh/plugin-loader";
-import { appendEvent, deleteEvent, insertEventAfter } from "./store.js";
-import type { AppendInput, DeleteInput, InsertAfterInput } from "./types.js";
+import { appendEvent, appendEventsBatch, deleteEvent, insertEventAfter, readAllEvents, readEventPage } from "./store.js";
+import type { AppendBatchInput, AppendInput, DeleteInput, InsertAfterInput, ReadAllInput, ReadEventPageInput } from "./types.js";
 
 const Api = {
     append: 1,
     delete: 2,
     insertAfter: 3,
     getError: 4,
+    readAll: 5,
+    readEventPage: 7,
+    appendBatch: 8,
 } as const;
 
 const errors: HHError[] = [];
@@ -37,7 +40,7 @@ function inputObject(request: PluginRequest): Result<Record<string, unknown>> {
     return success(request.input as Record<string, unknown>);
 }
 
-function invokeApi(request: PluginRequest): Result<unknown> {
+async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
     const parsed = inputObject(request);
     if (parsed.error !== null) return failure(parsed.error);
 
@@ -45,24 +48,38 @@ function invokeApi(request: PluginRequest): Result<unknown> {
         case Api.append: {
             const input = parsed.value as AppendInput;
             return success({
-                row_position: appendEvent(input.directory, input.file, input.event),
+                row_position: await appendEvent(input.directory, input.file, input.event),
             });
         }
         case Api.delete: {
             const input = parsed.value as DeleteInput;
             return success({
-                row_position: deleteEvent(input.directory, input.file, input.row_position),
+                row_position: await deleteEvent(input.directory, input.file, input.row_position),
             });
         }
         case Api.insertAfter: {
             const input = parsed.value as InsertAfterInput;
             return success({
-                row_position: insertEventAfter(
+                row_position: await insertEventAfter(
                     input.directory,
                     input.file,
                     input.row_position,
                     input.event,
                 ),
+            });
+        }
+        case Api.readAll: {
+            const input = parsed.value as ReadAllInput;
+            return success(await readAllEvents(input.directory, input.file));
+        }
+        case Api.readEventPage: {
+            const input = parsed.value as ReadEventPageInput;
+            return success(await readEventPage(input.directory, input.file, input.before_row_position, input.limit));
+        }
+        case Api.appendBatch: {
+            const input = parsed.value as AppendBatchInput;
+            return success({
+                row_positions: await appendEventsBatch(input.directory, input.file, input.events),
             });
         }
         default:
@@ -71,18 +88,21 @@ function invokeApi(request: PluginRequest): Result<unknown> {
     }
 }
 
-function invoke(request: PluginRequest): Result<unknown> | HHError[] {
+async function invoke(request: PluginRequest): Promise<Result<unknown> | HHError[]> {
     if (request.api === Api.getError) return errors.splice(0);
 
     let result: Result<unknown>;
     try {
-        result = invokeApi(request);
+        result = await invokeApi(request);
     } catch (error) {
         result = failure(normalize_error(error, {
             source: "database",
             operation: request.api === Api.append ? "append"
                 : request.api === Api.delete ? "delete"
                     : request.api === Api.insertAfter ? "insert_after"
+                        : request.api === Api.readAll ? "read_all"
+                            : request.api === Api.readEventPage ? "read_event_page"
+                                : request.api === Api.appendBatch ? "append_batch"
                         : "invoke",
         }));
     }

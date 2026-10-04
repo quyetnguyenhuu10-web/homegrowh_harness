@@ -6,9 +6,9 @@ import { PluginRegistry } from "@hh/plugin-loader";
 import { plugin } from "../dist/index.js";
 import { errorOf, hhError, valueOf, wire } from "./support.mjs";
 
-test("all 17 plugin API schemas load through the existing plugin loader", async () => {
+test("all 19 plugin API schemas load through the existing plugin loader", async () => {
     const loaded = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
-    assert.equal(loaded.apis.length, 17);
+    assert.equal(loaded.apis.length, 19);
     const parsed = valueOf(await loaded.call("parse_event", wire()));
     assert.equal(valueOf(parsed).kind, "ready");
 });

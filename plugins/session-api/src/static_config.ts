@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, win32 } from "node:path";
 
 import { parse } from "smol-toml";
@@ -19,6 +19,14 @@ type ConversationRepoAccess = ConversationAccess | "default";
 export type MapStaticConfigInput = {
     workspace_path: string;
     runtime_config_path: string;
+    model_id?: string;
+};
+
+export type ModelSummary = {
+    provider: string;
+    model_id: string;
+    name: string;
+    credential_signature: string;
 };
 
 function objectValue(value: unknown, field: string): ObjectValue {
@@ -136,7 +144,7 @@ function sandboxPolicy(
     };
 }
 
-function activeModel(settings: ObjectValue): {
+function activeModel(settings: ObjectValue, selectedModelId?: string): {
     credential_signature: string;
     provider: string;
     endpoint: string;
@@ -145,7 +153,7 @@ function activeModel(settings: ObjectValue): {
     compact_threshold: number;
     compaction_prompt_path: string;
 } {
-    const activeId = stringValue(settings.active_model, "active_model");
+    const activeId = selectedModelId ?? stringValue(settings.active_model, "active_model");
     if (!Array.isArray(settings.model)) throw new Error("model must be an array of tables");
     const matches = settings.model
         .map((value, index) => objectValue(value, `model[${index}]`))
@@ -162,6 +170,69 @@ function activeModel(settings: ObjectValue): {
         compact_threshold: integerValue(model.compact_threshold, "model.compact_threshold"),
         compaction_prompt_path: stringValue(model.compaction_prompt_path, "model.compaction_prompt_path"),
     };
+}
+
+function modelSummaries(settings: ObjectValue): ModelSummary[] {
+    if (!Array.isArray(settings.model)) throw new Error("model must be an array of tables");
+    return settings.model.map((value, index) => {
+        const model = objectValue(value, `model[${index}]`);
+        return {
+            provider: stringValue(model.provider, `model[${index}].provider`),
+            model_id: stringValue(model.model_id, `model[${index}].model_id`),
+            name: stringValue(model.name, `model[${index}].name`),
+            credential_signature: stringValue(model.credential_id, `model[${index}].credential_id`),
+        };
+    });
+}
+
+async function settingsFromRuntime(runtimeConfigPath: string): Promise<{ settings: ObjectValue; settingsPath: string }> {
+    const runtimePath = resolve(runtimeConfigPath);
+    const runtimeSource = parse(await readFile(runtimePath, "utf8")) as ObjectValue;
+    const runtime = objectValue(runtimeSource.runtime, "runtime");
+    const configDirectoryEntry = objectValue(runtime.config_directory, "runtime.config_directory");
+    const configDirectory = configuredPath(runtimePath, configDirectoryEntry.path, "runtime.config_directory.path");
+    const settingsPath = join(configDirectory, "settings.toml");
+    return { settings: parse(await readFile(settingsPath, "utf8")) as ObjectValue, settingsPath };
+}
+
+export async function listModels(runtimeConfigPath: string): Promise<Result<ModelSummary[]>> {
+    const operation = "list_models";
+    try {
+        const { settings } = await settingsFromRuntime(runtimeConfigPath);
+        return success(modelSummaries(settings));
+    } catch (error) {
+        return failure(normalizeError(error, operation, "configuration_error", [{ runtime_config_path: resolve(runtimeConfigPath) }]));
+    }
+}
+
+export async function setActiveModel(runtimeConfigPath: string, modelId: string): Promise<Result<true>> {
+    const operation = "set_active_model";
+    try {
+        if (typeof modelId !== "string" || modelId.length === 0) {
+            return failure(makeError(operation, "validation_error", "model_id must be a non-empty string"));
+        }
+        const { settings, settingsPath } = await settingsFromRuntime(runtimeConfigPath);
+        if (!modelSummaries(settings).some((model) => model.model_id === modelId)) {
+            return failure(makeError(operation, "configuration_error", `model was not found: ${modelId}`, [
+                { runtime_config_path: resolve(runtimeConfigPath), model_id: modelId },
+            ]));
+        }
+
+        const source = await readFile(settingsPath, "utf8");
+        const pattern = /^([ \t]*active_model[ \t]*=[ \t]*)("(?:\\.|[^"\r\n])*")[ \t]*$/m;
+        if (!pattern.test(source)) {
+            return failure(makeError(operation, "configuration_error", "active_model is missing from settings", [
+                { settings_path: settingsPath },
+            ]));
+        }
+        const changed = source.replace(pattern, (_match, prefix: string) => `${prefix}${JSON.stringify(modelId)}`);
+        await writeFile(settingsPath, changed, "utf8");
+        return success(true);
+    } catch (error) {
+        return failure(normalizeError(error, operation, "configuration_error", [
+            { runtime_config_path: resolve(runtimeConfigPath), model_id: modelId },
+        ]));
+    }
 }
 
 export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Result<StaticSessionConfig>> {
@@ -200,7 +271,7 @@ export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Resu
         ]);
         const settings = parse(settingsText) as ObjectValue;
         const conversation = parse(conversationText) as ObjectValue;
-        const model = activeModel(settings);
+        const model = activeModel(settings, input.model_id);
         const policy = sandboxPolicy(conversation, input.workspace_path);
 
         const toolDefinitionsPath = configuredPath(

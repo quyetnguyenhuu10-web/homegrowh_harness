@@ -63,6 +63,55 @@ test("append creates the supplied database file and adds events at the end", asy
     ]);
 });
 
+test("read_all restores persisted events in row order", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "history.db";
+    await plugin.call("append", directory, file, event(1, "data", { value: "one" }));
+    await plugin.call("append", directory, file, event(2, "tool_result", { value: 2n }));
+
+    const restored = pluginValue(await plugin.call("read_all", directory, file));
+    assert.equal(restored.length, 2);
+    assert.equal(restored[0].sequence, 1n);
+    assert.deepEqual(restored[0].data, { value: "one" });
+    assert.equal(restored[1].sequence, 2n);
+    assert.deepEqual(restored[1].data, { value: 2n });
+});
+
+test("append_batch appends a chunk atomically and preserves event order", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "batch.db";
+    const result = pluginValue(await plugin.apis.find(api => api.name === "append_batch").invoke({
+        directory,
+        file,
+        events: [event(1, "a"), event(2, "b"), event(3, "c")],
+    }));
+    assert.deepEqual(result.row_positions, [1n, 2n, 3n]);
+    assert.deepEqual(rows(directory, file).map(row => [row.row_position, row.type]), [
+        [1n, "a"],
+        [2n, "b"],
+        [3n, "c"],
+    ]);
+});
+
+test("read_event_page reads only rows before the supplied boundary", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "page.db";
+    await plugin.call("append", directory, file, event(1, "a"));
+    await plugin.call("append", directory, file, event(2, "b"));
+    await plugin.call("append", directory, file, event(3, "c"));
+    await plugin.call("append", directory, file, event(4, "d"));
+
+    const api = plugin.apis.find(candidate => candidate.name === "read_event_page");
+    const page = pluginValue(await api.invoke({
+        directory,
+        file,
+        before_row_position: 4,
+        limit: 2,
+    }));
+    assert.deepEqual(page.events.map(item => item.sequence), [2n, 3n]);
+    assert.equal(page.has_older, true);
+});
+
 test("insert_after shifts following rows and inserts directly below the selected row", async (t) => {
     const { directory, plugin } = await fixture(t);
     const file = "conversation.db";

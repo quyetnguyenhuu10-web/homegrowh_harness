@@ -9,6 +9,15 @@
 #include <fstream>
 #include <iostream>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include "windows/access/identity.h"
+#include <thread>
+#endif
+
 namespace
 {
     [[noreturn]] void fail_error(sandbox::Error error)
@@ -127,6 +136,76 @@ namespace
             fail_error(std::move(*skipped_result.error));
         require(skipped_result.value->filesystem.filesystem_bound(),
             "apply_access(false) did not reuse workspace access");
+
+#ifdef _WIN32
+        auto identity = sandbox::detail::filesystem::windows::derive_capability_identity(
+            std::filesystem::canonical(first),
+            sandbox::filesystem_access::read_only);
+        if (identity.error)
+            fail_error(std::move(*identity.error));
+
+        const std::wstring mutex_name =
+            L"Local\\Sandbox.FilesystemAcl.Capability." + identity.value->sid_string;
+        HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        require(ready != nullptr, "failed to create reuse-lock ready event");
+        HANDLE release = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        require(release != nullptr, "failed to create reuse-lock release event");
+
+        std::thread owner([&]
+        {
+            HANDLE mutex = CreateMutexW(nullptr, FALSE, mutex_name.c_str());
+            if (mutex == nullptr)
+            {
+                SetEvent(ready);
+                return;
+            }
+            const DWORD wait = WaitForSingleObject(mutex, INFINITE);
+            SetEvent(ready);
+            if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED)
+            {
+                WaitForSingleObject(release, INFINITE);
+                ReleaseMutex(mutex);
+            }
+            CloseHandle(mutex);
+        });
+
+        require(WaitForSingleObject(ready, 2000) == WAIT_OBJECT_0,
+            "reuse-lock owner did not become ready");
+        auto reused_while_locked = sandbox::apply_access(
+            first,
+            sandbox::filesystem_access::read_only,
+            false,
+            sandbox::registry_mode::refresh);
+        SetEvent(release);
+        owner.join();
+        CloseHandle(release);
+        CloseHandle(ready);
+        if (reused_while_locked.error)
+            fail_error(std::move(*reused_while_locked.error));
+        require(reused_while_locked.value->filesystem.filesystem_bound(),
+            "apply_access(false) touched the ACL lock instead of reusing access");
+#endif
+
+        auto second_reused = sandbox::apply_access(
+            second,
+            sandbox::filesystem_access::read_write,
+            false,
+            sandbox::registry_mode::refresh);
+        if (second_reused.error)
+            fail_error(std::move(*second_reused.error));
+
+        sandbox::config merged;
+        auto merged_first = merged.merge(std::move(skipped_result.value->filesystem));
+        if (merged_first.error)
+            fail_error(std::move(*merged_first.error));
+        auto merged_second = merged.merge(std::move(second_reused.value->filesystem));
+        if (merged_second.error)
+            fail_error(std::move(*merged_second.error));
+        require(merged.filesystem_bound(),
+            "merged reused filesystem config was not fully bound");
+        require(merged.requests(first, sandbox::filesystem_access::read_only)
+                && merged.requests(second, sandbox::filesystem_access::read_write),
+            "merged reused filesystem config lost a permission");
 
         auto missing = sandbox::apply_access(
             second,

@@ -1,6 +1,6 @@
 {
   "id": "database",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "api_version": 1,
   "execution": {
     "mode": "module",
@@ -298,14 +298,27 @@
               "causes"
             ],
             "properties": {
-              "source": { "type": "string" },
-              "operation": { "type": "string" },
-              "type": { "type": "string" },
-              "message": { "type": "string" },
-              "data": { "type": "array", "items": true },
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
               "causes": {
                 "type": "array",
-                "items": { "$ref": "#/$defs/hh_error" }
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
               }
             }
           }
@@ -394,8 +407,12 @@
                     "value"
                   ],
                   "properties": {
-                    "type": { "type": "string" },
-                    "value": { "type": "string" }
+                    "type": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
                   }
                 }
               },
@@ -478,14 +495,27 @@
               "causes"
             ],
             "properties": {
-              "source": { "type": "string" },
-              "operation": { "type": "string" },
-              "type": { "type": "string" },
-              "message": { "type": "string" },
-              "data": { "type": "array", "items": true },
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
               "causes": {
                 "type": "array",
-                "items": { "$ref": "#/$defs/hh_error" }
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
               }
             }
           }
@@ -519,19 +549,86 @@
               "causes"
             ],
             "properties": {
-              "source": { "type": "string" },
-              "operation": { "type": "string" },
-              "type": { "type": "string" },
-              "message": { "type": "string" },
-              "data": { "type": "array", "items": true },
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
               "causes": {
                 "type": "array",
-                "items": { "$ref": "#/$defs/hh_error" }
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
               }
             }
           }
         }
       }
+    },
+    {
+      "id": 5,
+      "input": {
+        "properties": {
+          "directory": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "file": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "directory",
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "output": true,
+      "name": "read_all"
+    },
+    {
+      "id": 7,
+      "name": "read_event_page",
+      "input": {
+        "properties": {
+          "directory": { "minLength": 1, "type": "string" },
+          "file": { "minLength": 1, "type": "string" },
+          "before_row_position": { "type": "integer", "minimum": 1 },
+          "limit": { "type": "integer", "minimum": 1 }
+        },
+        "type": "object",
+        "required": ["directory", "file", "limit"],
+        "additionalProperties": false
+      },
+      "output": true
+    },
+    {
+      "id": 8,
+      "name": "append_batch",
+      "input": {
+        "properties": {
+          "directory": { "minLength": 1, "type": "string" },
+          "file": { "minLength": 1, "type": "string" },
+          "events": { "type": "array", "items": true, "minItems": 1 }
+        },
+        "type": "object",
+        "required": ["directory", "file", "events"],
+        "additionalProperties": false
+      },
+      "output": true
     }
   ],
   "data": {}

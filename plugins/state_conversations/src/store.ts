@@ -9,6 +9,9 @@ import type {
     DeleteConversationArrayInput,
     DeleteConversationInput,
     InsertConversationArrayInput,
+    GetConversationInput,
+    SetActiveConversationInput,
+    ConversationStorage,
     RepoState,
 } from "./types.js";
 
@@ -113,7 +116,7 @@ function clearRootValue(text: string, table: string, field: string, value: strin
     if (span === null) return { text, cleared: false };
     const root = text.slice(span.start, span.end);
     const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const current = root.match(new RegExp(`^(\\s*${escaped}\\s*=\\s*)("(?:\\\\.|[^"\\r\\n])*")\\s*$`, "m"));
+    const current = root.match(new RegExp(`^([ \\t]*${escaped}[ \\t]*=[ \\t]*)("(?:\\\\.|[^"\\r\\n])*")[ \\t]*$`, "m"));
     if (current === null || parseQuoted(current[2]!, field) !== value) return { text, cleared: false };
     const replacement = root.replace(current[0], `${current[1]}""`);
     return {
@@ -166,6 +169,35 @@ function parseConversation(text: string, span: Span): ConversationValue {
         internal_repo: conversationList(block, "internal_repo"),
         external_repo: conversationList(block, "external_repo"),
     };
+}
+
+function storageValue(text: string): ConversationStorage {
+    const span = rootTableSpan(text, "storage");
+    if (span === null) throw new Error("storage table is missing");
+    const block = text.slice(span.start, span.end);
+    return {
+        conversation_db_directory: conversationScalar(block, "conversation_db_directory"),
+    };
+}
+
+function setRootString(text: string, table: string, field: string, value: string): string {
+    const span = rootTableSpan(text, table);
+    if (span === null) {
+        const newline = newlineOf(text);
+        const rendered = `[${table}]${newline}${field} = ${quote(value)}${newline}${newline}`;
+        const child = [...text.matchAll(new RegExp(`^\\[${table}\\.`, "gm"))][0];
+        if (child !== undefined) {
+            return text.slice(0, child.index) + rendered + text.slice(child.index);
+        }
+        const prefix = text.endsWith(newline) ? text : text + newline;
+        return prefix + (prefix.endsWith(newline + newline) ? "" : newline) + rendered;
+    }
+    const root = text.slice(span.start, span.end);
+    const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const current = root.match(new RegExp(`^([ \\t]*${escaped}[ \\t]*=[ \\t]*)("(?:\\\\.|[^"\\r\\n])*")[ \\t]*$`, "m"));
+    if (current === null) throw new Error(`${table}.${field} is missing or invalid`);
+    const replacement = root.replace(current[0], `${current[1]}${quote(value)}`);
+    return text.slice(0, span.start) + replacement + text.slice(span.end);
 }
 
 function validateConversation(value: ConversationValue): void {
@@ -276,6 +308,26 @@ export function deleteConversation(input: DeleteConversationInput): Promise<{ co
         return {
             text: cleared.text,
             value: { conversation_id: input.conversation_id, active_cleared: cleared.cleared },
+        };
+    });
+}
+
+export async function getConversation(input: GetConversationInput): Promise<ConversationValue> {
+    const text = await readFile(conversationTomlPath, "utf8");
+    return parseConversation(text, findSpan(text, "conversation", input.conversation_id));
+}
+
+export async function getStorage(): Promise<ConversationStorage> {
+    const text = await readFile(conversationTomlPath, "utf8");
+    return storageValue(text);
+}
+
+export function setActiveConversation(input: SetActiveConversationInput): Promise<{ conversation_id: string }> {
+    return mutateFile(conversationTomlPath, (text) => {
+        findSpan(text, "conversation", input.conversation_id);
+        return {
+            text: setRootString(text, "conversation", "active_id", input.conversation_id),
+            value: { conversation_id: input.conversation_id },
         };
     });
 }

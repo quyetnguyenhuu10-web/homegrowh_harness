@@ -1,12 +1,12 @@
 {
   "name": "@hh/database-plugin",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@hh/plugin-loader": "file:../../package/plugin_loader"
@@ -16,3 +16,4 @@
     "typescript": "^7.0.2"
   }
 }
+

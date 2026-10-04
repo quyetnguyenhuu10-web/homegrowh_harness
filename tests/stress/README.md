@@ -27,7 +27,9 @@ Nó không gọi tool trực tiếp.
 - Lane 1 đăng ký Session đầu với `apply=true`. Ngay khi Session emit
   `sessions/workspace_access_ready`, harness mở gate cho các lane còn lại; chúng
   gọi `register_session(..., config, false)` ngay, không chờ lane 1 hoàn tất toàn
-  bộ `register_session` và không reconcile/apply lại ACL/tree.
+  bộ `register_session`. Event chỉ được emit sau khi workspace **và runtime
+  permissions** đã apply xong, nên followers reuse toàn bộ permission set mà
+  không registry/reconcile lại ACL/tree.
 - Sau khi gate đã mở, mọi generation recovery của tất cả lane cũng dùng
   `apply=false`. Như vậy một workspace chỉ chịu pha apply/reconcile filesystem
   một lần trong cả campaign; mỗi Session/process chỉ reuse resource cần thiết.

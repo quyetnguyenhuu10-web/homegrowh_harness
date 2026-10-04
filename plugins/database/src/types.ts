@@ -6,6 +6,7 @@ export type EventReference = {
 };
 
 export type RuntimeEvent = {
+    row_position?: UInt64;
     kind: string;
     sequence: UInt64;
     timestamp_ms: UInt64;
@@ -30,6 +31,10 @@ export type AppendInput = DatabaseLocation & {
     event: RuntimeEvent;
 };
 
+export type AppendBatchInput = DatabaseLocation & {
+    events: RuntimeEvent[];
+};
+
 export type DeleteInput = DatabaseLocation & {
     row_position: UInt64;
 };
@@ -37,4 +42,10 @@ export type DeleteInput = DatabaseLocation & {
 export type InsertAfterInput = DatabaseLocation & {
     row_position: UInt64;
     event: RuntimeEvent;
+};
+
+export type ReadAllInput = DatabaseLocation;
+export type ReadEventPageInput = DatabaseLocation & {
+    before_row_position?: UInt64;
+    limit: number;
 };

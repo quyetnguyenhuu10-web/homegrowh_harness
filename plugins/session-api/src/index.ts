@@ -12,7 +12,7 @@ import {
     closeRuntime, executeRuntimeCommand, openRuntime, receiveRuntime, sendRuntime,
     streamRuntimeError, streamRuntimeEvent,
 } from "./runtime.js";
-import { mapStaticConfig, type MapStaticConfigInput, type StaticSessionConfig } from "./static_config.js";
+import { listModels, mapStaticConfig, setActiveModel, type MapStaticConfigInput, type StaticSessionConfig } from "./static_config.js";
 
 export type { HHError, Result } from "./error.js";
 export type { FilesystemAccess, NetworkAccess, SandboxRegistryMode, SessionConfig, StreamingRequestStatus } from "./commands.js";
@@ -24,6 +24,8 @@ const Api = {
     streamEvent: 14, getError: 15, streamError: 16, setCredential: 17,
     startRequest: 18, requestStatus: 19, approveTool: 20, completeRequest: 21,
     mapStaticConfig: 22,
+    listModels: 23,
+    setActiveModel: 24,
 } as const;
 
 const errors: HHError[] = [];
@@ -118,6 +120,10 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
         }
         case Api.mapStaticConfig:
             return mapStaticConfig(input as MapStaticConfigInput) as Promise<Result<StaticSessionConfig>>;
+        case Api.listModels:
+            return listModels(String(input.runtime_config_path));
+        case Api.setActiveModel:
+            return setActiveModel(String(input.runtime_config_path), String(input.model_id));
         default:
             return failure(makeError("invoke", "validation_error", "Session API is unsupported", [{ api_id: request.api }]));
     }

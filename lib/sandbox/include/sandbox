@@ -63,6 +63,7 @@ namespace sandbox
         [[nodiscard]] Result<void> add(
             std::filesystem::path path,
             filesystem_access access);
+        [[nodiscard]] Result<void> merge(config&& other);
         // Bind explicit resources without checking registration or touching OS paths.
         [[nodiscard]] Result<void> use(const registry_result& registration);
         // Declaration/binding queries for the caller; neither inspects OS state.

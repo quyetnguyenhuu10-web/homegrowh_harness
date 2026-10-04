@@ -1,5 +1,5 @@
 tool_definitions_path = "D:/homegrowh_harness/executable/tool_runtime_tools/tool_definitions.json"
-active_model = "gpt-5.6-sol"
+active_model = "stealth/space-bunny-alpha"
 
 [[model]]
 provider = "openai"
@@ -36,6 +36,26 @@ provider = "bonsai"
 endpoint = "https://flanking-strategic-murkiness.ngrok-free.dev/v1/chat/completions"
 model_id = "bonsai2"
 name = "Bonsai 2"
+credential_id = "bonsai/default"
+context_limit = 64000
+compact_threshold = 50000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+provider = "openai"
+endpoint = "http://127.0.0.1:18080/v1/chat/completions"
+model_id = "hh-stress-model"
+name = "Mock Stress"
+credential_id = "hh-stress/local"
+context_limit = 200000
+compact_threshold = 180000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+provider = "openai"
+endpoint = "https://nano-gpt.com/api/v1/chat/completions"
+model_id = "stealth/space-bunny-alpha"
+name = "Bonsai 2-nanoGPT"
 credential_id = "bonsai/default"
 context_limit = 64000
 compact_threshold = 50000

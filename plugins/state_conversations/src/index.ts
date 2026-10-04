@@ -10,14 +10,19 @@ import {
     appendConversationArray,
     deleteConversation,
     deleteConversationArray,
+    getConversation,
+    getStorage,
     insertConversationArray,
+    setActiveConversation,
 } from "./store.js";
 import type {
     AppendConversationArrayInput,
     AppendConversationInput,
     DeleteConversationArrayInput,
     DeleteConversationInput,
+    GetConversationInput,
     InsertConversationArrayInput,
+    SetActiveConversationInput,
 } from "./types.js";
 
 const Api = {
@@ -27,6 +32,9 @@ const Api = {
     deleteConversationArray: 9,
     deleteConversation: 10,
     getError: 11,
+    getConversation: 12,
+    setActiveConversation: 13,
+    getStorage: 14,
 } as const;
 
 const errors: HHError[] = [];
@@ -53,6 +61,9 @@ function operationName(api: number): string {
         case Api.insertConversationArray: return "insert_conversation_array";
         case Api.deleteConversationArray: return "delete_conversation_array";
         case Api.deleteConversation: return "delete_conversation";
+        case Api.getConversation: return "get_conversation";
+        case Api.setActiveConversation: return "set_active_conversation";
+        case Api.getStorage: return "get_storage";
         default: return "invoke";
     }
 }
@@ -66,6 +77,9 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
         case Api.insertConversationArray: return success(await insertConversationArray(parsed.value as InsertConversationArrayInput));
         case Api.deleteConversationArray: return success(await deleteConversationArray(parsed.value as DeleteConversationArrayInput));
         case Api.deleteConversation: return success(await deleteConversation(parsed.value as DeleteConversationInput));
+        case Api.getConversation: return success(await getConversation(parsed.value as GetConversationInput));
+        case Api.setActiveConversation: return success(await setActiveConversation(parsed.value as SetActiveConversationInput));
+        case Api.getStorage: return success(await getStorage());
         default:
             return failure(makeError("invoke", "validation_error", "State conversations API is unsupported",
                 [{ api_id: request.api }]));

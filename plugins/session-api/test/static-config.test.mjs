@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { PluginRegistry } from "@hh/plugin-loader";
 import { registerSession } from "../dist/commands.js";
-import { mapStaticConfig } from "../dist/static_config.js";
+import { listModels, mapStaticConfig } from "../dist/static_config.js";
 import { normalizeError } from "../dist/error.js";
 import { errorOf, valueOf } from "./support.mjs";
 
@@ -34,8 +34,11 @@ async function fixture(t, access = "read_only", mode = "reconcile") {
         await writeFile(path.join(directory, "settings.toml"),
             'active_model = "fixture-model"\n' +
             'tool_definitions_path = "tools.json"\n[[model]]\nprovider = "openai"\n' +
-            'endpoint = "http://fixture.test"\nmodel_id = "fixture-model"\ncredential_id = "fixture-key"\n' +
-            'context_limit = 100\ncompact_threshold = 60\ncompaction_prompt_path = "prompt.txt"\n');
+            'endpoint = "http://fixture.test"\nmodel_id = "fixture-model"\nname = "Fixture Model"\ncredential_id = "fixture-key"\n' +
+            'context_limit = 100\ncompact_threshold = 60\ncompaction_prompt_path = "prompt.txt"\n' +
+            '[[model]]\nprovider = "deepseek"\nendpoint = "http://second.test"\nmodel_id = "second-model"\n' +
+            'name = "Second Model"\ncredential_id = "second-key"\ncontext_limit = 200\ncompact_threshold = 120\n' +
+            'compaction_prompt_path = "prompt.txt"\n');
         await writeFile(conversation,
             '[conversation]\nactive_id = "fixture"\n[conversation.fixture]\n' +
             `sandbox = { registry_mode = "${mode}" }\naccess_defauls = "${access}"\n` +
@@ -47,6 +50,26 @@ async function fixture(t, access = "read_only", mode = "reconcile") {
     }
     return { directory, workspace, runtime, conversation };
 }
+
+test("model helper lists configured models and static mapper accepts an explicit model", async t => {
+    const f = await fixture(t);
+    const models = valueOf(await listModels(f.runtime));
+    assert.deepEqual(models.map(model => [model.model_id, model.name]), [
+        ["fixture-model", "Fixture Model"],
+        ["second-model", "Second Model"],
+    ]);
+
+    const mapped = valueOf(await mapStaticConfig({
+        workspace_path: f.workspace,
+        runtime_config_path: f.runtime,
+        model_id: "second-model",
+    }));
+    assert.equal(mapped.model_id, "second-model");
+    assert.equal(mapped.provider, "deepseek");
+    assert.equal(mapped.endpoint, "http://second.test");
+    assert.equal(mapped.credential_signature, "second-key");
+    assert.equal(mapped.context_limit, 200);
+});
 
 for (const [access, filesystemAccess, network] of [
     ["read_only", "read_only", "none"],

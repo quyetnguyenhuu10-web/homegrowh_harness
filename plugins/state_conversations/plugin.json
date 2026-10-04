@@ -1,20 +1,28 @@
 {
   "id": "state-conversations",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "api_version": 1,
   "execution": {
     "mode": "module",
-    "runtimes": ["node", "bun"],
+    "runtimes": [
+      "node",
+      "bun"
+    ],
     "entry": "./dist/index.js"
   },
-  "lifecycle": { "scope": "host" },
+  "lifecycle": {
+    "scope": "host"
+  },
   "sandbox": {
     "enabled": false,
     "filesystem": [],
     "network": "none"
   },
   "references": [
-    ["config", "conversation.toml"]
+    [
+      "config",
+      "conversation.toml"
+    ]
   ],
   "apis": [
     {
@@ -23,21 +31,51 @@
       "input": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["conversation_id", "sandbox", "access_defauls", "db_path", "internal_repo", "external_repo"],
+        "required": [
+          "conversation_id",
+          "sandbox",
+          "access_defauls",
+          "db_path",
+          "internal_repo",
+          "external_repo"
+        ],
         "properties": {
-          "conversation_id": { "type": "string", "minLength": 1 },
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          },
           "sandbox": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["registry_mode"],
+            "required": [
+              "registry_mode"
+            ],
             "properties": {
-              "registry_mode": { "enum": ["refresh", "reconcile"] }
+              "registry_mode": {
+                "enum": [
+                  "refresh",
+                  "reconcile"
+                ]
+              }
             }
           },
-          "access_defauls": { "enum": ["approval_required", "full_access", "read_only"] },
-          "db_path": { "type": "string", "minLength": 1 },
-          "internal_repo": { "$ref": "#/$defs/conversation_repo_array" },
-          "external_repo": { "$ref": "#/$defs/conversation_repo_array" }
+          "access_defauls": {
+            "enum": [
+              "approval_required",
+              "full_access",
+              "read_only"
+            ]
+          },
+          "db_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "internal_repo": {
+            "$ref": "#/$defs/conversation_repo_array"
+          },
+          "external_repo": {
+            "$ref": "#/$defs/conversation_repo_array"
+          }
         },
         "$defs": {
           "conversation_repo_array": {
@@ -45,10 +83,23 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["path", "access"],
+              "required": [
+                "path",
+                "access"
+              ],
               "properties": {
-                "path": { "type": "string", "minLength": 1 },
-                "access": { "enum": ["default", "approval_required", "full_access", "read_only"] }
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "access": {
+                  "enum": [
+                    "default",
+                    "approval_required",
+                    "full_access",
+                    "read_only"
+                  ]
+                }
               }
             }
           }
@@ -62,20 +113,47 @@
       "input": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["conversation_id", "repository"],
+        "required": [
+          "conversation_id",
+          "repository"
+        ],
         "properties": {
-          "conversation_id": { "type": "string", "minLength": 1 },
-          "repository": { "$ref": "#/$defs/conversation_repository" }
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repository": {
+            "$ref": "#/$defs/conversation_repository"
+          }
         },
         "$defs": {
           "conversation_repository": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["path", "state", "access"],
+            "required": [
+              "path",
+              "state",
+              "access"
+            ],
             "properties": {
-              "path": { "type": "string", "minLength": 1 },
-              "state": { "enum": ["internal", "external"] },
-              "access": { "enum": ["default", "approval_required", "full_access", "read_only"] }
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "internal",
+                  "external"
+                ]
+              },
+              "access": {
+                "enum": [
+                  "default",
+                  "approval_required",
+                  "full_access",
+                  "read_only"
+                ]
+              }
             }
           }
         }
@@ -88,21 +166,52 @@
       "input": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["conversation_id", "after_path", "repository"],
+        "required": [
+          "conversation_id",
+          "after_path",
+          "repository"
+        ],
         "properties": {
-          "conversation_id": { "type": "string", "minLength": 1 },
-          "after_path": { "type": "string", "minLength": 1 },
-          "repository": { "$ref": "#/$defs/conversation_repository" }
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "after_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repository": {
+            "$ref": "#/$defs/conversation_repository"
+          }
         },
         "$defs": {
           "conversation_repository": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["path", "state", "access"],
+            "required": [
+              "path",
+              "state",
+              "access"
+            ],
             "properties": {
-              "path": { "type": "string", "minLength": 1 },
-              "state": { "enum": ["internal", "external"] },
-              "access": { "enum": ["default", "approval_required", "full_access", "read_only"] }
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "internal",
+                  "external"
+                ]
+              },
+              "access": {
+                "enum": [
+                  "default",
+                  "approval_required",
+                  "full_access",
+                  "read_only"
+                ]
+              }
             }
           }
         }
@@ -115,11 +224,26 @@
       "input": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["conversation_id", "path", "state"],
+        "required": [
+          "conversation_id",
+          "path",
+          "state"
+        ],
         "properties": {
-          "conversation_id": { "type": "string", "minLength": 1 },
-          "path": { "type": "string", "minLength": 1 },
-          "state": { "enum": ["internal", "external"] }
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "enum": [
+              "internal",
+              "external"
+            ]
+          }
         }
       },
       "output": true
@@ -130,9 +254,14 @@
       "input": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["conversation_id"],
+        "required": [
+          "conversation_id"
+        ],
         "properties": {
-          "conversation_id": { "type": "string", "minLength": 1 }
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "output": true
@@ -148,26 +277,95 @@
       },
       "output": {
         "type": "array",
-        "items": { "$ref": "#/$defs/hh_error" },
+        "items": {
+          "$ref": "#/$defs/hh_error"
+        },
         "$defs": {
           "hh_error": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["source", "operation", "type", "message", "data", "causes"],
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
             "properties": {
-              "source": { "type": "string" },
-              "operation": { "type": "string" },
-              "type": { "type": "string" },
-              "message": { "type": "string" },
-              "data": { "type": "array", "items": true },
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
               "causes": {
                 "type": "array",
-                "items": { "$ref": "#/$defs/hh_error" }
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
               }
             }
           }
         }
       }
+    },
+    {
+      "id": 12,
+      "input": {
+        "properties": {
+          "conversation_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversation_id"
+        ],
+        "additionalProperties": false
+      },
+      "output": true,
+      "name": "get_conversation"
+    },
+    {
+      "id": 13,
+      "input": {
+        "properties": {
+          "conversation_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversation_id"
+        ],
+        "additionalProperties": false
+      },
+      "output": true,
+      "name": "set_active_conversation"
+    },
+    {
+      "id": 14,
+      "input": {
+        "properties": {},
+        "type": "object",
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": true,
+      "name": "get_storage"
     }
   ],
   "data": {

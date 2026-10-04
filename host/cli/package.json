@@ -3,6 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "start": "bun src/main.tsx",
+    "dev": "bun src/main.tsx",
+    "typecheck": "tsc --noEmit",
+    "build:check": "bun check.ts",
+    "check": "bun run typecheck && bun run build:check"
+  },
+  "dependencies": {
+    "@opentui/core": "0.2.15",
+    "@opentui/solid": "0.2.15",
+    "diff": "^9.0.0",
+    "opentui-spinner": "0.0.6",
+    "solid-js": "1.9.12"
+  },
   "devDependencies": {
     "@types/bun": "^1.4.2",
     "typescript": "^7.0.2"
