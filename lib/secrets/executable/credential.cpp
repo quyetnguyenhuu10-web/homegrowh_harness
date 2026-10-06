@@ -97,6 +97,32 @@ namespace
         };
     }
 
+    Json success(Json value, const secrets::Error& event)
+    {
+        return {
+            {"value", std::move(value)},
+            {"error", nullptr},
+            {"event", event}
+        };
+    }
+
+    secrets::Error success_event(
+        std::string operation,
+        std::string message,
+        Json data = Json::object())
+    {
+        secrets::Error event{
+            "secrets",
+            std::move(operation),
+            "success",
+            std::move(message),
+            {},
+            {}};
+        if (!data.is_object() || !data.empty())
+            event.data.push_back(std::move(data));
+        return event;
+    }
+
     Json failure(const secrets::Error& error)
     {
         return {
@@ -284,7 +310,12 @@ namespace
             auto result = secrets::set(*signature.value, value);
             if (result.error)
                 return failure(*result.error);
-            return success(true);
+            return success(
+                true,
+                success_event(
+                    "set",
+                    "Secret stored successfully",
+                    {{"signature", *signature.value}}));
         }
 
         if (*operation.value == "erase")

@@ -197,15 +197,12 @@ declare_request -> start_request -> streaming
   `tool_index`. Tool chạy tuần tự; cấp phép sai thứ tự, lặp hoặc stale bị từ chối.
 - Một tool runtime sống từ lần cấp phép đầu tiên tới `complete_request` hoặc
   close/cancel. Runtime chờ giữa các tool; giữ process sống không cấp quyền chạy.
-- Provider được chọn từ SessionConfig. `provider_types.json` khai báo profile
-  tool stream có version, selector, identity, field mapping/merge và completion.
-  Codegen kiểm tra schema rồi sinh rule C++ có kiểu; không parse schema khi chạy.
-  Các provider được phép tham chiếu cùng profile. Provider giải mã và ghép call
-  qua public facade `ToolCallStream`; không biết Session, approval hay tool runtime.
-- Schema chi tiết: [`docs/PROVIDER_TOOL_PROTOCOL.md`](docs/PROVIDER_TOOL_PROTOCOL.md)
-  và [`tool_stream.schema.json`](lib/provider/src/tool/tool_stream.schema.json).
-- Session chỉ nhận snapshot chuẩn `{tool_index, tool_call, ready}` từ Provider
-  và sở hữu hàng đợi, event, approval, context và vòng đời tiến trình tool.
+- Provider được chọn từ SessionConfig. Provider chỉ sở hữu transport/request,
+  provider error/usage và forward raw SSE event data; Provider không parse hay
+  ghép tool call.
+- Session sở hữu `ToolStreamParser`: nhận raw provider event, ghép từng tool call,
+  tạo snapshot chuẩn `{tool_index, tool_call, ready}` và sở hữu hàng đợi, event,
+  approval, context cùng vòng đời tiến trình tool.
 - Một call với id/type/name đầy đủ và arguments là JSON object/array hoàn chỉnh
   được chốt theo `complete_json`, hoặc chờ rule end khi dùng `explicit_end`. Sau khi chốt, thay đổi call
   là protocol error; whitespace arguments không thay đổi semantic. Mỗi call
@@ -249,6 +246,17 @@ declare_request -> start_request -> streaming
   `request_finished` hoặc `request_failed` đánh thức caller. `request_status`
   chỉ đọc snapshot khi cần xử lý, không được gọi định kỳ để chờ thay đổi.
   `request_failed` mang `{turn_id, error}` với nguyên Error sáu field và causes.
+- Provider stream phát snapshot khi một đoạn response đã chắc chắn kết thúc.
+  Với request, khi delta chuyển giữa reasoning và content, snapshot của đoạn trước
+  phải được phát **trước** delta đầu tiên của đoạn mới; khi stream kết thúc, đoạn
+  đang active được snapshot trước `provider/finished`. Reasoning dùng event type
+  `reasoning_snapshot` với `{phase:"request", response:"reasoning", reasoning:<full>}`;
+  reply dùng event type `content_snapshot` với
+  `{phase:"request", response:"content", content:<full>}`. Summary tích lũy content
+  và phát event type `summary_snapshot` với
+  `{phase:"summary", response:"summary", content:<full>}` trước
+  `provider/finished`. Checkpoint chỉ biểu diễn loại delta hiện tại; khi loại delta
+  khác xuất hiện checkpoint đổi ngay, không phụ thuộc lịch sử state trước đó.
 - Caller C++ dùng `wait_request` để chờ head ready, model kết thúc hoặc lỗi bằng
   condition variable. Hàm không cấp phép tool; Session vẫn do một caller sở hữu.
 - `loop()` là caller tự động của cùng flow: nó chờ `wait_request` và gọi

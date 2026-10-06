@@ -5,6 +5,8 @@
 #include <error/event_port.h>
 #include <event_port>
 
+#include <stdexcept>
+
 namespace sessions::detail
 {
     namespace
@@ -13,6 +15,7 @@ namespace sessions::detail
         {
             throw ErrorException(Error{"sessions", "tool_control", "validation_error", message, {std::move(data)}, {}});
         }
+
     }
 
     StreamingTurn::StreamingTurn(TurnInput&& input, std::uint64_t id, std::uint64_t baseline,
@@ -66,7 +69,7 @@ namespace sessions::detail
             if (entry.call != next_call)
             {
                 entry.call = next_call;
-                checked_port(event_port::Emit{"sessions", event_port::Level::info, "tool_delta", {},
+                checked_port(event_port::Emit{"sessions", event_port::Level::info, "tool_snapshot", {},
                     {{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.call},
                         {"ready", item.at("ready")}}});
             }
@@ -83,13 +86,29 @@ namespace sessions::detail
     {
         try
         {
+            checked_port(event_port::Emit{
+                "sessions",
+                event_port::Level::info,
+                "request_start",
+                {},
+                {{"turn_id", id_}, {"delta_sequence", 1}}
+            });
             auto turn = run_turn(input.credential_signature, input.endpoint, input.model_id,
                 input.selected_provider, input.compaction_prompt, input.session_current,
                 input.tool_definitions, input.compact, input.history,
-                [this](const nlohmann::json& snapshot) { observe(snapshot); }, stop);
+                [this](const nlohmann::json& snapshot) { observe(snapshot); },
+                [this](const nlohmann::json& messages)
+                {
+                    std::lock_guard lock(mutex_);
+                    request_messages_ = messages;
+                },
+                stop);
             std::lock_guard lock(mutex_);
-            baseline_ = exact_context_usage(turn.request.usage);
-            exact_ = true;
+            if (completed_ == 0)
+            {
+                baseline_ = exact_context_usage(turn.request.usage);
+                exact_ = true;
+            }
             result_ = std::move(turn);
             done_ = true;
             emit_usage();
@@ -183,12 +202,36 @@ namespace sessions::detail
             reject("Request still has a model stream or pending tools", {{"turn_id", id},
                 {"model_finished", done_}, {"tools_seen", queue_.size()}, {"tools_completed", completed_}});
     }
+    nlohmann::json StreamingTurn::request_messages()
+    {
+        std::lock_guard lock(mutex_);
+        if (request_messages_.empty())
+            throw std::logic_error("provider request messages are not prepared");
+        return request_messages_;
+    }
+    void StreamingTurn::rebase_usage_checkpoint(std::uint64_t checkpoint)
+    {
+        std::lock_guard lock(mutex_);
+        baseline_ = checkpoint;
+        exact_ = false;
+        emit_usage();
+    }
     TurnResult StreamingTurn::take_result()
     {
         std::lock_guard lock(mutex_);
         return std::move(*result_);
     }
-    nlohmann::json StreamingTurn::results() { std::lock_guard lock(mutex_); return results_; }
+    nlohmann::json StreamingTurn::results()
+    {
+        std::lock_guard lock(mutex_);
+        auto results = nlohmann::json::array();
+        for (const auto& [index, entry] : queue_)
+        {
+            (void)index;
+            if (entry.completed) results.push_back(entry.result);
+        }
+        return results;
+    }
     nlohmann::json StreamingTurn::canonical_calls()
     {
         std::lock_guard lock(mutex_);

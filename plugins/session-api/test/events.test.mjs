@@ -78,6 +78,20 @@ test("workspace_access_ready exposes the completed workspace access stage", () =
     assert.equal(isErrorEvent(event), false);
 });
 
+test("sandbox path errors remain ordinary stream events carrying the original HHError", () => {
+    const error = hhError("Access is denied", "sandbox");
+    error.operation = "SetFileSecurityW";
+    error.type = "system_error";
+    error.data = [{ path: "D:/workspace/build/file.obj", code: 5 }];
+    const raw = wire("path_error", { path: "D:/workspace/build/file.obj", error }, "sandbox", 4);
+    const event = valueOf(parseEvent(raw));
+    assert.equal(event.kind, "event");
+    assert.equal(event.source, "sandbox");
+    assert.equal(event.type, "path_error");
+    assert.equal(eventError(event), error);
+    assert.ok(isErrorEvent(event));
+});
+
 for (const [label, raw, path] of [
     ["wire length", [], ""],
     ["uint64 overflow", wire().with(0, 1n << 64n), "sequence"],

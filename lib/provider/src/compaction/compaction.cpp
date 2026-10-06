@@ -147,6 +147,94 @@ namespace provider
 
     }
 
+    Result<CompactionResult> compact_history(
+        Provider selected_provider,
+        const std::string& endpoint,
+        const std::string& model_id,
+        std::string_view api_key,
+        std::string_view compaction_prompt,
+        const nlohmann::json& history,
+        EventSink summary_sink)
+    {
+        try
+        {
+            if (!history.is_array() || history.empty())
+            {
+                return Result<CompactionResult>::failure(error_detail::make_error(
+                    "compaction", "invalid_argument", "history must be a non-empty message array",
+                    {{{"field", "history"}, {"value", history}}}));
+            }
+            if (endpoint.empty())
+            {
+                return Result<CompactionResult>::failure(error_detail::make_error(
+                    "compaction", "invalid_argument", "endpoint must not be empty",
+                    {{{"field", "endpoint"}, {"value", endpoint}}}));
+            }
+            if (model_id.empty())
+            {
+                return Result<CompactionResult>::failure(error_detail::make_error(
+                    "compaction", "invalid_argument", "model_id must not be empty",
+                    {{{"field", "model_id"}, {"value", model_id}}}));
+            }
+
+            auto built = build_transcript(history);
+            if (!built)
+            {
+                return Result<CompactionResult>::failure(error_detail::dependency_error(
+                    "compaction", "Transcript construction failed", std::move(*built.error),
+                    {{{"phase", "build_transcript"}}}));
+            }
+            nlohmann::json transcript = std::move(*built.value);
+            std::string& transcript_content = transcript.at("content").get_ref<std::string&>();
+            transcript_content += "\n\n";
+            transcript_content.append(compaction_prompt.data(), compaction_prompt.size());
+
+            nlohmann::json summary_body = {
+                {"model", model_id},
+                {"messages", nlohmann::json::array({transcript})},
+                {"stream", true}
+            };
+            std::string summary;
+            SummaryDispatch summary_dispatch{&summary, summary_sink};
+            auto summary_request = request(
+                selected_provider,
+                endpoint,
+                api_key,
+                summary_body,
+                EventSink{&summary_dispatch, &receive_summary_event, &finish_summary, summary_sink.stop_token});
+            if (!summary_request)
+            {
+                return Result<CompactionResult>::failure(error_detail::dependency_error(
+                    "compaction", "Summary request failed", std::move(*summary_request.error),
+                    {{{"phase", "summary_request"}, {"model", model_id}}}));
+            }
+            if (std::holds_alternative<UsageState>(*summary_request.value))
+            {
+                return Result<CompactionResult>::failure(error_detail::make_error(
+                    "compaction", "protocol_error",
+                    "compaction request completed without usage",
+                    {{{"phase", "summary_request"}}}));
+            }
+            if (summary.empty())
+            {
+                return Result<CompactionResult>::failure(error_detail::make_error(
+                    "compaction", "protocol_error", "compaction produced an empty summary",
+                    {{{"phase", "summary_request"}}}));
+            }
+
+            nlohmann::json compacted_messages = nlohmann::json::array();
+            compacted_messages.push_back({{"role", "user"}, {"content", std::move(summary)}});
+            return Result<CompactionResult>::success(CompactionResult{
+                std::move(compacted_messages), std::move(*summary_request.value)});
+        }
+        catch (...)
+        {
+            return Result<CompactionResult>::failure(error_detail::capture_exception(
+                std::current_exception(), "compaction",
+                {{{"endpoint", endpoint}, {"model", model_id}}}));
+        }
+    }
+
     Result<CompactionResult> compaction(
         Provider selected_provider,
         const std::string& endpoint,
@@ -159,7 +247,8 @@ namespace provider
         EventSink response_sink,
         bool compact,
         EventSink summary_sink,
-        CompactionResponse* compaction_response)
+        CompactionResponse* compaction_response,
+        const std::function<void(const nlohmann::json&)>& on_messages)
     {
         try
         {
@@ -238,6 +327,8 @@ namespace provider
                     body["tools"] = tool_definitions;
                 }
 
+                if (on_messages) on_messages(body.at("messages"));
+
                 auto requested = request(
                     selected_provider,
                     endpoint,
@@ -255,77 +346,15 @@ namespace provider
                     std::move(body.at("messages")), std::move(*requested.value)});
             }
 
-            auto built = build_transcript(history);
-            if (!built)
-            {
-                return Result<CompactionResult>::failure(error_detail::dependency_error(
-                    "compaction", "Transcript construction failed", std::move(*built.error),
-                    {{{"phase", "build_transcript"}}}));
-            }
-            nlohmann::json transcript = std::move(*built.value);
-            std::string& transcript_content =
-                transcript.at("content").get_ref<std::string&>();
-            transcript_content += "\n\n";
-            transcript_content.append(
-                compaction_prompt.data(),
-                compaction_prompt.size());
+            auto compacted_history = compact_history(
+                selected_provider, endpoint, model_id, api_key, compaction_prompt,
+                history, summary_sink);
+            if (!compacted_history)
+                return Result<CompactionResult>::failure(std::move(*compacted_history.error));
+            if (compaction_response != nullptr)
+                compaction_response->usage = compacted_history.value->usage;
 
-            nlohmann::json summary_body = {
-                {"model", model_id},
-                {"messages", nlohmann::json::array({transcript})},
-                {"stream", true}
-            };
-
-            std::string summary;
-            SummaryDispatch summary_dispatch{
-                &summary,
-                summary_sink
-            };
-
-            CompactionResponse local_compaction_response;
-            CompactionResponse& compacted = compaction_response == nullptr
-                ? local_compaction_response
-                : *compaction_response;
-
-            auto summary_request = request(
-                selected_provider,
-                endpoint,
-                api_key,
-                summary_body,
-                EventSink{
-                    &summary_dispatch,
-                    &receive_summary_event,
-                    &finish_summary
-                });
-
-            if (!summary_request)
-            {
-                return Result<CompactionResult>::failure(error_detail::dependency_error(
-                    "compaction", "Summary request failed", std::move(*summary_request.error),
-                    {{{"phase", "summary_request"}, {"model", model_id}}}));
-            }
-            compacted.usage = std::move(*summary_request.value);
-
-            if (std::holds_alternative<UsageState>(compacted.usage))
-            {
-                return Result<CompactionResult>::failure(error_detail::make_error(
-                    "compaction", "protocol_error",
-                    "compaction request completed without usage",
-                    {{{"phase", "summary_request"}}}));
-            }
-
-            if (summary.empty())
-            {
-                return Result<CompactionResult>::failure(error_detail::make_error(
-                    "compaction", "protocol_error", "compaction produced an empty summary",
-                    {{{"phase", "summary_request"}}}));
-            }
-
-            nlohmann::json compacted_messages = nlohmann::json::array();
-            compacted_messages.push_back({
-                {"role", "user"},
-                {"content", std::move(summary)}
-            });
+            nlohmann::json compacted_messages = std::move(compacted_history.value->messages);
             if (current.messages != nullptr)
             {
                 append_messages(compacted_messages, *current.messages);
@@ -341,6 +370,8 @@ namespace provider
             {
                 request_body["tools"] = tool_definitions;
             }
+
+            if (on_messages) on_messages(request_body.at("messages"));
 
             auto requested = request(
                 selected_provider,

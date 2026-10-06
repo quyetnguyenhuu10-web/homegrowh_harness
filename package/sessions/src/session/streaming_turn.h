@@ -39,6 +39,8 @@ namespace sessions::detail
         nlohmann::json reserve(std::uint64_t id, std::uint64_t index);
         void accept(std::uint64_t index, HandledToolCall&& handled);
         void require_complete(std::uint64_t id);
+        nlohmann::json request_messages();
+        void rebase_usage_checkpoint(std::uint64_t checkpoint);
         TurnResult take_result();
         nlohmann::json results();
         nlohmann::json canonical_calls();
@@ -72,6 +74,7 @@ namespace sessions::detail
         std::uint64_t completed_ = 0;
         bool done_ = false;
         bool exact_ = false;
+        nlohmann::json request_messages_ = nlohmann::json::array();
         nlohmann::json results_ = nlohmann::json::array();
         std::optional<TurnResult> result_;
         std::exception_ptr error_;

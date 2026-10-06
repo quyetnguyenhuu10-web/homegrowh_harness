@@ -1,0 +1,17 @@
+[[menu]]
+id = "access"
+command = "/access"
+target = "access"
+description = "Chọn quyền truy cập"
+
+[[menu]]
+id = "model"
+command = "/model"
+target = "model"
+description = "Chọn model"
+
+[[menu]]
+id = "cancel"
+command = "/cancel"
+target = "cancel"
+description = "Hủy request hiện tại"

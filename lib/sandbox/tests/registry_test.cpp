@@ -86,10 +86,11 @@ namespace
 
     void verify_link_error(
         const sandbox::registry_result& result,
-        const std::filesystem::path& path)
+        const std::filesystem::path& path,
+        bool root_request)
     {
-        require(!result.registered.has_value() && result.path_errors.size() == 1,
-            "filesystem link was accepted");
+        require(result.registered.has_value() != root_request && result.path_errors.size() == 1,
+            root_request ? "filesystem link root was accepted" : "nested filesystem link invalidated registration");
         const auto& error = result.path_errors.front();
         require(error.path == path, "link rejection path changed");
         require(error.error.type == "unsupported_path", "link rejection type changed");
@@ -321,8 +322,8 @@ namespace
                  sandbox::registry_mode::reconcile})
         {
             const auto links = sandbox::registry(request, mode);
-            require(!links.registered.has_value() && links.path_errors.size() == 1,
-                "hard link was accepted");
+            require(links.registered.has_value() && links.path_errors.size() == 1,
+                "nested hard link invalidated registration");
             require(links.path_errors.front().path == tree / "linked.txt"
                     && links.path_errors.front().error.type == "unsupported_path"
                     && links.path_errors.front().error.data.front().at("reason") == "hard_link",
@@ -345,10 +346,12 @@ namespace
         {
             verify_link_error(
                 sandbox::registry({root / "root-link", sandbox::filesystem_access::read_only}, mode),
-                root / "root-link");
+                root / "root-link",
+                true);
             verify_link_error(
                 sandbox::registry({tree, sandbox::filesystem_access::read_only}, mode),
-                tree / "directory-link");
+                tree / "directory-link",
+                false);
         }
 
         std::filesystem::remove(root / "root-link", fs_error);
@@ -366,10 +369,11 @@ namespace
                          sandbox::registry_mode::refresh,
                          sandbox::registry_mode::reconcile})
                 {
-                    verify_link_error(sandbox::registry(request, mode), link);
+                    verify_link_error(sandbox::registry(request, mode), link, false);
                     verify_link_error(
                         sandbox::registry({link, sandbox::filesystem_access::read_only}, mode),
-                        link);
+                        link,
+                        true);
                 }
                 std::filesystem::remove(link, fs_error);
             }

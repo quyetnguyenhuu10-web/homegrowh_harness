@@ -78,7 +78,7 @@ namespace sandbox
 
         if (access == filesystem_access::none)
         {
-            apply_access_result result{sandbox::config{}};
+            apply_access_result result{sandbox::config{}, {}};
             return Result<apply_access_result>::success(std::move(result));
         }
 
@@ -91,18 +91,26 @@ namespace sandbox
             : detail::filesystem::reuse_permissions(
                 registry_request{workspace_path, access});
 
-        std::vector<Error> errors = registry_errors(registration);
-        if (!errors.empty())
+        if (registration.final_error)
         {
             return Result<apply_access_result>::failure(apply_failure(
                 apply
                     ? "applying workspace filesystem access failed"
                     : "reusing workspace filesystem access failed",
-                std::move(errors)));
+                {std::move(*registration.final_error)}));
         }
 
         if (!registration.registered)
         {
+            std::vector<Error> errors = registry_errors(registration);
+            if (!errors.empty())
+            {
+                return Result<apply_access_result>::failure(apply_failure(
+                    apply
+                        ? "applying workspace filesystem access failed"
+                        : "reusing workspace filesystem access failed",
+                    std::move(errors)));
+            }
             return Result<apply_access_result>::failure(detail::make_error(
                 "apply_access",
                 "operation_failed",
@@ -120,7 +128,18 @@ namespace sandbox
                 {std::move(*used.error)}));
         }
 
-        apply_access_result result{std::move(filesystem)};
+        std::vector<access_path_error> path_errors;
+        path_errors.reserve(registration.path_errors.size());
+        for (auto& path_error : registration.path_errors)
+        {
+            path_errors.push_back({
+                std::move(path_error.path),
+                std::move(path_error.error)});
+        }
+
+        apply_access_result result{
+            std::move(filesystem),
+            std::move(path_errors)};
         return Result<apply_access_result>::success(std::move(result));
     }
 }

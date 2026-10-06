@@ -10,6 +10,7 @@ export const theme = {
   success: "#8bd49c",
   successSoft: "#15251a",
   warning: "#e5c07b",
+  warningSoft: "#2a2517",
   error: "#ff6b6b",
   errorSoft: "#2a1719",
 } as const

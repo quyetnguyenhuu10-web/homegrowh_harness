@@ -14,6 +14,8 @@ lib/
 - file trong include chỉ được là 1 file umbrella, các header detail để cùng với C++ tương ứng của nó.
 - Bên trong implementation chi tiết chia các domain của library thành các file/folder trách nhiệm
 - logic chung để ở src/
-1. Không dùng các câu suy diễn lỗi, chỗ nào cần lỗi, lấy lỗi gốc và lưu vào struct
-2. Dùng các kiểu dữ liệu biểu diễn semantics. Ví dụ: std::move cho các nơi cần chuyển quyền sở hữu. tránh dùng byvalue trần(để không bị copy không cần thiết)
-3. Các libary generic tuyệt đối, không tồn tại bất cứ hardcode nào.
+4. Không dùng các câu suy diễn lỗi, chỗ nào cần lỗi, lấy lỗi gốc và lưu vào struct
+5. Dùng các kiểu dữ liệu biểu diễn semantics. Ví dụ: std::move cho các nơi cần chuyển quyền sở hữu. tránh dùng byvalue trần(để không bị copy không cần thiết)
+6. Các libary generic tuyệt đối, không tồn tại bất cứ hardcode nào.
+7. UI không được tồn tại trạng thái về dữ liệu, UI được dùng các api logic để thao tác lên các dữ liệu trong config. nhưng nó không được chứa thông tin dữ liệu.
+8. Nghiêm cấm dùng kill process cưỡng bức, nếu dùng hỏi user trước. còn lại phải return chuẩn schema error

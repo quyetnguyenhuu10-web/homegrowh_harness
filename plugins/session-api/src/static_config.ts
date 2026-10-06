@@ -19,7 +19,12 @@ type ConversationRepoAccess = ConversationAccess | "default";
 export type MapStaticConfigInput = {
     workspace_path: string;
     runtime_config_path: string;
-    model_id?: string;
+    model_id: string;
+};
+
+export type BuildSessionConfigInput = MapStaticConfigInput & {
+    history: unknown[];
+    session_current: unknown;
 };
 
 export type ModelSummary = {
@@ -144,7 +149,7 @@ function sandboxPolicy(
     };
 }
 
-function activeModel(settings: ObjectValue, selectedModelId?: string): {
+function activeModel(settings: ObjectValue, selectedModelId: string): {
     credential_signature: string;
     provider: string;
     endpoint: string;
@@ -153,7 +158,7 @@ function activeModel(settings: ObjectValue, selectedModelId?: string): {
     compact_threshold: number;
     compaction_prompt_path: string;
 } {
-    const activeId = selectedModelId ?? stringValue(settings.active_model, "active_model");
+    const activeId = stringValue(selectedModelId, "model_id");
     if (!Array.isArray(settings.model)) throw new Error("model must be an array of tables");
     const matches = settings.model
         .map((value, index) => objectValue(value, `model[${index}]`))
@@ -170,6 +175,30 @@ function activeModel(settings: ObjectValue, selectedModelId?: string): {
         compact_threshold: integerValue(model.compact_threshold, "model.compact_threshold"),
         compaction_prompt_path: stringValue(model.compaction_prompt_path, "model.compaction_prompt_path"),
     };
+}
+
+export async function getActiveModel(runtimeConfigPath: string): Promise<Result<ModelSummary>> {
+    const operation = "get_active_model";
+    try {
+        const { settings } = await settingsFromRuntime(runtimeConfigPath);
+        const activeId = stringValue(settings.active_model, "active_model");
+        const matches = modelSummaries(settings).filter((model) => model.model_id === activeId);
+        if (matches.length === 0) {
+            return failure(makeError(operation, "configuration_error", `active_model was not found: ${activeId}`, [
+                { runtime_config_path: resolve(runtimeConfigPath), model_id: activeId },
+            ]));
+        }
+        if (matches.length > 1) {
+            return failure(makeError(operation, "configuration_error", `active_model is duplicated: ${activeId}`, [
+                { runtime_config_path: resolve(runtimeConfigPath), model_id: activeId },
+            ]));
+        }
+        return success(matches[0]!);
+    } catch (error) {
+        return failure(normalizeError(error, operation, "configuration_error", [
+            { runtime_config_path: resolve(runtimeConfigPath) },
+        ]));
+    }
 }
 
 function modelSummaries(settings: ObjectValue): ModelSummary[] {
@@ -251,6 +280,9 @@ export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Resu
     ) {
         return failure(makeError(operation, "validation_error", "runtime_config_path must be a non-empty path"));
     }
+    if (typeof input.model_id !== "string" || input.model_id.length === 0) {
+        return failure(makeError(operation, "validation_error", "model_id must be a non-empty string"));
+    }
 
     const runtimeConfigPath = resolve(input.runtime_config_path);
     try {
@@ -324,4 +356,18 @@ export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Resu
             workspace_path: input.workspace_path,
         }]));
     }
+}
+
+export async function buildSessionConfig(input: BuildSessionConfigInput): Promise<Result<SessionConfig>> {
+    const operation = "build_session_config";
+    if (!Array.isArray(input.history)) {
+        return failure(makeError(operation, "validation_error", "history must be an array"));
+    }
+    if (typeof input.session_current !== "object" || input.session_current === null || Array.isArray(input.session_current)) {
+        return failure(makeError(operation, "validation_error", "session_current must be an object"));
+    }
+    const mapped = await mapStaticConfig(input);
+    return mapped.error === null
+        ? success({ ...mapped.value, history: input.history, session_current: input.session_current })
+        : failure(mapped.error);
 }

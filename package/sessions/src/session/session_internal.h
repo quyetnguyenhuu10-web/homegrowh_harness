@@ -105,6 +105,7 @@ namespace sessions::detail
         std::string credential_signature;
         std::uint64_t tools_estimate = 0;
         std::uint64_t usage_checkpoint = 0;
+        bool tool_context_started = false;
         provider::RequestUsage last_usage = provider::UsageState::unavailable;
         std::stop_token close_token;
 

@@ -31,6 +31,7 @@ type Result<T> =
 | `stream_error`                                                                                                                | Original HHError from an error event, or `null` at EOF        |
 | `get_error`                                                                                                                   | A direct `HHError[]` array of queued API failures             |
 | `map_static_config`                                                                                                           | Static single-Session config resolved from runtime/settings/conversation config |
+| `session_current_from_text`                                                                                                   | `{ messages: [{ role: "user", content: text }] }`             |
 
 `open_runtime` nhận `settings_path` trỏ tới file runtime riêng
 (`configs/runtime.toml`) và đọc `runtime.session_runtime_executable.path`;
@@ -67,6 +68,11 @@ compaction prompt, `workspace_path`, `settings_path`, `filesystem_access`,
 `network_access` và `workspace_registry_mode`. Nó không tạo Session, không đăng
 ký quyền, không trả `apply`, và không chứa `history`/`session_current`; caller ghép
 hai phần động này vào config rồi gọi `register_session(..., config, apply)`.
+
+`session_current_from_text(text)` là helper thuần để bọc một chuỗi thành
+`session_current` mà Session nhận trực tiếp theo OpenAI-compatible message shape:
+`{ messages: [{ role: "user", content: text }] }`. Provider/model vẫn thuộc
+`SessionConfig`, không được nhét vào object `session_current`.
 
 `refresh` áp dụng trực tiếp quyền native trên cây được yêu cầu. `reconcile`
 kiểm tra từng mục bằng native OS, giữ nguyên mục đã đúng và sửa mục lệch hoặc

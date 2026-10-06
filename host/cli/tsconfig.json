@@ -11,5 +11,5 @@
     "jsxImportSource": "@opentui/solid",
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "test/**/*.tsx", "../../package/host_support/test/**/*.ts"]
 }

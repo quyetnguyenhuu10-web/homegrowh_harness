@@ -10,13 +10,16 @@ import { failure, makeError, normalizeError, success, type HHError, type Result 
 import { parseEvent } from "./events.js";
 import {
     closeRuntime, executeRuntimeCommand, openRuntime, receiveRuntime, sendRuntime,
-    streamRuntimeError, streamRuntimeEvent,
+    streamRuntimeError, streamRuntimeEvent, streamRuntimeEventJson,
 } from "./runtime.js";
-import { listModels, mapStaticConfig, setActiveModel, type MapStaticConfigInput, type StaticSessionConfig } from "./static_config.js";
+import { sessionCurrentFromText, type SessionCurrent } from "./session_current.js";
+import { buildSessionConfig, getActiveModel, listModels, mapStaticConfig, setActiveModel,
+    type BuildSessionConfigInput, type MapStaticConfigInput, type StaticSessionConfig } from "./static_config.js";
 
 export type { HHError, Result } from "./error.js";
 export type { FilesystemAccess, NetworkAccess, SandboxRegistryMode, SessionConfig, StreamingRequestStatus } from "./commands.js";
-export type { MapStaticConfigInput, StaticSessionConfig } from "./static_config.js";
+export type { SessionCurrent } from "./session_current.js";
+export type { BuildSessionConfigInput, MapStaticConfigInput, StaticSessionConfig } from "./static_config.js";
 
 const Api = {
     register: 1, declareRequest: 2, close: 8, openRuntime: 9,
@@ -26,6 +29,10 @@ const Api = {
     mapStaticConfig: 22,
     listModels: 23,
     setActiveModel: 24,
+    getActiveModel: 25,
+    buildSessionConfig: 26,
+    streamEventJson: 27,
+    sessionCurrentFromText: 28,
 } as const;
 
 const errors: HHError[] = [];
@@ -108,6 +115,8 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             return parseEvent((input as ParseEventInput).raw);
         case Api.streamEvent:
             return streamRuntimeEvent((input as RuntimeInput).runtime_id);
+        case Api.streamEventJson:
+            return streamRuntimeEventJson((input as RuntimeInput).runtime_id);
         case Api.streamError:
             return streamRuntimeError((input as RuntimeInput).runtime_id);
         case Api.setCredential: {
@@ -124,6 +133,12 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             return listModels(String(input.runtime_config_path));
         case Api.setActiveModel:
             return setActiveModel(String(input.runtime_config_path), String(input.model_id));
+        case Api.getActiveModel:
+            return getActiveModel(String(input.runtime_config_path));
+        case Api.buildSessionConfig:
+            return buildSessionConfig(input as BuildSessionConfigInput);
+        case Api.sessionCurrentFromText:
+            return sessionCurrentFromText(input.text) as Result<SessionCurrent>;
         default:
             return failure(makeError("invoke", "validation_error", "Session API is unsupported", [{ api_id: request.api }]));
     }

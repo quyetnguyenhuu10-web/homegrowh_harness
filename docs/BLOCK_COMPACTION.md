@@ -186,7 +186,7 @@ Sessions tính:
 total_usage = usage_checkpoint + estimate(session_current)
 ~~~
 
-Quyết định compact hiện tại:
+Quyết định compact tại request boundary và sau mỗi tool result:
 
 ~~~text
 total_usage > compact_threshold
@@ -197,6 +197,12 @@ total_usage > compact_threshold
 Nếu caller muốn 80%, 70% hoặc ngưỡng theo model thì caller tự tính trước.
 Sessions không có safety cutoff 95%; caller có thể đọc usage ở RequestStage và
 tự approve/reject trước `start_request()`.
+
+Sau tool result, result đó được cập nhật vào `session_current` và context tiếp tục
+được tính theo `usage_checkpoint + estimate(session_current)`. Nếu vượt ngưỡng,
+Sessions compact **chỉ `history`**, giữ nguyên `session_current`, rebase checkpoint
+theo history đã nén rồi tiếp tục tool kế tiếp. Việc này không chờ provider stream
+hiện tại kết thúc.
 
 Cold start dùng estimate(history) + estimate(tool definitions) làm checkpoint. Sau request đầu, Sessions dùng usage thật của provider làm checkpoint cho vòng sau.
 

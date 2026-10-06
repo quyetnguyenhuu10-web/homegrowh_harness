@@ -16108,7 +16108,7 @@ class UnsupportedWorker {
     throw new Error(WORKER_UNAVAILABLE);
   }
 }
-var Worker = globalThis.Worker ?? UnsupportedWorker;
+var Worker2 = globalThis.Worker ?? UnsupportedWorker;
 registerEnvVar({
   name: "OTUI_TREE_SITTER_WORKER_PATH",
   description: "Path to the TreeSitter worker entry script",
@@ -16158,7 +16158,7 @@ class TreeSitterClient extends EventEmitter2 {
       return;
     }
     const workerPath = this.resolveWorkerPath();
-    this.worker = new Worker(workerPath);
+    this.worker = new Worker2(workerPath);
     this.worker.onmessage = this.handleWorkerMessage.bind(this);
     this.worker.onerror = (error) => {
       console.error("TreeSitter worker error:", error.message);
@@ -48989,6 +48989,51 @@ function databaseEvent(event) {
   };
 }
 
+// src/runtime/database-persistence.ts
+class DatabasePersistenceWorker {
+  #worker;
+  #nextId = 1;
+  #pending = new Map;
+  #failure = null;
+  constructor() {
+    this.#worker = new Worker(new URL("./database-persistence-worker.ts", import.meta.url), { type: "module" });
+    this.#worker.onmessage = (message) => {
+      const response = message.data;
+      const pending = this.#pending.get(response.id);
+      if (!pending)
+        return;
+      this.#pending.delete(response.id);
+      if (response.ok)
+        pending.resolve();
+      else
+        pending.reject(response.error);
+    };
+    this.#worker.onerror = (event) => {
+      const error = event.error ?? new Error(event.message || "Database persistence worker failed");
+      this.#failure = error;
+      for (const pending of this.#pending.values())
+        pending.reject(error);
+      this.#pending.clear();
+    };
+  }
+  write(directory, file, events) {
+    if (this.#failure !== null)
+      return Promise.reject(this.#failure);
+    const id = this.#nextId++;
+    return new Promise((resolve4, reject) => {
+      this.#pending.set(id, { resolve: resolve4, reject });
+      this.#worker.postMessage({ id, directory, file, events });
+    });
+  }
+  close() {
+    this.#worker.terminate();
+    const error = this.#failure ?? new Error("Database persistence worker closed");
+    for (const pending of this.#pending.values())
+      pending.reject(error);
+    this.#pending.clear();
+  }
+}
+
 // src/runtime/persistence.ts
 class EventPersistenceQueue {
   writeBatch;
@@ -48998,7 +49043,7 @@ class EventPersistenceQueue {
   #draining = null;
   #failure = null;
   #timer = null;
-  constructor(writeBatch, batchSize = 64, flushDelayMs = 8) {
+  constructor(writeBatch, batchSize = 128, flushDelayMs = 250) {
     this.writeBatch = writeBatch;
     this.batchSize = batchSize;
     this.flushDelayMs = flushDelayMs;
@@ -49147,6 +49192,95 @@ class ProviderResponseCollector {
   }
 }
 
+// src/runtime/session-turn.ts
+async function eventPump(session, runtimeId, hooks, activity, persistEvent, responses) {
+  for (;; ) {
+    const raw = await pluginCall(session, "stream_event", runtimeId);
+    if (raw === null)
+      return;
+    const event = await pluginCall(session, "parse_event", raw);
+    responses.event(event);
+    activity.event(event);
+    hooks.event(event);
+    persistEvent(event);
+    if (event.level >= 4)
+      hooks.error(event.data);
+  }
+}
+async function runSessionTurn(input) {
+  const opened = await pluginCall(input.session, "open_runtime", runtimeConfigPath);
+  const runtimeId = opened.runtime_id;
+  const activity = new RuntimeActivity;
+  const responses = new ProviderResponseCollector;
+  const pump = eventPump(input.session, runtimeId, input.hooks, activity, input.persistEvent, responses).catch((error) => {
+    activity.fail(error);
+    throw error;
+  });
+  pump.catch(() => {});
+  let nextCommandId = 1n;
+  const command = (name, ...args) => pluginCall(input.session, name, runtimeId, nextCommandId++, ...args);
+  try {
+    const config = {
+      ...input.staticConfig,
+      history: input.state.history,
+      session_current: { messages: [{ role: "user", content: input.message }] }
+    };
+    let state = (await command("register_session", config, !input.state.permissionApplied)).state;
+    input.state.permissionApplied = true;
+    while (state !== "finished") {
+      if (state === "request") {
+        await command("declare_request");
+        state = (await command("start_request")).state;
+        continue;
+      }
+      if (state !== "streaming")
+        throw new Error(`Unexpected Session state: ${state}`);
+      const version = activity.version;
+      const statusResult = await command("request_status");
+      const status = statusResult.result;
+      if (status.next_tool?.ready) {
+        try {
+          await command("approve_tool", status.turn_id, status.next_tool.tool_index);
+        } catch (error) {
+          throw error;
+        }
+      } else if (status.model_finished && BigInt(status.tools_completed) === BigInt(status.tools_seen)) {
+        state = (await command("complete_request", status.turn_id)).state;
+      } else {
+        await activity.wait(version);
+      }
+    }
+    const closed = await command("close");
+    const closeResult = objectValue(closed.result);
+    if (!Array.isArray(closeResult?.history))
+      throw new Error("Session close did not return history");
+    input.state.history = closeResult.history;
+    const assistant = responses.finalAssistantMessage();
+    if (assistant) {
+      const last = objectValue(input.state.history[input.state.history.length - 1]);
+      const duplicate = last?.role === "assistant" && last.content === assistant.content && last.reasoning_content === assistant.reasoning_content;
+      if (!duplicate)
+        input.state.history.push(assistant);
+    }
+    input.persistEvent({
+      kind: "event",
+      sequence: BigInt(Date.now()),
+      timestamp_ms: BigInt(Date.now()),
+      source: "host_cli",
+      level: 2,
+      type: "history_snapshot",
+      references: [{ type: "conversation_id", value: input.conversationId }],
+      data: { history: input.state.history, model_id: input.staticConfig.model_id }
+    });
+  } finally {
+    try {
+      await pluginCall(input.session, "close_runtime", runtimeId);
+    } finally {
+      await pump.catch(() => {});
+    }
+  }
+}
+
 // src/runtime/tool-activity.ts
 function toolInput(value) {
   if (typeof value === "string") {
@@ -49232,122 +49366,6 @@ function projectedToolActivity(data, status, callIds) {
   return { ...activity, id };
 }
 
-// src/runtime/session-turn.ts
-async function eventPump(session, runtimeId, hooks, activity, toolIdsByCallId, persistEvent, responses) {
-  for (;; ) {
-    const raw = await pluginCall(session, "stream_event", runtimeId);
-    if (raw === null)
-      return;
-    const event = await pluginCall(session, "parse_event", raw);
-    responses.event(event);
-    activity.event(event);
-    hooks.event(event);
-    persistEvent(event);
-    if (event.source === "sessions" && event.type === "tool_delta") {
-      const data = objectValue(event.data);
-      if (data)
-        projectedToolActivity(data, "pending", toolIdsByCallId);
-    }
-    if (event.source === "sessions" && event.type === "tool_ready") {
-      const data = objectValue(event.data);
-      if (data)
-        projectedToolActivity(data, "pending", toolIdsByCallId);
-    }
-    if (event.level >= 4)
-      hooks.error(event.data);
-  }
-}
-async function runSessionTurn(input) {
-  const opened = await pluginCall(input.session, "open_runtime", runtimeConfigPath);
-  const runtimeId = opened.runtime_id;
-  const activity = new RuntimeActivity;
-  const responses = new ProviderResponseCollector;
-  const toolIdsByCallId = new Map;
-  const pump = eventPump(input.session, runtimeId, input.hooks, activity, toolIdsByCallId, input.persistEvent, responses).catch((error) => {
-    activity.fail(error);
-    throw error;
-  });
-  pump.catch(() => {});
-  let nextCommandId = 1n;
-  const command = (name, ...args) => pluginCall(input.session, name, runtimeId, nextCommandId++, ...args);
-  try {
-    const config = {
-      ...input.staticConfig,
-      history: input.state.history,
-      session_current: { messages: [{ role: "user", content: input.message }] }
-    };
-    let state = (await command("register_session", config, !input.state.permissionApplied)).state;
-    input.state.permissionApplied = true;
-    while (state !== "finished") {
-      if (state === "request") {
-        await command("declare_request");
-        state = (await command("start_request")).state;
-        continue;
-      }
-      if (state !== "streaming")
-        throw new Error(`Unexpected Session state: ${state}`);
-      const version = activity.version;
-      const statusResult = await command("request_status");
-      const status = statusResult.result;
-      if (status.next_tool?.ready) {
-        const data = {
-          turn_id: status.turn_id,
-          tool_index: status.next_tool.tool_index,
-          tool_call: status.next_tool.tool_call
-        };
-        const active = projectedToolActivity(data, "running", toolIdsByCallId);
-        if (active)
-          input.hooks.tool(active);
-        try {
-          await command("approve_tool", status.turn_id, status.next_tool.tool_index);
-        } catch (error) {
-          if (active) {
-            input.hooks.tool({
-              ...active,
-              status: "error",
-              error: error instanceof Error ? error.message : JSON.stringify(error),
-              rawError: error
-            });
-          }
-          throw error;
-        }
-      } else if (status.model_finished && BigInt(status.tools_completed) === BigInt(status.tools_seen)) {
-        state = (await command("complete_request", status.turn_id)).state;
-      } else {
-        await activity.wait(version);
-      }
-    }
-    const closed = await command("close");
-    const closeResult = objectValue(closed.result);
-    if (!Array.isArray(closeResult?.history))
-      throw new Error("Session close did not return history");
-    input.state.history = closeResult.history;
-    const assistant = responses.finalAssistantMessage();
-    if (assistant) {
-      const last = objectValue(input.state.history[input.state.history.length - 1]);
-      const duplicate = last?.role === "assistant" && last.content === assistant.content && last.reasoning_content === assistant.reasoning_content;
-      if (!duplicate)
-        input.state.history.push(assistant);
-    }
-    input.persistEvent({
-      kind: "event",
-      sequence: BigInt(Date.now()),
-      timestamp_ms: BigInt(Date.now()),
-      source: "host_cli",
-      level: 2,
-      type: "history_snapshot",
-      references: [{ type: "conversation_id", value: input.conversationId }],
-      data: { history: input.state.history, model_id: input.staticConfig.model_id }
-    });
-  } finally {
-    try {
-      await pluginCall(input.session, "close_runtime", runtimeId);
-    } finally {
-      await pump.catch(() => {});
-    }
-  }
-}
-
 // src/runtime/timeline.ts
 function eventTime(event) {
   const value = Number(event.timestamp_ms);
@@ -49393,7 +49411,7 @@ function finishReasoning(items, time) {
   assistant.reasoningEndedAt = time;
 }
 function mergeTool(existing, activity) {
-  const rank = { pending: 0, running: 1, completed: 2, error: 2 };
+  const rank = { pending: 0, ready: 1, running: 2, completed: 3, error: 3 };
   return {
     ...existing,
     ...activity,
@@ -49509,22 +49527,23 @@ function projectSegment(events, segmentId) {
         finishReasoning(result, time);
       continue;
     }
-    if (event.source === "sessions" && (event.type === "tool_delta" || event.type === "tool_ready")) {
+    if (event.source === "sessions" && event.type === "tool_delta") {
       finishReasoning(result, time);
       const data = objectValue(event.data);
-      const activity = data ? projectedToolActivity(data, "pending", toolIdsByCallId) : null;
+      const activity = data ? projectedToolActivity(data, data.ready === true ? "ready" : "pending", toolIdsByCallId) : null;
+      if (activity)
+        upsertTool(result, activity);
+      continue;
+    }
+    if (event.source === "sessions" && event.type === "tool_ready") {
+      finishReasoning(result, time);
+      const data = objectValue(event.data);
+      const activity = data ? projectedToolActivity(data, "ready", toolIdsByCallId) : null;
       if (activity)
         upsertTool(result, activity);
       continue;
     }
     if (event.source === "sessions" && event.type === "tool_call") {
-      finishReasoning(result, time);
-      const data = objectValue(event.data);
-      const activity = data && Object.hasOwn(data, "tool_call") ? toolActivityFromCall(data.tool_call, "running") : null;
-      if (activity) {
-        const id = activity.callId ? toolIdsByCallId.get(activity.callId) ?? activity.id : activity.id;
-        upsertTool(result, { ...activity, id });
-      }
       continue;
     }
     if (event.source === "sessions" && event.type === "tool_result") {
@@ -49680,6 +49699,7 @@ class HarnessRuntime {
   #timelineHasNewer = false;
   #historyBoundary = null;
   #persistence = null;
+  #persistenceWorker = null;
   #staticConfig = null;
   #access = null;
   #modelId = null;
@@ -49750,15 +49770,18 @@ class HarnessRuntime {
     this.#historyBoundary = last === undefined ? 1 : Number(last) + 1;
   }
   #resetPersistence() {
+    this.#persistenceWorker ??= new DatabasePersistenceWorker;
+    const persistenceWorker = this.#persistenceWorker;
     this.#persistence = new EventPersistenceQueue(async (events) => {
       if (!this.#conversation)
         return;
-      await pluginInvoke(this.#database, "append_batch", {
-        directory: this.#conversation.db_path,
-        file: databaseFile,
-        events: events.map(databaseEvent)
-      });
+      await persistenceWorker.write(this.#conversation.db_path, databaseFile, events.map(databaseEvent));
     });
+  }
+  async close() {
+    await this.#persistence?.flush();
+    this.#persistenceWorker?.close();
+    this.#persistenceWorker = null;
   }
   async#latestHistorySnapshot() {
     let beforeRowPosition = this.#historyBoundary ?? undefined;
@@ -49928,7 +49951,7 @@ function streamId2(event) {
   return event.references.find((reference) => reference.type === "stream_id")?.value ?? "provider";
 }
 function mergeTool2(existing, next) {
-  const rank = { pending: 0, running: 1, completed: 2, error: 2 };
+  const rank = { pending: 0, ready: 1, running: 2, completed: 3, error: 3 };
   return {
     ...existing,
     ...next,
@@ -49969,6 +49992,15 @@ class LiveTimelineReducer {
   }
   #update(index, item) {
     this.#items[index] = item;
+    const previous = this.#patches[this.#patches.length - 1];
+    if (previous?.kind === "update" && previous.index === index) {
+      previous.item = item;
+      return;
+    }
+    if (previous?.kind === "insert" && previous.index === index) {
+      previous.item = item;
+      return;
+    }
     this.#patches.push({ kind: "update", index, item });
   }
   #remove(index) {
@@ -50021,6 +50053,14 @@ class LiveTimelineReducer {
       });
       return;
     }
+    this.#replaceMessage(this.#pendingAssistantId, (message) => ({
+      ...message,
+      activityLabel: label
+    }));
+  }
+  #updateActivity(label) {
+    if (!this.#pendingAssistantId)
+      return;
     this.#replaceMessage(this.#pendingAssistantId, (message) => ({
       ...message,
       activityLabel: label
@@ -50101,7 +50141,7 @@ class LiveTimelineReducer {
         else if (command === "declare_request")
           this.activity("Request declared\u2026");
         else if (command === "start_request")
-          this.activity("Request started\u2026");
+          this.#updateActivity("Request started\u2026");
         return;
       }
       if (event.type === "command_failed") {
@@ -50186,9 +50226,16 @@ class LiveTimelineReducer {
       }
       return;
     }
-    if (event.source === "sessions" && (event.type === "tool_delta" || event.type === "tool_ready")) {
+    if (event.source === "sessions" && event.type === "tool_delta") {
       this.activity(null);
-      const activity = data ? projectedToolActivity(data, "pending", this.#toolIdsByCallId) : null;
+      const activity = data ? projectedToolActivity(data, data.ready === true ? "ready" : "pending", this.#toolIdsByCallId) : null;
+      if (activity)
+        this.tool(activity);
+      return;
+    }
+    if (event.source === "sessions" && event.type === "tool_ready") {
+      this.activity(null);
+      const activity = data ? projectedToolActivity(data, "ready", this.#toolIdsByCallId) : null;
       if (activity)
         this.tool(activity);
       return;
@@ -50490,24 +50537,7 @@ function jsonInput(input, omit = []) {
   return parts.length ? ` [${parts.join(", ")}]` : "";
 }
 function pendingLabel(name) {
-  switch (name) {
-    case "read":
-      return "Reading file...";
-    case "write":
-      return "Preparing write...";
-    case "edit_file":
-      return "Preparing edit...";
-    case "glob":
-      return "Finding files...";
-    case "grep":
-      return "Searching content...";
-    case "webfetch":
-      return "Fetching from the web...";
-    case "todowrite":
-      return "Updating todos...";
-    default:
-      return "Running tool...";
-  }
+  return `Pending ${name}`;
 }
 function Inline(props) {
   const complete = createMemo(() => props.complete ?? true);
@@ -50545,24 +50575,35 @@ function Inline(props) {
           }
         }), createComponent2(Match, {
           get when() {
-            return props.tool.status === "pending" || !complete();
+            return props.tool.status === "ready";
           },
           get children() {
-            var _el$5 = createElement("text"), _el$6 = createTextNode(`~ `);
+            var _el$5 = createElement("text"), _el$6 = createTextNode(`\u2022 Ready `);
             insertNode(_el$5, _el$6);
-            insert(_el$5, () => props.pending ?? pendingLabel(props.tool.name), null);
+            insert(_el$5, () => props.children, null);
             effect((_$p) => setProp(_el$5, "fg", theme.text, _$p));
             return _el$5;
           }
         }), createComponent2(Match, {
+          get when() {
+            return props.tool.status === "pending" || !complete();
+          },
+          get children() {
+            var _el$7 = createElement("text"), _el$8 = createTextNode(`~ `);
+            insertNode(_el$7, _el$8);
+            insert(_el$7, () => props.pending ?? pendingLabel(props.tool.name), null);
+            effect((_$p) => setProp(_el$7, "fg", theme.text, _$p));
+            return _el$7;
+          }
+        }), createComponent2(Match, {
           when: true,
           get children() {
-            var _el$7 = createElement("text"), _el$8 = createTextNode(` `);
-            insertNode(_el$7, _el$8);
-            insert(_el$7, () => props.icon, _el$8);
-            insert(_el$7, () => props.children, null);
-            effect((_$p) => setProp(_el$7, "fg", props.tool.status === "error" ? theme.error : theme.muted, _$p));
-            return _el$7;
+            var _el$9 = createElement("text"), _el$0 = createTextNode(` `);
+            insertNode(_el$9, _el$0);
+            insert(_el$9, () => props.icon, _el$0);
+            insert(_el$9, () => props.children, null);
+            effect((_$p) => setProp(_el$9, "fg", props.tool.status === "error" ? theme.error : theme.muted, _$p));
+            return _el$9;
           }
         })];
       }
@@ -50572,11 +50613,11 @@ function Inline(props) {
         return props.tool.error;
       },
       children: (error) => (() => {
-        var _el$9 = createElement("text");
-        setProp(_el$9, "paddingLeft", 3);
-        insert(_el$9, error);
-        effect((_$p) => setProp(_el$9, "fg", theme.error, _$p));
-        return _el$9;
+        var _el$1 = createElement("text");
+        setProp(_el$1, "paddingLeft", 3);
+        insert(_el$1, error);
+        effect((_$p) => setProp(_el$1, "fg", theme.error, _$p));
+        return _el$1;
       })()
     }), null);
     return _el$;
@@ -50584,42 +50625,42 @@ function Inline(props) {
 }
 function Block(props) {
   return (() => {
-    var _el$0 = createElement("box"), _el$1 = createElement("text");
-    insertNode(_el$0, _el$1);
-    setProp(_el$0, "flexShrink", 0);
-    setProp(_el$0, "flexDirection", "column");
-    setProp(_el$0, "border", ["left"]);
-    setProp(_el$0, "paddingTop", 1);
-    setProp(_el$0, "paddingBottom", 1);
-    setProp(_el$0, "paddingLeft", 2);
-    setProp(_el$0, "marginTop", 1);
-    setProp(_el$0, "gap", 1);
-    setProp(_el$1, "paddingLeft", 1);
-    insert(_el$1, () => props.title);
-    insert(_el$0, () => props.children, null);
-    insert(_el$0, createComponent2(Show, {
+    var _el$10 = createElement("box"), _el$11 = createElement("text");
+    insertNode(_el$10, _el$11);
+    setProp(_el$10, "flexShrink", 0);
+    setProp(_el$10, "flexDirection", "column");
+    setProp(_el$10, "border", ["left"]);
+    setProp(_el$10, "paddingTop", 1);
+    setProp(_el$10, "paddingBottom", 1);
+    setProp(_el$10, "paddingLeft", 2);
+    setProp(_el$10, "marginTop", 1);
+    setProp(_el$10, "gap", 1);
+    setProp(_el$11, "paddingLeft", 1);
+    insert(_el$11, () => props.title);
+    insert(_el$10, () => props.children, null);
+    insert(_el$10, createComponent2(Show, {
       get when() {
         return props.tool.error;
       },
       children: (error) => (() => {
-        var _el$10 = createElement("text");
-        insert(_el$10, error);
-        effect((_$p) => setProp(_el$10, "fg", theme.error, _$p));
-        return _el$10;
+        var _el$12 = createElement("text");
+        insert(_el$12, error);
+        effect((_$p) => setProp(_el$12, "fg", theme.error, _$p));
+        return _el$12;
       })()
     }), null);
     effect((_p$) => {
       var _v$3 = theme.subtle, _v$4 = theme.panel, _v$5 = theme.muted;
-      _v$3 !== _p$.e && (_p$.e = setProp(_el$0, "borderColor", _v$3, _p$.e));
-      _v$4 !== _p$.t && (_p$.t = setProp(_el$0, "backgroundColor", _v$4, _p$.t));
-      _v$5 !== _p$.a && (_p$.a = setProp(_el$1, "fg", _v$5, _p$.a));
+      _v$3 !== _p$.e && (_p$.e = setProp(_el$10, "borderColor", _v$3, _p$.e));
+      _v$4 !== _p$.t && (_p$.t = setProp(_el$10, "backgroundColor", _v$4, _p$.t));
+      _v$5 !== _p$.a && (_p$.a = setProp(_el$11, "fg", _v$5, _p$.a));
       return _p$;
     }, {
       e: undefined,
       t: undefined,
       a: undefined
     });
-    return _el$0;
+    return _el$10;
   })();
 }
 function ReadTool(props) {
@@ -50717,10 +50758,10 @@ function WriteTool(props) {
               return `# Wrote ${filePath()}`;
             },
             get children() {
-              var _el$11 = createElement("text");
-              insert(_el$11, content);
-              effect((_$p) => setProp(_el$11, "fg", theme.text, _$p));
-              return _el$11;
+              var _el$13 = createElement("text");
+              insert(_el$13, content);
+              effect((_$p) => setProp(_el$13, "fg", theme.text, _$p));
+              return _el$13;
             }
           });
         }
@@ -50777,156 +50818,166 @@ function EditTool(props) {
       setExpanded((value) => !value);
   };
   return (() => {
-    var _el$12 = createElement("box"), _el$13 = createElement("box"), _el$22 = createElement("text"), _el$23 = createTextNode(`Edit(`), _el$24 = createTextNode(`)`);
-    insertNode(_el$12, _el$13);
-    setProp(_el$12, "width", "100%");
-    setProp(_el$12, "flexShrink", 0);
-    setProp(_el$12, "flexDirection", "column");
-    setProp(_el$12, "paddingLeft", 3);
-    setProp(_el$12, "marginTop", 1);
-    insertNode(_el$13, _el$22);
-    setProp(_el$13, "onMouseUp", toggle);
-    setProp(_el$13, "flexDirection", "row");
-    setProp(_el$13, "gap", 1);
-    insert(_el$13, createComponent2(Switch, {
+    var _el$14 = createElement("box"), _el$15 = createElement("box"), _el$26 = createElement("text"), _el$27 = createTextNode(`Edit(`), _el$28 = createTextNode(`)`);
+    insertNode(_el$14, _el$15);
+    setProp(_el$14, "width", "100%");
+    setProp(_el$14, "flexShrink", 0);
+    setProp(_el$14, "flexDirection", "column");
+    setProp(_el$14, "paddingLeft", 3);
+    setProp(_el$14, "marginTop", 1);
+    insertNode(_el$15, _el$26);
+    setProp(_el$15, "onMouseUp", toggle);
+    setProp(_el$15, "flexDirection", "row");
+    setProp(_el$15, "gap", 1);
+    insert(_el$15, createComponent2(Switch, {
       get children() {
         return [createComponent2(Match, {
           get when() {
             return props.tool.status === "running";
           },
           get children() {
-            var _el$14 = createElement("spinner");
-            setProp(_el$14, "frames", ["\u280B", "\u2819", "\u2839", "\u2838", "\u283C", "\u2834", "\u2826", "\u2827", "\u2807", "\u280F"]);
-            setProp(_el$14, "interval", 80);
-            effect((_$p) => setProp(_el$14, "color", theme.text, _$p));
-            return _el$14;
+            var _el$16 = createElement("spinner");
+            setProp(_el$16, "frames", ["\u280B", "\u2819", "\u2839", "\u2838", "\u283C", "\u2834", "\u2826", "\u2827", "\u2807", "\u280F"]);
+            setProp(_el$16, "interval", 80);
+            effect((_$p) => setProp(_el$16, "color", theme.text, _$p));
+            return _el$16;
           }
         }), createComponent2(Match, {
           get when() {
             return props.tool.status === "pending";
           },
           get children() {
-            var _el$15 = createElement("text");
-            insertNode(_el$15, createTextNode(`~`));
-            effect((_$p) => setProp(_el$15, "fg", theme.text, _$p));
-            return _el$15;
+            var _el$17 = createElement("text");
+            insertNode(_el$17, createTextNode(`~`));
+            effect((_$p) => setProp(_el$17, "fg", theme.text, _$p));
+            return _el$17;
+          }
+        }), createComponent2(Match, {
+          get when() {
+            return props.tool.status === "ready";
+          },
+          get children() {
+            var _el$19 = createElement("text");
+            insertNode(_el$19, createTextNode(`\u2022`));
+            effect((_$p) => setProp(_el$19, "fg", theme.text, _$p));
+            return _el$19;
           }
         }), createComponent2(Match, {
           get when() {
             return canExpand();
           },
           get children() {
-            var _el$17 = createElement("text");
-            insert(_el$17, () => expanded() ? "\u25BE" : "\u25B8");
-            effect((_$p) => setProp(_el$17, "fg", theme.text, _$p));
-            return _el$17;
+            var _el$21 = createElement("text");
+            insert(_el$21, () => expanded() ? "\u25BE" : "\u25B8");
+            effect((_$p) => setProp(_el$21, "fg", theme.text, _$p));
+            return _el$21;
           }
         }), createComponent2(Match, {
           get when() {
             return props.tool.status === "error";
           },
           get children() {
-            var _el$18 = createElement("text");
-            insertNode(_el$18, createTextNode(`\xD7`));
-            effect((_$p) => setProp(_el$18, "fg", theme.error, _$p));
-            return _el$18;
+            var _el$22 = createElement("text");
+            insertNode(_el$22, createTextNode(`\xD7`));
+            effect((_$p) => setProp(_el$22, "fg", theme.error, _$p));
+            return _el$22;
           }
         }), createComponent2(Match, {
           when: true,
           get children() {
-            var _el$20 = createElement("text");
-            insertNode(_el$20, createTextNode(`\u2022`));
-            effect((_$p) => setProp(_el$20, "fg", theme.muted, _$p));
-            return _el$20;
+            var _el$24 = createElement("text");
+            insertNode(_el$24, createTextNode(`\u2022`));
+            effect((_$p) => setProp(_el$24, "fg", theme.muted, _$p));
+            return _el$24;
           }
         })];
       }
-    }), _el$22);
-    insertNode(_el$22, _el$23);
-    insertNode(_el$22, _el$24);
-    insert(_el$22, () => filePath() || "file", _el$24);
-    insert(_el$12, createComponent2(Show, {
+    }), _el$26);
+    insertNode(_el$26, _el$27);
+    insertNode(_el$26, _el$28);
+    insert(_el$26, () => filePath() || "file", _el$28);
+    insert(_el$14, createComponent2(Show, {
       get when() {
         return editSucceeded();
       },
       get children() {
-        var _el$25 = createElement("text"), _el$26 = createTextNode(`\u23BF applied `), _el$27 = createTextNode(` `);
-        insertNode(_el$25, _el$26);
-        insertNode(_el$25, _el$27);
-        setProp(_el$25, "paddingLeft", 2);
-        insert(_el$25, applied, _el$27);
-        insert(_el$25, () => applied() === 1 ? "edit" : "edits", null);
-        effect((_$p) => setProp(_el$25, "fg", theme.muted, _$p));
-        return _el$25;
+        var _el$29 = createElement("text"), _el$30 = createTextNode(`\u23BF applied `), _el$31 = createTextNode(` `);
+        insertNode(_el$29, _el$30);
+        insertNode(_el$29, _el$31);
+        setProp(_el$29, "paddingLeft", 2);
+        insert(_el$29, applied, _el$31);
+        insert(_el$29, () => applied() === 1 ? "edit" : "edits", null);
+        effect((_$p) => setProp(_el$29, "fg", theme.muted, _$p));
+        return _el$29;
       }
     }), null);
-    insert(_el$12, createComponent2(Show, {
+    insert(_el$14, createComponent2(Show, {
       get when() {
         return props.tool.error;
       },
       children: (error) => (() => {
-        var _el$29 = createElement("text"), _el$30 = createTextNode(`\u23BF `);
-        insertNode(_el$29, _el$30);
-        setProp(_el$29, "paddingLeft", 2);
-        insert(_el$29, error, null);
-        effect((_$p) => setProp(_el$29, "fg", theme.error, _$p));
-        return _el$29;
+        var _el$33 = createElement("text"), _el$34 = createTextNode(`\u23BF `);
+        insertNode(_el$33, _el$34);
+        setProp(_el$33, "paddingLeft", 2);
+        insert(_el$33, error, null);
+        effect((_$p) => setProp(_el$33, "fg", theme.error, _$p));
+        return _el$33;
       })()
     }), null);
-    insert(_el$12, createComponent2(Show, {
+    insert(_el$14, createComponent2(Show, {
       get when() {
         return memo2(() => !!canExpand())() && expanded();
       },
       get children() {
-        var _el$28 = createElement("box");
-        setProp(_el$28, "width", "100%");
-        setProp(_el$28, "flexDirection", "column");
-        setProp(_el$28, "paddingLeft", 5);
-        setProp(_el$28, "marginTop", 1);
-        insert(_el$28, createComponent2(For, {
+        var _el$32 = createElement("box");
+        setProp(_el$32, "width", "100%");
+        setProp(_el$32, "flexDirection", "column");
+        setProp(_el$32, "paddingLeft", 5);
+        setProp(_el$32, "marginTop", 1);
+        insert(_el$32, createComponent2(For, {
           get each() {
             return rows();
           },
           children: (row) => (() => {
-            var _el$31 = createElement("box"), _el$32 = createElement("text"), _el$33 = createElement("text");
-            insertNode(_el$31, _el$32);
-            insertNode(_el$31, _el$33);
-            setProp(_el$31, "width", "100%");
-            setProp(_el$31, "flexDirection", "row");
-            setProp(_el$32, "width", 2);
-            setProp(_el$32, "flexShrink", 0);
-            insert(_el$32, () => row.prefix);
-            setProp(_el$33, "flexGrow", 1);
-            setProp(_el$33, "minWidth", 0);
-            setProp(_el$33, "wrapMode", "word");
-            insert(_el$33, () => row.content || " ");
+            var _el$35 = createElement("box"), _el$36 = createElement("text"), _el$37 = createElement("text");
+            insertNode(_el$35, _el$36);
+            insertNode(_el$35, _el$37);
+            setProp(_el$35, "width", "100%");
+            setProp(_el$35, "flexDirection", "row");
+            setProp(_el$36, "width", 2);
+            setProp(_el$36, "flexShrink", 0);
+            insert(_el$36, () => row.prefix);
+            setProp(_el$37, "flexGrow", 1);
+            setProp(_el$37, "minWidth", 0);
+            setProp(_el$37, "wrapMode", "word");
+            insert(_el$37, () => row.content || " ");
             effect((_p$) => {
               var _v$8 = row.kind === "added" ? theme.successSoft : row.kind === "removed" ? theme.errorSoft : undefined, _v$9 = row.kind === "added" ? theme.success : row.kind === "removed" ? theme.error : theme.subtle, _v$0 = row.kind === "context" ? theme.muted : theme.text;
-              _v$8 !== _p$.e && (_p$.e = setProp(_el$31, "backgroundColor", _v$8, _p$.e));
-              _v$9 !== _p$.t && (_p$.t = setProp(_el$32, "fg", _v$9, _p$.t));
-              _v$0 !== _p$.a && (_p$.a = setProp(_el$33, "fg", _v$0, _p$.a));
+              _v$8 !== _p$.e && (_p$.e = setProp(_el$35, "backgroundColor", _v$8, _p$.e));
+              _v$9 !== _p$.t && (_p$.t = setProp(_el$36, "fg", _v$9, _p$.t));
+              _v$0 !== _p$.a && (_p$.a = setProp(_el$37, "fg", _v$0, _p$.a));
               return _p$;
             }, {
               e: undefined,
               t: undefined,
               a: undefined
             });
-            return _el$31;
+            return _el$35;
           })()
         }));
-        return _el$28;
+        return _el$32;
       }
     }), null);
     effect((_p$) => {
       var _v$6 = `tool-toggle:${props.tool.callId ?? props.tool.id}`, _v$7 = props.tool.status === "error" ? theme.error : props.tool.status === "completed" ? theme.muted : theme.text;
-      _v$6 !== _p$.e && (_p$.e = setProp(_el$13, "id", _v$6, _p$.e));
-      _v$7 !== _p$.t && (_p$.t = setProp(_el$22, "fg", _v$7, _p$.t));
+      _v$6 !== _p$.e && (_p$.e = setProp(_el$15, "id", _v$6, _p$.e));
+      _v$7 !== _p$.t && (_p$.t = setProp(_el$26, "fg", _v$7, _p$.t));
       return _p$;
     }, {
       e: undefined,
       t: undefined
     });
-    return _el$12;
+    return _el$14;
   })();
 }
 function todoIcon(status) {
@@ -50956,22 +51007,22 @@ function TodoTool(props) {
             },
             title: "# Todos",
             get children() {
-              var _el$34 = createElement("box");
-              setProp(_el$34, "flexDirection", "column");
-              insert(_el$34, createComponent2(For, {
+              var _el$38 = createElement("box");
+              setProp(_el$38, "flexDirection", "column");
+              insert(_el$38, createComponent2(For, {
                 get each() {
                   return todos();
                 },
                 children: (todo) => (() => {
-                  var _el$35 = createElement("text"), _el$36 = createTextNode(` `);
-                  insertNode(_el$35, _el$36);
-                  insert(_el$35, () => todoIcon(stringValue(todo.status)), _el$36);
-                  insert(_el$35, () => stringValue(todo.content) ?? "", null);
-                  effect((_$p) => setProp(_el$35, "fg", theme.text, _$p));
-                  return _el$35;
+                  var _el$39 = createElement("text"), _el$40 = createTextNode(` `);
+                  insertNode(_el$39, _el$40);
+                  insert(_el$39, () => todoIcon(stringValue(todo.status)), _el$40);
+                  insert(_el$39, () => stringValue(todo.content) ?? "", null);
+                  effect((_$p) => setProp(_el$39, "fg", theme.text, _$p));
+                  return _el$39;
                 })()
               }));
-              return _el$34;
+              return _el$38;
             }
           });
         }
@@ -51531,17 +51582,19 @@ function Home(props) {
     }
   };
   const applyLivePatches = (patches) => {
-    for (const patch of patches) {
-      if (patch.kind === "reset") {
-        liveTimeline.items.splice(0, liveTimeline.items.length);
-      } else if (patch.kind === "insert") {
-        liveTimeline.items.splice(patch.index, 0, patch.item);
-      } else if (patch.kind === "update") {
-        liveTimeline.items[patch.index] = patch.item;
-      } else if (patch.kind === "remove") {
-        liveTimeline.items.splice(patch.index, 1);
+    batch(() => {
+      for (const patch of patches) {
+        if (patch.kind === "reset") {
+          liveTimeline.items.splice(0, liveTimeline.items.length);
+        } else if (patch.kind === "insert") {
+          liveTimeline.items.splice(patch.index, 0, patch.item);
+        } else if (patch.kind === "update") {
+          liveTimeline.items[patch.index] = patch.item;
+        } else if (patch.kind === "remove") {
+          liveTimeline.items.splice(patch.index, 1);
+        }
       }
-    }
+    });
   };
   const flushLivePatchesNow = () => {
     if (livePublishTimer !== undefined) {
@@ -51572,12 +51625,6 @@ function Home(props) {
       flushLivePatchesFrame();
     else
       flushLivePatchesNow();
-  };
-  const updateTool = (activity) => {
-    if (activity.status === "error")
-      reportError(activity.rawError ?? activity.error ?? activity);
-    liveReducer.tool(activity);
-    flushLivePatchesNow();
   };
   const closePalette = () => {
     setPalette(null);
@@ -51682,7 +51729,6 @@ function Home(props) {
     try {
       await props.harness.runTurn(text, liveId, {
         event: updateRuntimeEvent,
-        tool: updateTool,
         error: reportError
       });
     } catch (error) {
@@ -52121,6 +52167,10 @@ var renderer = await createCliRenderer({
   backgroundColor: theme.background
 });
 renderer.setTerminalTitle(`Homegrowh Harness \xB7 ${workspaceName}`);
-await render(() => createComponent2(Home, {
-  harness
-}), renderer);
+try {
+  await render(() => createComponent2(Home, {
+    harness
+  }), renderer);
+} finally {
+  await harness.close();
+}

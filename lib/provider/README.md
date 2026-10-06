@@ -77,27 +77,13 @@ Stream usage request options are declared in `src/request/provider_types.json`
 and emitted by the code generator. Runtime request preparation does not
 special-case provider names.
 
-## JSON-generated tool decoding
-
-`ToolCallStream::create(selected)` selects a generated typed profile.
-`append(raw_event)`, `snapshot(final)`, and `finish()` return Result and
-preserve the original Error tree. The decoder is move-only and keeps failures
-for subsequent calls. It does not execute tools or own Session orchestration.
-
-`src/request/provider_types.json` defines shared `tool_stream_profiles`;
-each provider references one profile by name. The generator validates rules,
-paths, identity, merge operations and completion before producing C++ tables.
-Changing a supported parse format only requires editing JSON and rebuilding.
-See [the protocol guide](../../docs/PROVIDER_TOOL_PROTOCOL.md) and
-[JSON schema](src/tool/tool_stream.schema.json).
-
 ## Tests
 
 Configure the repository with `HH_BUILD_TESTS=ON` or `PROVIDER_BUILD_TESTS=ON`,
 then build only the provider targets:
 
 ```text
-cmake --build build --config Release --target provider_error_schema_test provider_tool_call_stream_test provider_tool_protocol_fixture_test provider_call_llm
+cmake --build build --config Release --target provider_error_schema_test provider_call_llm
 ctest --test-dir build/lib/provider -C Release --output-on-failure
 ```
 

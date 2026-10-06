@@ -75,10 +75,9 @@ ToolWorker sở hữu tiến trình tool và stream qua RAII.
 
 ## 4. Provider và hàng đợi tool
 
-Provider lấy từ SessionConfig: OpenAI, DeepSeek hoặc Bonsai. Policy parse tool
-stream được codegen từ profile JSON. Session gọi public facade
-`provider::ToolCallStream` qua adapter mỏng; không chứa selector hay merge logic.
-Xem [PROVIDER_TOOL_PROTOCOL.md](PROVIDER_TOOL_PROTOCOL.md) để sửa cách parse.
+Provider lấy từ SessionConfig: OpenAI, DeepSeek hoặc Bonsai. Provider forward raw
+SSE event data; Session tự sở hữu `ToolStreamParser` để ghép tool call và tạo
+snapshot `{tool_index, tool_call, ready}`. Provider không chứa tool parser.
 
 Với policy `complete_json`, call có id/type/name đầy đủ và arguments JSON
 object/array hoàn chỉnh trở thành ready. Với `explicit_end`, cần thêm rule end
@@ -152,9 +151,14 @@ Checkpoint theo provider:
 | DeepSeek | total_tokens |
 | Bonsai | cache_n + prompt_n + predicted_n |
 
-Compaction được quyết định khi declare request và chạy trong lượt model trước
-request chính. Session sở hữu policy và việc chuẩn bị messages. Công thức,
-context boundary và điều kiện compaction nằm trong `docs/BLOCK_COMPACTION.md`.
+Compaction được quyết định ở request boundary và sau từng tool result. Message
+body thực tế đã gửi Provider (`history` hoặc summary của history, cộng
+`session_current`) trở thành base cho request kế tiếp. Canonical tool call được
+gắn vào `history`, còn tool result được giữ trong `session_current`. Nếu
+`usage_checkpoint(history) + estimate(session_current)` vượt ngưỡng thì Session
+compact chỉ `history`, giữ nguyên `session_current`, rồi cho tool kế tiếp chạy.
+Provider stream hiện tại vẫn chạy độc lập trên message body snapshot đã nhận.
+Chi tiết nằm trong `docs/BLOCK_COMPACTION.md`.
 
 ## 7. Credential, timeout và lỗi
 

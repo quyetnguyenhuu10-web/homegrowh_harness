@@ -108,6 +108,14 @@ if(SESSIONS_BUILD_TESTS)
     target_include_directories(sessions_turn_failure_test PRIVATE include src)
     target_link_libraries(sessions_turn_failure_test PRIVATE provider event_port sandbox secrets)
 
+    add_executable(sessions_turn_snapshot_test
+        tests/turn_snapshot_test.cpp
+        src/request/turn.cpp
+        src/tool/tool_stream_parser.cpp)
+    target_include_directories(sessions_turn_snapshot_test PRIVATE include src)
+    target_link_libraries(sessions_turn_snapshot_test PRIVATE provider event_port sandbox secrets)
+    add_test(NAME sessions_turn_snapshot COMMAND sessions_turn_snapshot_test)
+
     add_executable(sessions_secret_error_test
         tests/secret_error_test.cpp
         excutable/runtime/wire_json.cpp)

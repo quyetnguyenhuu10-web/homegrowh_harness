@@ -19,6 +19,20 @@ namespace sessions::detail
     {
         std::atomic<std::uint64_t> next_stream_id{0};
 
+        enum class ResponseCheckpoint
+        {
+            none,
+            reasoning,
+            content
+        };
+
+        struct ResponseAccumulator
+        {
+            ResponseCheckpoint checkpoint = ResponseCheckpoint::none;
+            std::string reasoning;
+            std::string content;
+        };
+
         event_port::References stream_references(const std::string& stream_id)
         {
             event_port::References references;
@@ -36,6 +50,7 @@ namespace sessions::detail
             ToolStreamParser* tool_parser = nullptr;
             std::uint64_t delta_sequence = 0;
             const std::function<void(const nlohmann::json&)>* on_tools = nullptr;
+            ResponseAccumulator response;
         };
 
         event_port::EventPtr publish_port_event(
@@ -53,11 +68,149 @@ namespace sessions::detail
             });
         }
 
+        ResponseCheckpoint collect_response_delta(
+            PortSinkContext& context,
+            std::string_view raw)
+        {
+            if (raw.empty() || raw == "[DONE]")
+                return ResponseCheckpoint::none;
+
+            const nlohmann::json payload = nlohmann::json::parse(
+                raw,
+                nullptr,
+                false);
+            if (!payload.is_object())
+                return ResponseCheckpoint::none;
+
+            const auto choices = payload.find("choices");
+            if (choices == payload.end() || !choices->is_array())
+                return ResponseCheckpoint::none;
+
+            bool has_reasoning = false;
+            bool has_content = false;
+            for (const auto& choice : *choices)
+            {
+                if (!choice.is_object())
+                    continue;
+                const auto delta = choice.find("delta");
+                if (delta == choice.end() || !delta->is_object())
+                    continue;
+
+                const auto reasoning_content = delta->find("reasoning_content");
+                if (reasoning_content != delta->end() && reasoning_content->is_string()
+                    && !reasoning_content->get_ref<const std::string&>().empty())
+                {
+                    context.response.reasoning += reasoning_content->get_ref<const std::string&>();
+                    has_reasoning = true;
+                }
+                else
+                {
+                    const auto reasoning = delta->find("reasoning");
+                    if (reasoning != delta->end() && reasoning->is_string()
+                        && !reasoning->get_ref<const std::string&>().empty())
+                    {
+                        context.response.reasoning += reasoning->get_ref<const std::string&>();
+                        has_reasoning = true;
+                    }
+                }
+
+                const auto content = delta->find("content");
+                if (content != delta->end() && content->is_string()
+                    && !content->get_ref<const std::string&>().empty())
+                {
+                    context.response.content += content->get_ref<const std::string&>();
+                    has_content = true;
+                }
+            }
+
+            if (has_content)
+                return ResponseCheckpoint::content;
+            if (has_reasoning)
+                return ResponseCheckpoint::reasoning;
+            return ResponseCheckpoint::none;
+        }
+
+        void publish_snapshot(
+            PortSinkContext& context,
+            ResponseCheckpoint checkpoint)
+        {
+            if (std::string_view(context.phase) == "summary")
+            {
+                if (context.response.content.empty())
+                    return;
+                publish_port_event(
+                    context,
+                    event_port::Level::info,
+                    "summary_snapshot",
+                    nlohmann::json{
+                        {"phase", "summary"},
+                        {"response", "summary"},
+                        {"content", context.response.content}
+                    });
+                return;
+            }
+
+            switch (checkpoint)
+            {
+                case ResponseCheckpoint::reasoning:
+                    if (!context.response.reasoning.empty())
+                    {
+                        publish_port_event(
+                            context,
+                            event_port::Level::info,
+                            "reasoning_snapshot",
+                            nlohmann::json{
+                                {"phase", context.phase},
+                                {"response", "reasoning"},
+                                {"reasoning", context.response.reasoning}
+                            });
+                    }
+                    break;
+                case ResponseCheckpoint::content:
+                    if (!context.response.content.empty())
+                    {
+                        publish_port_event(
+                            context,
+                            event_port::Level::info,
+                            "content_snapshot",
+                            nlohmann::json{
+                                {"phase", context.phase},
+                                {"response", "content"},
+                                {"content", context.response.content}
+                            });
+                    }
+                    break;
+                case ResponseCheckpoint::none:
+                    break;
+            }
+        }
+
+        void flush_response_snapshot(PortSinkContext& context)
+        {
+            if (std::string_view(context.phase) == "summary")
+            {
+                publish_snapshot(context, ResponseCheckpoint::content);
+                return;
+            }
+            publish_snapshot(context, context.response.checkpoint);
+        }
+
         provider::Result<void> receive_provider_event(void* raw_context, std::string&& raw)
         {
             try
             {
                 auto* context = static_cast<PortSinkContext*>(raw_context);
+
+                const ResponseCheckpoint next = collect_response_delta(*context, raw);
+                if (std::string_view(context->phase) != "summary"
+                    && next != ResponseCheckpoint::none
+                    && context->response.checkpoint != ResponseCheckpoint::none
+                    && next != context->response.checkpoint)
+                {
+                    publish_snapshot(*context, context->response.checkpoint);
+                }
+                if (next != ResponseCheckpoint::none)
+                    context->response.checkpoint = next;
 
                 nlohmann::json data = {
                     {"phase", context->phase},
@@ -97,6 +250,8 @@ namespace sessions::detail
             try
             {
                 auto* context = static_cast<PortSinkContext*>(raw_context);
+
+                flush_response_snapshot(*context);
 
                 publish_port_event(
                     *context,
@@ -169,6 +324,40 @@ namespace sessions::detail
         }
     }
 
+    provider::CompactionResult compact_turn_history(
+        const std::string& credential_signature,
+        const std::string& endpoint,
+        const std::string& model_id,
+        provider::Provider selected_provider,
+        std::string_view compaction_prompt,
+        const nlohmann::json& history,
+        std::stop_token stop)
+    {
+        const std::string stream_id =
+            "provider-" + std::to_string(
+                next_stream_id.fetch_add(1, std::memory_order_relaxed));
+        bool summary_finished = false;
+        PortSinkContext summary_context{
+            &stream_id,
+            "summary",
+            &summary_finished,
+            nullptr
+        };
+        publish_port_event(
+            summary_context,
+            event_port::Level::info,
+            "started",
+            nlohmann::json{{"phase", "summary"}});
+        return sessions::compact_history(
+            credential_signature,
+            selected_provider,
+            endpoint,
+            model_id,
+            compaction_prompt,
+            history,
+            provider_sink(&summary_context, stop));
+    }
+
     TurnResult run_turn(
         const std::string& credential_signature,
         const std::string& endpoint,
@@ -180,10 +369,11 @@ namespace sessions::detail
         bool compact,
         const nlohmann::json& history,
         const std::function<void(const nlohmann::json&)>& on_tools,
+        const std::function<void(const nlohmann::json&)>& on_messages,
         std::stop_token stop)
     {
         const bool has_summary = compact && !history.empty();
-        ToolStreamParser tool_parser(selected_provider);
+        ToolStreamParser tool_parser;
 
         const std::string stream_id =
             "provider-" + std::to_string(
@@ -231,7 +421,8 @@ namespace sessions::detail
                     has_summary
                         ? provider_sink(&summary_context, stop)
                         : provider::EventSink{},
-                    nullptr);
+                    nullptr,
+                    on_messages);
             }
             catch (const ErrorException&)
             {
@@ -240,9 +431,11 @@ namespace sessions::detail
             }
             catch (const std::exception& error)
             {
-                const PortSinkContext& context = summary_finished
+                PortSinkContext& context = summary_finished
                     ? request_context
                     : summary_context;
+
+                flush_response_snapshot(context);
 
                 publish_port_event(
                     context,
@@ -256,9 +449,11 @@ namespace sessions::detail
             }
             catch (...)
             {
-                const PortSinkContext& context = summary_finished
+                PortSinkContext& context = summary_finished
                     ? request_context
                     : summary_context;
+
+                flush_response_snapshot(context);
 
                 publish_port_event(
                     context,

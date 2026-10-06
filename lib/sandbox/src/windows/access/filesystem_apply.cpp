@@ -30,7 +30,6 @@ namespace sandbox::detail::filesystem::windows
 
         (void)with_acl_lock(root, result, identity.sid_string, [&]() -> Result<bool>
         {
-            const auto errors_before = result.path_errors.size();
             std::size_t changed = 0;
             acl_tree_cursor cursor(request.path, acl_tree_operation::grant);
             for (;;)
@@ -70,12 +69,6 @@ namespace sandbox::detail::filesystem::windows
 
                 if (batch.finished)
                 {
-                    if (result.path_errors.size() != errors_before)
-                    {
-                        bool value = false;
-                        return Result<bool>::success(std::move(value));
-                    }
-
                     auto resource = std::make_shared<sandbox::detail::permission_resource>();
                     resource->path = root;
                     resource->sid = identity.sid_string;

@@ -183,11 +183,19 @@ namespace
 // can be exercised without credentials, provider access or network calls.
 namespace sessions
 {
+    provider::CompactionResult compact_history(
+        const std::string&, provider::Provider, const std::string&, const std::string&,
+        std::string_view, const nlohmann::json&, provider::EventSink)
+    {
+        throw std::runtime_error("compact_history is not used by the turn failure fixture");
+    }
+
     provider::CompactionResult request(
         const std::string&, provider::Provider, const std::string&, const std::string&,
         std::string_view, const nlohmann::json&, const nlohmann::json&, bool,
         const nlohmann::json&, provider::EventSink, provider::EventSink summary_sink,
-        provider::CompactionResponse*)
+        provider::CompactionResponse*,
+        const std::function<void(const nlohmann::json&)>&)
     {
         if (finish_summary && summary_sink.on_finished != nullptr)
         {

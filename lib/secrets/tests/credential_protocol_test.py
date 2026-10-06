@@ -35,6 +35,21 @@ def require_error(result: dict) -> dict:
     return error
 
 
+def require_success_event(result: dict) -> dict:
+    assert result["value"] is True
+    assert result["error"] is None
+    event = result["event"]
+    assert set(event) == {
+        "source", "operation", "type", "message", "data", "causes"
+    }
+    assert event["source"] == "secrets"
+    assert event["operation"] == "set"
+    assert event["type"] == "success"
+    assert isinstance(event["data"], list)
+    assert isinstance(event["causes"], list)
+    return event
+
+
 malformed_secret = "must-not-echo-this-secret"
 malformed = invoke(
     '{"operation":"set","signature":"openai/default","value":"'
@@ -67,5 +82,20 @@ assert native_error["operation"] == "set"
 assert native_error["type"] == "validation_error"
 assert native_error["data"][0]["field"] == "signature"
 assert secret not in json.dumps(native)
+
+confirmed = invoke(json.dumps({
+    "operation": "set",
+    "signature": "hh/protocol-test-success",
+    "value": "protocol-success-secret",
+}))
+confirmed_event = require_success_event(confirmed)
+assert confirmed_event["data"] == [{"signature": "hh/protocol-test-success"}]
+assert "protocol-success-secret" not in json.dumps(confirmed)
+
+cleanup = invoke(json.dumps({
+    "operation": "erase",
+    "signature": "hh/protocol-test-success",
+}))
+assert cleanup == {"value": True, "error": None}
 
 print("credential stdin/stdout and error contract tests passed")

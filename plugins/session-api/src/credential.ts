@@ -103,7 +103,7 @@ function runCredential(
                 "system_error",
                 [{ api: "ChildProcess.stdin", event: "error", path: executable }],
             )));
-            child.kill();
+            child.stdin.destroy();
         });
         child.once("close", (code, signal) => {
             const output = Buffer.concat(stdout).toString("utf8");
@@ -143,7 +143,7 @@ function runCredential(
                 "system_error",
                 [{ api: "ChildProcess.stdin.end", path: executable }],
             )));
-            child.kill();
+            child.stdin.destroy();
         }
     });
 }

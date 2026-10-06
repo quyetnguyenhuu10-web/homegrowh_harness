@@ -5,8 +5,8 @@ import {
     type PluginRequest,
     type Result,
 } from "@hh/plugin-loader";
-import { appendEvent, appendEventsBatch, deleteEvent, insertEventAfter, readAllEvents, readEventPage } from "./store.js";
-import type { AppendBatchInput, AppendInput, DeleteInput, InsertAfterInput, ReadAllInput, ReadEventPageInput } from "./types.js";
+import { appendEvent, appendEventsBatch, deleteEvent, getSessionCurrent, insertEventAfter, readAllEvents, readEventPage, readMessageBody } from "./store.js";
+import type { AppendBatchInput, AppendInput, DeleteInput, GetSessionCurrentInput, InsertAfterInput, ReadAllInput, ReadEventPageInput, ReadMessageBodyInput } from "./types.js";
 
 const Api = {
     append: 1,
@@ -14,8 +14,10 @@ const Api = {
     insertAfter: 3,
     getError: 4,
     readAll: 5,
+    readMessageBody: 6,
     readEventPage: 7,
     appendBatch: 8,
+    getSessionCurrent: 9,
 } as const;
 
 const errors: HHError[] = [];
@@ -72,15 +74,23 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             const input = parsed.value as ReadAllInput;
             return success(await readAllEvents(input.directory, input.file));
         }
+        case Api.readMessageBody: {
+            const input = parsed.value as ReadMessageBodyInput;
+            return success(await readMessageBody(input.directory, input.file));
+        }
         case Api.readEventPage: {
             const input = parsed.value as ReadEventPageInput;
-            return success(await readEventPage(input.directory, input.file, input.before_row_position, input.limit));
+            return success(await readEventPage(input.directory, input.file, input.before_row_position, input.limit, input.after_row_position));
         }
         case Api.appendBatch: {
             const input = parsed.value as AppendBatchInput;
             return success({
                 row_positions: await appendEventsBatch(input.directory, input.file, input.events),
             });
+        }
+        case Api.getSessionCurrent: {
+            const input = parsed.value as GetSessionCurrentInput;
+            return success(await getSessionCurrent(input.directory, input.file));
         }
         default:
             return failure(makeError("invoke", "validation_error", "Database API is unsupported",
@@ -101,8 +111,10 @@ async function invoke(request: PluginRequest): Promise<Result<unknown> | HHError
                 : request.api === Api.delete ? "delete"
                     : request.api === Api.insertAfter ? "insert_after"
                         : request.api === Api.readAll ? "read_all"
-                            : request.api === Api.readEventPage ? "read_event_page"
+                            : request.api === Api.readMessageBody ? "read_message_body"
+                                : request.api === Api.readEventPage ? "read_event_page"
                                 : request.api === Api.appendBatch ? "append_batch"
+                                    : request.api === Api.getSessionCurrent ? "get_session_current"
                         : "invoke",
         }));
     }

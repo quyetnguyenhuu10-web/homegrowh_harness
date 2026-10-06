@@ -1,12 +1,18 @@
 #include "session_internal.h"
 #include "streaming_turn.h"
 #include <context/context.h>
+#include <context_usage>
 #include <error/error.h>
 
 namespace sessions
 {
     namespace
     {
+        void clear_current(detail::SessionData& data)
+        {
+            data.session_current = {{"messages", nlohmann::json::array()}};
+        }
+
         detail::SessionData& require_streaming(detail::SessionData* data)
         {
             if (data == nullptr) throw std::logic_error("session is closed");
@@ -32,6 +38,73 @@ namespace sessions
             }
             catch (...) { fail(data); throw; }
         }
+
+        void begin_tool_context(detail::SessionData& data)
+        {
+            if (data.tool_context_started) return;
+            data.history = data.streaming_turn->request_messages();
+            data.usage_checkpoint = detail::checked_add(
+                context_usage::estimate(data.history), data.tools_estimate);
+            clear_current(data);
+            data.tool_context_started = true;
+        }
+
+        void append_tool_call_context(
+            detail::SessionData& data,
+            nlohmann::json&& tool_call)
+        {
+            auto& current = data.session_current["messages"];
+            if (!current.empty()
+                && current.back().is_object()
+                && current.back().value("role", "") == "assistant"
+                && current.back().contains("tool_calls")
+                && current.back().at("tool_calls").is_array())
+            {
+                current.back().at("tool_calls").push_back(std::move(tool_call));
+                return;
+            }
+            current.push_back({
+                {"role", "assistant"},
+                {"tool_calls", nlohmann::json::array({std::move(tool_call)})}
+            });
+        }
+
+        void append_tool_result_context(
+            detail::SessionData& data,
+            nlohmann::json&& result)
+        {
+            data.session_current["messages"].push_back(std::move(result));
+        }
+
+        void compact_current_context(detail::SessionData& data)
+        {
+            nlohmann::json compact_input = data.history;
+            if (!compact_input.is_array())
+                compact_input = nlohmann::json::array();
+            for (const auto& message : data.session_current.at("messages"))
+                compact_input.push_back(message);
+
+            if (compact_input.empty()) return;
+            auto compacted = detail::compact_turn_history(
+                data.credential_signature, data.endpoint, data.model_id,
+                data.selected_provider, data.compaction_prompt,
+                compact_input, data.close_token);
+            data.history = std::move(compacted.messages);
+            clear_current(data);
+            data.usage_checkpoint = detail::checked_add(
+                context_usage::estimate(data.history), data.tools_estimate);
+        }
+
+        void check_tool_context_compaction(detail::SessionData& data)
+        {
+            const auto current_estimate = context_usage::estimate(data.session_current);
+            if (detail::should_compact(
+                    data.usage_checkpoint,
+                    current_estimate,
+                    data.compact_threshold))
+                compact_current_context(data);
+            data.streaming_turn->rebase_usage_checkpoint(data.usage_checkpoint);
+        }
     }
 
     std::uint64_t start_request(Session& session, RequestStage&& stage)
@@ -46,7 +119,8 @@ namespace sessions
                 data.credential_signature, data.endpoint, data.model_id, data.selected_provider,
                 data.compaction_prompt, data.session_current, data.tool_definitions, data.history, stage.compact_},
                 id, stage.context_usage_, data.context_limit, data.close_token);
-            data.session_current = {{"messages", nlohmann::json::array()}};
+            clear_current(data);
+            data.tool_context_started = false;
             detail::commit_stage(data, SessionState::streaming);
             return id;
         }
@@ -71,8 +145,15 @@ namespace sessions
         auto call = control_check(data, [&] { return data.streaming_turn->reserve(turn_id, tool_index); });
         try
         {
-            data.streaming_turn->accept(tool_index, data.tool_handler.execute(call));
-            data.session_current = {{"messages", data.streaming_turn->results()}};
+            begin_tool_context(data);
+            append_tool_call_context(data, nlohmann::json(call));
+            check_tool_context_compaction(data);
+
+            auto handled = data.tool_handler.execute(call);
+            auto context_result = handled.result_message;
+            data.streaming_turn->accept(tool_index, std::move(handled));
+            append_tool_result_context(data, std::move(context_result));
+            check_tool_context_compaction(data);
         }
         catch (...) { fail(data); throw; }
     }
@@ -83,14 +164,15 @@ namespace sessions
         try
         {
             data.tool_handler.finish_worker();
-            auto calls = data.streaming_turn->canonical_calls();
-            const bool has_tools = !calls.empty();
+            const bool has_tools = !data.streaming_turn->canonical_calls().empty();
             auto turn = data.streaming_turn->take_result();
-            data.history = std::move(turn.request.messages);
-            if (has_tools) data.history.push_back({{"role", "assistant"}, {"tool_calls", std::move(calls)}});
             data.last_usage = std::move(turn.request.usage);
-            data.usage_checkpoint = detail::exact_context_usage(data.last_usage);
-            data.session_current = {{"messages", data.streaming_turn->results()}};
+            if (!has_tools)
+            {
+                data.history = std::move(turn.request.messages);
+                data.usage_checkpoint = detail::exact_context_usage(data.last_usage);
+                clear_current(data);
+            }
             data.streaming_turn.reset();
             detail::commit_stage(data, has_tools ? SessionState::request : SessionState::finished);
         }

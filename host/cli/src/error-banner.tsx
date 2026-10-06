@@ -1,13 +1,40 @@
 /** @jsxImportSource @opentui/solid */
 
-import type { CliRenderer } from "@opentui/core"
+import type { HHError } from "@hh/plugin-loader"
 
 import { theme } from "./theme.js"
 
-export type ErrorNotice = {
+export type BannerKind = "error" | "success" | "warning"
+
+export type BannerNotice = {
   id: number
+  kind: BannerKind
   summary: string
   clipboard: string
+}
+
+export function bannerError(error: unknown): HHError {
+  if (typeof error === "object" && error !== null) {
+    const value = error as Partial<HHError>
+    if (
+      typeof value.source === "string"
+      && typeof value.operation === "string"
+      && typeof value.type === "string"
+      && typeof value.message === "string"
+      && Array.isArray(value.data)
+      && Array.isArray(value.causes)
+    ) {
+      return value as HHError
+    }
+  }
+  return {
+    source: "host_cli",
+    operation: "banner",
+    type: "error",
+    message: errorSummary(error),
+    data: [],
+    causes: [],
+  }
 }
 
 function errorSummary(error: unknown) {
@@ -48,25 +75,42 @@ function serializeError(error: unknown) {
   return String(error)
 }
 
-export function errorNotice(error: unknown, id: number): ErrorNotice {
+function bannerKind(error: unknown): BannerKind {
+  if (typeof error === "object" && error !== null) {
+    const value = error as Record<string, unknown>
+    if (value.type === "success") return "success"
+    if (value.type === "warning") return "warning"
+  }
+  return "error"
+}
+
+export function bannerNotice(error: HHError, id: number): BannerNotice {
   return {
     id,
+    kind: bannerKind(error),
     summary: errorSummary(error).replace(/\s+/g, " ").trim(),
     clipboard: serializeError(error),
   }
 }
 
-export async function copyError(renderer: CliRenderer, value: ErrorNotice) {
-  if (renderer.copyToClipboardOSC52(value.clipboard)) return true
+export async function copyBanner(value: BannerNotice) {
   if (process.platform !== "win32") return false
 
   try {
-    const child = Bun.spawn(["clip.exe"], {
+    const child = Bun.spawn([
+      "powershell.exe",
+      "-NoProfile",
+      "-NonInteractive",
+      "-STA",
+      "-Command",
+      "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); $text = [Console]::In.ReadToEnd(); Set-Clipboard -Value $text",
+    ], {
       stdin: "pipe",
       stdout: "ignore",
       stderr: "ignore",
+      windowsHide: true,
     })
-    child.stdin.write(value.clipboard)
+    child.stdin.write(new TextEncoder().encode(value.clipboard))
     child.stdin.end()
     return await child.exited === 0
   } catch {
@@ -74,12 +118,21 @@ export async function copyError(renderer: CliRenderer, value: ErrorNotice) {
   }
 }
 
-export function ErrorBanner(props: {
-  error: ErrorNotice
+export function StatusBanner(props: {
+  notice: BannerNotice
   width: number
   copied: boolean
   onCopy: () => void
 }) {
+  const accent = () => props.notice.kind === "success"
+    ? theme.success
+    : props.notice.kind === "warning" ? theme.warning : theme.error
+  const background = () => props.notice.kind === "success"
+    ? theme.successSoft
+    : props.notice.kind === "warning" ? theme.warningSoft : theme.errorSoft
+  const label = () => props.notice.kind === "success"
+    ? "Success"
+    : props.notice.kind === "warning" ? "Warning" : "Error"
   return (
     <box
       position="absolute"
@@ -89,9 +142,9 @@ export function ErrorBanner(props: {
       zIndex={100}
       flexDirection="row"
       alignItems="center"
-      backgroundColor={theme.panel}
+      backgroundColor={background()}
       border={["left"]}
-      borderColor={theme.error}
+      borderColor={accent()}
       paddingLeft={2}
       paddingRight={1}
       paddingTop={1}
@@ -99,15 +152,15 @@ export function ErrorBanner(props: {
       gap={2}
     >
       <box flexGrow={1} minWidth={0} flexDirection="row" gap={1}>
-        <text fg={theme.error}>Error</text>
-        <text fg={theme.text} wrapMode="none">{props.error.summary.slice(0, Math.max(1, props.width - 18))}</text>
+        <text fg={accent()}>{label()}</text>
+        <text fg={theme.text} wrapMode="none">{props.notice.summary.slice(0, Math.max(1, props.width - 20))}</text>
       </box>
       <box
         flexShrink={0}
         backgroundColor={theme.panelFocus}
         paddingLeft={1}
         paddingRight={1}
-        onMouseUp={props.onCopy}
+        onMouseDown={props.onCopy}
       >
         <text fg={props.copied ? theme.success : theme.accent}>{props.copied ? "Copied" : "Copy"}</text>
       </box>

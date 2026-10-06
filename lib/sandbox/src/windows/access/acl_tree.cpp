@@ -68,7 +68,7 @@ namespace sandbox::detail::filesystem::windows
                 path_errors.push_back({path, sandbox::detail::make_native_error(
                     "GetFileAttributesW", GetLastError(), path)});
                 batch.finished = true;
-                valid_ = false;
+                iterator_ = end;
                 return batch;
             }
             if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
@@ -87,7 +87,6 @@ namespace sandbox::detail::filesystem::windows
                 path_errors.push_back({path, sandbox::detail::make_system_error(
                     "recursive_directory_iterator::increment", error, path)});
                 iterator_ = end;
-                valid_ = false;
                 break;
             }
         }

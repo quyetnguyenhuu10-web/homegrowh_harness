@@ -45,7 +45,10 @@ export type InsertAfterInput = DatabaseLocation & {
 };
 
 export type ReadAllInput = DatabaseLocation;
+export type ReadMessageBodyInput = DatabaseLocation;
+export type GetSessionCurrentInput = DatabaseLocation;
 export type ReadEventPageInput = DatabaseLocation & {
     before_row_position?: UInt64;
+    after_row_position?: UInt64;
     limit: number;
 };

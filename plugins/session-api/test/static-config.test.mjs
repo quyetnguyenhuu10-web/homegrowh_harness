@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { PluginRegistry } from "@hh/plugin-loader";
 import { registerSession } from "../dist/commands.js";
-import { listModels, mapStaticConfig } from "../dist/static_config.js";
+import { buildSessionConfig, getActiveModel, listModels, mapStaticConfig, setActiveModel } from "../dist/static_config.js";
 import { normalizeError } from "../dist/error.js";
 import { errorOf, valueOf } from "./support.mjs";
 
@@ -58,6 +58,9 @@ test("model helper lists configured models and static mapper accepts an explicit
         ["fixture-model", "Fixture Model"],
         ["second-model", "Second Model"],
     ]);
+    const active = valueOf(await getActiveModel(f.runtime));
+    assert.equal(active.model_id, "fixture-model");
+    assert.equal(active.provider, "openai");
 
     const mapped = valueOf(await mapStaticConfig({
         workspace_path: f.workspace,
@@ -71,6 +74,32 @@ test("model helper lists configured models and static mapper accepts an explicit
     assert.equal(mapped.context_limit, 200);
 });
 
+test("active model helper rereads settings after the active model changes", async t => {
+    const f = await fixture(t);
+    assert.equal(valueOf(await getActiveModel(f.runtime)).model_id, "fixture-model");
+    valueOf(await setActiveModel(f.runtime, "second-model"));
+    const reread = valueOf(await getActiveModel(f.runtime));
+    assert.equal(reread.model_id, "second-model");
+    assert.equal(reread.provider, "deepseek");
+});
+
+test("session config helper composes static config with explicit history and current message", async t => {
+    const f = await fixture(t);
+    const history = [{ role: "user", content: "old" }, { role: "assistant", content: "answer" }];
+    const sessionCurrent = { messages: [{ role: "user", content: "current" }] };
+    const config = valueOf(await buildSessionConfig({
+        workspace_path: f.workspace,
+        runtime_config_path: f.runtime,
+        model_id: "second-model",
+        history,
+        session_current: sessionCurrent,
+    }));
+    assert.equal(config.model_id, "second-model");
+    assert.equal(config.provider, "deepseek");
+    assert.deepEqual(config.history, history);
+    assert.deepEqual(config.session_current, sessionCurrent);
+});
+
 for (const [access, filesystemAccess, network] of [
     ["read_only", "read_only", "none"],
     ["approval_required", "read_write", "none"],
@@ -79,7 +108,7 @@ for (const [access, filesystemAccess, network] of [
     test(`static mapper resolves ${access} into the single SessionConfig policy`, async t => {
         const f = await fixture(t, access, "refresh");
         const api = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
-        const mapped = valueOf(valueOf(await api.call("map_static_config", f.workspace, f.runtime)));
+        const mapped = valueOf(valueOf(await api.call("map_static_config", f.workspace, f.runtime, "fixture-model")));
 
         assert.equal(mapped.filesystem_access, filesystemAccess);
         assert.equal(mapped.network_access, network);
@@ -122,6 +151,7 @@ test("static mapper uses an explicit repo policy over the conversation default",
     const mapped = valueOf(await mapStaticConfig({
         workspace_path: f.workspace,
         runtime_config_path: f.runtime,
+        model_id: "fixture-model",
     }));
     assert.equal(mapped.filesystem_access, "read_only");
     assert.equal(mapped.network_access, "none");
@@ -138,6 +168,7 @@ test("static mapper preserves native read errors and the requested paths", async
     const error = errorOf(await mapStaticConfig({
         workspace_path: f.workspace,
         runtime_config_path: missing,
+        model_id: "fixture-model",
     }));
     assert.equal(error.operation, "map_static_config");
     assert.equal(error.type, "configuration_error");
@@ -146,4 +177,15 @@ test("static mapper preserves native read errors and the requested paths", async
         && typeof data.errno === "number"));
     assert.ok(error.data.some(data => data?.runtime_config_path === path.resolve(missing)
         && data.workspace_path === f.workspace));
+});
+
+test("static mapper requires an explicit model id", async t => {
+    const f = await fixture(t);
+    const error = errorOf(await mapStaticConfig({
+        workspace_path: f.workspace,
+        runtime_config_path: f.runtime,
+        model_id: "",
+    }));
+    assert.equal(error.operation, "map_static_config");
+    assert.equal(error.type, "validation_error");
 });

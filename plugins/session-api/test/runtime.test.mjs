@@ -39,8 +39,8 @@ test("startup rejects unsupported or absent versions before any commands are sen
         assert.equal(error.data[0].expected_protocol_version, 3);
         assert.equal(error.data[0].raw, raw);
         assert.deepEqual(connection.sent, []);
-        assert.equal(connection.destroyCalls, 1);
-        assert.equal(child.killCalls, 1);
+        assert.equal(connection.closeCalls, 1);
+        assert.equal(child.exited, true);
         assert.equal(server.closeCalls, 1);
     }
 });
@@ -71,8 +71,8 @@ test("process failure during handshake releases IPC and forwards native startup 
     const error = errorOf(await opening);
     assert.equal(error.operation, "open_runtime");
     assert.ok(error.data.some(data => data.code === original.code && data.stack === original.stack));
-    assert.equal(f.connection.destroyCalls, 1);
-    assert.equal(f.child.killCalls, 1);
+    assert.equal(f.connection.closeCalls, 1);
+    assert.equal(f.child.exited, true);
 });
 
 test("independent runtime hosts always allocate distinct pipe names", async () => {
@@ -98,11 +98,10 @@ test("startup retains spawn and listener cleanup failures as independent causes"
     assert.equal(server.closeCalls, 1);
 });
 
-test("successful startup cleanup forwards the IPC failure without counting intentional process termination as a new error", async () => {
+test("successful startup cleanup forwards the IPC failure after graceful process exit", async () => {
     const original = hhError("accept failed", "ipc_client");
     const { host, child, server } = fakeHost({ server: { acceptError: original } });
     assert.equal(errorOf(await host.openRuntime("executable")), original);
-    assert.equal(child.killCalls, 1);
     assert.equal(child.exited, true);
     assert.equal(server.closeCalls, 1);
 });
@@ -253,40 +252,35 @@ test("runtime exit preserves the last structured HHError line from stderr", asyn
     assert.deepEqual(error.causes, [timeout]);
 });
 
-test("shutdown preserves graceful-close, kill and listener failures and permits cleanup retry", async () => {
-    const { host, id, child, connection, server } = await opened();
+test("shutdown preserves graceful-close and listener failures and permits cleanup retry", async () => {
+    const { host, id, connection, server } = await opened();
     const closeError = hhError("graceful close failed", "ipc_client");
-    const killError = nativeError("kill failed");
     const serverError = hhError("listener close failed", "ipc_client");
     connection.closeError = closeError;
-    child.killError = killError;
     // The listener close began when opening, so supply its failure through that result.
     const other = await opened({ server: { closeError: serverError } });
     other.connection.closeError = closeError;
-    other.child.killError = killError;
     const error = errorOf(await other.host.closeRuntime(other.id));
     assert.equal(error.type, "dependency_error");
-    assert.deepEqual(error.causes.map(cause => cause.message), [closeError.message, killError.message, serverError.message]);
+    assert.deepEqual(error.causes.map(cause => cause.message), [closeError.message, serverError.message]);
     other.connection.closeError = undefined;
-    other.child.killError = undefined;
     await other.host.closeRuntime(other.id);
     connection.closeError = undefined;
-    child.killError = undefined;
     valueOf(await host.closeRuntime(id));
     assert.equal(server.closeCalls, 1);
 });
 
-test("failed destruction and unaccepted termination return without hanging on unreleased resources", { timeout: 1000 }, async () => {
+test("failed graceful and destructive transport cleanup returns without killing the child", { timeout: 1500 }, async () => {
     const { host, id, child, connection } = await opened();
     connection.closeError = hhError("close failed", "ipc_client");
     connection.destroyError = hhError("destroy failed", "ipc_client");
-    child.killAccepted = false;
     const error = errorOf(await host.closeRuntime(id));
     assert.equal(error.type, "dependency_error");
     assert.equal(error.causes.length, 3);
+    assert.equal(child.exited, false);
+    assert.equal(error.causes[2].type, "cleanup_incomplete");
     connection.closeError = undefined;
     connection.destroyError = undefined;
-    child.killAccepted = true;
     await host.closeRuntime(id);
 });
 

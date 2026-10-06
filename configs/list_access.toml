@@ -1,0 +1,19 @@
+default_access = "approval_required"
+
+[[access]]
+id = "approval_required"
+filesystem_access = "read_write"
+network_access = "none"
+description = "Đọc, ghi và chặn mạng"
+
+[[access]]
+id = "full_access"
+filesystem_access = "read_write"
+network_access = "internet_client"
+description = "Đọc, ghi trong và ngoài repo đồng thời có mạng"
+
+[[access]]
+id = "read_only"
+filesystem_access = "read_only"
+network_access = "none"
+description = "Chỉ đọc và chặn mạng"

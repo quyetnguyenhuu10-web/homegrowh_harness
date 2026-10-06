@@ -17,6 +17,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace sessions::detail
 {
@@ -70,6 +71,24 @@ namespace sessions::detail
             });
         }
 
+        void emit_sandbox_path_errors(
+            std::vector<sandbox::access_path_error>&& errors)
+        {
+            for (auto& path_error : errors)
+            {
+                checked_port(event_port::Emit{
+                    "sandbox",
+                    event_port::Level::error,
+                    "path_error",
+                    {},
+                    {
+                        {"path", path_error.path.string()},
+                        {"error", convert_error<Error>(std::move(path_error.error))}
+                    }
+                });
+            }
+        }
+
         sandbox::config prepare_runtime_permissions(
             RuntimeRequirements& requirements,
             bool apply)
@@ -84,6 +103,8 @@ namespace sessions::detail
                     requirements.registry_mode);
                 if (prepared.error)
                     sandbox_failure(std::move(*prepared.error));
+
+                emit_sandbox_path_errors(std::move(prepared.value->path_errors));
 
                 auto merged = config.merge(std::move(prepared.value->filesystem));
                 if (merged.error)
@@ -235,6 +256,8 @@ namespace sessions
             config.workspace_registry_mode);
         if (workspace_access.error)
             detail::sandbox_failure(std::move(*workspace_access.error));
+
+        detail::emit_sandbox_path_errors(std::move(workspace_access.value->path_errors));
 
         sandbox::config runtime_config =
             detail::prepare_runtime_permissions(runtime_requirements, config.apply);

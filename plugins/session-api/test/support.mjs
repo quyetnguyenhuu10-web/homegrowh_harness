@@ -38,16 +38,7 @@ export class TestChild extends EventEmitter {
     exitCode = null;
     signalCode = null;
     stderr = new EventEmitter();
-    killError;
-    killAccepted = true;
-    killCalls = 0;
     exited = false;
-    kill() {
-        this.killCalls++;
-        if (this.killError !== undefined) throw this.killError;
-        if (this.killAccepted) this.exit(null, "SIGTERM");
-        return this.killAccepted;
-    }
     exit(code = 0, signal = null) {
         if (this.exited) return;
         this.exited = true;
@@ -98,6 +89,7 @@ export class TestConnection {
         this.destroyCalls++;
         if (this.destroyError !== undefined) return failure(this.destroyError);
         this.eof();
+        this.onClose();
         return success(undefined);
     }
     eof() {

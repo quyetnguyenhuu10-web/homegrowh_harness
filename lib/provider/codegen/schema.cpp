@@ -1,5 +1,4 @@
 #include "schema.h"
-#include "tool_protocol_schema.h"
 #include "../src/error/capture.h"
 
 #include <set>
@@ -129,13 +128,12 @@ provider::Result<void> validate_schema(const Json& schema)
                 return invalid(id, "Stream request options must be an object", entry);
             }
             auto fields = validate_fields(entry.at("fields"), type);
-
             if (!fields)
             {
                 return fields;
             }
         }
-        return validate_tool_profiles(schema);
+        return provider::Result<void>::success();
     }
     catch (...)
     {

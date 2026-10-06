@@ -21,7 +21,7 @@ const defaultDependencies: RuntimeDependencies = {
     spawn(executable, pipeName) {
         try {
             return success(spawn(executable, [pipeName], {
-                stdio: ["ignore", "inherit", "pipe"],
+                stdio: ["ignore", "ignore", "pipe"],
                 windowsHide: true,
             }));
         } catch (error) {
@@ -37,6 +37,21 @@ async function closeServer(server: IpcServer): Promise<Result<void>> {
     } catch (error) {
         return failure(normalizeError(error, "close_runtime", "system_error", [{ api: "IpcServer.close" }]));
     }
+}
+
+async function waitForGracefulExit(processMonitor: RuntimeProcess, operation: string): Promise<Result<RuntimeCloseResult>> {
+    if (!processMonitor.running) return processMonitor.waitForExit();
+    return Promise.race([
+        processMonitor.waitForExit(),
+        new Promise<Result<RuntimeCloseResult>>((resolve) => {
+            setTimeout(() => resolve(failure(makeError(
+                operation,
+                "cleanup_incomplete",
+                "Runtime process did not exit after graceful shutdown",
+                [{ pid: processMonitor.child.pid ?? null }],
+            ))), 500);
+        }),
+    ]);
 }
 
 export class RuntimeHost {
@@ -200,21 +215,22 @@ export class RuntimeHost {
         connection?: IpcConnection,
     ): Promise<Result<never>> {
         const errors = [original];
+        processMonitor?.expectGracefulShutdown();
         if (connection !== undefined) {
-            const destroyed = connection.destroyTransport();
-            if (destroyed.error !== null) errors.push(destroyed.error);
-        }
-        if (processMonitor !== undefined) {
-            const terminated = processMonitor.terminate();
-            if (terminated.error !== null) errors.push(terminated.error);
-            else {
-                const exited = await processMonitor.waitForTermination();
-                if (exited.error !== null) errors.push(exited.error);
+            const closed = connection.closeTransport();
+            if (closed.error !== null) {
+                errors.push(closed.error);
+                const destroyed = connection.destroyTransport();
+                if (destroyed.error !== null) errors.push(destroyed.error);
             }
         }
         if (server !== undefined) {
             const closed = await closeServer(server);
             if (closed.error !== null) errors.push(closed.error);
+        }
+        if (processMonitor !== undefined) {
+            const exited = await waitForGracefulExit(processMonitor, "open_runtime");
+            if (exited.error !== null) errors.push(exited.error);
         }
         return failure(combineFailures("open_runtime", "Runtime startup and cleanup encountered failures", errors)!);
     }
@@ -223,7 +239,6 @@ export class RuntimeHost {
         const errors: HHError[] = [];
         const closed = entry.connection.closeTransport();
         let transportCleanupFailed = false;
-        let terminationFailed = false;
         if (closed.error !== null) {
             errors.push(closed.error);
             recordFailure(entry, closed.error);
@@ -233,26 +248,15 @@ export class RuntimeHost {
                 errors.push(destroyed.error);
                 transportCleanupFailed = true;
             }
-            const terminated = entry.process.terminate();
-            if (terminated.error !== null) {
-                errors.push(terminated.error);
-                terminationFailed = true;
-            }
-        } else if (entry.reader_error !== null) {
-            const terminated = entry.process.terminate();
-            if (terminated.error !== null) {
-                errors.push(terminated.error);
-                terminationFailed = true;
-            }
         }
-        const exited = terminationFailed ? null : await entry.process.waitForTermination();
-        if (exited?.error) errors.push(exited.error);
         if (!transportCleanupFailed) {
             const serverClosed = await entry.server_closing;
             if (serverClosed.error !== null) errors.push(serverClosed.error);
             const reader = await entry.reader;
             if (reader.error !== null) errors.push(reader.error);
         }
+        const exited = await waitForGracefulExit(entry.process, "close_runtime");
+        if (exited.error !== null) errors.push(exited.error);
         if (entry.reader_error !== null) errors.push(entry.reader_error);
         if (entry.fatal_error !== null) errors.push(entry.fatal_error);
         const error = combineFailures("close_runtime", "Runtime shutdown encountered multiple failures", errors);
@@ -260,6 +264,6 @@ export class RuntimeHost {
             entry.stop_process_observer();
             this.#runtimes.delete(id);
         }
-        return error === null ? success(exited!.value!) : failure(error);
+        return error === null ? success(exited.value!) : failure(error);
     }
 }

@@ -231,23 +231,6 @@ Chỉ dùng `value`/`data` khi `error == std::nullopt`.
 #include <provider>
 ```
 
-### Tool call stream từ JSON
-
-Public facade `provider::ToolCallStream` là move-only:
-
-~~~cpp
-Result<ToolCallStream> ToolCallStream::create(Provider selected);
-Result<void> ToolCallStream::append(std::string_view event);
-Result<nlohmann::json> ToolCallStream::snapshot(bool final = false);
-Result<nlohmann::json> ToolCallStream::finish();
-~~~
-
-Provider chọn profile trong `provider_types.json`. Codegen sinh rule C++ có kiểu
-cho selector, identity, field mapping/merge và complete_json/explicit_end.
-Snapshot có `{tool_index, tool_call, ready}`; finish consume call đã ghép.
-Lỗi giữ nguyên Error sáu field; Session dùng public facade và không parse format
-provider. Chi tiết/schema/ví dụ: [PROVIDER_TOOL_PROTOCOL.md](PROVIDER_TOOL_PROTOCOL.md).
-
 ### Provider và usage
 
 Public types gồm:

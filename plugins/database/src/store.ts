@@ -1,5 +1,7 @@
+import { requireDurableEvent } from "./persistence.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { messageBodyFromEvents, sessionCurrentFromData, userMessageFromData } from "./message_body.js";
 import type { RuntimeEvent, UInt64 } from "./types.js";
 
 const SQLITE_INT64_MAX = 9223372036854775807n;
@@ -94,6 +96,8 @@ async function openDatabase(directory: string, file: string): Promise<Database> 
 }
 
 function insertEvent(database: Database, rowPosition: bigint, event: RuntimeEvent): void {
+    requireDurableEvent(event);
+    if (event.type === "user_message") userMessageFromData(event.data);
     database.prepare(`
         INSERT INTO events (
             row_position, kind, sequence, timestamp_ms, source, level, type,
@@ -246,17 +250,97 @@ export async function readAllEvents(directory: string, file: string): Promise<Ru
     }
 }
 
+type SessionCurrentRow = { row_position: bigint; data_json: string };
+
+function sessionCurrentRow(database: Database): SessionCurrentRow | undefined {
+    const statement = bigintStatement(database.prepare(`
+        SELECT u.row_position, u.data_json
+        FROM events AS u
+        WHERE u.type = 'user_message'
+          AND json_type(u.data_json, '$.content') = 'text'
+          AND json_type(u.data_json, '$.provider') = 'text'
+          AND length(json_extract(u.data_json, '$.provider')) > 0
+          AND json_type(u.data_json, '$.model_id') = 'text'
+          AND length(json_extract(u.data_json, '$.model_id')) > 0
+          AND NOT EXISTS (
+              SELECT 1
+              FROM events AS a
+              WHERE a.row_position > u.row_position
+                AND (
+                    (
+                        a.source = 'provider'
+                        AND a.type IN ('reasoning_snapshot', 'content_snapshot')
+                        AND json_extract(a.data_json, '$.phase') = 'request' 
+                    )
+                    OR (
+                        a.source = 'sessions'
+                        AND a.type IN ('tool_snapshot')
+                    )
+                )
+          )
+        ORDER BY u.row_position DESC
+        LIMIT 1
+    `));
+    return statement.get() as SessionCurrentRow | undefined;
+}
+
+function eventRowsBefore(database: Database, beforePosition: bigint): Array<Record<string, unknown>> {
+    const statement = database.prepare(`
+        SELECT row_position, kind, sequence, timestamp_ms, source, level, type,
+               references_json, data_json, command_id, state, result_json,
+               protocol_version, exit_code
+        FROM events
+        WHERE row_position < ?
+        ORDER BY row_position
+    `);
+    return statement.all(beforePosition) as Array<Record<string, unknown>>;
+}
+
+export async function readMessageBody(
+    directory: string,
+    file: string,
+): Promise<{ messages: Array<Record<string, unknown>> } | null> {
+    const database = await openDatabase(directory, file);
+    try {
+        const current = sessionCurrentRow(database);
+        if (current === undefined) return null;
+        return messageBodyFromEvents(rowsToEvents(eventRowsBefore(database, current.row_position)));
+    } finally {
+        database.close();
+    }
+}
+
+export async function getSessionCurrent(
+    directory: string,
+    file: string,
+): Promise<Record<string, unknown> | null> {
+    const database = await openDatabase(directory, file);
+    try {
+        const current = sessionCurrentRow(database);
+        return current === undefined ? null : sessionCurrentFromData(jsonValue(current.data_json));
+    } finally {
+        database.close();
+    }
+}
+
 export async function readEventPage(
     directory: string,
     file: string,
     beforeRowPosition: UInt64 | undefined,
     limit: number,
-): Promise<{ events: RuntimeEvent[]; has_older: boolean }> {
+    afterRowPosition?: UInt64,
+): Promise<{ events: RuntimeEvent[]; has_older: boolean; has_newer: boolean }> {
     if (!Number.isInteger(limit) || limit <= 0) {
         throw new RangeError("limit must be a positive integer");
     }
     const database = await openDatabase(directory, file);
     try {
+        if (afterRowPosition !== undefined) {
+            if (beforeRowPosition !== undefined) throw new RangeError("Specify only one page cursor");
+            const after = asRowPosition(afterRowPosition);
+            const rows = bigintStatement(database.prepare("SELECT * FROM events WHERE row_position > ? ORDER BY row_position ASC LIMIT ?")).all(after, limit + 1);
+            return { events: rowsToEvents(rows.slice(0, limit)), has_older: true, has_newer: rows.length > limit };
+        }
         const before = beforeRowPosition === undefined ? undefined : asRowPosition(beforeRowPosition);
         const sql = before === undefined
             ? `SELECT row_position, kind, sequence, timestamp_ms, source, level, type,
@@ -278,7 +362,7 @@ export async function readEventPage(
             : statement.all(before, limit + 1)) as Array<Record<string, unknown>>;
         const hasOlder = rows.length > limit;
         const page = rows.slice(0, limit).reverse();
-        return { events: rowsToEvents(page), has_older: hasOlder };
+        return { events: rowsToEvents(page), has_older: hasOlder, has_newer: before !== undefined };
     } finally {
         database.close();
     }

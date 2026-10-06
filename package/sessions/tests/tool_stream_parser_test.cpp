@@ -17,11 +17,11 @@ namespace
 
 int main()
 {
-    sessions::detail::ToolStreamParser parser(provider::Provider::openai);
+    sessions::detail::ToolStreamParser parser;
 
-    for (const auto selected : {provider::Provider::openai, provider::Provider::deepseek, provider::Provider::bonsai})
+    for (int pass = 0; pass < 3; ++pass)
     {
-        sessions::detail::ToolStreamParser streaming(selected);
+        sessions::detail::ToolStreamParser streaming;
         streaming.append(R"({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"first","type":"function","function":{"name":"read","arguments":"{\"path\":"}},{"index":1,"id":"second","type":"function","function":{"name":"read","arguments":"{}"}}]}}]})");
         auto pending = streaming.snapshot();
         require(pending.size() == 2 && !pending[0]["ready"].get<bool>() && pending[1]["ready"].get<bool>(), "Per-call readiness must preserve the incomplete queue head for every provider");
@@ -33,7 +33,7 @@ int main()
         try { streaming.append(R"({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]}}]})"); }
         catch (const sessions::ErrorException& error)
         {
-            rejected = error.error().source == "provider" && error.error().operation == "parse_tool_stream"
+            rejected = error.error().source == "sessions" && error.error().operation == "parse_tool_stream"
                 && error.error().type == "protocol_error" && error.error().data[0]["tool_index"] == 0;
         }
         require(rejected, "Changing a finalized tool must fail instead of executing it twice");
@@ -55,7 +55,7 @@ int main()
             R"({"filePath":"a.cpp"})",
         "tool call argument accumulation mismatch");
 
-    sessions::detail::ToolStreamParser malformed(provider::Provider::openai);
+    sessions::detail::ToolStreamParser malformed;
     malformed.append(R"({"choices":[{"delta":{"tool_calls":{"function":"bad"}}}]})");
     malformed.append(R"({"choices":[{"delta":{"tool_calls":[{"id":"call_missing_index","function":{"name":7}}]}}]})");
 

@@ -22,6 +22,42 @@ function event(sequence, type, data = {}) {
     };
 }
 
+function runtimeEvent(sequence, source, type, data = {}, stream = `provider-${sequence}`) {
+    return {
+        kind: "event",
+        sequence: BigInt(sequence),
+        timestamp_ms: 1760000000000n + BigInt(sequence),
+        source,
+        level: 2,
+        type,
+        references: stream === null ? [] : [{ type: "stream_id", value: stream }],
+        data,
+    };
+}
+
+function providerSnapshot(sequence, phase, snapshot, stream) {
+    const reasoning = snapshot.reasoning_content ?? snapshot.reasoning;
+    const kind = phase === "summary" ? "summary" : typeof reasoning === "string" ? "reasoning" : "content";
+    return runtimeEvent(sequence, "provider", `${kind}_snapshot`, {
+        phase, response: kind, [kind === "reasoning" ? "reasoning" : "content"]: reasoning ?? snapshot.content,
+    }, stream);
+}
+
+function declareRequest(sequence, provider, compact = false) {
+    return runtimeEvent(sequence, "session_runtime", "command_finished", {
+        command: "declare_request",
+        result: { compact, provider },
+    }, null);
+}
+
+function userMessage(sequence, content, provider = "openai", modelId = `${provider}-model`, source = "client") {
+    return runtimeEvent(sequence, source, "user_message", {
+        content,
+        provider,
+        model_id: modelId,
+    }, null);
+}
+
 async function fixture(t) {
     const directory = await mkdtemp(path.join(os.tmpdir(), "hh-database-plugin-"));
     t.after(() => rm(directory, { recursive: true, force: true }));
@@ -77,6 +113,190 @@ test("read_all restores persisted events in row order", async (t) => {
     assert.deepEqual(restored[1].data, { value: 2n });
 });
 
+test("user_message requires provider and model_id in data", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "user-schema.db";
+    const missingProvider = await plugin.call("append", directory, file,
+        runtimeEvent(1, "client", "user_message", { content: "hello", model_id: "model-a" }, null));
+    assert.equal(missingProvider.value, null);
+    assert.equal(missingProvider.error.source, "plugin_loader");
+    assert.equal(missingProvider.error.operation, "input_validate");
+
+    const missingModel = await plugin.call("append", directory, file,
+        runtimeEvent(2, "client", "user_message", { content: "hello", provider: "openai" }, null));
+    assert.equal(missingModel.value, null);
+    assert.equal(missingModel.error.source, "plugin_loader");
+    assert.equal(missingModel.error.operation, "input_validate");
+    const errors = valueOf(await plugin.call("get_error"));
+    assert.equal(errors.length, 0);
+});
+
+test("get_session_current returns the latest unanswered user message and ignores later errors", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "current.db";
+    await plugin.call("append", directory, file, userMessage(1, "pending", "deepseek", "deepseek-chat"));
+    await plugin.call("append", directory, file, runtimeEvent(2, "session_runtime", "command_failed", {
+        command: "start_request",
+        error: { message: "failed" },
+    }, null));
+    await plugin.call("append", directory, file, runtimeEvent(3, "provider", "failed", {
+        phase: "request",
+        error: { message: "provider failed" },
+    }, "provider-failed"));
+    await plugin.call("append", directory, file, runtimeEvent(4, "provider", "data", {
+        phase: "request",
+        raw: JSON.stringify({ choices: [], usage: { total_tokens: 12 } }),
+    }, "provider-usage"));
+
+    const current = pluginValue(await plugin.call("get_session_current", directory, file));
+    assert.deepEqual(current, {
+        provider: "deepseek",
+        model_id: "deepseek-chat",
+        messages: [{ role: "user", content: "pending" }],
+    });
+});
+
+test("get_session_current returns null after assistant has responded", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "answered.db";
+    await plugin.call("append", directory, file, userMessage(1, "answered", "openai", "gpt-test"));
+    await plugin.call("append", directory, file, providerSnapshot(2, "request", {
+        reasoning_content: "thinking",
+    }, "provider-a"));
+
+    const current = pluginValue(await plugin.call("get_session_current", directory, file));
+    assert.equal(current, null);
+    const history = pluginValue(await plugin.call("read_message_body", directory, file));
+    assert.equal(history, null);
+});
+
+test("get_session_current converts the user object for each supported provider", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    let sequence = 1;
+    for (const provider of ["openai", "deepseek", "bonsai"]) {
+        const file = `${provider}.db`;
+        await plugin.call("append", directory, file,
+            userMessage(sequence++, `ask-${provider}`, provider, `${provider}-model`));
+        const current = pluginValue(await plugin.call("get_session_current", directory, file));
+        assert.deepEqual(current, {
+            provider,
+            model_id: `${provider}-model`,
+            messages: [{ role: "user", content: `ask-${provider}` }],
+        });
+    }
+});
+
+test("read_message_body stops before the current user message", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "history-before-current.db";
+    await plugin.call("append", directory, file, userMessage(1, "old question", "openai", "gpt-test"));
+    await plugin.call("append", directory, file, providerSnapshot(2, "request", {
+        reasoning_content: "think ",
+    }, "provider-old"));
+    await plugin.call("append", directory, file, providerSnapshot(3, "request", {
+        content: "old answer",
+    }, "provider-old"));
+    await plugin.call("append", directory, file, userMessage(4, "current question", "bonsai", "bonsai2"));
+    await plugin.call("append", directory, file, runtimeEvent(5, "session_runtime", "command_failed", {
+        command: "start_request",
+    }, null));
+
+    const body = pluginValue(await plugin.call("read_message_body", directory, file));
+    assert.deepEqual(body, {
+        messages: [
+            { role: "user", content: "old question" },
+            { role: "assistant", reasoning: "think ", reasoning_content: "think ", content: "old answer" },
+        ],
+    });
+});
+
+test("read_message_body preserves reasoning fields on reasoning-only assistant messages", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "reasoning-history.db";
+    await plugin.call("append", directory, file, userMessage(1, "old question"));
+    await plugin.call("append", directory, file, providerSnapshot(2, "request", {
+        reasoning: "think ",
+    }, "provider-old"));
+    await plugin.call("append", directory, file, providerSnapshot(3, "request", {
+        reasoning: "think more",
+    }, "provider-old"));
+    await plugin.call("append", directory, file, userMessage(4, "current question"));
+
+    assert.deepEqual(pluginValue(await plugin.call("read_message_body", directory, file)), {
+        messages: [
+            { role: "user", content: "old question" },
+            { role: "assistant", reasoning: "think more", reasoning_content: "think more" },
+        ],
+    });
+});
+
+test("read_message_body uses normalized snapshot reasoning for both history aliases", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "reasoning-fields.db";
+    await plugin.call("append", directory, file, userMessage(1, "old question"));
+    await plugin.call("append", directory, file, providerSnapshot(2, "request", {
+        reasoning: "alternate reasoning", reasoning_content: "provider reasoning",
+    }, "provider-old"));
+    await plugin.call("append", directory, file, providerSnapshot(3, "request", {
+        content: "answer",
+    }, "provider-old"));
+    await plugin.call("append", directory, file, userMessage(4, "current question"));
+
+    assert.deepEqual(pluginValue(await plugin.call("read_message_body", directory, file)), {
+        messages: [
+            { role: "user", content: "old question" },
+            { role: "assistant", reasoning: "provider reasoning", reasoning_content: "provider reasoning", content: "answer" },
+        ],
+    });
+});
+
+test("read_message_body exposes legacy reasoning-only history through reasoning without losing reasoning_content", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "legacy-reasoning-history.db";
+    await plugin.call("append", directory, file, userMessage(1, "old question", "bonsai"));
+    await plugin.call("append", directory, file, providerSnapshot(2, "request", {
+        role: "assistant", content: "", reasoning_content: "think ",
+    }, "provider-old"));
+    await plugin.call("append", directory, file, providerSnapshot(3, "request", {
+        reasoning_content: "think more",
+    }, "provider-old"));
+    await plugin.call("append", directory, file, runtimeEvent(4, "session_runtime", "command_finished", {
+        command: "complete_request",
+    }, null));
+    await plugin.call("append", directory, file, userMessage(5, "current question", "openai"));
+
+    assert.deepEqual(pluginValue(await plugin.call("read_message_body", directory, file)), {
+        messages: [
+            { role: "user", content: "old question" },
+            { role: "assistant", reasoning: "think more", reasoning_content: "think more" },
+        ],
+    });
+});
+
+test("read_message_body uses the latest completed compaction before current user", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "compact-before-current.db";
+    await plugin.call("append", directory, file, userMessage(1, "old", "openai", "gpt-test"));
+    await plugin.call("append", directory, file, providerSnapshot(2, "request", { content: "old answer" }, "provider-old"));
+    await plugin.call("append", directory, file, declareRequest(3, "deepseek", true));
+    await plugin.call("append", directory, file, runtimeEvent(4, "provider", "started", { phase: "summary" }, "provider-c"));
+    await plugin.call("append", directory, file, providerSnapshot(5, "summary", { content: "compact " }, "provider-c"));
+    await plugin.call("append", directory, file, providerSnapshot(6, "summary", { content: "compact summary" }, "provider-c"));
+    await plugin.call("append", directory, file, runtimeEvent(7, "provider", "finished", { phase: "summary" }, "provider-c"));
+    await plugin.call("append", directory, file, userMessage(8, "after compact", "deepseek", "deepseek-chat"));
+    await plugin.call("append", directory, file, providerSnapshot(9, "request", { content: "answer after compact" }, "provider-after"));
+    await plugin.call("append", directory, file, userMessage(10, "current", "bonsai", "bonsai2"));
+
+    const body = pluginValue(await plugin.call("read_message_body", directory, file));
+    assert.deepEqual(body, {
+        messages: [
+            { role: "user", content: "compact summary" },
+            { role: "user", content: "after compact" },
+            { role: "assistant", content: "answer after compact" },
+        ],
+    });
+});
+
 test("append_batch appends a chunk atomically and preserves event order", async (t) => {
     const { directory, plugin } = await fixture(t);
     const file = "batch.db";
@@ -110,6 +330,60 @@ test("read_event_page reads only rows before the supplied boundary", async (t) =
     }));
     assert.deepEqual(page.events.map(item => item.sequence), [2n, 3n]);
     assert.equal(page.has_older, true);
+});
+
+test("read_event_page accepts the bigint cursor returned by the previous page", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "bigint-pages.db";
+    const api = plugin.apis.find(candidate => candidate.name === "read_event_page");
+    for (let sequence = 1; sequence <= 4; sequence++) {
+        pluginValue(await plugin.call("append", directory, file, event(sequence, "data")));
+    }
+
+    const latest = pluginValue(await api.invoke({ directory, file, limit: 2 }));
+    assert.deepEqual(latest.events.map(item => item.row_position), [3n, 4n]);
+    assert.equal(latest.has_older, true);
+    const older = pluginValue(await api.invoke({
+        directory, file, limit: 2, before_row_position: latest.events[0].row_position,
+    }));
+    assert.deepEqual(older.events.map(item => item.row_position), [1n, 2n]);
+    assert.equal(older.has_older, false);
+});
+
+test("read_event_page preserves cursor precision above Number.MAX_SAFE_INTEGER", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "large-cursors.db";
+    pluginValue(await plugin.call("append", directory, file, event(1, "data")));
+    pluginValue(await plugin.call("append", directory, file, event(2, "data")));
+    const firstRow = 9007199254740993n;
+    const database = new DatabaseSync(path.join(directory, file));
+    try {
+        database.prepare("UPDATE events SET row_position = row_position + ?").run(firstRow - 1n);
+    } finally {
+        database.close();
+    }
+
+    const api = plugin.apis.find(candidate => candidate.name === "read_event_page");
+    const latest = pluginValue(await api.invoke({ directory, file, limit: 1 }));
+    assert.equal(latest.events[0].row_position, firstRow + 1n);
+    const older = pluginValue(await api.invoke({
+        directory, file, limit: 1, before_row_position: latest.events[0].row_position,
+    }));
+    assert.equal(older.events[0].row_position, firstRow);
+    assert.equal(older.events[0].sequence, 1n);
+    assert.equal(older.has_older, false);
+});
+
+test("read_event_page rejects cursors outside the positive uint64 contract", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const api = plugin.apis.find(candidate => candidate.name === "read_event_page");
+    for (const before of [0, 0n, -1, -1n, 1.5, Number.MAX_SAFE_INTEGER + 1, "1", 1n << 64n]) {
+        const result = await api.invoke({ directory, file: "invalid-cursor.db", limit: 2, before_row_position: before });
+        assert.equal(result.value, null);
+        assert.equal(result.error.source, "plugin_loader");
+        assert.equal(result.error.operation, "input_validate");
+        assert.ok(result.error.data[0].schema_errors.some(error => error.instancePath === "/before_row_position"));
+    }
 });
 
 test("insert_after shifts following rows and inserts directly below the selected row", async (t) => {

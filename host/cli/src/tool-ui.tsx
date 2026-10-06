@@ -1,4 +1,4 @@
-/** @jsxImportSource @opentui/solid */
+﻿/** @jsxImportSource @opentui/solid */
 
 import { diffLines } from "diff"
 import "opentui-spinner/solid"

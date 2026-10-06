@@ -1,0 +1,219 @@
+{
+  "id": "event-normalizer",
+  "version": "2.0.0",
+  "api_version": 1,
+  "execution": {
+    "mode": "module",
+    "runtimes": [
+      "node",
+      "bun"
+    ],
+    "entry": "./dist/index.js"
+  },
+  "lifecycle": {
+    "scope": "session"
+  },
+  "sandbox": {
+    "enabled": false,
+    "filesystem": [],
+    "network": "none"
+  },
+  "references": [],
+  "apis": [
+    {
+      "id": 1,
+      "name": "update_tool_state",
+      "input": {
+        "type": "object",
+        "required": [
+          "event"
+        ],
+        "properties": {
+          "event": {
+            "type": "object",
+            "required": [
+              "source",
+              "type"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "data": true
+            },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "value",
+          "error"
+        ],
+        "properties": {
+          "value": true,
+          "error": true
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": 2,
+      "name": "get_error",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/hh_error"
+        },
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "update_response_state",
+      "input": {
+        "type": "object",
+        "required": [
+          "source",
+          "type"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "data": true
+        },
+        "additionalProperties": true
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "value",
+          "error"
+        ],
+        "properties": {
+          "value": true,
+          "error": true
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": 4,
+      "name": "extract_response_text",
+      "input": {
+        "type": "object",
+        "required": [
+          "source",
+          "type"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "data": true
+        },
+        "additionalProperties": true
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "value",
+          "error"
+        ],
+        "properties": {
+          "value": true,
+          "error": true
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": 5,
+      "name": "extract_provider_fields",
+      "input": {
+        "type": "object",
+        "required": ["source", "type"],
+        "properties": {
+          "source": { "type": "string" },
+          "type": { "type": "string" },
+          "data": true
+        },
+        "additionalProperties": true
+      },
+      "output": {
+        "type": "object",
+        "required": ["value", "error"],
+        "properties": {
+          "value": true,
+          "error": true
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "data": {
+    "tool_lifecycle": {
+      "provider_delta_tool_call": "dang_gui_yeu_cau",
+      "tool_snapshot": "da_gui_yeu_cau",
+      "tool_ready": "da_tiep_nhan",
+      "tool_call": "da_tiep_nhan",
+      "tool_result": "da_xu_ly_va_tra_ket_qua"
+    },
+    "state_factories": "Use independent state instances per runtime/session."
+  }
+}

@@ -19,25 +19,6 @@ namespace provider
         Provider provider, const nlohmann::json& event);
     Result<RequestUsage> parse_usage(
         Provider provider, const nlohmann::json& usage);
-    // Stateful decoder compiled from the selected provider's JSON profile.
-    class ToolCallStream final
-    {
-    public:
-        static Result<ToolCallStream> create(Provider selected);
-        ~ToolCallStream();
-        ToolCallStream(ToolCallStream&&) noexcept;
-        ToolCallStream& operator=(ToolCallStream&&) noexcept;
-        ToolCallStream(const ToolCallStream&) = delete;
-        ToolCallStream& operator=(const ToolCallStream&) = delete;
-        Result<void> append(std::string_view event);
-        Result<nlohmann::json> snapshot(bool final = false);
-        Result<nlohmann::json> finish();
-    private:
-        struct Impl;
-        explicit ToolCallStream(std::unique_ptr<Impl>&& impl) noexcept;
-        std::unique_ptr<Impl> impl_;
-    };
-
     using EventHandler = Result<void> (*)(void*, std::string&&);
     using FinishedHandler = Result<void> (*)(void*);
 
@@ -67,6 +48,15 @@ namespace provider
         RequestUsage usage = UsageState::unavailable;
     };
 
+    Result<CompactionResult> compact_history(
+        Provider selected_provider,
+        const std::string& endpoint,
+        const std::string& model_id,
+        std::string_view api_key,
+        std::string_view compaction_prompt,
+        const nlohmann::json& history,
+        EventSink summary_sink = {});
+
     Result<CompactionResult> compaction(
         Provider selected_provider,
         const std::string& endpoint,
@@ -79,7 +69,8 @@ namespace provider
         EventSink response_sink = {},
         bool compact = false,
         EventSink summary_sink = {},
-        CompactionResponse* compaction_response = nullptr);
+        CompactionResponse* compaction_response = nullptr,
+        const std::function<void(const nlohmann::json&)>& on_messages = {});
 
     class Stream
     {

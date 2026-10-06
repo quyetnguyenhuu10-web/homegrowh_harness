@@ -7,8 +7,8 @@
     "start": "bun src/main.tsx",
     "dev": "bun src/main.tsx",
     "typecheck": "tsc --noEmit",
-    "build:check": "bun check.ts",
-    "check": "bun run typecheck && bun run build:check"
+    "test": "bun test --preload @opentui/solid/preload test ../../package/host_support/test",
+    "check": "bun run typecheck && bun run test"
   },
   "dependencies": {
     "@opentui/core": "0.2.15",

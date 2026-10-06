@@ -1,5 +1,5 @@
 tool_definitions_path = "D:/homegrowh_harness/executable/tool_runtime_tools/tool_definitions.json"
-active_model = "stealth/space-bunny-alpha"
+active_model = "inception/mercury-2.5-preview"
 
 [[model]]
 provider = "openai"
@@ -54,8 +54,8 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 provider = "openai"
 endpoint = "https://nano-gpt.com/api/v1/chat/completions"
-model_id = "stealth/space-bunny-alpha"
-name = "Bonsai 2-nanoGPT"
+model_id = "inception/mercury-2.5-preview"
+name = "Mercury 2.5 Preview - NanoGPT"
 credential_id = "bonsai/default"
 context_limit = 64000
 compact_threshold = 50000

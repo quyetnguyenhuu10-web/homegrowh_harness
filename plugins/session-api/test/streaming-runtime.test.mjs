@@ -205,7 +205,13 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
         });
         exit.catch(() => {});
         t.after(async () => {
-            if (child.exitCode === null && child.signalCode === null) child.kill();
+            if (child.exitCode === null && child.signalCode === null) {
+                child.stdin?.end();
+                child.stdout?.destroy();
+                child.stderr?.destroy();
+                child.unref();
+                assert.fail("Loop process remained alive after graceful test cleanup");
+            }
             await exit.catch(() => {});
         });
         const started = Promise.race([requested, exit.then(result => {
@@ -381,6 +387,8 @@ test("tool timeout cancels the broker and its active child while preserving stru
     const records = await f.records();
     assert.equal(records.length, 2, "Timeout fixture did not reach the active child");
     for (const pid of [records[1].broker_pid, records[1].worker_pid]) {
-        assert.throws(() => process.kill(pid, 0), error => error.code === "ESRCH");
+        const check = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+            `if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }`]);
+        assert.equal(check.status, 0, `Process ${pid} is still running`);
     }
 });

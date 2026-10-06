@@ -17,7 +17,7 @@ export class RuntimeProcess {
     readonly #terminated: Promise<void>;
     readonly #finishTermination: () => void;
     #connected = false;
-    #terminating = false;
+    #gracefulShutdownRequested = false;
     #closed = false;
     #exit: RuntimeCloseResult | null = null;
     #error: HHError | null = null;
@@ -46,6 +46,7 @@ export class RuntimeProcess {
     }
 
     connected(): void { this.#connected = true; }
+    expectGracefulShutdown(): void { this.#gracefulShutdownRequested = true; }
 
     onFailure(observer: (error: HHError) => void): () => void {
         this.#observers.add(observer);
@@ -64,23 +65,6 @@ export class RuntimeProcess {
         return this.waitForExit();
     }
 
-    terminate(): Result<void> {
-        if (!this.running) return success(undefined);
-        try {
-            this.#terminating = true;
-            const accepted = this.child.kill();
-            if (accepted || !this.running) return success(undefined);
-            this.#terminating = false;
-            return failure(this.#error ?? makeError("terminate_runtime", "state_error",
-                "Process termination request was not accepted",
-                [{ api: "ChildProcess.kill", pid: this.child.pid, accepted }]));
-        } catch (error) {
-            this.#terminating = false;
-            return failure(normalizeError(error, "terminate_runtime", "system_error",
-                [{ api: "ChildProcess.kill", pid: this.child.pid }]));
-        }
-    }
-
     readonly #onError = (value: unknown): void => {
         const error = normalizeError(value, this.#connected ? "runtime_process" : "open_runtime",
             "system_error", [{ api: "ChildProcess", event: "error" }]);
@@ -97,14 +81,13 @@ export class RuntimeProcess {
     readonly #onStderr = (chunk: Buffer | string): void => {
         const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
         this.#stderr += text;
-        process.stderr.write(text);
     };
 
     readonly #onClose = (code: number | null, signal: NodeJS.Signals | null): void => {
         this.#closed = true;
         if (this.#exit === null) this.#onExit(code, signal);
         const lower = this.#stderrError();
-        if (!this.#terminating && this.#error === null) {
+        if (!this.#gracefulShutdownRequested && this.#error === null) {
             if (!this.#connected) {
                 const error = makeError("open_runtime", "state_error",
                     "Session runtime exited during startup",
