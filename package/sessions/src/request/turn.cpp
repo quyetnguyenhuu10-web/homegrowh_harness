@@ -23,7 +23,8 @@ namespace sessions::detail
         {
             none,
             reasoning,
-            content
+            content,
+            tool
         };
 
         struct ResponseAccumulator
@@ -88,6 +89,7 @@ namespace sessions::detail
 
             bool has_reasoning = false;
             bool has_content = false;
+            bool has_tool = false;
             for (const auto& choice : *choices)
             {
                 if (!choice.is_object())
@@ -121,10 +123,16 @@ namespace sessions::detail
                     context.response.content += content->get_ref<const std::string&>();
                     has_content = true;
                 }
+
+                const auto calls = delta->find("tool_calls");
+                if (calls != delta->end() && calls->is_array() && !calls->empty())
+                    has_tool = true;
             }
 
             if (has_content)
                 return ResponseCheckpoint::content;
+            if (has_tool)
+                return ResponseCheckpoint::tool;
             if (has_reasoning)
                 return ResponseCheckpoint::reasoning;
             return ResponseCheckpoint::none;
@@ -180,6 +188,7 @@ namespace sessions::detail
                             });
                     }
                     break;
+                case ResponseCheckpoint::tool:
                 case ResponseCheckpoint::none:
                     break;
             }

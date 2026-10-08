@@ -19,9 +19,9 @@ import {
   todowriteToolDefinition,
 } from "./todowrite/index.js";
 import {
-  executeWebfetchToolCall,
-  webfetchToolDefinition,
-} from "./webfetch/index.js";
+  executeWebToolCall,
+  webToolDefinition,
+} from "./web/index.js";
 import {
   executeWriteFileToolCall,
   writeFileToolDefinition,
@@ -57,5 +57,5 @@ export const write = publicTool(executeWriteFileToolCall, writeFileToolDefinitio
 export const edit_file = publicTool(executeEditFileToolCall, editFileToolDefinition);
 export const glob = publicTool(executeGlobToolCall, globToolDefinition);
 export const grep = publicTool(executeGrepToolCall, grepToolDefinition);
-export const webfetch = publicTool(executeWebfetchToolCall, webfetchToolDefinition);
+export const web = publicTool(executeWebToolCall, webToolDefinition);
 export const todowrite = publicTool(executeTodowriteToolCall, todowriteToolDefinition);

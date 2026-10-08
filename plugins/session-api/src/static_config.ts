@@ -32,6 +32,7 @@ export type ModelSummary = {
     model_id: string;
     name: string;
     credential_signature: string;
+    context_limit: number;
 };
 
 function objectValue(value: unknown, field: string): ObjectValue {
@@ -210,6 +211,7 @@ function modelSummaries(settings: ObjectValue): ModelSummary[] {
             model_id: stringValue(model.model_id, `model[${index}].model_id`),
             name: stringValue(model.name, `model[${index}].name`),
             credential_signature: stringValue(model.credential_id, `model[${index}].credential_id`),
+            context_limit: positiveInteger(model.context_limit, `model[${index}].context_limit`),
         };
     });
 }

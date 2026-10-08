@@ -9,7 +9,9 @@
   "exports": {
     ".": "./dist/src/index.js"
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -17,9 +19,14 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
+    "@types/turndown": "^5.0.6",
     "typescript": "^7.0.2"
   },
   "engines": {
     "node": ">=22.5"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "turndown": "^7.2.4"
   }
 }

@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises"
-import { dirname, isAbsolute, resolve } from "node:path"
+import { basename, dirname, isAbsolute, resolve } from "node:path"
 
 import type { HHError } from "@hh/plugin-loader"
 
 export type PreparedSessionConfig = {
+  repo_json_path: string
   credential_signature: string
   history: unknown[]
   session_current: Record<string, unknown>
@@ -26,18 +27,15 @@ export type PreparedSessionConfig = {
 export type SessionConfigApi = {
   build(
     workspace: string,
+    conversationId: string,
     modelId: string,
     history: unknown[],
     sessionCurrent: Record<string, unknown>,
-    credentialSignature: string,
-    permission: {
-      filesystem_access: "read_only" | "read_write"
-      network_access: "none" | "internet_client"
-    },
   ): Promise<PreparedSessionConfig>
 }
 
 const RUNTIME_CONFIG = resolve(import.meta.dir, "../../../../configs/runtime.toml")
+const CONVERSATION_CONFIG = resolve(import.meta.dir, "../../../../configs/conversation.toml")
 
 function configError(message: string, data: unknown[] = []): HHError {
   return {
@@ -76,7 +74,7 @@ function configuredPath(configFile: string, value: unknown, field: string): stri
 
 export function createSessionConfigApi(): SessionConfigApi {
   return {
-    async build(workspace, modelId, history, sessionCurrent, credentialSignature, permission) {
+    async build(workspace, conversationId, modelId, history, sessionCurrent) {
       const runtimeSource = Bun.TOML.parse(await readFile(RUNTIME_CONFIG, "utf8")) as Record<string, unknown>
       const runtime = objectValue(runtimeSource.runtime, "runtime")
       const configDirectory = configuredPath(
@@ -110,13 +108,44 @@ export function createSessionConfigApi(): SessionConfigApi {
       const toolDefinitions: unknown = JSON.parse(toolDefinitionsText)
       if (!Array.isArray(toolDefinitions)) throw configError("tool_definitions_path must contain a JSON array")
 
+      const conversationSource = Bun.TOML.parse(await readFile(CONVERSATION_CONFIG, "utf8")) as Record<string, unknown>
+      const storage = objectValue(conversationSource.storage, "conversation.storage")
+      const databaseRoot = configuredPath(
+        CONVERSATION_CONFIG,
+        storage.conversation_db_directory,
+        "storage.conversation_db_directory",
+      )
+      const repositoryName = basename(resolve(workspace))
+      if (repositoryName.length === 0) throw configError("workspace does not have a repository name", [{ workspace }])
+      const repoJsonPath = resolve(databaseRoot, repositoryName, stringValue(conversationId, "conversation_id"), "repo.json")
+      const repositoryFile = JSON.parse(await readFile(repoJsonPath, "utf8")) as Record<string, unknown>
+      if (repositoryFile.conversation_id !== conversationId) {
+        throw configError("repo.json conversation_id does not match the requested conversation", [
+          { path: repoJsonPath, expected: conversationId, actual: repositoryFile.conversation_id ?? null },
+        ])
+      }
+      const repository = objectValue(repositoryFile.repository, "repo.json.repository")
+      const filesystemAccess = repository.filesystem_access
+      if (filesystemAccess !== "read_only" && filesystemAccess !== "read_write") {
+        throw configError("repo.json.repository.filesystem_access has an invalid value", [
+          { value: filesystemAccess },
+        ])
+      }
+      const networkAccess = repository.network_access
+      if (networkAccess !== "none" && networkAccess !== "internet_client") {
+        throw configError("repo.json.repository.network_access has an invalid value", [
+          { value: networkAccess },
+        ])
+      }
+
       const registryMode = runtime.registry_mode
       if (registryMode !== "refresh" && registryMode !== "reconcile") {
         throw configError("runtime.registry_mode must be refresh or reconcile")
       }
 
       return {
-        credential_signature: credentialSignature,
+        repo_json_path: repoJsonPath,
+        credential_signature: stringValue(model.credential_id, "model.credential_id"),
         history,
         session_current: sessionCurrent,
         tool_definitions: toolDefinitions,
@@ -130,8 +159,8 @@ export function createSessionConfigApi(): SessionConfigApi {
         compaction_prompt: compactionPrompt,
         workspace_path: workspace,
         settings_path: RUNTIME_CONFIG,
-        filesystem_access: permission.filesystem_access,
-        network_access: permission.network_access,
+        filesystem_access: filesystemAccess,
+        network_access: networkAccess,
         workspace_registry_mode: registryMode,
       }
     },

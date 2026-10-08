@@ -1,153 +1,263 @@
 /** @jsxImportSource @opentui/solid */
 
-import { createCliRenderer } from "@opentui/core"
-import { render } from "@opentui/solid"
 import { resolve } from "node:path"
 
-import { createChatApi } from "./chat-api.js"
-import { createSessionApi } from "./domain/session.js"
-import { Home } from "./app.js"
+import {
+  createCliRenderer,
+  createChatContainer,
+  createChatRenderBuffer,
+  createErrorBanner,
+  ErrorBanner,
+  render,
+} from "../../../plugins/tui/src/index.js"
 import { createAccessApi } from "./lib/access-api.js"
 import { createConversationApi } from "./lib/conversation-api.js"
 import { createCredentialApi } from "./lib/credential-api.js"
 import { createDatabaseApi } from "./lib/database-api.js"
-import { createMenuApi } from "./lib/menu-api.js"
 import { createModelApi } from "./lib/model-api.js"
-import { createSessionConfigApi } from "./lib/session-config-api.js"
-import { createSendApi } from "./send-api.js"
-import { installExitShortcut } from "./exit-shortcut.js"
-import { bannerError, bannerNotice, StatusBanner } from "./error-banner.js"
-import { hostError } from "./support.js"
-import { publishNotice } from "./notice-bus.js"
+import { createChatOrchestrator } from "./package/chat-orchestrator.js"
+import { formatHostError } from "./package/format-error.js"
+import { prepareSessionRunner } from "./package/session-runner.js"
 
-type CliArgs = { workspace?: string; conversation?: string }
+type CliArgs = {
+  workspace: string
+  conversation: string
+  credentials: Array<{ signature: string; rawApiKey: Buffer }>
+}
+
+async function setupCredentials(
+  credentials: Array<{ signature: string; rawApiKey: Buffer }>,
+): Promise<void> {
+  if (credentials.length === 0) return
+
+  const credentialApi = await createCredentialApi()
+  try {
+    for (const credential of credentials) {
+      const result = await credentialApi.set(credential.signature, credential.rawApiKey)
+      if (result.type !== "success") throw result
+    }
+  } finally {
+    for (const credential of credentials) credential.rawApiKey.fill(0)
+    credentials.length = 0
+  }
+}
+
+function parseCredentials(value: string): Array<{ signature: string; rawApiKey: Buffer }> {
+  return value
+    .split(";")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => {
+      const separator = entry.indexOf(",")
+      if (separator <= 0 || separator === entry.length - 1) {
+        throw new Error(
+          "--credentials entries must use <apikey signature>,<api key raw>;",
+        )
+      }
+      const signature = entry.slice(0, separator).trim()
+      const rawApiKeyText = entry.slice(separator + 1).trim()
+      if (signature.length === 0 || rawApiKeyText.length === 0) {
+        throw new Error(
+          "--credentials entries must use <apikey signature>,<api key raw>;",
+        )
+      }
+      return { signature, rawApiKey: Buffer.from(rawApiKeyText, "utf8") }
+    })
+}
 
 function readArgs(argv: string[]): CliArgs {
-  const result: CliArgs = {}
+  let workspace: string | undefined
+  let conversation: string | undefined
+  const credentials: Array<{ signature: string; rawApiKey: Buffer }> = []
+
   for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index]
-    if (arg === "--workspace" || arg === "-w") {
+    const argument = argv[index]!
+
+    if (argument === "--workspace" || argument === "-w") {
       const value = argv[index + 1]
-      if (!value || value.startsWith("-")) throw new Error(`${arg} requires a path`)
-      result.workspace = resolve(value)
+      if (!value || value.startsWith("-")) throw new Error(`${argument} requires a path`)
+      workspace = resolve(value)
       index += 1
       continue
     }
-
-    if (arg.startsWith("--workspace=")) {
-      const value = arg.slice("--workspace=".length)
+    if (argument.startsWith("--workspace=")) {
+      const value = argument.slice("--workspace=".length)
       if (!value) throw new Error("--workspace requires a path")
-      result.workspace = resolve(value)
+      workspace = resolve(value)
       continue
     }
 
-    if (arg === "--conversation" || arg === "-c") {
+    if (argument === "--conversation" || argument === "-c") {
       const value = argv[index + 1]
-      if (!value || value.startsWith("-")) throw new Error(`${arg} requires new or a conversation id`)
-      result.conversation = value === "new chat" ? "new" : value
+      if (!value || value.startsWith("-")) throw new Error(`${argument} requires new or a conversation id`)
+      conversation = value
       index += 1
       continue
     }
-
-    if (arg.startsWith("--conversation=")) {
-      const value = arg.slice("--conversation=".length)
+    if (argument.startsWith("--conversation=")) {
+      const value = argument.slice("--conversation=".length)
       if (!value) throw new Error("--conversation requires new or a conversation id")
-      result.conversation = value === "new chat" ? "new" : value
+      conversation = value
       continue
     }
 
-    if (arg === "--resume") {
+    if (argument === "--credentials") {
       const value = argv[index + 1]
-      if (!value || value.startsWith("-")) throw new Error("--resume requires a conversation id")
-      result.conversation = value
+      if (!value || value.startsWith("-")) {
+        throw new Error("--credentials requires <apikey signature>,<api key raw>;")
+      }
+      credentials.push(...parseCredentials(value))
       index += 1
       continue
     }
-
-    if (arg.startsWith("--resume=")) {
-      const value = arg.slice("--resume=".length)
-      if (!value) throw new Error("--resume requires a conversation id")
-      result.conversation = value
+    if (argument.startsWith("--credentials=")) {
+      const value = argument.slice("--credentials=".length)
+      if (!value) {
+        throw new Error("--credentials requires <apikey signature>,<api key raw>;")
+      }
+      credentials.push(...parseCredentials(value))
       continue
     }
-
   }
-  return result
+
+  if (!workspace || !conversation) {
+    throw new Error(
+      "Usage: bun run start -- --workspace <path> --conversation <new|conversation_id>",
+    )
+  }
+
+  return { workspace, conversation, credentials }
 }
 
-const renderer = await createCliRenderer({
-  externalOutputMode: "passthrough",
-  targetFps: 30,
-  gatherStats: false,
-  exitOnCtrlC: false,
-  clearOnShutdown: true,
-  useMouse: true,
-  openConsoleOnError: false,
-  backgroundColor: "#0b0d10",
-})
+async function boot(): Promise<void> {
+  const args = readArgs(Bun.argv.slice(2))
+  await setupCredentials(args.credentials)
 
-;(renderer as unknown as { handleError: (error: unknown) => void }).handleError = publishNotice
+  const accessApi = createAccessApi()
+  const defaultAccess = args.conversation === "new"
+    ? await accessApi.defaultAccess()
+    : undefined
+  const [databaseApi] = await Promise.all([
+    createDatabaseApi(),
+    prepareSessionRunner(),
+  ])
+  const conversationApi = await createConversationApi(
+    args.workspace,
+    args.conversation,
+    defaultAccess,
+    databaseApi,
+  )
+  const modelApi = await createModelApi()
 
-async function showStartupError(cause: unknown) {
-  const notice = bannerNotice(bannerError(cause), 1)
-  const close = async () => { renderer.destroy() }
-  installExitShortcut(renderer.keyInput, close)
-  process.once("SIGINT", () => { void close() })
-  await render(() => (
-    <box width="100%" height="100%" alignItems="center" justifyContent="center">
-      <StatusBanner notice={notice} width={Math.max(44, Math.min(100, renderer.width - 6))} copied={false} onCopy={() => {}} />
-    </box>
-  ), renderer)
+  const [models, activeModel, accessOptions] = await Promise.all([
+    modelApi.listModels(),
+    modelApi.activeModel(),
+    accessApi.listAccess(),
+  ])
+  if (models.length === 0) throw new Error("No models are configured")
+
+  const activeModelIndex = Math.max(
+    0,
+    models.findIndex((entry) => entry.model_id === activeModel.model_id),
+  )
+  const repositoryAccess = conversationApi.currentConversation().repository?.access
+  const activeAccessIndex = Math.max(
+    0,
+    accessOptions.findIndex((entry) => entry.id === repositoryAccess),
+  )
+
+  const renderBuffer = createChatRenderBuffer()
+  const orchestrator = createChatOrchestrator({
+    workspace: args.workspace,
+    conversation: conversationApi,
+    database: databaseApi,
+    modelApi,
+    models,
+    activeModelId: activeModel.model_id,
+    accessOptions,
+    renderBuffer,
+  })
+  await orchestrator.restoreLatest()
+
+  const renderer = await createCliRenderer({
+    targetFps: 30,
+    gatherStats: false,
+    exitOnCtrlC: true,
+    clearOnShutdown: true,
+    useMouse: true,
+    backgroundColor: "#0b0d10",
+    openConsoleOnError: false,
+  })
+
+  await render(
+    () => createChatContainer({
+      renderBuffer,
+      inputBuffer: orchestrator.inputBuffer,
+      requestBuffer: orchestrator.requestBuffer,
+      activityBuffer: orchestrator.activityBuffer,
+      placeholder: "Nhập message...",
+      composerItems: [
+        {
+          id: "model_id",
+          label: "Model",
+          selectedIndex: activeModelIndex,
+          options: models.map((model) => ({
+            label: model.name,
+            description: `${model.provider} · ${model.model_id}`,
+            value: model.model_id,
+          })),
+        },
+        {
+          id: "access",
+          label: "Access",
+          selectedIndex: activeAccessIndex,
+          options: accessOptions.map((access) => ({
+            label: access.id,
+            description: access.description,
+            value: access.id,
+          })),
+        },
+        {
+          kind: "context_window",
+          usageBuffer: orchestrator.contextUsageBuffer,
+        },
+      ],
+    }),
+    renderer,
+  )
 }
 
-async function boot() {
+try {
+  await boot()
+} catch (error) {
+  // Startup has no active conversation yet. Keep diagnostics inside a terminal
+  // view instead of printing raw exceptions over an OpenTUI screen or exiting.
   try {
-    const args = readArgs(Bun.argv.slice(2))
-    if (!args.workspace || !args.conversation) {
-      await showStartupError(hostError(
-        "host_cli",
-        "startup",
-        "validation_error",
-        "Thiếu tham số khởi động: --workspace và --conversation/--resume.",
-        [{ usage: "bun src/main.tsx --workspace <path> (--conversation <new|id> | --resume <id>)" }],
-      ))
-      return
-    }
-
-    const access = createAccessApi()
-    const defaultAccess = args.conversation === "new" ? await access.defaultAccess() : undefined
-    const model = await createModelApi()
-    await model.activeModel()
-    const credential = await createCredentialApi()
-    const conversation = await createConversationApi(args.workspace, args.conversation, defaultAccess)
-    const database = await createDatabaseApi()
-    const menu = createMenuApi()
-    const sessionConfig = createSessionConfigApi()
-    const send = createSendApi(conversation, database, model, sessionConfig)
-    const chat = createChatApi(conversation, database, send, await createSessionApi())
-    await chat.workspace.latest()
-
-    let exiting: Promise<void> | undefined
-    const exitCleanly = () => exiting ??= (async () => {
-      const clean = await chat.shutdown()
-      if (clean) renderer.destroy()
-    })().finally(() => { exiting = undefined })
-
-    process.once("SIGINT", () => { void exitCleanly() })
-    installExitShortcut(renderer.keyInput, exitCleanly)
-
-    await render(() => <Home
-      access={access}
-      conversation={conversation}
-      credential={credential}
-      menu={menu}
-      model={model}
-      send={send}
-      chat={chat}
-    />, renderer)
-  } catch (cause) {
-    await showStartupError(cause)
+    const banner = createErrorBanner()
+    const details = error as { message?: unknown } | null
+    const summary = typeof details?.message === "string" ? details.message : "Host initialization failed"
+    const renderer = await createCliRenderer({
+      targetFps: 30,
+      exitOnCtrlC: true,
+      clearOnShutdown: true,
+      useMouse: true,
+      backgroundColor: "#0b0d10",
+      openConsoleOnError: false,
+      onDestroy: () => banner.dispose(),
+    })
+    await render(() => (
+      <box width="100%" height="100%" backgroundColor="#0b0d10"
+        flexDirection="column" padding={2}>
+        <text fg="#f0f1f2">Host CLI could not initialize.</text>
+        <text fg="#ff7f90" wrapMode="word">{summary}</text>
+        <text fg="#777d87">Review the error, correct the startup configuration, then restart. Ctrl+C to close.</text>
+        <ErrorBanner banner={banner} />
+      </box>
+    ), renderer)
+    banner.show(summary, formatHostError(error), "error")
+  } catch (displayError) {
+    // Only when the terminal renderer itself cannot initialize is terminal
+    // output unavoidable; there is no UI to disrupt at that point.
+    process.stderr.write(`${formatHostError(displayError)}\n`)
   }
 }
-
-await boot()

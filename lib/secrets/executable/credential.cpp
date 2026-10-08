@@ -89,29 +89,20 @@ namespace
         return runtime_error(operation, "exception_error", exception.what(), std::move(data));
     }
 
-    Json success(Json value)
+    Json success(Json value, const secrets::Error& error)
     {
         return {
             {"value", std::move(value)},
-            {"error", nullptr}
+            {"error", error}
         };
     }
 
-    Json success(Json value, const secrets::Error& event)
-    {
-        return {
-            {"value", std::move(value)},
-            {"error", nullptr},
-            {"event", event}
-        };
-    }
-
-    secrets::Error success_event(
+    secrets::Error success_error(
         std::string operation,
         std::string message,
         Json data = Json::object())
     {
-        secrets::Error event{
+        secrets::Error error{
             "secrets",
             std::move(operation),
             "success",
@@ -119,8 +110,8 @@ namespace
             {},
             {}};
         if (!data.is_object() || !data.empty())
-            event.data.push_back(std::move(data));
-        return event;
+            error.data.push_back(std::move(data));
+        return error;
     }
 
     Json failure(const secrets::Error& error)
@@ -312,7 +303,7 @@ namespace
                 return failure(*result.error);
             return success(
                 true,
-                success_event(
+                success_error(
                     "set",
                     "Secret stored successfully",
                     {{"signature", *signature.value}}));
@@ -327,7 +318,12 @@ namespace
             auto result = secrets::erase(*signature.value);
             if (result.error)
                 return failure(*result.error);
-            return success(true);
+            return success(
+                true,
+                success_error(
+                    "erase",
+                    "Secret erased successfully",
+                    {{"signature", *signature.value}}));
         }
 
         if (*operation.value == "exists")
@@ -338,9 +334,19 @@ namespace
 
             auto result = secrets::resolve_secure(*signature.value);
             if (result.value)
-                return success(true);
+                return success(
+                    true,
+                    success_error(
+                        "exists",
+                        "Secret exists",
+                        {{"signature", *signature.value}}));
             if (result.error && result.error->type == "not_found")
-                return success(false);
+                return success(
+                    false,
+                    success_error(
+                        "exists",
+                        "Secret does not exist",
+                        {{"signature", *signature.value}}));
             return failure(*result.error);
         }
 

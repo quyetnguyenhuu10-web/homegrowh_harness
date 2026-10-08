@@ -316,6 +316,31 @@ class ProtocolTests(unittest.TestCase):
         self.assertIsNone(item["error"])
         self.assertEqual(item["value"], payload)
 
+    def test_web_is_registered_as_typescript_tool(self):
+        self.worker_required()
+        definitions = [
+            *self.definitions,
+            {"type": "function", "function": {
+                "name": "web",
+                "parameters": {"type": "object"},
+            }},
+        ]
+        item = self.invoke(
+            tool="web",
+            arguments={"action": "search", "query": "example"},
+            definitions=definitions,
+            response={
+                "ok": True,
+                "readFiles": [],
+                "result": {
+                    "role": "tool",
+                    "tool_call_id": "test-call",
+                    "content": json.dumps({"ok": True, "value": {"action": "search"}}),
+                },
+            },
+        )
+        self.assertIsNone(item["error"])
+
     def test_worker_inner_error_identity(self):
         self.worker_required()
         error = original_error()

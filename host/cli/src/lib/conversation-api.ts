@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, dirname, resolve } from "node:path"
 
-import { PluginRegistry, normalize_error, type HHError, type PluginHandle } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "@hh/plugin-loader"
+import type { DatabaseApi } from "./database-api.js"
 
 export type ConversationAccess = "approval_required" | "full_access" | "read_only"
 export type ConversationAccessState = ConversationAccess | "pending"
@@ -43,7 +44,6 @@ type RepositoryFile = {
 const CONVERSATION_CONFIG = new URL("../../../../configs/conversation.toml", import.meta.url)
 const DATABASE_FILE = "conversation.db"
 const REPOSITORY_FILE = "repo.json"
-const DATABASE_MANIFEST = resolve(import.meta.dir, "../../../../plugins/database/plugin.json")
 
 function validAccess(value: unknown): value is ConversationAccess {
   return value === "approval_required" || value === "full_access" || value === "read_only"
@@ -104,21 +104,11 @@ async function openRepositoryFile(path: string): Promise<RepositoryFile> {
   }
 }
 
-function fail(error: HHError): never {
-  throw error
-}
-
-async function value<T>(result: Awaited<ReturnType<PluginHandle["call"]>>): Promise<T> {
-  if (result.error !== null) return fail(result.error)
-  const pluginResult = result.value as { value: T | null; error: HHError | null }
-  if (pluginResult.error !== null) return fail(pluginResult.error)
-  return pluginResult.value as T
-}
-
 async function createConversationState(
   workspace: string,
   conversationArgument: string,
   defaultAccess?: ConversationAccessSelection,
+  databaseApi?: DatabaseApi,
 ): Promise<ConversationApi> {
   const repositoryName = basename(resolve(workspace))
   if (!repositoryName) throw new Error(`workspace does not have a repository name: ${workspace}`)
@@ -153,10 +143,6 @@ async function createConversationState(
       ])
     }
   }
-  const registry = new PluginRegistry()
-  const databaseLoaded = await registry.load(DATABASE_MANIFEST)
-  if (databaseLoaded.error !== null) return fail(databaseLoaded.error)
-  const database = databaseLoaded.value
   let pending: { file: RepositoryFile; original: ConversationRepository; token: string } | null = null
   let errorHandler: ((error: unknown) => void) | null = null
 
@@ -205,12 +191,9 @@ async function createConversationState(
         await locked.write(`${JSON.stringify({ conversation_id: conversationId, repository }, null, 2)}\n`)
         } finally { await locked.close() }
 
-        const now = BigInt(Date.now())
-        await value(await database.call(
-          "append",
-          dbPath,
-          dbFile,
-          {
+        if (databaseApi !== undefined) {
+          const now = BigInt(Date.now())
+          await databaseApi.appendEvent(dbPath, dbFile, {
             kind: "event",
             sequence: now,
             timestamp_ms: now,
@@ -219,8 +202,8 @@ async function createConversationState(
             type: "workspace_access",
             references: [{ type: "conversation_id", value: conversationId }],
             data: repository,
-          },
-        ))
+          })
+        }
       })
     },
     async acquireAccessPending() {
@@ -266,7 +249,7 @@ async function createConversationState(
 }
 
 export async function createConversationApi(workspace: string, conversationArgument: string,
-  defaultAccess?: ConversationAccessSelection): Promise<ConversationApi> {
-  try { return await createConversationState(workspace, conversationArgument, defaultAccess) }
+  defaultAccess?: ConversationAccessSelection, databaseApi?: DatabaseApi): Promise<ConversationApi> {
+  try { return await createConversationState(workspace, conversationArgument, defaultAccess, databaseApi) }
   catch (cause) { throw normalize_error(cause, { source: "cli_conversation", operation: "create", data: [{ workspace, conversationArgument }] }) }
 }

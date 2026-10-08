@@ -34,8 +34,8 @@ function parseResult(raw: string): Result<true> {
 
     const value = Reflect.get(parsed, "value");
     const error = Reflect.get(parsed, "error");
-    if (error === null && value === true) return success(true);
-    if (value === null && isHHError(error)) return failure(error);
+    if (isHHError(error) && error.type === "success" && value === true) return success(true);
+    if (isHHError(error) && error.type !== "success") return failure(error);
     return failure(makeError(
         "set_credential",
         "protocol_error",

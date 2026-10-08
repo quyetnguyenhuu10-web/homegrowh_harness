@@ -113,8 +113,11 @@
             "description": "File or directory to search. Defaults to the active repository."
           },
           "include": {
-            "type": "string",
-            "description": "Optional file glob such as \"*.js\" or \"*.{ts,tsx}\""
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional file globs such as [\"*.js\", \"*.{ts,tsx}\"]. A file is included when it matches any pattern."
           }
         },
         "required": ["pattern"]
@@ -124,27 +127,53 @@
   {
     "type": "function",
     "function": {
-      "name": "webfetch",
-      "description": "Fetches content from a specified URL.\n\nUsage notes:\n- The URL must be a fully-formed valid URL.\n- Format options: \"markdown\" (default), \"text\", or \"html\".\n- This tool is read-only and does not modify any files.\n- Results may be summarized if the content is very large.",
+      "name": "web",
+      "description": "Search the public web by keyword or read a URL.\n\nActions:\n- search: returns ranked title/url/snippet results. engine defaults to auto. auto queries DuckDuckGo and Bing together, deduplicates them, and consults Google only when more results are needed.\n- fetch: reads one http(s) URL and returns readable content plus discovered links. HTML is reduced to the main readable page content and defaults to Markdown.\n\nUse search to discover URLs, then fetch to read a selected result.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["search", "fetch"],
+            "description": "Operation to perform."
+          },
+          "query": {
+            "type": "string",
+            "description": "Keyword query. Required for action=search."
+          },
+          "engine": {
+            "type": "string",
+            "enum": ["auto", "duckduckgo", "bing", "google"],
+            "description": "Search engine. Defaults to auto."
+          },
+          "max_results": {
+            "type": "number",
+            "description": "Maximum search results, 1-50. Defaults to 10."
+          },
+          "language": {
+            "type": "string",
+            "description": "Optional search language/locale hint such as en or vi."
+          },
           "url": {
             "type": "string",
-            "description": "The URL to fetch content from"
+            "description": "Fully-qualified http(s) URL. Required for action=fetch."
           },
           "format": {
             "type": "string",
-            "enum": ["text", "markdown", "html"],
-            "description": "The format to return. Defaults to markdown."
+            "enum": ["markdown", "text", "html"],
+            "description": "Fetch output format. Defaults to markdown."
           },
           "timeout": {
             "type": "number",
-            "description": "Optional timeout in seconds (max 120)"
+            "description": "Per-request timeout in seconds, maximum 120."
+          },
+          "max_chars": {
+            "type": "number",
+            "description": "Maximum returned fetch content characters, maximum 500000."
           }
         },
-        "required": ["url"]
+        "required": ["action"]
       }
     }
   },

@@ -11,7 +11,7 @@ assert.deepEqual(
     "grep",
     "read",
     "todowrite",
-    "webfetch",
+    "web",
     "write",
   ],
 );

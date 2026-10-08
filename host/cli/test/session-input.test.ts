@@ -5,6 +5,7 @@ import type { DatabaseApi } from "../src/lib/database-api.js"
 import type { ModelApi } from "../src/lib/model-api.js"
 import type { PreparedSessionConfig, SessionConfigApi } from "../src/lib/session-config-api.js"
 import type { RuntimeEvent } from "../src/runtime.js"
+import { EventBus } from "../src/event-bus.js"
 
 const current = { provider: "openai", model_id: "fixture-model", messages: [{ role: "user", content: "new question" }] }
 
@@ -24,7 +25,7 @@ for (const { name, history } of cases) test(`send preserves the database message
   const conversation = {
     currentConversation: () => ({ conversation_id: "conversation", db_path: "fixture", db_file: "fixture.db", repository }),
     acquireAccessPending: async () => ({ repository, selected_access: "approval_required" as const, token: "lease" }),
-    completePendingAccess: async () => repository,
+    completePendingAccess: async (_token: string) => repository,
     setAccess: async () => {}, setErrorHandler: () => {},
   } satisfies ConversationApi
   const database = {
@@ -55,10 +56,24 @@ for (const { name, history } of cases) test(`send preserves the database message
     builtHistory = nextHistory; builtCurrent = nextCurrent; return prepared
   } } satisfies SessionConfigApi
   let rendered: RuntimeEvent | undefined
-  const result = await createSendApi(conversation, database, model, sessionConfig).send("new question", event => {
-    order.push("render_user")
-    rendered = event
+  const bus = new EventBus()
+  bus.subscribe(async event => {
+    const data = event.data as any
+    if (event.type === "user_message") {
+      order.push("render_user")
+      rendered = event
+      await database.appendUser("fixture", "fixture.db", event)
+      return
+    }
+    if (event.type === "workspace_access_pending") {
+      event.result = await conversation.acquireAccessPending()
+      return
+    }
+    if (event.type === "workspace_access_restore" && typeof data?.token === "string") {
+      event.result = await conversation.completePendingAccess(data.token)
+    }
   })
+  const result = await createSendApi(conversation, database, model, sessionConfig, bus).send("new question")
   expect(rendered).toBe(persistedUser)
   expect(rendered).toMatchObject({
     source: "host_cli", type: "user_message", row_position: 1n,

@@ -58,7 +58,15 @@ namespace sessions
         provider::EventSink summary_sink, provider::CompactionResponse*,
         const std::function<void(const nlohmann::json&)>&)
     {
-        require(compact, "Snapshot fixture expects compaction");
+        if (!compact)
+        {
+            send(response_sink, R"({"choices":[{"index":0,"delta":{"reasoning_content":"before "}}]})");
+            send(response_sink, R"({"choices":[{"index":0,"delta":{"reasoning_content":"tools"}}]})");
+            send(response_sink, R"({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"filePath\":\""}}]}}]})");
+            send(response_sink, R"({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"a.ts\"}"}}]}}]})");
+            finish(response_sink);
+            return provider::CompactionResult{json::array(), provider::UsageState::unavailable};
+        }
 
         send(summary_sink, R"({"choices":[{"index":0,"delta":{"content":"sum "}}]})");
         send(summary_sink, R"({"choices":[{"index":0,"delta":{"content":"mary"}}]})");
@@ -108,12 +116,16 @@ int main()
             "summary", json::object(), json::array(), true,
             json::array({json{{"role", "user"}, {"content", "fixture"}}}));
 
+        (void)sessions::detail::run_turn(
+            "fixture", "unused", "fixture", provider::Provider::openai,
+            "summary", json::object(), json::array(), false, json::array());
+
         auto closed = event_port::port(event_port::Close{registration});
         reader.join();
         require(!closed.error, "Provider registration could not be closed");
         if (reader_failure) std::rethrow_exception(reader_failure);
 
-        require(events.size() == 12, "Unexpected provider event count");
+        require(events.size() == 18, "Unexpected provider event count");
 
         event_at(events, 0, "started");
         event_at(events, 1, "data");
@@ -140,6 +152,19 @@ int main()
         require(content.data.at("response") == "content", "Content snapshot response is wrong");
         require(content.data.at("content") == "reply done", "Content snapshot is incomplete");
         event_at(events, 11, "finished");
+
+        // Tool-only deltas must close reasoning *before* the tool parser sees
+        // them. Previously reasoning_snapshot was delayed until stream finish.
+        event_at(events, 12, "data");
+        event_at(events, 13, "data");
+        const auto& before_tools = event_at(events, 14, "reasoning_snapshot");
+        require(before_tools.data.at("reasoning") == "before tools",
+            "Reasoning must be complete when the first tool delta arrives");
+        const auto& first_tool_delta = event_at(events, 15, "data");
+        require(first_tool_delta.data.at("raw").get<std::string>().find("tool_calls") != std::string::npos,
+            "Reasoning snapshot was not emitted before first tool delta");
+        event_at(events, 16, "data");
+        event_at(events, 17, "finished");
 
         std::cout << "sessions response snapshot tests passed\n";
         return 0;

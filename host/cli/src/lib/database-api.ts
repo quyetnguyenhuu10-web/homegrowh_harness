@@ -1,6 +1,3 @@
-import { resolve } from "node:path"
-
-import { PluginRegistry, type HHError, type PluginHandle } from "@hh/plugin-loader"
 import type { RuntimeEvent } from "../runtime.js"
 
 export type DatabaseHistory = { messages: Array<Record<string, unknown>> }
@@ -14,66 +11,112 @@ export type DatabaseSessionCurrent = {
 export type AppendUserResult = { row_position: bigint }
 
 export type DatabaseApi = {
-  appendEvent(directory: string, file: string, event: RuntimeEvent): Promise<void>
+  appendEvent(directory: string, file: string, event: RuntimeEvent): Promise<AppendUserResult>
   page(directory: string, file: string, before?: bigint, limit?: number, after?: bigint): Promise<{ events: RuntimeEvent[]; has_older: boolean; has_newer: boolean }>
   appendUser(
     directory: string,
     file: string,
     event: RuntimeEvent,
   ): Promise<AppendUserResult>
-  history(directory: string, file: string): Promise<DatabaseHistory | null>
-  sessionCurrent(directory: string, file: string): Promise<DatabaseSessionCurrent | null>
+  readMessageBody(directory: string, file: string): Promise<DatabaseHistory | null>
+  getSessionCurrent(directory: string, file: string): Promise<DatabaseSessionCurrent | null>
 }
 
-const DATABASE_MANIFEST = resolve(import.meta.dir, "../../../../plugins/database/plugin.json")
+type DatabaseWorkerMethod =
+  | "append_event"
+  | "append_user"
+  | "page"
+  | "read_message_body"
+  | "get_session_current"
 
-function fail(error: HHError): never {
-  throw error
+type DatabaseWorkerRequest = {
+  id: number
+  method: DatabaseWorkerMethod
+  args: unknown[]
 }
 
-async function value<T>(result: Awaited<ReturnType<PluginHandle["call"]>>): Promise<T> {
-  if (result.error !== null) return fail(result.error)
-  const pluginResult = result.value as { value: T | null; error: HHError | null }
-  if (pluginResult.error !== null) return fail(pluginResult.error)
-  return pluginResult.value as T
+type DatabaseWorkerResponse =
+  | { id: number; ok: true; value: unknown }
+  | { id: number; ok: false; error: unknown }
+
+type DatabaseWorkerMessage = DatabaseWorkerResponse
+  | { type: "ready"; ok: true }
+  | { type: "ready"; ok: false; error: unknown }
+
+type PendingRequest = {
+  resolve(value: unknown): void
+  reject(error: unknown): void
 }
 
 export async function createDatabaseApi(): Promise<DatabaseApi> {
-  const registry = new PluginRegistry()
-  const loaded = await registry.load(DATABASE_MANIFEST)
-  if (loaded.error !== null) return fail(loaded.error)
-  const database = loaded.value
+  const worker = new Worker(new URL("./database-worker.ts", import.meta.url).href) as Worker & {
+    unref(): void
+  }
+  const pending = new Map<number, PendingRequest>()
+  let nextRequestId = 1
+
+  let resolveReady!: () => void
+  let rejectReady!: (error: unknown) => void
+  const ready = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve
+    rejectReady = reject
+  })
+
+  worker.onmessage = (event: MessageEvent<DatabaseWorkerMessage>) => {
+    if ("type" in event.data) {
+      if (event.data.ok) resolveReady()
+      else rejectReady(event.data.error)
+      return
+    }
+    const response = event.data
+    const request = pending.get(response.id)
+    if (request === undefined) return
+    pending.delete(response.id)
+    if (response.ok) request.resolve(response.value)
+    else request.reject(response.error)
+  }
+
+  worker.onerror = (event) => {
+    const error = event.error ?? new Error(event.message || "Database worker failed")
+    rejectReady(error)
+    for (const request of pending.values()) request.reject(error)
+    pending.clear()
+  }
+
+  await ready
+  worker.unref()
+
+  const call = <T>(method: DatabaseWorkerMethod, ...args: unknown[]): Promise<T> => {
+    const id = nextRequestId++
+    return new Promise<T>((resolve, reject) => {
+      pending.set(id, {
+        resolve: (value) => resolve(value as T),
+        reject,
+      })
+      const request: DatabaseWorkerRequest = { id, method, args }
+      worker.postMessage(request)
+    })
+  }
 
   return {
     async appendEvent(directory, file, event) {
-      // Normalized runtime convenience fields are represented in data already.
-      const { kind, sequence, timestamp_ms, source, level, type, references, data,
-        command_id, state, result, protocol_version, exit_code } = event
-      await value(await database.call("append", directory, file,
-        { kind, sequence, timestamp_ms, source, level, type, references, data,
-          ...(command_id === undefined ? {} : { command_id }), ...(state === undefined ? {} : { state }),
-          ...(result === undefined ? {} : { result }), ...(protocol_version === undefined ? {} : { protocol_version }),
-          ...(exit_code === undefined ? {} : { exit_code }) }))
+      const appended = await call<AppendUserResult>("append_event", directory, file, event)
+      event.row_position = appended.row_position
+      return appended
     },
-    async page(directory, file, before, limit = 120, after) {
-      const api = database.apis.find(api => api.name === "read_event_page")!
-      return value(await api.invoke({ directory, file, limit, ...(before === undefined ? {} : { before_row_position: before }), ...(after === undefined ? {} : { after_row_position: after }) }))
+    page(directory, file, before, limit = 120, after) {
+      return call("page", directory, file, before, limit, after)
     },
     async appendUser(directory, file, event) {
-      const appended = await value<{ row_position: bigint }>(await database.call(
-        "append",
-        directory,
-        file,
-        event,
-      ))
+      const appended = await call<AppendUserResult>("append_user", directory, file, event)
       event.row_position = appended.row_position
-      return { row_position: appended.row_position }
+      return appended
     },
-    async history(directory, file) {
-      return value<DatabaseHistory | null>(await database.call("read_message_body", directory, file))
+    readMessageBody(directory, file) {
+      return call<DatabaseHistory | null>("read_message_body", directory, file)
     },
-    async sessionCurrent(directory, file) {
-      return value<DatabaseSessionCurrent | null>(await database.call("get_session_current", directory, file))
+    getSessionCurrent(directory, file) {
+      return call<DatabaseSessionCurrent | null>("get_session_current", directory, file)
     },
   }
 }

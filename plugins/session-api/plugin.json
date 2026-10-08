@@ -2512,7 +2512,8 @@
                     "provider",
                     "model_id",
                     "name",
-                    "credential_signature"
+                    "credential_signature",
+                    "context_limit"
                   ],
                   "properties": {
                     "provider": {
@@ -2529,6 +2530,10 @@
                     "credential_signature": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "context_limit": {
+                      "type": "integer",
+                      "minimum": 1
                     }
                   }
                 }
@@ -2725,7 +2730,8 @@
                   "provider",
                   "model_id",
                   "name",
-                  "credential_signature"
+                  "credential_signature",
+                  "context_limit"
                 ],
                 "properties": {
                   "provider": {
@@ -2742,6 +2748,10 @@
                   "credential_signature": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "context_limit": {
+                    "type": "integer",
+                    "minimum": 1
                   }
                 }
               },

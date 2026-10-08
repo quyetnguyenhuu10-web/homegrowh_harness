@@ -35,19 +35,16 @@ def require_error(result: dict) -> dict:
     return error
 
 
-def require_success_event(result: dict) -> dict:
-    assert result["value"] is True
-    assert result["error"] is None
-    event = result["event"]
-    assert set(event) == {
+def require_success(result: dict, expected_value) -> dict:
+    assert result["value"] is expected_value
+    error = result["error"]
+    assert set(error) == {
         "source", "operation", "type", "message", "data", "causes"
     }
-    assert event["source"] == "secrets"
-    assert event["operation"] == "set"
-    assert event["type"] == "success"
-    assert isinstance(event["data"], list)
-    assert isinstance(event["causes"], list)
-    return event
+    assert error["type"] == "success"
+    assert isinstance(error["data"], list)
+    assert isinstance(error["causes"], list)
+    return error
 
 
 malformed_secret = "must-not-echo-this-secret"
@@ -88,14 +85,18 @@ confirmed = invoke(json.dumps({
     "signature": "hh/protocol-test-success",
     "value": "protocol-success-secret",
 }))
-confirmed_event = require_success_event(confirmed)
-assert confirmed_event["data"] == [{"signature": "hh/protocol-test-success"}]
+confirmed_error = require_success(confirmed, True)
+assert confirmed_error["source"] == "secrets"
+assert confirmed_error["operation"] == "set"
+assert confirmed_error["data"] == [{"signature": "hh/protocol-test-success"}]
 assert "protocol-success-secret" not in json.dumps(confirmed)
 
 cleanup = invoke(json.dumps({
     "operation": "erase",
     "signature": "hh/protocol-test-success",
 }))
-assert cleanup == {"value": True, "error": None}
+cleanup_error = require_success(cleanup, True)
+assert cleanup_error["source"] == "secrets"
+assert cleanup_error["operation"] == "erase"
 
 print("credential stdin/stdout and error contract tests passed")

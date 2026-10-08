@@ -3,6 +3,8 @@
 #include <context/context.h>
 #include <context_usage>
 #include <error/error.h>
+#include <error/event_port.h>
+#include <event_port>
 
 namespace sessions
 {
@@ -175,6 +177,16 @@ namespace sessions
             }
             data.streaming_turn.reset();
             detail::commit_stage(data, has_tools ? SessionState::request : SessionState::finished);
+            if (!has_tools)
+            {
+                detail::checked_port(event_port::Emit{
+                    "sessions",
+                    event_port::Level::info,
+                    "session_finished",
+                    {},
+                    {{"turn_id", turn_id}}
+                });
+            }
         }
         catch (...) { fail(data); throw; }
     }

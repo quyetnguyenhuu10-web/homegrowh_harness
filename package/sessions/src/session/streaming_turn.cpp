@@ -1,4 +1,5 @@
 #include "streaming_turn.h"
+#include <tool/tool_snapshot_parser.h>
 #include <context/context.h>
 #include <context_usage>
 #include <error/error.h>
@@ -58,7 +59,9 @@ namespace sessions::detail
             {{"turn_id", id_}, {"used", usage()}, {"limit", limit_},
                 {"checkpoint", baseline_}, {"checkpoint_exact", exact_}, {"tools_completed", completed_}}});
     }
-    void StreamingTurn::observe(const nlohmann::json& snapshot)
+    void StreamingTurn::observe(
+        const nlohmann::json& snapshot,
+        const nlohmann::json& tool_definitions)
     {
         std::lock_guard lock(mutex_);
         for (const auto& item : snapshot)
@@ -66,14 +69,23 @@ namespace sessions::detail
             const auto index = item.at("tool_index").get<std::uint64_t>();
             auto& entry = queue_[index];
             const auto& next_call = item.at("tool_call");
-            if (entry.call != next_call)
+            const bool next_ready = item.at("ready").get<bool>();
+            const bool call_changed = entry.call != next_call;
+            if (call_changed)
             {
                 entry.call = next_call;
-                checked_port(event_port::Emit{"sessions", event_port::Level::info, "tool_snapshot", {},
-                    {{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.call},
-                        {"ready", item.at("ready")}}});
             }
-            if (!entry.ready && item.at("ready").get<bool>())
+
+            const auto projected = parse_tool_snapshot(entry.call, tool_definitions, index);
+            if (projected && (entry.snapshot_call != *projected || entry.snapshot_ready != next_ready))
+            {
+                entry.snapshot_call = *projected;
+                entry.snapshot_ready = next_ready;
+                checked_port(event_port::Emit{"sessions", event_port::Level::info, "tool_snapshot", {},
+                    {{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.snapshot_call},
+                        {"ready", next_ready}}});
+            }
+            if (!entry.ready && next_ready)
             {
                 entry.ready = true;
                 checked_port(event_port::Emit{"sessions", event_port::Level::info, "tool_ready", {},
@@ -96,7 +108,7 @@ namespace sessions::detail
             auto turn = run_turn(input.credential_signature, input.endpoint, input.model_id,
                 input.selected_provider, input.compaction_prompt, input.session_current,
                 input.tool_definitions, input.compact, input.history,
-                [this](const nlohmann::json& snapshot) { observe(snapshot); },
+                [this, &input](const nlohmann::json& snapshot) { observe(snapshot, input.tool_definitions); },
                 [this](const nlohmann::json& messages)
                 {
                     std::lock_guard lock(mutex_);

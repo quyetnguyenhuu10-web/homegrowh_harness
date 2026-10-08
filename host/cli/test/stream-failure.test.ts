@@ -3,6 +3,7 @@ import type { HHError } from "@hh/plugin-loader"
 import { hostError } from "../src/support.js"
 import type { SessionConfig, SessionConnectionApi } from "../src/domain/session.js"
 import { runSessionTurn } from "../src/orchestration/turn.js"
+import { EventBus } from "../src/event-bus.js"
 import { deferred, event } from "./helpers.js"
 
 test("EOF during a blocked command releases transport and retains the stream failure", async () => {
@@ -16,7 +17,7 @@ test("EOF during a blocked command releases transport and retains the stream fai
   }
   const config: SessionConfig = { model_id: "fixture", settings_path: "fixture", credential_signature: "fixture" }
   const running = runSessionTurn({ session: { open: async () => connection }, config, signal: new AbortController().signal,
-    onEvent: () => {}, finish: async () => {}, event: () => {}, error: () => {} })
+    bus: new EventBus(), finish: async () => {}, error: () => {} })
   await registering.promise
   stream.resolve(null)
   try { await running; expect.unreachable() } catch (error) {
@@ -37,7 +38,7 @@ test("database cleanup failure is preserved without becoming a process-kill mech
   }
   const config: SessionConfig = { model_id: "fixture", settings_path: "fixture", credential_signature: "fixture" }
   const running = runSessionTurn({ session: { open: async () => connection }, config, signal: new AbortController().signal,
-    onEvent: () => {}, finish: async () => { throw original }, event: () => {}, error: () => {} })
+    bus: new EventBus(), finish: async () => { throw original }, error: () => {} })
   await registering.promise
   stream.resolve(null)
   try { await running; expect.unreachable() } catch (error) {

@@ -85,6 +85,7 @@ async function openDatabase(directory: string, file: string): Promise<Database> 
             type TEXT NOT NULL,
             references_json TEXT NOT NULL,
             data_json TEXT NOT NULL,
+            error_json TEXT,
             command_id TEXT,
             state TEXT,
             result_json TEXT,
@@ -92,6 +93,11 @@ async function openDatabase(directory: string, file: string): Promise<Database> 
             exit_code INTEGER
         )
     `);
+    // Existing conversation databases predate the independent error field.
+    const columns = database.prepare("PRAGMA table_info(events)").all();
+    if (!columns.some((column) => column.name === "error_json")) {
+        database.exec("ALTER TABLE events ADD COLUMN error_json TEXT");
+    }
     return database;
 }
 
@@ -101,9 +107,9 @@ function insertEvent(database: Database, rowPosition: bigint, event: RuntimeEven
     database.prepare(`
         INSERT INTO events (
             row_position, kind, sequence, timestamp_ms, source, level, type,
-            references_json, data_json, command_id, state, result_json,
+            references_json, data_json, error_json, command_id, state, result_json,
             protocol_version, exit_code
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
         rowPosition,
         event.kind,
@@ -114,6 +120,7 @@ function insertEvent(database: Database, rowPosition: bigint, event: RuntimeEven
         event.type,
         jsonText(event.references),
         jsonText(event.data),
+        event.error === undefined ? null : jsonText(event.error),
         uint64Text(event.command_id),
         event.state ?? null,
         event.result === undefined ? null : jsonText(event.result),
@@ -287,7 +294,7 @@ function sessionCurrentRow(database: Database): SessionCurrentRow | undefined {
 function eventRowsBefore(database: Database, beforePosition: bigint): Array<Record<string, unknown>> {
     const statement = database.prepare(`
         SELECT row_position, kind, sequence, timestamp_ms, source, level, type,
-               references_json, data_json, command_id, state, result_json,
+               references_json, data_json, error_json, command_id, state, result_json,
                protocol_version, exit_code
         FROM events
         WHERE row_position < ?
@@ -344,13 +351,13 @@ export async function readEventPage(
         const before = beforeRowPosition === undefined ? undefined : asRowPosition(beforeRowPosition);
         const sql = before === undefined
             ? `SELECT row_position, kind, sequence, timestamp_ms, source, level, type,
-                      references_json, data_json, command_id, state, result_json,
+                      references_json, data_json, error_json, command_id, state, result_json,
                       protocol_version, exit_code
                FROM events
                ORDER BY row_position DESC
                LIMIT ?`
             : `SELECT row_position, kind, sequence, timestamp_ms, source, level, type,
-                      references_json, data_json, command_id, state, result_json,
+                      references_json, data_json, error_json, command_id, state, result_json,
                       protocol_version, exit_code
                FROM events
                WHERE row_position < ?
@@ -379,6 +386,7 @@ function rowsToEvents(rows: Array<Record<string, unknown>>): RuntimeEvent[] {
         type: String(row.type),
         references: jsonValue(String(row.references_json)) as RuntimeEvent["references"],
         data: jsonValue(String(row.data_json)),
+        ...(row.error_json == null ? {} : { error: jsonValue(String(row.error_json)) }),
         ...(row.command_id === null ? {} : { command_id: BigInt(String(row.command_id)) }),
         ...(row.state === null ? {} : { state: String(row.state) }),
         ...(row.result_json === null ? {} : { result: jsonValue(String(row.result_json)) }),
@@ -390,11 +398,11 @@ function rowsToEvents(rows: Array<Record<string, unknown>>): RuntimeEvent[] {
 function eventRows(database: Database, minimumPosition?: bigint): Array<Record<string, unknown>> {
     const sql = minimumPosition === undefined
         ? `SELECT row_position, kind, sequence, timestamp_ms, source, level, type,
-                  references_json, data_json, command_id, state, result_json,
+                  references_json, data_json, error_json, command_id, state, result_json,
                   protocol_version, exit_code
            FROM events ORDER BY row_position`
         : `SELECT row_position, kind, sequence, timestamp_ms, source, level, type,
-                  references_json, data_json, command_id, state, result_json,
+                  references_json, data_json, error_json, command_id, state, result_json,
                   protocol_version, exit_code
            FROM events WHERE row_position >= ? ORDER BY row_position`;
     const statement = database.prepare(sql);

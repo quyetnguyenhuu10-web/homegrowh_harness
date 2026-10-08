@@ -1,0 +1,331 @@
+import type { MouseEvent, Renderable, RootRenderable, ScrollBoxRenderable } from "@opentui/core"
+import { createSignal, onCleanup, onMount } from "solid-js"
+
+import type {
+  ChatPageDirection,
+  ChatRenderBuffer,
+  ChatRenderBufferChange,
+  ChatRenderBufferMutation,
+  ChatRenderItem,
+  ChatRequestBuffer,
+} from "./types.js"
+import {
+  atBottom,
+  atScrollableBottom,
+  atScrollableTop,
+  scrollBottom,
+  scrollMaxTop,
+} from "./scroll_helpers.js"
+
+export type ChatScrollOptions = {
+  renderBuffer: ChatRenderBuffer
+  requestBuffer?: ChatRequestBuffer
+}
+
+/** Owns transcript viewport geometry, paging and scroll position preservation. */
+export function createChatScrollController(options: ChatScrollOptions) {
+  const [renderItems, setRenderItems] = createSignal<readonly ChatRenderItem[]>([
+    ...options.renderBuffer.snapshot(),
+  ])
+
+  let scroll: ScrollBoxRenderable | undefined
+  let pinnedToBottom = true
+  let nextRequestId = 1
+  let olderPending: number | null = null
+  let newerPending: number | null = null
+  let hasOlder = true
+  const [hasNewer, setHasNewer] = createSignal(false)
+  let layoutRoot: RootRenderable | undefined
+  let nextRenderId = 1
+  const renderIds = new WeakMap<object, string>()
+
+  const renderRowId = (item: ChatRenderItem) => {
+    if (item.id !== undefined) return `chat-row-${item.id}`
+    const existing = renderIds.get(item)
+    if (existing !== undefined) return existing
+    const created = `chat-row-auto-${nextRenderId++}`
+    renderIds.set(item, created)
+    return created
+  }
+
+  const syncScrollGeometryFromLayout = () => {
+    if (scroll === undefined) return
+    const contentLayout = scroll.content.getLayoutNode().getComputedLayout()
+    const viewportLayout = scroll.viewport.getLayoutNode().getComputedLayout()
+    scroll.verticalScrollBar.scrollSize = Math.max(0, contentLayout.height)
+    scroll.verticalScrollBar.viewportSize = Math.max(0, viewportLayout.height)
+  }
+
+  const forceLayout = () => {
+    layoutRoot?.calculateLayout()
+    syncScrollGeometryFromLayout()
+  }
+
+  type ScrollAnchor = { id: string; offset: number }
+  type ScrollIntent =
+    | { kind: "bottom" }
+    | { kind: "anchor"; anchor: ScrollAnchor; fallbackTop: number }
+
+  let pendingScrollIntent: ScrollIntent | null = { kind: "bottom" }
+  let scrollIntentTimer: ReturnType<typeof setTimeout> | null = null
+
+  const captureScrollAnchor = (): ScrollAnchor | null => {
+    if (scroll === undefined) return null
+    const viewportTop = scroll.viewport.y
+    const viewportBottom = viewportTop + scroll.viewport.height
+    const child = scroll.getChildren().find((entry) => {
+      if (!entry.id?.startsWith("chat-row-")) return false
+      return entry.y + entry.height > viewportTop && entry.y < viewportBottom
+    })
+    return child === undefined
+      ? null
+      : { id: child.id, offset: child.y - viewportTop }
+  }
+
+  const restoreScrollAnchor = (anchor: ScrollAnchor): boolean => {
+    if (scroll === undefined) return false
+    const retained = scroll.getChildren().find((entry) => entry.id === anchor.id)
+    if (retained === undefined) return false
+    const delta = retained.y - scroll.viewport.y - anchor.offset
+    scroll.scrollTop = Math.max(0, Math.min(scrollMaxTop(scroll), scroll.scrollTop + delta))
+    return true
+  }
+
+  const applyPendingScrollIntent = () => {
+    if (scroll === undefined || pendingScrollIntent === null) return
+    if (pendingScrollIntent.kind === "bottom") {
+      scrollBottom(scroll)
+      pendingScrollIntent = null
+      pinnedToBottom = true
+      return
+    }
+    if (restoreScrollAnchor(pendingScrollIntent.anchor)) {
+      pendingScrollIntent = null
+      pinnedToBottom = atBottom(scroll)
+      return
+    }
+    scroll.scrollTop = Math.max(0, Math.min(scrollMaxTop(scroll), pendingScrollIntent.fallbackTop))
+    pendingScrollIntent = null
+    pinnedToBottom = atBottom(scroll)
+  }
+
+  const schedulePendingScrollIntent = () => {
+    if (scrollIntentTimer !== null) return
+    scrollIntentTimer = setTimeout(() => {
+      scrollIntentTimer = null
+      forceLayout()
+      applyPendingScrollIntent()
+    }, 0)
+  }
+
+  const renderedHeight = (count: number, fromStart: boolean): number => {
+    if (scroll === undefined || count <= 0) return 0
+    const children = scroll.getChildren()
+    const selected = fromStart ? children.slice(0, count) : children.slice(Math.max(0, children.length - count))
+    return selected.reduce((height, child) => {
+      return height + child.getLayoutNode().getComputedLayout().height
+    }, 0)
+  }
+
+  const batchMutation = <T extends ChatRenderBufferMutation["type"]>(
+    change: ChatRenderBufferChange,
+    type: T,
+  ): Extract<ChatRenderBufferMutation, { type: T }> | undefined => {
+    if (change.type !== "batch") return undefined
+    return change.mutations.find((mutation) => mutation.type === type) as
+      | Extract<ChatRenderBufferMutation, { type: T }>
+      | undefined
+  }
+
+  const prependItems = (change: ChatRenderBufferChange): readonly ChatRenderItem[] => {
+    if (change.type === "prepend") return change.items
+    return batchMutation(change, "prepend")?.items ?? []
+  }
+
+  const trimStartCount = (change: ChatRenderBufferChange): number => {
+    if (change.type === "trim_start") return change.count
+    return batchMutation(change, "trim_start")?.count ?? 0
+  }
+
+  const pageDirection = (change: ChatRenderBufferChange): ChatPageDirection | null => {
+    if (change.type === "batch") return change.direction ?? null
+    if (change.type === "prepend" && change.response !== undefined) return "older"
+    if (change.type === "append" && change.response !== undefined) return "newer"
+    return null
+  }
+
+  const settlePageRequest = (change: ChatRenderBufferChange) => {
+    if (change.type === "batch") {
+      const response = change.response
+      const direction = change.direction
+      if (response === undefined || direction === undefined) return
+      if (direction === "older" && olderPending === response.requestId) {
+        olderPending = null
+        hasOlder = response.hasMore
+      }
+      if (direction === "newer" && newerPending === response.requestId) {
+        newerPending = null
+        setHasNewer(response.hasMore)
+      }
+      if (response.hasOlder !== undefined) hasOlder = response.hasOlder
+      if (response.hasNewer !== undefined) setHasNewer(response.hasNewer)
+      return
+    }
+    if (change.type !== "prepend" && change.type !== "append") return
+    const response = change.response
+    if (response === undefined) return
+
+    if (change.type === "prepend" && olderPending === response.requestId) {
+      olderPending = null
+      hasOlder = response.hasMore
+    }
+    if (change.type === "append" && newerPending === response.requestId) {
+      newerPending = null
+      setHasNewer(response.hasMore)
+    }
+    if (response.hasOlder !== undefined) hasOlder = response.hasOlder
+    if (response.hasNewer !== undefined) setHasNewer(response.hasNewer)
+  }
+
+  const requestPage = (direction: ChatPageDirection) => {
+    if (options.requestBuffer === undefined) return
+    if (direction === "older") {
+      if (!hasOlder || olderPending !== null) return
+      const requestId = nextRequestId++
+      olderPending = requestId
+      options.requestBuffer.push({ type: "page", requestId, direction })
+      return
+    }
+
+    if (!hasNewer() || newerPending !== null) return
+    const requestId = nextRequestId++
+    newerPending = requestId
+    options.requestBuffer.push({ type: "page", requestId, direction })
+  }
+
+  const refresh = (change: ChatRenderBufferChange) => {
+    if (change.type === "error_banner") return
+    const pagingDirection = pageDirection(change)
+    if (pagingDirection === null && change.type === "batch") {
+      setHasNewer(false)
+    }
+    const keepPinned = pagingDirection === null && atBottom(scroll)
+    const anchor = pagingDirection === null && !keepPinned ? captureScrollAnchor() : null
+    const oldTop = scroll?.scrollTop ?? 0
+    const removedStartHeight = renderedHeight(trimStartCount(change), true)
+
+    if (pagingDirection === null) {
+      pendingScrollIntent = keepPinned
+        ? { kind: "bottom" }
+        : anchor === null ? null : { kind: "anchor", anchor, fallbackTop: oldTop }
+    }
+
+    setRenderItems([...options.renderBuffer.snapshot()])
+    if (pagingDirection === null && pendingScrollIntent !== null) {
+      schedulePendingScrollIntent()
+    }
+
+    // Paging and destructive replacement need immediate geometry for scroll
+    // compensation. Ordinary live/latest diffs (append/update/trim) use the
+    // deferred scroll intent above and never force Yoga layout synchronously.
+    const destructiveReplace = change.type === "clear"
+      || (change.type === "batch" && change.mutations.some((mutation) => mutation.type === "clear"))
+    if (pagingDirection !== null || destructiveReplace) forceLayout()
+
+    if (scroll !== undefined) {
+      if (pagingDirection === "older") {
+        const added = prependItems(change)
+        let addedHeight = 0
+        for (const item of added) {
+          const child = scroll.getChildren().find((entry) => entry.id === renderRowId(item))
+          if (child !== undefined) {
+            addedHeight += child.getLayoutNode().getComputedLayout().height
+          }
+        }
+        const max = Math.max(0, scroll.scrollHeight - scroll.viewport.height)
+        scroll.scrollTop = Math.max(0, Math.min(max, oldTop + addedHeight))
+      } else if (pagingDirection === "newer") {
+        const max = Math.max(0, scroll.scrollHeight - scroll.viewport.height)
+        scroll.scrollTop = Math.max(0, Math.min(max, oldTop - removedStartHeight))
+      } else if (!keepPinned) {
+        if (anchor === null) {
+          const added = prependItems(change)
+          let addedHeight = 0
+          for (const item of added) {
+            const child = scroll.getChildren().find((entry) => entry.id === renderRowId(item))
+            if (child !== undefined) {
+              addedHeight += child.getLayoutNode().getComputedLayout().height
+            }
+          }
+          scroll.scrollTop = Math.max(0, Math.min(scrollMaxTop(scroll), oldTop + addedHeight - removedStartHeight))
+        }
+      }
+      pinnedToBottom = atBottom(scroll)
+    }
+
+    settlePageRequest(change)
+  }
+
+  const unsubscribe = options.renderBuffer.subscribe(refresh)
+  onCleanup(() => {
+    unsubscribe()
+    if (scrollIntentTimer !== null) clearTimeout(scrollIntentTimer)
+  })
+
+  onMount(() => {
+    if (scroll !== undefined) {
+      let root: Renderable = scroll
+      while (root.parent !== null) root = root.parent
+      layoutRoot = root as RootRenderable
+      schedulePendingScrollIntent()
+    }
+  })
+
+  const pageUp = (): boolean => {
+    if (scroll === undefined) return false
+    const amount = Math.max(1, scroll.viewport.height - 1)
+    scroll.scrollTop = Math.max(0, scroll.scrollTop - amount)
+    pinnedToBottom = false
+    queueMicrotask(() => {
+      if (atScrollableTop(scroll)) requestPage("older")
+    })
+    return true
+  }
+
+  const pageDown = (): boolean => {
+    if (scroll === undefined) return false
+    const amount = Math.max(1, scroll.viewport.height - 1)
+    const max = Math.max(0, scroll.scrollHeight - scroll.viewport.height)
+    scroll.scrollTop = Math.min(max, scroll.scrollTop + amount)
+    pinnedToBottom = atBottom(scroll)
+    queueMicrotask(() => {
+      if (atScrollableBottom(scroll)) requestPage("newer")
+    })
+    return true
+  }
+
+  const onMouseScroll = (event: MouseEvent): void => {
+    const direction = event.scroll?.direction
+    queueMicrotask(() => {
+      pinnedToBottom = atBottom(scroll)
+      if (direction === "up" && atScrollableTop(scroll)) requestPage("older")
+      if (direction === "down" && atScrollableBottom(scroll)) requestPage("newer")
+    })
+  }
+
+  const onSizeChange = (value: ScrollBoxRenderable): void => {
+    if (pendingScrollIntent === null && pinnedToBottom) scrollBottom(value)
+  }
+
+  return {
+    renderItems,
+    hasNewer,
+    renderRowId,
+    setScroll(value: ScrollBoxRenderable) { scroll = value },
+    onMouseScroll,
+    onSizeChange,
+    pageUp,
+    pageDown,
+    pinToBottom() { pinnedToBottom = true },
+  }
+}

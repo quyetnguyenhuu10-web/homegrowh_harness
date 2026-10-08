@@ -37,6 +37,7 @@ const executorLoaders: Record<string, () => Promise<ToolExecutor>> = {
   write: async () => (await import("../write_file/logic.js")).executeWriteFileToolCall,
   glob: async () => (await import("../glob/logic.js")).executeGlobToolCall,
   grep: async () => (await import("../grep/logic.js")).executeGrepToolCall,
+  web: async () => (await import("../web/logic.js")).executeWebToolCall,
   webfetch: async () => (await import("../webfetch/logic.js")).executeWebfetchToolCall,
   todowrite: async () => (await import("../todowrite/logic.js")).executeTodowriteToolCall,
 };

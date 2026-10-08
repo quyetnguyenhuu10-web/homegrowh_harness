@@ -49,8 +49,10 @@ namespace sessions::detail
         struct Entry final
         {
             nlohmann::json call;
+            nlohmann::json snapshot_call;
             nlohmann::json canonical;
             nlohmann::json result;
+            bool snapshot_ready = false;
             bool ready = false;
             bool running = false;
             bool completed = false;
@@ -58,7 +60,7 @@ namespace sessions::detail
         using Queue = std::map<std::uint64_t, Entry>;
         Queue::iterator next();
         StreamingRequestStatus locked_status();
-        void observe(const nlohmann::json& snapshot);
+        void observe(const nlohmann::json& snapshot, const nlohmann::json& tool_definitions);
         void run(TurnInput&& input, std::stop_token stop) noexcept;
         void check_error();
         void require_id(std::uint64_t id);

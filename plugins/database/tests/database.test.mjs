@@ -113,6 +113,56 @@ test("read_all restores persisted events in row order", async (t) => {
     assert.deepEqual(restored[1].data, { value: 2n });
 });
 
+test("error field survives append and reading alongside unchanged data.error", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "error-field.db";
+    const original = {
+        source: "sessions", operation: "request", type: "dependency_error",
+        message: "Request failed", data: [{ status_code: 503n }],
+        causes: [{
+            source: "provider", operation: "request", type: "http_error",
+            message: "HTTP 503", data: [{ body: "Service unavailable" }], causes: [],
+        }],
+    };
+    const failed = runtimeEvent(1, "sessions", "request_finished", { turn_id: 1n, error: original });
+    failed.level = 4;
+    failed.error = original;
+    pluginValue(await plugin.call("append", directory, file, failed));
+
+    const page = pluginValue(await plugin.call("read_event_page", directory, file, 10));
+    assert.deepEqual(page.events[0].error, original);
+    assert.deepEqual(page.events[0].data.error, original);
+    assert.equal(rows(directory, file)[0].type, "request_finished");
+});
+
+test("old conversation tables automatically gain nullable error_json without losing rows", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "old-schema.db";
+    const db = new DatabaseSync(path.join(directory, file));
+    try {
+        db.exec(`CREATE TABLE events (
+          row_position INTEGER PRIMARY KEY, kind TEXT NOT NULL, sequence TEXT NOT NULL,
+          timestamp_ms TEXT NOT NULL, source TEXT NOT NULL, level INTEGER NOT NULL,
+          type TEXT NOT NULL, references_json TEXT NOT NULL, data_json TEXT NOT NULL,
+          command_id TEXT, state TEXT, result_json TEXT, protocol_version INTEGER, exit_code INTEGER
+        )`);
+        db.prepare(`INSERT INTO events (row_position, kind, sequence, timestamp_ms, source,
+          level, type, references_json, data_json) VALUES (1, 'event', '1', '1',
+          'provider', 2, 'finished', '[]', '{}')`).run();
+    } finally {
+        db.close();
+    }
+    const native = { message: "native error", causes: [] };
+    pluginValue(await plugin.call("append", directory, file, {
+        ...runtimeEvent(2, "provider", "upstream_failure"), error: native,
+    }));
+    const page = pluginValue(await plugin.call("read_event_page", directory, file, 10));
+    assert.equal(page.events.length, 2);
+    assert.equal(page.events[0].type, "finished");
+    assert.equal(page.events[0].error, undefined);
+    assert.deepEqual(page.events[1].error, native);
+});
+
 test("user_message requires provider and model_id in data", async (t) => {
     const { directory, plugin } = await fixture(t);
     const file = "user-schema.db";

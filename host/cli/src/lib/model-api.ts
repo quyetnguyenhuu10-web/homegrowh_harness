@@ -6,6 +6,7 @@ export type ModelOption = {
   model_id: string
   name: string
   credential_signature: string
+  context_limit: number
 }
 
 export type ModelApi = {

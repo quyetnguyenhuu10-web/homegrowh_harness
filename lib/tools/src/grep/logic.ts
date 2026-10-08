@@ -51,10 +51,19 @@ export async function executeGrepToolCall(
     }];
   }
 
-  const include =
-    typeof args.include === "string" && args.include.trim()
-      ? createGlobMatcher(args.include.trim())
-      : () => true;
+  let include = (_relativePath: string) => true;
+  if (args.include !== undefined) {
+    if (!Array.isArray(args.include)) {
+      throw new Error("include must be an array of glob patterns");
+    }
+    const patterns = args.include.map((value, index) => {
+      if (typeof value !== "string" || !value.trim()) {
+        throw new Error(`include[${index}] must be a non-empty string`);
+      }
+      return createGlobMatcher(value.trim());
+    });
+    include = (relativePath: string) => patterns.length === 0 || patterns.some((matcher) => matcher(relativePath));
+  }
   const rows: Array<{ path: string; line: number; text: string; mtimeMs: number }> = [];
 
   for (const file of files) {

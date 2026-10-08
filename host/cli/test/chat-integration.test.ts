@@ -5,6 +5,8 @@ import type { DatabaseApi } from "../src/lib/database-api.js";
 import type { SendApi, SendResult } from "../src/send-api.js";
 import type { SessionApi, SessionConnectionApi } from "../src/domain/session.js";
 import type { RuntimeEvent } from "../src/runtime.js";
+import type { ModelApi } from "../src/lib/model-api.js";
+import { EventBus } from "../src/event-bus.js";
 import { hostError } from "../src/support.js";
 import { deferred, idle } from "./helpers.js";
 
@@ -35,13 +37,15 @@ function fixture(mode: "success" | "failure" | "cancel" | "crash") {
     completePendingAccess: async (token: string) => { expect(token).toBe("owner"); order.push("restore"); return {} },
   } as unknown as ConversationApi;
   const user = event("user_message", { content: "hi" }, "host_cli");
-  user.row_position = 1n;
-  const send = { send: async (_input: string, onUserEvent?: (event: RuntimeEvent) => void) => {
-    onUserEvent?.(user);
+  const bus = new EventBus();
+  const send = { send: async (_input: string) => {
+    await bus.emit(user);
     return { config, access_token: "owner" } as SendResult;
   }, setErrorHandler: () => {} } satisfies SendApi;
   const database = { appendEvent: async (_directory: string, _file: string, event: RuntimeEvent) => {
     received.push(event); order.push(event.type);
+  }, appendUser: async (_directory: string, _file: string, event: RuntimeEvent) => {
+    event.row_position = 1n; received.push(event); order.push(event.type); return { row_position: 1n };
   }, page: async () => ({ events: [], has_older: false, has_newer: false }) } as unknown as DatabaseApi;
   const connection: SessionConnectionApi = { id: 1n,
     async readEvent() {
@@ -76,7 +80,8 @@ function fixture(mode: "success" | "failure" | "cancel" | "crash") {
     },
     async close() { order.push("transport_close"); closed = true; waiter?.resolve(null); waiter = undefined; },
   };
-  const chat = createChatApi(conversation, database, send, { open: async () => connection } as SessionApi);
+  const model = { setActiveModel: async () => {}, setErrorHandler: () => {}, listModels: async () => [], activeModel: async () => ({}) } as unknown as ModelApi;
+  const chat = createChatApi(conversation, database, send, { open: async () => connection } as SessionApi, model, bus);
   chat.setErrorHandler(error => notices.push(error));
   chat.workspace.subscribe(() => {
     if (chat.workspace.eventJournal.some(event => event.source === "provider" && event.type === "data")) tokenRendered.resolve();
@@ -120,17 +125,21 @@ test("send preparation failure cancels the request before opening Session/provid
     currentConversation: () => ({ conversation_id: "c", db_path: "db", db_file: "file", repository: null }),
     completePendingAccess: async () => ({}),
   } as unknown as ConversationApi
-  const database = { page: async () => ({ events: [], has_older: false, has_newer: false }), appendEvent: async () => {} } as unknown as DatabaseApi
+  const database = { page: async () => ({ events: [], has_older: false, has_newer: false }), appendEvent: async () => {},
+    appendUser: async (_directory: string, _file: string, event: RuntimeEvent) => { event.row_position = 1n; return { row_position: 1n } } } as unknown as DatabaseApi
+  const bus = new EventBus()
   const send = {
-    async send(_input: string, onUserEvent?: (event: RuntimeEvent) => void) {
-      onUserEvent?.({ kind: "event", source: "host_cli", type: "user_message", data: { content: "hi" },
+    async send(_input: string) {
+      await bus.emit({ kind: "event", source: "host_cli", type: "user_message", data: { content: "hi" },
         references: [{ type: "conversation_id", value: "c" }], sequence: 1, timestamp_ms: 1, level: 2 })
       throw failure
     },
     setErrorHandler: () => {},
   } as SendApi
   let opened = 0
-  const chat = createChatApi(conversation, database, send, { open: async () => { ++opened; throw new Error("must not open") } } as SessionApi)
+  const model = { setActiveModel: async () => {}, setErrorHandler: () => {}, listModels: async () => [], activeModel: async () => ({}) } as unknown as ModelApi
+  const chat = createChatApi(conversation, database, send,
+    { open: async () => { ++opened; throw new Error("must not open") } } as SessionApi, model, bus)
   chat.setErrorHandler(() => {})
   await chat.send("hi")
   expect(opened).toBe(0)

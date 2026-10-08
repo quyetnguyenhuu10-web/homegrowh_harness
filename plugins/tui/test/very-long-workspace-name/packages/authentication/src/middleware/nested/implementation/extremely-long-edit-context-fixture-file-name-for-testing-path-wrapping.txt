@@ -1,0 +1,8 @@
+// before edit
+function greet(name: string) {
+  const message = `Hello, ${name}!`
+  return message
+}
+const afterOne = true
+const afterTwo = true
+const afterThree = true

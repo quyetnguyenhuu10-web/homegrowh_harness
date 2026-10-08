@@ -38,6 +38,8 @@ add_library(sessions
     src/tool/tool_worker.h
     src/tool/tool_stream_parser.cpp
     src/tool/tool_stream_parser.h
+    src/tool/tool_snapshot_parser.cpp
+    src/tool/tool_snapshot_parser.h
 )
 add_library(sessions::sessions ALIAS sessions)
 
@@ -136,6 +138,12 @@ if(SESSIONS_BUILD_TESTS)
     target_include_directories(sessions_tool_stream_parser_test PRIVATE src)
     target_link_libraries(sessions_tool_stream_parser_test PRIVATE sessions)
     add_test(NAME sessions_tool_stream_parser COMMAND sessions_tool_stream_parser_test)
+
+    add_executable(sessions_tool_snapshot_parser_test
+        tests/tool_snapshot_parser_test.cpp)
+    target_include_directories(sessions_tool_snapshot_parser_test PRIVATE src)
+    target_link_libraries(sessions_tool_snapshot_parser_test PRIVATE sessions)
+    add_test(NAME sessions_tool_snapshot_parser COMMAND sessions_tool_snapshot_parser_test)
 
     add_executable(sessions_tool_call_test tests/tool_call_test.cpp)
     target_include_directories(sessions_tool_call_test PRIVATE src)

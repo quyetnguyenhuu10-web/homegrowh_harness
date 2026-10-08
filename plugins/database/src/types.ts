@@ -15,6 +15,7 @@ export type RuntimeEvent = {
     type: string;
     references: EventReference[];
     data: unknown;
+    error?: unknown;
     command_id?: UInt64;
     state?: string;
     result?: unknown;

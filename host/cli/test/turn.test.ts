@@ -4,6 +4,7 @@ import { hostError } from "../src/support.js"
 import type { SessionConfig, SessionConnectionApi, RequestStatus } from "../src/domain/session.js"
 import { RuntimeActivity } from "../src/orchestration/activity.js"
 import { driveSession, runSessionTurn } from "../src/orchestration/turn.js"
+import { EventBus } from "../src/event-bus.js"
 import { deferred, event, idle } from "./helpers.js"
 
 const config: SessionConfig = { settings_path: "fixture", credential_signature: "fixture", model_id: "fixture" }
@@ -72,9 +73,8 @@ test("readiness arriving during request_status cannot be lost", async () => {
   expect(f.calls.filter((call) => call.name === "approve_tool")).toHaveLength(2)
 })
 
-test("context usage follows native declare and request status checkpoints", async () => {
+test("driveSession does not publish context from command polling", async () => {
   const activity = new RuntimeActivity()
-  const seen: Array<{ used: number | bigint; limit: number | bigint; checkpointExact?: boolean }> = []
   const connection: SessionConnectionApi = {
     id: 1n,
     readEvent: async () => null,
@@ -92,11 +92,7 @@ test("context usage follows native declare and request status checkpoints", asyn
       return { command_id: 1n, state: "request", result: {} }
     },
   }
-  await driveSession(connection, config, activity, new AbortController().signal, true, undefined, value => seen.push(value))
-  expect(seen).toEqual([
-    { used: 111n, limit: 64000n },
-    { used: 222n, limit: 64000n, checkpointExact: true },
-  ])
+  await driveSession(connection, config, activity, new AbortController().signal)
 })
 
 test("request_failed forwards the original six fields and cause tree", async () => {
@@ -130,7 +126,7 @@ test("cancel during a blocked registration closes transport once and joins persi
     close: async () => { ++closed; stream.resolve(null); blocked.reject(hostError("session_api", "execute_command", "state_error", "Closing")) },
   }
   const running = runSessionTurn({ session: { open: async () => connection }, config, signal: controller.signal,
-    onEvent: () => {}, finish: async () => { ++finished }, event: () => {}, error: () => {} })
+    bus: new EventBus(), finish: async () => { ++finished }, error: () => {} })
   await registering.promise
   controller.abort()
   await running
@@ -145,7 +141,7 @@ test("cancel during open still releases the late runtime capability", async () =
   let closed = 0
   let finished = 0
   const running = runSessionTurn({ session: { open: () => { entered.resolve(); return opening.promise } }, config,
-    signal: controller.signal, onEvent: () => {}, finish: async () => { ++finished }, event: () => {}, error: () => {} })
+    signal: controller.signal, bus: new EventBus(), finish: async () => { ++finished }, error: () => {} })
   await entered.promise
   controller.abort()
   opening.resolve({ ...driverFixture().connection, close: async () => { ++closed } })
@@ -159,7 +155,7 @@ test("startup and persistence cleanup failures are both preserved", async () => 
   const cleanup = hostError("fixture", "flush", "system_error", "native flush", [{ errno: 5 }])
   try {
     await runSessionTurn({ session: { open: async () => { throw primary } }, config, signal: new AbortController().signal,
-      onEvent: () => {}, finish: async () => { throw cleanup }, event: () => {}, error: () => {} })
+      bus: new EventBus(), finish: async () => { throw cleanup }, error: () => {} })
     throw new Error("Expected runSessionTurn to fail")
   } catch (error) {
     expect((error as HHError).causes).toEqual([primary, cleanup])
@@ -171,7 +167,7 @@ test("early cancellation does not swallow a persistence cleanup failure", async 
   const cleanup = hostError("fixture", "close", "system_error", "native close", [{ errno: 5 }])
   controller.abort()
   await expect(runSessionTurn({ session: { open: async () => driverFixture().connection }, config, signal: controller.signal,
-    onEvent: () => {}, finish: async () => { throw cleanup }, event: () => {}, error: () => {} })).rejects.toBe(cleanup)
+    bus: new EventBus(), finish: async () => { throw cleanup }, error: () => {} })).rejects.toBe(cleanup)
 })
 
 test("control-path failure that prevents provider progress cancels the native request", async () => {
@@ -191,7 +187,7 @@ test("control-path failure that prevents provider progress cancels the native re
     async close() { ++transportClosed; stream.resolve(null) },
   }
   await expect(runSessionTurn({ session: { open: async () => connection }, config, signal: new AbortController().signal,
-    onEvent: () => {}, finish: async () => {}, event: () => {}, error: () => {} })).rejects.toBe(original)
+    bus: new EventBus(), finish: async () => {}, error: () => {} })).rejects.toBe(original)
   expect(nativeClosed).toBe(1)
   expect(transportClosed).toBe(1)
 })

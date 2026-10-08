@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun src/main.tsx",
-    "dev": "bun src/main.tsx",
+    "start": "bun --preload @opentui/solid/preload src/main.tsx",
+    "dev": "bun --preload @opentui/solid/preload src/main.tsx",
     "typecheck": "tsc --noEmit",
     "test": "bun test --preload @opentui/solid/preload test ../../package/host_support/test",
     "check": "bun run typecheck && bun run test"

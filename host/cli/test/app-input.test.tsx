@@ -16,6 +16,10 @@ test("composer types visibly, Enter sends, Escape does not cancel, and /cancel c
     setErrorHandler() {},
     async send(input: string) { sent.push(input) },
     async cancel() { ++cancelled },
+    async selectModel() {},
+    async selectAccess() {},
+    async page() {},
+    async latest() {},
     async shutdown() {},
   }
   const ui = await testRender(() => <Home
@@ -119,6 +123,10 @@ test("model and access selections are deferred while a Session is active and las
       }
       return true
     },
+    async selectModel(id: string) { modelWrites.push(id); order.push(`model:${id}`) },
+    async selectAccess(value: { id: string }) { accessWrites.push(value.id); order.push(`access:${value.id}`) },
+    async page() {},
+    async latest() {},
     async shutdown() { return true },
   }
   const ui = await testRender(() => <Home

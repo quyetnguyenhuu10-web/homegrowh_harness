@@ -34,6 +34,7 @@ namespace tool_runtime::detail
                 {"write", {Runtime::typescript}},
                 {"glob", {Runtime::typescript}},
                 {"grep", {Runtime::typescript}},
+                {"web", {Runtime::typescript}},
                 {"webfetch", {Runtime::typescript}},
                 {"todowrite", {Runtime::typescript}},
                 {"edit_file", {Runtime::native}},

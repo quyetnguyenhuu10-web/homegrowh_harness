@@ -19,9 +19,9 @@ import {
   grepToolDefinition,
 } from "../grep/index.js";
 import {
-  executeWebfetchToolCall,
-  webfetchToolDefinition,
-} from "../webfetch/index.js";
+  executeWebToolCall,
+  webToolDefinition,
+} from "../web/index.js";
 import {
   executeTodowriteToolCall,
   todowriteToolDefinition,
@@ -137,8 +137,8 @@ export function createDefaultToolRegistry(): ToolRegistry {
     execute: executeGrepToolCall,
   });
   registry.register({
-    definition: webfetchToolDefinition,
-    execute: executeWebfetchToolCall,
+    definition: webToolDefinition,
+    execute: executeWebToolCall,
   });
   registry.register({
     definition: todowriteToolDefinition,

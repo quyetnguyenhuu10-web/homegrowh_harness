@@ -87,6 +87,7 @@ if(TOOL_RUNTIME_PACKAGE_WORKERS)
         DEPENDS tool_runtime tool_runtime_typescript_tools edit_file
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${TOOLS_PACKAGE_DIR}/dist" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${TOOLS_PACKAGE_DIR}/node_modules" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools/node_modules"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/package.json" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools/package.json"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_definitions.json" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools/tool_definitions.json"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:edit_file>" "$<TARGET_FILE_DIR:tool_runtime>/$<TARGET_FILE_NAME:edit_file>"
