@@ -2,9 +2,10 @@ import type { ScrollBoxRenderable } from "@opentui/core"
 
 export function scrollMaxTop(scroll: ScrollBoxRenderable | undefined): number {
   if (scroll === undefined) return 0
-  const contentHeight = scroll.content.getLayoutNode().getComputedLayout().height
-  const viewportHeight = scroll.viewport.getLayoutNode().getComputedLayout().height
-  return Math.max(0, contentHeight - viewportHeight)
+  const contentHeight = scroll.content.getLayout().height
+  const viewportHeight = scroll.viewport.getLayout().height
+  return Number.isFinite(contentHeight) && Number.isFinite(viewportHeight)
+    ? Math.max(0, contentHeight - viewportHeight) : 0
 }
 
 export function atBottom(scroll: ScrollBoxRenderable | undefined): boolean {

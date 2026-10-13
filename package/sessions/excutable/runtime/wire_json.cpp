@@ -50,15 +50,15 @@ namespace sessions_runtime
         }
     }
 
-    const char* provider_name(provider::Provider value) noexcept
+    const char* provider_name(sessions::TransportProvider value) noexcept
     {
         switch (value)
         {
-            case provider::Provider::openai:
+            case sessions::TransportProvider::openai:
                 return "openai";
-            case provider::Provider::deepseek:
+            case sessions::TransportProvider::deepseek:
                 return "deepseek";
-            case provider::Provider::bonsai:
+            case sessions::TransportProvider::bonsai:
                 return "bonsai";
         }
         return "unknown";
@@ -82,10 +82,10 @@ namespace sessions_runtime
     }
 
     nlohmann::json usage_json(
-        const provider::RequestUsage& usage)
+        const sessions::RequestUsage& usage)
     {
         if (const auto* value =
-                std::get_if<provider::OpenAIUsage>(&usage))
+                std::get_if<sessions::OpenAIUsage>(&usage))
         {
             nlohmann::json result = {
                 {"provider", "openai"},
@@ -151,7 +151,7 @@ namespace sessions_runtime
         }
 
         if (const auto* value =
-                std::get_if<provider::DeepSeekUsage>(&usage))
+                std::get_if<sessions::DeepSeekUsage>(&usage))
         {
             nlohmann::json result = {
                 {"provider", "deepseek"},
@@ -187,7 +187,7 @@ namespace sessions_runtime
         }
 
         if (const auto* value =
-                std::get_if<provider::BonsaiUsage>(&usage))
+                std::get_if<sessions::BonsaiUsage>(&usage))
         {
             return nlohmann::json{
                 {"provider", "bonsai"},

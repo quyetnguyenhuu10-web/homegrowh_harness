@@ -86,6 +86,27 @@ function rows(directory, file) {
     }
 }
 
+test("Cancel start and final HHError survive actual SQLite reopen through existing append/page APIs", async (t) => {
+    const { directory, plugin } = await fixture(t);
+    const file = "cancel.db";
+    const error = { source: "sandbox", operation: "release", type: "system_error",
+        message: "Access is denied.", data: [{ api: "release", code: 5 }], causes: [] };
+    for (const [sequence, type] of [[1, "cancel_started"], [2, "cancel_failed"]]) {
+        const cancelEvent = runtimeEvent(sequence, "sessions", type, {
+            command_id: 9n, ...(type === "cancel_failed" ? { error } : {}),
+        }, null);
+        if (type === "cancel_failed") { cancelEvent.error = error; cancelEvent.level = 4; }
+        pluginValue(await plugin.call("append", directory, file, cancelEvent));
+    }
+    const reopened = valueOf(await new PluginRegistry().load(manifestPath));
+    const events = pluginValue(await reopened.call("read_all", directory, file));
+    assert.deepEqual(events.map(e => e.type), ["cancel_started", "cancel_failed"]);
+    assert.deepEqual(events[1].data.error, error);
+    assert.deepEqual(events[1].error, error);
+    assert.equal(events[0].data.command_id, 9n);
+    assert.deepEqual(rows(directory, file).map(row => row.type), ["cancel_started", "cancel_failed"]);
+});
+
 test("append creates the supplied database file and adds events at the end", async (t) => {
     const { directory, plugin } = await fixture(t);
     const file = "conversation.sqlite";
@@ -163,20 +184,26 @@ test("old conversation tables automatically gain nullable error_json without los
     assert.deepEqual(page.events[1].error, native);
 });
 
-test("user_message requires provider and model_id in data", async (t) => {
+test("user_message keeps optional provider metadata and requires a generic model_id", async (t) => {
     const { directory, plugin } = await fixture(t);
     const file = "user-schema.db";
-    const missingProvider = await plugin.call("append", directory, file,
-        runtimeEvent(1, "client", "user_message", { content: "hello", model_id: "model-a" }, null));
-    assert.equal(missingProvider.value, null);
-    assert.equal(missingProvider.error.source, "plugin_loader");
-    assert.equal(missingProvider.error.operation, "input_validate");
+    const missingProvider = pluginValue(await plugin.call("append", directory, file,
+        runtimeEvent(1, "client", "user_message", { content: "hello", model_id: "model-a" }, null)));
+    assert.equal(missingProvider.row_position, 1n);
+    const customProvider = pluginValue(await plugin.call("append", directory, file,
+        runtimeEvent(2, "client", "user_message",
+            { content: "new", provider: "future-provider", model_id: "model-b" }, null)));
+    assert.equal(customProvider.row_position, 2n);
 
     const missingModel = await plugin.call("append", directory, file,
-        runtimeEvent(2, "client", "user_message", { content: "hello", provider: "openai" }, null));
+        runtimeEvent(3, "client", "user_message", { content: "hello", provider: "openai" }, null));
     assert.equal(missingModel.value, null);
     assert.equal(missingModel.error.source, "plugin_loader");
     assert.equal(missingModel.error.operation, "input_validate");
+    assert.deepEqual(pluginValue(await plugin.call("get_session_current", directory, file)), {
+        provider: "future-provider", model_id: "model-b",
+        messages: [{ role: "user", content: "new" }],
+    });
     const errors = valueOf(await plugin.call("get_error"));
     assert.equal(errors.length, 0);
 });

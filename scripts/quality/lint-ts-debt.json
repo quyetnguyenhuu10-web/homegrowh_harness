@@ -1,0 +1,2149 @@
+{
+  "version": 1,
+  "entries": {
+    "00faed17cc4fa44b7d599b62": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 394
+    },
+    "01dae034a3efe296b6ae9e29": {
+      "count": 1,
+      "path": "package/plugin_loader/src/loader/schema.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 46
+    },
+    "02825ecb23214bef61392f90": {
+      "count": 1,
+      "path": "plugins/session-api/src/settings.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RuntimeTable' is more narrow than the original type.",
+      "line": 66
+    },
+    "02dfecc793902f4a735191eb": {
+      "count": 1,
+      "path": "tests/stress/stress.ts",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'resolve' is already declared in the upper scope.",
+      "line": 241
+    },
+    "034a6c17a50ed69c7916aa4e": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 381
+    },
+    "034fe4c90b6850a652254891": {
+      "count": 3,
+      "path": "lib/tools/src/web/search.ts",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function expected a return value.",
+      "line": 122
+    },
+    "0385b424b79c933be8c74090": {
+      "count": 1,
+      "path": "lib/tools/src/todowrite/index.ts",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Type 'OpenAIFunctionToolDefinition' is imported but never used.",
+      "line": 5
+    },
+    "054e9a923e3707bfa043202e": {
+      "count": 3,
+      "path": "lib/tools/src/web/search.ts",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function expected a return value.",
+      "line": 119
+    },
+    "058a9cc91eb4dbe6e7edbc97": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'ApproveInput' is more narrow than the original type.",
+      "line": 97
+    },
+    "0810060348421b8a7aeee143": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 725
+    },
+    "0867f54ed9ef32e0cf55f68d": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-worker.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ value: unknown; error: HHError | null; }' is more narrow than the original type.",
+      "line": 78
+    },
+    "089a48bebc4de2d8cd3d1725": {
+      "count": 1,
+      "path": "plugins/tui/test/error-banner.test.tsx",
+      "code": "eslint(no-unneeded-ternary)",
+      "severity": "warning",
+      "message": "Unnecessary use of boolean literals in conditional expression",
+      "line": 44
+    },
+    "08b1fe4cf26dc767134d753b": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 237
+    },
+    "0942fae705d10294e4a69b03": {
+      "count": 1,
+      "path": "tests/session_runtime_cli/activity.test.ts",
+      "code": "promise(always-return)",
+      "severity": "warning",
+      "message": "Each then() should return a value or throw",
+      "line": 18
+    },
+    "0a013ae6af13ad06953bdabc": {
+      "count": 2,
+      "path": "plugins/tui/test/edit.test.tsx",
+      "code": "eslint(no-useless-escape)",
+      "severity": "error",
+      "message": "Unnecessary escape character '`'",
+      "line": 28
+    },
+    "0a0d7b26616ab4583d40fbea": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 546
+    },
+    "0b649153541d7792e800d8bc": {
+      "count": 1,
+      "path": "lib/tools/src/web/http.ts",
+      "code": "eslint(preserve-caught-error)",
+      "severity": "warning",
+      "message": "There is no cause error attached to this new thrown error.",
+      "line": 81
+    },
+    "0ed231efcbba6f8d5c655309": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'EventReference[]' is more narrow than the original type.",
+      "line": 387
+    },
+    "0f7518d8747697fbfcc07826": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Blockquote' is more narrow than the original type.",
+      "line": 175
+    },
+    "1030acbcb61daaccaffadaab": {
+      "count": 1,
+      "path": "plugins/database/src/message_body.ts",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'index' is already declared in the upper scope.",
+      "line": 165
+    },
+    "106152bc4f645271e7738169": {
+      "count": 1,
+      "path": "package/plugin_loader/src/plugin.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 56
+    },
+    "131d45dcb413025e796eccce": {
+      "count": 1,
+      "path": "plugins/session-api/src/events.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 71
+    },
+    "154363aa9322a3c430fab798": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ value: bigint; }' is more narrow than the original type.",
+      "line": 134
+    },
+    "1659d528a5193742f24d0ebf": {
+      "count": 1,
+      "path": "host/cli/src/lib/access-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 108
+    },
+    "16a5835988a5bcbb9409394e": {
+      "count": 1,
+      "path": "lib/tools/src/tool_definitions.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'OpenAIFunctionToolDefinition[]' is more narrow than the original type.",
+      "line": 5
+    },
+    "16bc44ac6056c641c6ed146d": {
+      "count": 1,
+      "path": "plugins/session-api/src/events.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 48
+    },
+    "1702005852cb89ce71fbf565": {
+      "count": 1,
+      "path": "lib/tools/src/_shared/openai_typescript_tool.ts",
+      "code": "eslint(preserve-caught-error)",
+      "severity": "warning",
+      "message": "There is no cause error attached to this new thrown error.",
+      "line": 131
+    },
+    "1893d276d16ed5cccd99155e": {
+      "count": 1,
+      "path": "plugins/tui/src/error_banner/clipboard.ts",
+      "code": "typescript(no-floating-promises)",
+      "severity": "error",
+      "message": "Promises must be awaited, add void operator to ignore.",
+      "line": 29
+    },
+    "18b39d6ca1e6db2d360cc6b8": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RuntimeInput' is more narrow than the original type.",
+      "line": 113
+    },
+    "1ac956c5b9ee80112a4c9ba0": {
+      "count": 1,
+      "path": "host/cli/src/lib/session-config-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 111
+    },
+    "1bde252d608cd1e2ecfaea22": {
+      "count": 1,
+      "path": "plugins/session-api/src/credential.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 36
+    },
+    "1c0e1d6f2ddb79d05f84ec71": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 131
+    },
+    "1d82c31bb366da1078d7c7a2": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Paragraph' is more narrow than the original type.",
+      "line": 147
+    },
+    "1e5340066aea932dc72b2033": {
+      "count": 1,
+      "path": "plugins/tui/test/very-long-workspace-name/all-tools/edit-fixture.ts",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Variable 'after' is declared but never used. Unused variables should start with a '_'.",
+      "line": 3
+    },
+    "1e9c0609b216f35d41ba87a4": {
+      "count": 1,
+      "path": "lib/tools/src/grep/logic.ts",
+      "code": "eslint(preserve-caught-error)",
+      "severity": "warning",
+      "message": "There is no cause error attached to this new thrown error.",
+      "line": 37
+    },
+    "20f3d7569e46769f8edf1656": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/buffers.ts",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function 'applyMutation' expected a return value.",
+      "line": 59
+    },
+    "2240fd20206c6d3f79e32fc0": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Heading' is more narrow than the original type.",
+      "line": 132
+    },
+    "25de88f3f577cee0e92785a3": {
+      "count": 4,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'CommandInput' is more narrow than the original type.",
+      "line": 81
+    },
+    "26a2b359113da200ff1751e2": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Strong' is more narrow than the original type.",
+      "line": 43
+    },
+    "275511dc0a450a651911e78a": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 42
+    },
+    "28c3ed70a673be0febc71197": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 71
+    },
+    "296e8c830cb81687937d8c66": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 182
+    },
+    "298a8c41d8eb3f93d13b623b": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Image' is more narrow than the original type.",
+      "line": 55
+    },
+    "2aa4ad4599054ba5b88428b6": {
+      "count": 2,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Text' is more narrow than the original type.",
+      "line": 37
+    },
+    "2ae942e9a96db824f2d55f31": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/scroll_controller.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Extract<...> | Extract<...> | ... 4 more ... | undefined' is more narrow than the original type.",
+      "line": 135
+    },
+    "2b12401608a8fdc2add1a355": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ oldContent: string; newContent: string; path: string; success: boolean; startLine: number; context: number; failureMessage: string; }' is more narrow than the original type.",
+      "line": 101
+    },
+    "2bdd9dcba3284a765b4f4d97": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Del' is more narrow than the original type.",
+      "line": 47
+    },
+    "2c42e9df7397a2bde3d4e994": {
+      "count": 1,
+      "path": "lib/tools/src/registry/index.ts",
+      "code": "typescript(unbound-method)",
+      "severity": "error",
+      "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
+      "line": 84
+    },
+    "2c93811c70e6a53d27bde2c5": {
+      "count": 1,
+      "path": "host/cli/src/main.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 74
+    },
+    "2e1ce4adc2424314e5bd4695": {
+      "count": 1,
+      "path": "plugins/session-api/src/static_config.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since the receiver accepts the original type of the expression.",
+      "line": 226
+    },
+    "2f35ebb29398947145cb98ef": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-worker.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ value: T | null; error: HHError | null; }' is more narrow than the original type.",
+      "line": 35
+    },
+    "2fcdfb8b2c5cdb7c09ed051b": {
+      "count": 1,
+      "path": "lib/tools/src/web/search.ts",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function expected a return value.",
+      "line": 165
+    },
+    "2fce59e4f1a2873677a97567": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'TurnInput' is more narrow than the original type.",
+      "line": 101
+    },
+    "303644af6bfea988c41742f9": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 59
+    },
+    "30da21e078a9d33d924b76ae": {
+      "count": 1,
+      "path": "host/cli/src/lib/file-lock-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 26
+    },
+    "312facd2b2f59e0c49082c03": {
+      "count": 1,
+      "path": "host/cli/src/lib/menu-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 49
+    },
+    "318f3e8c9737aa0d701523ee": {
+      "count": 1,
+      "path": "tests/stress/stress.ts",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'resolve' is already declared in the upper scope.",
+      "line": 333
+    },
+    "3484636fb97322c93b2b976b": {
+      "count": 1,
+      "path": "plugins/session-api/src/runtime/entry.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 65
+    },
+    "35cd533214d7f23fc1fb0de2": {
+      "count": 1,
+      "path": "package/plugin_loader/src/error.ts",
+      "code": "typescript(unbound-method)",
+      "severity": "error",
+      "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
+      "line": 128
+    },
+    "35e882e0b4cb6ac1561af20a": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "promise(no-promise-in-callback)",
+      "severity": "warning",
+      "message": "Avoid using promises inside of callbacks.",
+      "line": 286
+    },
+    "3975299dd4ff374a121a8e19": {
+      "count": 1,
+      "path": "lib/tools/src/_runtime/tool_host.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 106
+    },
+    "3a866aac181ff1f137f09a6b": {
+      "count": 1,
+      "path": "plugins/tui/test/edit.test.tsx",
+      "code": "eslint(no-useless-escape)",
+      "severity": "error",
+      "message": "Unnecessary escape character '$'",
+      "line": 28
+    },
+    "3a8979d3459175206451eeac": {
+      "count": 1,
+      "path": "plugins/session-api/src/static_config.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'number' is more narrow than the original type.",
+      "line": 54
+    },
+    "3aa4ed1c4ecda349aa39d557": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-member-access)",
+      "severity": "warning",
+      "message": "Unsafe member access .repository on an `any` value.",
+      "line": 171
+    },
+    "3b4976ccfd58ec5cb23194d6": {
+      "count": 2,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 80
+    },
+    "3d331da79f42311d1a189e4e": {
+      "count": 1,
+      "path": "host/cli/src/lib/file-lock-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 92
+    },
+    "3db425da0c95c468e1d81605": {
+      "count": 2,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 76
+    },
+    "3f85f6661102d19e49bd9f12": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 89
+    },
+    "4140a7dd05e4735dafc10de5": {
+      "count": 1,
+      "path": "package/plugin_loader/src/error/values.ts",
+      "code": "typescript(unbound-method)",
+      "severity": "error",
+      "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
+      "line": 58
+    },
+    "426dc8185999211e2f00e9b2": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 141
+    },
+    "42c04358e45a87962f16c5da": {
+      "count": 1,
+      "path": "tests/stress/mock_openai_endpoint.ts",
+      "code": "eslint(no-unmodified-loop-condition)",
+      "severity": "warning",
+      "message": "'caseLimit' is not modified in this loop.",
+      "line": 261
+    },
+    "44ec054e6498e92d1e882b29": {
+      "count": 1,
+      "path": "lib/tools/src/web/logic.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'WebFetchFormat' is more narrow than the original type.",
+      "line": 71
+    },
+    "453cace50221bd01ed7c64e8": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RequestStatus' is more narrow than the original type.",
+      "line": 251
+    },
+    "45d6f43b84db94a78e216fd2": {
+      "count": 1,
+      "path": "plugins/database/src/message_body.ts",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function 'userMessageFromData' expected a return value.",
+      "line": 26
+    },
+    "46205cf178712e87243b2963": {
+      "count": 1,
+      "path": "host/cli/src/package/event-failure.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 9
+    },
+    "463fdddfb536036434622f89": {
+      "count": 1,
+      "path": "scripts/quality/lint_ts.mjs",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Identifier 'relative' is imported but never used.",
+      "line": 4
+    },
+    "4680531a0031e76286624fad": {
+      "count": 1,
+      "path": "plugins/tui/src/tools/web/index.tsx",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'target' is already declared in the upper scope.",
+      "line": 129
+    },
+    "48323783aca892f8f1b796b8": {
+      "count": 1,
+      "path": "host/cli/src/package/event-failure.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 14
+    },
+    "48801e656c9b241a69d8b9ec": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 189
+    },
+    "49052e2f65d313b0aecf77e4": {
+      "count": 1,
+      "path": "plugins/session-api/src/settings.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RuntimeTable' is more narrow than the original type.",
+      "line": 56
+    },
+    "49c6a5f351033e1d201875b2": {
+      "count": 1,
+      "path": "lib/tools/src/web/search.ts",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function expected a return value.",
+      "line": 174
+    },
+    "4b174b933a43dcfbaa172e52": {
+      "count": 2,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 118
+    },
+    "4c3c08e9ce982d7beb43b162": {
+      "count": 1,
+      "path": "host/cli/src/lib/session-config-api.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 92
+    },
+    "4c7ee158cc7bb733b5729dee": {
+      "count": 1,
+      "path": "plugins/session-api/src/credential.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 35
+    },
+    "4cb816b6dac655abdb9597ce": {
+      "count": 1,
+      "path": "lib/tools/src/web/http.ts",
+      "code": "eslint(preserve-caught-error)",
+      "severity": "warning",
+      "message": "There is no cause error attached to this new thrown error.",
+      "line": 82
+    },
+    "4f4c55e694463b19bfbe3818": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-worker.ts",
+      "code": "promise(always-return)",
+      "severity": "warning",
+      "message": "Each then() should return a value or throw",
+      "line": 46
+    },
+    "502acf550a2c50d85055af08": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'DatabaseLocation' is more narrow than the original type.",
+      "line": 74
+    },
+    "50a829d31ea1073aff66ed3f": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Worker & { unref(): void; }' is more narrow than the original type.",
+      "line": 52
+    },
+    "511f67a2adbce103b181a79c": {
+      "count": 1,
+      "path": "tests/stress/stress.ts",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'resolve' is already declared in the upper scope.",
+      "line": 469
+    },
+    "5353b5b727d6971ea33003b6": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 197
+    },
+    "5413f8da6a15e405acd04576": {
+      "count": 1,
+      "path": "host/cli/src/lib/credential-api.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 35
+    },
+    "543d8882d53905026801ff32": {
+      "count": 1,
+      "path": "plugins/database/src/message_body.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 17
+    },
+    "543fd2daab7f46ec8158d513": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 341
+    },
+    "567b2d97f9686188b54758b4": {
+      "count": 1,
+      "path": "plugins/session-api/test/streaming-runtime.test.mjs",
+      "code": "promise(always-return)",
+      "severity": "warning",
+      "message": "Each then() should return a value or throw",
+      "line": 217
+    },
+    "56a4253061e67c4b442d8740": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an error typed value.",
+      "line": 199
+    },
+    "574d5a6b29158551f3a9b7b3": {
+      "count": 1,
+      "path": "plugins/session-api/src/runtime/host.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 144
+    },
+    "57db4cd06cb44a849877f8c1": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-base-to-string)",
+      "severity": "error",
+      "message": "'row.command_id' may use Object's default stringification format ('[object Object]') when stringified.",
+      "line": 390
+    },
+    "59b7f46d8f9f2337ce2cd0a0": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-worker.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: 'T' could be instantiated with an arbitrary type which could be unrelated to the original type.",
+      "line": 37
+    },
+    "59e80197909eab689854f7e6": {
+      "count": 1,
+      "path": "plugins/session-api/test/streaming-runtime.test.mjs",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'started' is already declared in the upper scope.",
+      "line": 217
+    },
+    "5a28c1539891069bce4c2143": {
+      "count": 1,
+      "path": "host/cli/src/lib/model-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ value: T | null; error: HHError | null; }' is more narrow than the original type.",
+      "line": 28
+    },
+    "5a68f01fb0d7e197f0898c7d": {
+      "count": 1,
+      "path": "host/cli/src/lib/session-config-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 121
+    },
+    "5e03bf82aef98223fd7faaee": {
+      "count": 1,
+      "path": "plugins/session-api/src/static_config.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 197
+    },
+    "614afc211abaea1a885657f1": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ filePath: string; offset: number; limit: number; output: string; success: boolean; failureMessage?: string | undefined; }' is more narrow than the original type.",
+      "line": 85
+    },
+    "618c696686d6ecc6f260e5b3": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: 'T' could be instantiated with an arbitrary type which could be unrelated to the original type.",
+      "line": 243
+    },
+    "62593d8cd25d02db9d5d2068": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 231
+    },
+    "62a087abcf61f660ef371515": {
+      "count": 1,
+      "path": "package/plugin_loader/src/error/values.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 27
+    },
+    "630c189fa34b6d43b36e6987": {
+      "count": 1,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ raw?: unknown; } | null' is more narrow than the original type.",
+      "line": 7
+    },
+    "654b6728944c0dbc5f63f6ad": {
+      "count": 1,
+      "path": "scripts/verification/test/guardrails.test.mjs",
+      "code": "eslint(no-useless-concat)",
+      "severity": "warning",
+      "message": "Unexpected string concatenation of literals.",
+      "line": 87
+    },
+    "656ffada5f8b36da99c2449f": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 59
+    },
+    "692953e98f9ca7bd7f80ad64": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 246
+    },
+    "6b18d5cbb043cdb8927b6e7d": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 742
+    },
+    "6c787ca76168e2730064bacc": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 199
+    },
+    "6d42d1fe3b453f88062fe34e": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ pattern: string; path: string; include: string[]; success: boolean; result: GrepResult | null; failureMessage?: string | undefined; }' is more narrow than the original type.",
+      "line": 123
+    },
+    "6d597f3b8620f8fb5a177975": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'ReadEventPageInput' is more narrow than the original type.",
+      "line": 82
+    },
+    "6eb0f6324d6a890877936822": {
+      "count": 1,
+      "path": "plugins/session-api/src/static_config.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 98
+    },
+    "6fcb1c43c3da228a3f86a0c5": {
+      "count": 1,
+      "path": "host/cli/src/lib/file-lock-api.ts",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'resolve' is already declared in the upper scope.",
+      "line": 114
+    },
+    "708abcbb8578a3bd6a20ba4c": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 105
+    },
+    "738834065d1fb32ecfc773e1": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function 'toolRenderItem' expected a return value.",
+      "line": 178
+    },
+    "75ce655db8af885324155df8": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'ErrnoException' is more narrow than the original type.",
+      "line": 87
+    },
+    "766a155ac50ce63eb368a0fb": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RuntimeInput' is more narrow than the original type.",
+      "line": 119
+    },
+    "7674aca396fa29f188fbd9b4": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/index.tsx",
+      "code": "typescript(unbound-method)",
+      "severity": "error",
+      "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
+      "line": 106
+    },
+    "76fe551450af412350b9e369": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Codespan' is more narrow than the original type.",
+      "line": 49
+    },
+    "77388d02a9829b377890f637": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'new (path: string) => Database' is more narrow than the original type.",
+      "line": 72
+    },
+    "7748f52862297387228d270a": {
+      "count": 1,
+      "path": "plugins/session-api/src/settings.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RuntimeTable' is more narrow than the original type.",
+      "line": 46
+    },
+    "779fd5d873b4461e983b73d6": {
+      "count": 1,
+      "path": "package/plugin_loader/src/error.ts",
+      "code": "typescript(unbound-method)",
+      "severity": "error",
+      "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
+      "line": 126
+    },
+    "78b57074871c66c56439723d": {
+      "count": 1,
+      "path": "tests/stress/stress.ts",
+      "code": "promise(always-return)",
+      "severity": "warning",
+      "message": "Each then() should return a value or throw",
+      "line": 1189
+    },
+    "7973b3f43a1eeb62d9cceb77": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 73
+    },
+    "7976e49efadfcd463141640d": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 410
+    },
+    "79db1189af471adda442307b": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'HTML' is more narrow than the original type.",
+      "line": 187
+    },
+    "7a549780347291ad3540625f": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RuntimeInput' is more narrow than the original type.",
+      "line": 121
+    },
+    "7aea80de7288e5b94a5f6233": {
+      "count": 1,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-unsafe-member-access)",
+      "severity": "warning",
+      "message": "Unsafe member access .delta on an `any` value.",
+      "line": 15
+    },
+    "7b7c430bd7b6ac9a56966622": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 504
+    },
+    "7cab15a6f26b96227ef3383a": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 116
+    },
+    "7dd208f101ebd8000410b584": {
+      "count": 1,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-explicit-any)",
+      "severity": "warning",
+      "message": "Unexpected `any`. Specify a different type.",
+      "line": 14
+    },
+    "7f751ae87ed8386c7a095594": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '1 | 2 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28' is more narrow than the original type.",
+      "line": 69
+    },
+    "7fc1fb52264438377f797dad": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-worker.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '[string, string, RuntimeEvent]' is more narrow than the original type.",
+      "line": 57
+    },
+    "7ff89db346b3d35f12dbf110": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/render_item.tsx",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function 'renderChatItem' expected a return value.",
+      "line": 47
+    },
+    "801c56048e5b7398d6b6131b": {
+      "count": 2,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-unsafe-member-access)",
+      "severity": "warning",
+      "message": "Unsafe member access .choices on an `any` value.",
+      "line": 14
+    },
+    "83c66d9122797d15e3296585": {
+      "count": 1,
+      "path": "lib/tools/src/web/logic.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'WebFetchFormat' is more narrow than the original type.",
+      "line": 65
+    },
+    "83c9604d2e9484a9e25ba087": {
+      "count": 1,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown> | null' is more narrow than the original type.",
+      "line": 26
+    },
+    "847dd16eec79abe3294866c5": {
+      "count": 1,
+      "path": "host/cli/src/package/event-failure.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 6
+    },
+    "84a67dd073bc1728fa41c92c": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 411
+    },
+    "84b105534984d710b3a8e339": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ todos: TodoTask[]; success: boolean; failureMessage?: string | undefined; }' is more narrow than the original type.",
+      "line": 146
+    },
+    "864861d6e0e87405eaebe627": {
+      "count": 1,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 134
+    },
+    "86e110ecaf7ac597c89a6387": {
+      "count": 1,
+      "path": "plugins/tui/test/very-long-workspace-name/all-tools/edit-fixture.ts",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Variable 'value' is declared but never used. Unused variables should start with a '_'.",
+      "line": 2
+    },
+    "87372882ce4244af66af7028": {
+      "count": 1,
+      "path": "package/plugin_loader/src/error.ts",
+      "code": "typescript(unbound-method)",
+      "severity": "error",
+      "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
+      "line": 132
+    },
+    "87d7bb9ebd08f5bda605babf": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-worker.ts",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Async function 'invoke' expected a return value.",
+      "line": 51
+    },
+    "8805753b57714ade20d020fa": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Table' is more narrow than the original type.",
+      "line": 185
+    },
+    "89f4377e831a44701be729a3": {
+      "count": 1,
+      "path": "host/cli/src/lib/file-lock-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 39
+    },
+    "89f5266119b43df1ec818ba6": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Link' is more narrow than the original type.",
+      "line": 51
+    },
+    "8a8150745d65d899ab06185e": {
+      "count": 3,
+      "path": "scripts/architecture/check_lib_boundaries.mjs",
+      "code": "eslint(no-useless-escape)",
+      "severity": "error",
+      "message": "Unnecessary escape character '\"'",
+      "line": 26
+    },
+    "8bd681242b0a92b53e93f636": {
+      "count": 2,
+      "path": "plugins/tui/src/error_banner/index.tsx",
+      "code": "typescript(no-floating-promises)",
+      "severity": "error",
+      "message": "Promises must be awaited, add void operator to ignore.",
+      "line": 201
+    },
+    "8ca2321ad28c8c430d4f63f9": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 54
+    },
+    "8f0296cbdd579c3c9c8e18e7": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Em' is more narrow than the original type.",
+      "line": 45
+    },
+    "908dbb0ecd598d39f60a6e5e": {
+      "count": 1,
+      "path": "plugins/session-api/src/events.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe array destructuring of an any array value.",
+      "line": 121
+    },
+    "90e5b02746ca8927783ce634": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ status: \"running\"; startedAtMs: number; seconds: number; } | { status: \"completed\"; seconds?: number | undefined; } | { status: \"failed\"; seconds?: number | undefined; }' is more narrow than the original type.",
+      "line": 150
+    },
+    "91023574b6ad10a876dcd735": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RuntimeInput' is more narrow than the original type.",
+      "line": 111
+    },
+    "9293dc08c25cb5d28d986086": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ pattern: string; path: string; success: boolean; result: GlobResult | null; failureMessage?: string | undefined; }' is more narrow than the original type.",
+      "line": 113
+    },
+    "92d73f2055c1ef3f31a1b5df": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-base-to-string)",
+      "severity": "error",
+      "message": "'row.result_json' may use Object's default stringification format ('[object Object]') when stringified.",
+      "line": 392
+    },
+    "9559313e34f0981b5f2d9b35": {
+      "count": 1,
+      "path": "host/cli/src/lib/access-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 48
+    },
+    "958e7d51dfc6ed14dfdc874b": {
+      "count": 1,
+      "path": "plugins/session-api/src/error.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 30
+    },
+    "959a0517dd763193a6e45a67": {
+      "count": 1,
+      "path": "lib/tools/src/webfetch/logic.ts",
+      "code": "eslint(preserve-caught-error)",
+      "severity": "warning",
+      "message": "There is no cause error attached to this new thrown error.",
+      "line": 112
+    },
+    "968e9ba6475c3603e28110c9": {
+      "count": 1,
+      "path": "package/plugin_loader/src/error.ts",
+      "code": "typescript(unbound-method)",
+      "severity": "error",
+      "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
+      "line": 134
+    },
+    "96e17b5e0a325cca83a24ac2": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Escape' is more narrow than the original type.",
+      "line": 41
+    },
+    "98f749a53b1826de76b0ede0": {
+      "count": 1,
+      "path": "host/cli/src/lib/credential-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 122
+    },
+    "9947fa980860ed66e18efc99": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'SetCredentialInput' is more narrow than the original type.",
+      "line": 123
+    },
+    "99bb52aacfa2371e9762487d": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'InsertAfterInput' is more narrow than the original type.",
+      "line": 63
+    },
+    "9a4d2bafaa6ad2d36f29c8be": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 364
+    },
+    "9ae5fec9f0f8a50688221876": {
+      "count": 1,
+      "path": "lib/tools/src/_shared/openai_executable_tool.ts",
+      "code": "typescript(no-unnecessary-type-conversion)",
+      "severity": "warning",
+      "message": "This type conversion does not change the type or value of the expression.",
+      "line": 148
+    },
+    "9b0f0aeecc95a6984933aa3f": {
+      "count": 1,
+      "path": "plugins/session-api/test/integration.test.mjs",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'t' is already declared in the upper scope.",
+      "line": 142
+    },
+    "9bebdf4c722d2dc379ec45e2": {
+      "count": 1,
+      "path": "lib/tools/src/_shared/text_file.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'ErrnoException' is more narrow than the original type.",
+      "line": 28
+    },
+    "9d626d42f0bc17089a0047ea": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'SendInput' is more narrow than the original type.",
+      "line": 107
+    },
+    "a190f32a4d23996bca7ccc1d": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 367
+    },
+    "a238110e0b728193d233bccd": {
+      "count": 1,
+      "path": "lib/tools/src/web/search.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 314
+    },
+    "a3b393c87e9ace78c82b56f6": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 52
+    },
+    "a48436e7b9b80ecf54c1e2a2": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Code' is more narrow than the original type.",
+      "line": 155
+    },
+    "a5503ed30c06650c428dce6c": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-base-to-string)",
+      "severity": "error",
+      "message": "'row.error_json' will use Object's default stringification format ('[object Object]') when stringified.",
+      "line": 389
+    },
+    "a5d7b4e5e9bd855579b6c07b": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 210
+    },
+    "a6bfdb416ede82da900beed5": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 51
+    },
+    "a877786ed97ce77975c20f32": {
+      "count": 1,
+      "path": "host/cli/src/lib/session-config-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 53
+    },
+    "a93f489327eaadb13f41e297": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 365
+    },
+    "aac83d1bfcffab3669cc00c1": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'OpenRuntimeInput' is more narrow than the original type.",
+      "line": 105
+    },
+    "ab285de087f5d72a1e231bc1": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 64
+    },
+    "ab789abeb49ea5fa7f489c81": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Worker & { unref(): void; }' is more narrow than the original type.",
+      "line": 34
+    },
+    "ae74964a1b4e3c69f6d56a25": {
+      "count": 1,
+      "path": "lib/tools/src/todowrite/logic.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 31
+    },
+    "af2885e56fdc85d3fba871aa": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(consistent-return)",
+      "severity": "warning",
+      "message": "Function 'renderTool' expected a return value.",
+      "line": 79
+    },
+    "b178eb93f8c8b92eea01407e": {
+      "count": 1,
+      "path": "lib/tools/src/web/logic.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'WebSearchEngine' is more narrow than the original type.",
+      "line": 37
+    },
+    "b27650370245ba95c5e741ba": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-api.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 80
+    },
+    "b2fb55001097d9c3a1ab8b1a": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ action: WebAction; target: string; success: boolean; result: WebResult | null; failureMessage?: string | undefined; }' is more narrow than the original type.",
+      "line": 135
+    },
+    "b3569565052041e187f22c90": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'ParseEventInput' is more narrow than the original type.",
+      "line": 115
+    },
+    "b4220e00ec02eadd2153d039": {
+      "count": 1,
+      "path": "plugins/session-api/src/static_config.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'ConversationAccess' is more narrow than the original type.",
+      "line": 128
+    },
+    "b47e656f86fd3db3edd86f5b": {
+      "count": 1,
+      "path": "tests/stress/stress.ts",
+      "code": "eslint(no-unsafe-finally)",
+      "severity": "error",
+      "message": "Unsafe `finally` block.",
+      "line": 1086
+    },
+    "b60e0a0065f957d0c45e4aeb": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 211
+    },
+    "b78d94d87805d519d595f0f8": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'DatabaseLocation' is more narrow than the original type.",
+      "line": 92
+    },
+    "b793d2e978b8b08da8f76e1f": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/composer.tsx",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an error typed value.",
+      "line": 296
+    },
+    "b82875a13f91d6e582b485a8": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'value' is already declared in the upper scope.",
+      "line": 250
+    },
+    "b8936b415d8521d6a75e8b57": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'AppendBatchInput' is more narrow than the original type.",
+      "line": 86
+    },
+    "b8e150627026e88cfdde5b55": {
+      "count": 1,
+      "path": "plugins/tui/src/tools/web/index.tsx",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'target' is already declared in the upper scope.",
+      "line": 159
+    },
+    "bacf0d5412015d87a6235163": {
+      "count": 4,
+      "path": "host/cli/src/package/chat-orchestrator.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 136
+    },
+    "bcb78c261277f5dc59a15bf7": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Checkbox' is more narrow than the original type.",
+      "line": 61
+    },
+    "be6ec28d536b9f1d28726bc0": {
+      "count": 1,
+      "path": "package/plugin_loader/src/error.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 101
+    },
+    "c1d040ecb87e92a37bed0149": {
+      "count": 1,
+      "path": "package/plugin_loader/src/loader/schema.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 48
+    },
+    "c1f7db9de528212fa64e86b5": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ value: T | null; error: HHError | null; }' is more narrow than the original type.",
+      "line": 238
+    },
+    "c236bd5cc2711cf7dc48b679": {
+      "count": 1,
+      "path": "host/cli/src/lib/model-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: 'T' could be instantiated with an arbitrary type which could be unrelated to the original type.",
+      "line": 30
+    },
+    "c24988fdf2489c38e1b2c72b": {
+      "count": 1,
+      "path": "lib/tools/src/web/logic.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'WebSearchEngine' is more narrow than the original type.",
+      "line": 45
+    },
+    "c2b5d074df7cd8939b64b821": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'any' overrides all other types in this union type.",
+      "line": 126
+    },
+    "c5cd1bf3a85ed5704dc742ce": {
+      "count": 1,
+      "path": "plugins/database/src/message_body.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 128
+    },
+    "c628a4fc2132c4c1823523ae": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-worker.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '[string, string, bigint | undefined, number, bigint | undefined]' is more narrow than the original type.",
+      "line": 61
+    },
+    "c74bef267b5b462bb9c0479e": {
+      "count": 1,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-unsafe-call)",
+      "severity": "warning",
+      "message": "Unsafe call of a(n) `any` typed value.",
+      "line": 14
+    },
+    "c956341535ef15440e3cae57": {
+      "count": 1,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 15
+    },
+    "ca75d32a90ef8011cb1d74b6": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 171
+    },
+    "ccd6bb7eb882f98287279069": {
+      "count": 1,
+      "path": "host/cli/src/lib/access-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 157
+    },
+    "cd593b29019751776992b886": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'DeleteInput' is more narrow than the original type.",
+      "line": 57
+    },
+    "cdd6274ac80af3de591eb28a": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 142
+    },
+    "ce38ef2b085c6e295f7737c6": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 303
+    },
+    "ce39703359addc85b2cd3ade": {
+      "count": 1,
+      "path": "host/cli/src/main.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ message?: unknown; } | null' is more narrow than the original type.",
+      "line": 237
+    },
+    "cf28d77964cd4989cc21a267": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 743
+    },
+    "cf2be9d32062c24b99f91425": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'DatabaseLocation' is more narrow than the original type.",
+      "line": 78
+    },
+    "d0ce3d5d4927f6aac34a180c": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'HTML' is more narrow than the original type.",
+      "line": 63
+    },
+    "d2db5770135f8d850569e58a": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/scroll_controller.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RootRenderable' is more narrow than the original type.",
+      "line": 279
+    },
+    "d31fcbc261ed6a4346f69e07": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-base-to-string)",
+      "severity": "error",
+      "message": "'row.state' may use Object's default stringification format ('[object Object]') when stringified.",
+      "line": 391
+    },
+    "d33b5c64a5e9d1e8248320c3": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'MapStaticConfigInput' is more narrow than the original type.",
+      "line": 131
+    },
+    "d3e771cee698438a29db66e6": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'SessionCurrentRow | undefined' is more narrow than the original type.",
+      "line": 291
+    },
+    "d412ef2a4a414b9ac733a520": {
+      "count": 1,
+      "path": "lib/tools/src/edit_file/index.ts",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Type 'OpenAIFunctionToolDefinition' is imported but never used.",
+      "line": 5
+    },
+    "d44ac717452240db73c72a7d": {
+      "count": 1,
+      "path": "lib/tools/src/webfetch/logic.ts",
+      "code": "eslint(preserve-caught-error)",
+      "severity": "warning",
+      "message": "There is no cause error attached to this new thrown error.",
+      "line": 110
+    },
+    "d48e933744f723ba71691a04": {
+      "count": 1,
+      "path": "plugins/database/src/store.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ Bun?: unknown; }' is more narrow than the original type.",
+      "line": 69
+    },
+    "d4ee61949628a614ea7be74d": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RuntimeInput' is more narrow than the original type.",
+      "line": 117
+    },
+    "d5972c1ffcc21b860ccbbc6b": {
+      "count": 2,
+      "path": "host/cli/src/lib/database-worker.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '[string, string]' is more narrow than the original type.",
+      "line": 83
+    },
+    "d7fd3afe33b5f24f6109851d": {
+      "count": 1,
+      "path": "package/plugin_loader/src/loader/module.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Plugin' is more narrow than the original type.",
+      "line": 69
+    },
+    "d87235f5b15ee2b08676b499": {
+      "count": 1,
+      "path": "package/plugin_loader/tests/loader.test.mjs",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'api' is already declared in the upper scope.",
+      "line": 324
+    },
+    "d909151b0e1e7b344b4772ea": {
+      "count": 1,
+      "path": "lib/tools/src/_shared/text_file.ts",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Identifier 'stat' is imported but never used.",
+      "line": 7
+    },
+    "d949cfaf80f8e98140bda996": {
+      "count": 1,
+      "path": "plugins/tui/src/tool_renderer.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type '{ content: string; path: string; success: boolean; failureMessage?: string | undefined; }' is more narrow than the original type.",
+      "line": 96
+    },
+    "d986094f998a8003d968783b": {
+      "count": 1,
+      "path": "plugins/tui/test/very-long-workspace-name/all-tools/edit-fixture.ts",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Variable 'before' is declared but never used. Unused variables should start with a '_'.",
+      "line": 1
+    },
+    "d99900da467646ad1d7c6fe4": {
+      "count": 1,
+      "path": "host/cli/src/lib/database-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: 'T' could be instantiated with an arbitrary type which could be unrelated to the original type.",
+      "line": 93
+    },
+    "dad1b3357ff5fec9996eb2b6": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 144
+    },
+    "daf1acf89aef1a93960bd1a5": {
+      "count": 1,
+      "path": "plugins/session-api/src/static_config.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'ObjectValue' is more narrow than the original type.",
+      "line": 42
+    },
+    "dcdcb58d6626a3c026e5688b": {
+      "count": 1,
+      "path": "scripts/contracts/check_config.mjs",
+      "code": "eslint(no-new)",
+      "severity": "warning",
+      "message": "Do not use 'new' for side effects.",
+      "line": 42
+    },
+    "dd621e8bbb4958252cf25e60": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 98
+    },
+    "e0b9a232d94e1ef435126deb": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 94
+    },
+    "e168f1acec8cc22c6bba11a0": {
+      "count": 1,
+      "path": "host/cli/test/database-chat-caller-errors.test.ts",
+      "code": "eslint(no-unmodified-loop-condition)",
+      "severity": "warning",
+      "message": "'reads' is not modified in this loop.",
+      "line": 30
+    },
+    "e248ab03274b150217087494": {
+      "count": 1,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 11
+    },
+    "e28bc99892d1651091f06ef0": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Identifier 'dirname' is imported but never used.",
+      "line": 2
+    },
+    "e36286755549f0d9aaff4865": {
+      "count": 1,
+      "path": "lib/ipc-client/src/client.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 23
+    },
+    "e4d386656794ba3065468e6b": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 53
+    },
+    "e636bd333a287afdb8d55215": {
+      "count": 1,
+      "path": "host/cli/src/lib/menu-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 98
+    },
+    "e8fe2b6012483c015e495161": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "promise(always-return)",
+      "severity": "warning",
+      "message": "Each then() should return a value or throw",
+      "line": 838
+    },
+    "e91e58ebd5d9b48308963d87": {
+      "count": 2,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 729
+    },
+    "ea60b39cac47a12c24d0b71b": {
+      "count": 1,
+      "path": "host/cli/src/package/event-failure.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 31
+    },
+    "ea90bc97ee2a85ce6374210a": {
+      "count": 1,
+      "path": "plugins/tui/src/chat_container/markdown.tsx",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'List' is more narrow than the original type.",
+      "line": 173
+    },
+    "ebbe7ae2fac0d73bbf360672": {
+      "count": 1,
+      "path": "plugins/session-api/src/static_config.ts",
+      "code": "typescript(no-unnecessary-type-assertion)",
+      "severity": "warning",
+      "message": "This assertion is unnecessary since it does not change the type of the expression.",
+      "line": 169
+    },
+    "ecac21f2f623dc008b38829d": {
+      "count": 1,
+      "path": "host/cli/src/lib/session-config-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 78
+    },
+    "ecca361381a2e14d7d3750fc": {
+      "count": 1,
+      "path": "host/cli/src/package/database-chat-caller.ts",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'rowPosition' is already declared in the upper scope.",
+      "line": 838
+    },
+    "ee14510ad825098a82bb4a56": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'RegisterInput' is more narrow than the original type.",
+      "line": 77
+    },
+    "eeb03afef2f2e92a949a4325": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-member-access)",
+      "severity": "warning",
+      "message": "Unsafe member access .repository on an `any` value.",
+      "line": 210
+    },
+    "f02233da186cc3f72925f3db": {
+      "count": 1,
+      "path": "lib/tools/src/_shared/openai_typescript_tool.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe assertion from `any` detected.",
+      "line": 129
+    },
+    "f07abaf202de8e9d9b9c23e4": {
+      "count": 1,
+      "path": "plugins/session-api/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'BuildSessionConfigInput' is more narrow than the original type.",
+      "line": 139
+    },
+    "f1b0ce1b64883afce51fb600": {
+      "count": 1,
+      "path": "host/cli/src/lib/session-config-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 86
+    },
+    "f5e45c04bc5f7598307ce066": {
+      "count": 1,
+      "path": "plugins/session-api/src/runtime/entry.ts",
+      "code": "typescript(no-redundant-type-constituents)",
+      "severity": "error",
+      "message": "'unknown' overrides all other types in this union type.",
+      "line": 17
+    },
+    "f5f703ddf24ce769b81a1454": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner.ts",
+      "code": "typescript(no-unsafe-assignment)",
+      "severity": "warning",
+      "message": "Unsafe assignment of an any value.",
+      "line": 70
+    },
+    "f6446cfb55827acae09153e5": {
+      "count": 2,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-unsafe-member-access)",
+      "severity": "warning",
+      "message": "Unsafe member access [key] on an `any` value.",
+      "line": 17
+    },
+    "f74f88b04a0fd169c547393e": {
+      "count": 1,
+      "path": "package/plugin_loader/tests/error-api.test.mjs",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'api' is already declared in the upper scope.",
+      "line": 13
+    },
+    "fa54afee427bdc1ed1894b28": {
+      "count": 1,
+      "path": "plugins/database/src/index.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'AppendInput' is more narrow than the original type.",
+      "line": 51
+    },
+    "fbcca1a39fe76fbb4d14202b": {
+      "count": 1,
+      "path": "host/cli/src/lib/conversation-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 84
+    },
+    "fcf1b209c14f3d44bc714f0b": {
+      "count": 1,
+      "path": "plugins/tui/src/tools/web/index.tsx",
+      "code": "eslint(no-unused-vars)",
+      "severity": "error",
+      "message": "Function 'engineLabel' is declared but never used.",
+      "line": 60
+    },
+    "fde49631b00d0de747151d58": {
+      "count": 1,
+      "path": "host/cli/src/package/session-runner-local.ts",
+      "code": "eslint(no-shadow)",
+      "severity": "warning",
+      "message": "'value' is already declared in the upper scope.",
+      "line": 90
+    },
+    "fdfc2886f6156551b0ed3636": {
+      "count": 1,
+      "path": "host/cli/src/lib/credential-api.ts",
+      "code": "typescript(no-unsafe-type-assertion)",
+      "severity": "warning",
+      "message": "Unsafe type assertion: type 'Record<string, unknown>' is more narrow than the original type.",
+      "line": 18
+    },
+    "fe6fa5f24170eeac571bb316": {
+      "count": 1,
+      "path": "package/plugin_loader/src/error/values.ts",
+      "code": "typescript(unbound-method)",
+      "severity": "error",
+      "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
+      "line": 57
+    },
+    "fed42ecaf79bb37a9eb5010c": {
+      "count": 1,
+      "path": "plugins/database/src/persistence.ts",
+      "code": "typescript(no-explicit-any)",
+      "severity": "warning",
+      "message": "Unexpected `any`. Specify a different type.",
+      "line": 9
+    }
+  }
+}

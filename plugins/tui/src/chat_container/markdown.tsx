@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 
 import { SyntaxStyle, getTreeSitterClient } from "@opentui/core"
+import { useRenderer } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
 import { marked, type Token, type Tokens } from "marked"
 
@@ -12,7 +13,7 @@ const theme = {
   border: "#2a3038",
 } as const
 
-const CODE_STYLE = SyntaxStyle.fromStyles({
+const CODE_STYLES = {
   default: { fg: theme.code },
   comment: { fg: theme.muted, italic: true },
   keyword: { fg: theme.accent },
@@ -28,7 +29,17 @@ const CODE_STYLE = SyntaxStyle.fromStyles({
   operator: { fg: theme.muted },
   punctuation: { fg: theme.muted },
   tag: { fg: theme.accent },
-})
+} as const
+const codeStyles = new WeakMap<object, SyntaxStyle>()
+function currentCodeStyle(): SyntaxStyle {
+  const owner = useRenderer().nativeScene
+  let style = codeStyles.get(owner)
+  if (!style) {
+    style = SyntaxStyle.fromStyles(CODE_STYLES, owner)
+    codeStyles.set(owner, style)
+  }
+  return style
+}
 
 function inline(tokens: readonly Token[]): JSX.Element[] {
   return tokens.flatMap((token): JSX.Element[] => {
@@ -160,7 +171,7 @@ function renderBlock(token: Token, path: string): JSX.Element | null {
             id={`${path}-code`}
             width="100%"
             content={value.text}
-            syntaxStyle={CODE_STYLE}
+            syntaxStyle={currentCodeStyle()}
             treeSitterClient={getTreeSitterClient()}
             {...(language === undefined ? {} : { filetype: language })}
             drawUnstyledText={true}

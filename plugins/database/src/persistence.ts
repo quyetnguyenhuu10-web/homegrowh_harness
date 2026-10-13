@@ -1,38 +1,55 @@
 import type { RuntimeEvent } from "./types.js";
+import {
+    isStreamFragment, loadDatabaseProjection, projectEvent,
+    type ProtocolRules, type LogicalEvent,
+} from "./protocol_projection.js";
 
-/** Streaming payloads never cross the durable event boundary. Other packets,
- * including usage, finish markers and tool lifecycle events, remain append-only. */
-export function isStreamingDelta(event: RuntimeEvent): boolean {
+/** Streaming fragments are never durable; only cumulative canonical events are. */
+export function isStreamingDelta(
+    event: RuntimeEvent, protocol: ProtocolRules = loadDatabaseProjection(),
+): boolean {
     if (event.source !== "provider" || event.type !== "data") return false;
-    const data = event.data as { raw?: unknown } | null;
-    if (data?.raw === "[DONE]") return false;
-    let payload: any = data?.raw;
+    const raw = typeof event.data === "object" && event.data !== null && !Array.isArray(event.data)
+        ? (event.data as { raw?: unknown }).raw
+        : undefined;
+    if (raw === "[DONE]") return false;
+    let payload: unknown = raw;
     if (typeof payload === "string") {
         try { payload = JSON.parse(payload); }
-        catch { return false; } // Preserve malformed packets for diagnostics.
+        catch { return false; } // Preserve malformed events for diagnostics.
     }
-    return Array.isArray(payload?.choices) && payload.choices.some((choice: any) => {
-        const delta = choice?.delta;
-        return delta && ["content", "reasoning", "reasoning_content", "tool_calls"]
-            .some(key => delta[key] !== undefined && delta[key] !== null);
-    });
+    return isStreamFragment(payload, protocol.streamDeltas);
 }
 
-export function requireDurableEvent(event: RuntimeEvent): void {
-    if (isStreamingDelta(event)) throw {
+/** Validate cumulative snapshots by their selected protocol rules, not vendor names. */
+export function requireDurableEvent(
+    event: RuntimeEvent, protocol: ProtocolRules = loadDatabaseProjection(),
+): void {
+    if (isStreamingDelta(event, protocol)) throw {
         source: "database", operation: "persist_event", type: "validation_error",
-        message: "Streaming content requires a snapshot", data: [{ type: event.type, sequence: event.sequence }], causes: [],
+        message: "Streaming content requires a snapshot",
+        data: [{ type: event.type, sequence: event.sequence }], causes: [],
     };
-    const data = event.data as Record<string, unknown> | null;
-    const response = event.source === "provider" && ["reasoning_snapshot", "content_snapshot", "summary_snapshot"].includes(event.type);
-    const tool = event.source === "sessions" && event.type === "tool_snapshot";
-    const valid = !response && !tool || data !== null && typeof data === "object" && !Array.isArray(data)
-        && (response ? typeof data[event.type === "reasoning_snapshot" ? "reasoning" : "content"] === "string"
-            && data.phase === (event.type === "summary_snapshot" ? "summary" : "request")
-            && event.references.some(ref => ref.type === "stream_id")
-            : data.tool_call !== null && typeof data.tool_call === "object" && !Array.isArray(data.tool_call)
-                && (typeof data.tool_index === "bigint" && data.tool_index >= 0n
-                    || Number.isSafeInteger(data.tool_index) && Number(data.tool_index) >= 0));
+    const actions: readonly LogicalEvent[] = ["reasoning", "content", "summary", "tool_call"];
+    const snapshotLike = actions.some(action => {
+        const rule = protocol.events[action];
+        const type = rule.match.find(condition =>
+            condition.path.length === 1 && condition.path[0] === "type")?.equals;
+        const source = rule.match.find(condition =>
+            condition.path.length === 1 && condition.path[0] === "source")?.equals;
+        return type === event.type && source === event.source;
+    });
+    if (!snapshotLike) return;
+    const projection = projectEvent(event, protocol.events);
+    const valid = projection !== null
+        && (projection.action === "tool_call"
+            ? typeof projection.value === "object" && projection.value !== null
+                && !Array.isArray(projection.value)
+                && (typeof projection.index === "bigint" && projection.index >= 0n
+                    || typeof projection.index === "number"
+                        && Number.isSafeInteger(projection.index) && projection.index >= 0)
+            : typeof projection.value === "string"
+                && event.references.some(reference => reference.type === "stream_id"));
     if (!valid) throw {
         source: "database", operation: "persist_event", type: "validation_error",
         message: "Invalid cumulative snapshot", data: [{ event }], causes: [],

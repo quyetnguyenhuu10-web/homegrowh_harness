@@ -212,6 +212,9 @@ int main(int argc, char** argv)
                     sessions_runtime::decode_command(read.data);
                 const bool closing =
                     command.opcode == sessions_runtime::CommandOpcode::close;
+                const bool cancelling =
+                    command.opcode == sessions_runtime::CommandOpcode::cancel_session;
+                if (cancelling) runtime.request_cancel(command);
                 if (closing)
                     runtime.request_close();
                 if (!commands.submit(std::move(command)))

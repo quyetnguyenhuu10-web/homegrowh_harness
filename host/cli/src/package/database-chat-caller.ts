@@ -8,6 +8,12 @@ import type {
 } from "../../../../plugins/tui/src/index.js"
 import type { DatabaseApi } from "../lib/database-api.js"
 import type { RuntimeEvent } from "../runtime.js"
+import { is_hh_error, normalize_error, type HHError } from "@hh/plugin-loader"
+
+function callerConfigurationError(message: string): HHError {
+  return { source: "host_cli", operation: "create_database_chat_caller", type: "configuration_error",
+    message, data: [], causes: [] }
+}
 
 type DatabaseLocation = {
   directory: string
@@ -52,6 +58,10 @@ function objectValue(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
     : null
+}
+
+function errorWithMessage(value: unknown): value is { message: string } {
+  return typeof value === "object" && value !== null && "message" in value && typeof value.message === "string"
 }
 
 function stringValue(value: unknown, fallback = ""): string {
@@ -141,7 +151,8 @@ function parseToolResult(data: Record<string, unknown>): ToolResultValue {
   return { success: true, value: parsed, failureMessage: "" }
 }
 
-type RestorableToolName = "read" | "write" | "edit_file" | "glob" | "grep" | "web" | "todowrite"
+type RestorableToolName = "read" | "write" | "edit_file" | "glob" | "grep" | "web" | "todowrite" | "Shell"
+  | "Terminal" | "TerminalRun" | "TerminalWrite" | "TerminalRead" | "TerminalStatus" | "TerminalResize" | "TerminalKill"
 
 function supportedToolName(value: unknown): RestorableToolName | null {
   if (
@@ -152,6 +163,14 @@ function supportedToolName(value: unknown): RestorableToolName | null {
     || value === "grep"
     || value === "web"
     || value === "todowrite"
+    || value === "Shell"
+    || value === "Terminal"
+    || value === "TerminalRun"
+    || value === "TerminalWrite"
+    || value === "TerminalRead"
+    || value === "TerminalStatus"
+    || value === "TerminalResize"
+    || value === "TerminalKill"
   ) return value
   return null
 }
@@ -189,6 +208,48 @@ function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | n
   const id = itemId(event)
 
   switch (name) {
+    case "Terminal": {
+      // Preserve the original model call and native result without embedding
+      // action-specific presentation policy in Host. The TUI owns those views.
+      const payload: RenderToolPayloadMap["Terminal"] = {
+        action: stringValue(args.action),
+        arguments: args,
+        result: value,
+        success: result.success,
+        ...(result.success ? {} : { failureMessage: result.failureMessage }),
+      }
+      return { id, type: "tool", name, payload }
+    }
+    case "TerminalRun":
+    case "TerminalWrite":
+    case "TerminalRead":
+    case "TerminalStatus":
+    case "TerminalResize":
+    case "TerminalKill": {
+      const action = name.slice("Terminal".length).toLowerCase()
+      const payload: RenderToolPayloadMap["TerminalRun"] = {
+        action,
+        arguments: args,
+        result: value,
+        success: result.success,
+        ...(result.success ? {} : { failureMessage: result.failureMessage }),
+      }
+      return { id, type: "tool", name, payload }
+    }
+    case "Shell": {
+      // The persisted event has the display-only ANSI output; the model-facing
+      // projection deliberately omits it. Keep the original command/description
+      // from the correlated tool_snapshot rather than reconstructing them.
+      const ansiOutput = stringValue(value?.ansiOutput)
+      const payload: RenderToolPayloadMap["Shell"] = {
+        command: stringValue(args.command),
+        description: stringValue(args.description),
+        output: result.success
+          ? (ansiOutput.length > 0 ? ansiOutput : output)
+          : result.failureMessage,
+      }
+      return { id, type: "tool", name, payload }
+    }
     case "read": {
       const payload: RenderToolPayloadMap["read"] = {
         filePath: stringValue(args.filePath),
@@ -386,6 +447,26 @@ export function renderItemFromDatabaseEvent(
   const data = objectValue(event.data)
   if (data === null) return null
 
+  if (event.source === "sessions" && (event.type === "cancel_started"
+    || event.type === "cancel_finished" || event.type === "cancel_failed")
+    || event.source === "host_cli" && event.type === "host_failure" && data.operation === "cancel") {
+    if (event.type === "cancel_started") {
+      return { id: itemId(event), type: "tool", name: "cancel", payload: { status: "running" } }
+    }
+    if (event.type === "cancel_finished") {
+      return { id: itemId(event), type: "tool", name: "cancel", payload: { status: "completed" } }
+    }
+    const original = data.error
+    if (is_hh_error(original)) {
+      return { id: itemId(event), type: "tool", name: "cancel", payload: { status: "failed", error: original } }
+    }
+    if (errorWithMessage(original)) {
+      const error = normalize_error(original, { source: "host_cli", operation: "render_cancel" })
+      return { id: itemId(event), type: "tool", name: "cancel", payload: { status: "failed", error } }
+    }
+    return null
+  }
+
   rememberToolCall(event, toolCalls)
 
   if (event.type === "user_message" && typeof data.content === "string") {
@@ -457,12 +538,32 @@ function renderEntries(
   const unresolvedCallIds = new Set<string>()
   const summaryStarts = new Map<string, { index: number; startedAtMs: number }>()
   const summarySnapshots = new Set<string>()
+  const cancelStarts = new Map<string, number>()
   const entries: RenderEntry[] = []
   for (const event of events) {
     const row = rowPosition(event)
     const data = objectValue(event.data)
     rememberToolCall(event, toolCalls)
     const item = renderItemFromDatabaseEvent(event, toolCalls)
+    if (item?.type === "tool" && item.name === "cancel" && event.source === "sessions") {
+      const commandId = data?.command_id
+      if (typeof commandId === "number" || typeof commandId === "bigint") {
+        const key = `cancel:${String(commandId)}`
+        if (item.payload.status === "running") cancelStarts.set(key, entries.length)
+        else {
+          const index = cancelStarts.get(key)
+          cancelStarts.delete(key)
+          if (index !== undefined) {
+            const started = entries[index]
+            entries[index] = { row_position: started.row_position, item: { ...item, id: started.item.id } }
+            continue
+          }
+          // A terminal event may be on a different raw page than its start.
+          // Re-read database context rather than keeping correlation in RAM.
+          unresolvedCallIds.add(key)
+        }
+      }
+    }
     const streamId = event.references.find((reference) => reference.type === "stream_id")?.value
     const isSummaryFinish = event.source === "provider" && event.type === "finished"
       && data?.phase === "summary"
@@ -579,10 +680,10 @@ export function createDatabaseChatCaller(
   const maxPages = options.maxPages ?? 2
   const databaseReadLimit = options.databaseReadLimit ?? 120
   const maxItems = pageSize * maxPages
-  if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("pageSize must be a positive integer")
-  if (!Number.isInteger(maxPages) || maxPages <= 0) throw new Error("maxPages must be a positive integer")
+  if (!Number.isInteger(pageSize) || pageSize <= 0) throw callerConfigurationError("pageSize must be a positive integer")
+  if (!Number.isInteger(maxPages) || maxPages <= 0) throw callerConfigurationError("maxPages must be a positive integer")
   if (!Number.isInteger(databaseReadLimit) || databaseReadLimit <= 0) {
-    throw new Error("databaseReadLimit must be a positive integer")
+    throw callerConfigurationError("databaseReadLimit must be a positive integer")
   }
 
   let queue = Promise.resolve()
@@ -597,6 +698,17 @@ export function createDatabaseChatCaller(
       database.page(location.directory, location.file, first, 1),
       database.page(location.directory, location.file, undefined, 1, last),
     ])
+    const lastItem = window.at(-1)?.item
+    if (lastItem?.type === "tool" && lastItem.name === "cancel") {
+      const projected = await fetchNewer(last)
+      return {
+        hasOlder: older.events.length > 0,
+        hasNewer: projected.entries.length > 0 || projected.updates.some((update) => {
+          const previous = window.find((entry) => entry.row_position === update.row_position)
+          return previous !== undefined && !sameRenderItem(previous.item, update.item)
+        }),
+      }
+    }
     return {
       hasOlder: older.events.length > 0,
       hasNewer: newer.events.length > 0,
@@ -657,11 +769,12 @@ export function createDatabaseChatCaller(
     }
   }
 
-  const fetchNewer = async (after: bigint): Promise<{ entries: RenderEntry[]; hasNewer: boolean }> => {
+  const fetchNewer = async (after: bigint): Promise<{ entries: RenderEntry[]; updates: RenderEntry[]; hasNewer: boolean }> => {
     let cursor: bigint | undefined = after
     let forwardEvents: RuntimeEvent[] = []
     let projected = { entries: [] as RenderEntry[], unresolvedCallIds: new Set<string>() }
     let more = true
+    let updates: RenderEntry[] = []
 
     while (projected.entries.length < pageSize && more) {
       const page = await database.page(location.directory, location.file, undefined, databaseReadLimit, cursor)
@@ -691,6 +804,8 @@ export function createDatabaseChatCaller(
         if (page.events.length === 0) break
         contextEvents = [...page.events, ...contextEvents]
         const contextProjection = renderEntries([...contextEvents, ...forwardEvents])
+        updates = contextProjection.entries.filter((entry) => entry.row_position <= after
+          && entry.item.type === "tool" && entry.item.name === "cancel" && entry.item.payload.status !== "running")
         projected = {
           entries: contextProjection.entries.filter((entry) => entry.row_position > after),
           unresolvedCallIds: contextProjection.unresolvedCallIds,
@@ -704,6 +819,7 @@ export function createDatabaseChatCaller(
     const overflow = Math.max(0, collected.length - pageSize)
     return {
       entries: overflow === 0 ? collected : collected.slice(0, pageSize),
+      updates,
       hasNewer: more || overflow > 0,
     }
   }
@@ -803,12 +919,16 @@ export function createDatabaseChatCaller(
     }
 
     const loaded = await fetchNewer(after)
-    const next = [...current, ...loaded.entries]
+    const updates = loaded.updates.filter((entry) => current.some((previous) => previous.row_position === entry.row_position))
+    const updated = current.map((entry) => updates.find((update) => update.row_position === entry.row_position) ?? entry)
+    const next = [...updated, ...loaded.entries]
     const trimStart = Math.max(0, next.length - maxItems)
     const window = trimStart === 0 ? next : next.slice(trimStart)
     const state = await directionState(window)
 
     renderBuffer.batch([
+      ...updates.flatMap((entry): ChatRenderBufferMutation[] => typeof entry.item.id === "string"
+        ? [{ type: "update", id: entry.item.id, item: entry.item }] : []),
       { type: "append", items: loaded.entries.map((entry) => entry.item) },
       ...(trimStart > 0 ? [{ type: "trim_start" as const, count: trimStart }] : []),
     ], "newer", {

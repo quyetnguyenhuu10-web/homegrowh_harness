@@ -7,7 +7,27 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test scripts/verification/test/*.test.mjs",
+    "verify": "node scripts/verify.mjs quick",
+    "verify:quick": "node scripts/verify.mjs quick",
+    "verify:semantic": "node scripts/verify.mjs semantic",
+    "verify:full": "node scripts/verify.mjs full",
+    "verify:native": "node scripts/verify.mjs native",
+    "check:architecture": "node scripts/architecture/check_lib_boundaries.mjs && node scripts/architecture/check_ownership.mjs",
+    "check:contracts": "node scripts/contracts/check_manifests.mjs && node scripts/contracts/check_config.mjs",
+    "check:security": "node scripts/quality/check_secrets.mjs",
+    "lint": "node scripts/quality/lint_all.mjs changed",
+    "lint:all": "node scripts/quality/lint_all.mjs all",
+    "lint:ts": "node scripts/quality/lint_ts.mjs gate",
+    "lint:ts:syntax": "node scripts/quality/lint_ts.mjs syntax",
+    "lint:ts:audit": "node scripts/quality/lint_ts.mjs audit",
+    "lint:ts:baseline": "node scripts/quality/lint_ts.mjs update-baseline",
+    "lint:cpp:install": "node scripts/quality/install_cpp_tools.mjs",
+    "lint:cpp:configure": "node scripts/quality/cpp_tools.mjs configure",
+    "lint:cpp": "node scripts/quality/cpp_tools.mjs tidy-changed",
+    "lint:cpp:all": "node scripts/quality/cpp_tools.mjs tidy-all",
+    "lint:format": "node scripts/quality/cpp_tools.mjs format-changed",
+    "lint:format:all": "node scripts/quality/cpp_tools.mjs format-all"
   },
   "repository": {
     "type": "git",
@@ -28,8 +48,13 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
+    "@babel/parser": "^7.29.9",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "ajv": "^8.17.1",
+    "oxlint": "1.87.0",
+    "oxlint-tsgolint": "7.0.2003",
+    "smol-toml": "^1.9.0",
     "typescript": "^7.0.2"
   }
 }

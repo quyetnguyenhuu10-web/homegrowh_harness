@@ -3,6 +3,7 @@
 #include "acl.h"
 #include "acl_tree.h"
 #include "acl_lock.h"
+#include "ancestor_paths.h"
 #include "identity.h"
 
 namespace sandbox::detail::filesystem::windows
@@ -31,6 +32,34 @@ namespace sandbox::detail::filesystem::windows
         (void)with_acl_lock(root, result, identity.sid_string, [&]() -> Result<bool>
         {
             std::size_t changed = 0;
+            if (request.traverse_ancestors)
+            {
+                // Before granting access to the actual tree, establish a
+                // non-inheriting FILE_TRAVERSE path for the same capability.
+                // Ancestor ACE failures must not silently become wider rights.
+                std::vector<std::filesystem::path> modified;
+                const auto rollback = [&]()
+                {
+                    for (auto it = modified.rbegin(); it != modified.rend(); ++it)
+                    {
+                        auto revoked = revoke_acl(*it, identity.sid());
+                        if (revoked.error)
+                            result.path_errors.push_back({*it, std::move(*revoked.error)});
+                    }
+                };
+                for (const auto& ancestor : ancestor_paths(root))
+                {
+                    auto applied = apply_traverse_acl(
+                        ancestor, identity.sid(), mode);
+                    if (applied.error)
+                    {
+                        result.path_errors.push_back({ancestor, std::move(*applied.error)});
+                        rollback();
+                        return Result<bool>::success(false);
+                    }
+                    if (*applied.value) { modified.push_back(ancestor); ++changed; }
+                }
+            }
             acl_tree_cursor cursor(request.path, acl_tree_operation::grant);
             for (;;)
             {

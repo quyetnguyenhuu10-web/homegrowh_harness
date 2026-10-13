@@ -17,8 +17,8 @@ const rows = (count: number): ChatRenderItem[] => Array.from({ length: count }, 
 }))
 
 const bottom = (scroll: ScrollBoxRenderable): number => {
-  const contentHeight = scroll.content.getLayoutNode().getComputedLayout().height
-  const viewportHeight = scroll.viewport.getLayoutNode().getComputedLayout().height
+  const contentHeight = scroll.content.getLayout().height
+  const viewportHeight = scroll.viewport.getLayout().height
   return Math.max(0, contentHeight - viewportHeight)
 }
 

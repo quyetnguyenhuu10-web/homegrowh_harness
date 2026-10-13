@@ -4,7 +4,7 @@ import { createChatRenderBuffer } from "../../../plugins/tui/src/index.js"
 import type { DatabaseApi } from "../src/lib/database-api.js"
 import type { ConversationApi } from "../src/lib/conversation-api.js"
 import { createChatOrchestrator } from "../src/package/chat-orchestrator.js"
-import type { SessionEvent, SessionEventBuffer } from "../src/package/session-runner.js"
+import type { runSessionModel, SessionEvent } from "../src/package/session-runner.js"
 import type { RuntimeEvent } from "../src/runtime.js"
 
 async function until(predicate: () => boolean): Promise<void> {
@@ -15,7 +15,7 @@ async function until(predicate: () => boolean): Promise<void> {
   }
 }
 
-function fixtures(runSession: (_config: unknown, buffer: SessionEventBuffer) => Promise<void>,
+function fixtures(runSession: typeof runSessionModel,
   modelSave?: () => Promise<void>) {
   let row = 0n
   const events: RuntimeEvent[] = []
@@ -33,6 +33,9 @@ function fixtures(runSession: (_config: unknown, buffer: SessionEventBuffer) => 
     appendUser: async (_directory, _file, event) => append(event),
     appendEvent: async (_directory, _file, event) => append(event),
     readMessageBody: async () => ({ messages: [] }),
+    materializeNormalizedHistory: async () => ({ row_position: row, message_count: 0 }),
+    readNormalizedHistory: async () => ({ messages: [] }),
+    readProtocolHistory: async () => ({ input: [] }),
     getSessionCurrent: async () => ({ provider: "openai", model_id: "m", messages: [] }),
     page: async (_directory, _file, before, limit = 120, after) => {
       const available = events.filter((e) =>
@@ -66,8 +69,11 @@ function fixtures(runSession: (_config: unknown, buffer: SessionEventBuffer) => 
     accessOptions: [{ id: "read_only", filesystem_access: "read_only",
       network_access: "none", description: "read only" }],
     renderBuffer,
-    sessionConfig: { build: async () => ({} as never) },
-    runSession: runSession as never,
+    sessionConfig: { build: async () => ({
+      model: { url: "https://api.openai.com/v1/responses" },
+      protocol: { include_thinking_in_history: true },
+    } as never) },
+    runSession,
     onError: (cause) => caught.push(cause),
   })
   let seq = 1
@@ -82,6 +88,181 @@ function sessionEvent(type: string, data: unknown, level = 2): SessionEvent {
   return { source: "provider", type, data, level, sequence: 2,
     timestamp_ms: Date.now(), references: [{ type: "stream_id", value: "stream" }] }
 }
+
+for (const outcome of ["cancel_finished", "cancel_failed"] as const) {
+  test(`/cancel bypasses the busy Send queue and persists ${outcome} in one durable tool row`, async () => {
+    let started = false
+    let cancelled = false
+    let finish!: () => void
+    const gate = new Promise<void>((resolve) => { finish = resolve })
+    const native = {
+      source: "sandbox", operation: "release_access", type: "system_error",
+      message: "Access is denied.", data: [{ code: 5 }], causes: [],
+    }
+    let sink!: Parameters<typeof runSessionModel>[1]
+    const fixture = fixtures(async (_config, buffer, _applyAccess, expose) => {
+      sink = buffer
+      expose?.({ cancel: async () => {
+        cancelled = true
+        buffer.push({ ...sessionEvent("cancel_started", { command_id: 9 }), source: "sessions" })
+      } })
+      buffer.push(sessionEvent("data", { phase: "request",
+        response: "reasoning",
+        raw: JSON.stringify({ choices: [{ delta: { reasoning_content: "thinking" } }] }) }))
+      started = true
+      await gate
+    })
+    fixture.send()
+    try {
+      await until(() => started)
+      fixture.orchestrator.inputBuffer.push({ type: "send", id: "cancel", text: " /cancel ", items: {} })
+      await until(() => cancelled)
+      await until(() => fixture.events.some((e) => e.type === "cancel_started"))
+      expect(fixture.orchestrator.activityBuffer.value()).toBe("Đang đóng phiên")
+      const running = fixture.renderBuffer.snapshot().find((item) => item.type === "tool" && item.name === "cancel")
+      expect(running).toMatchObject({ payload: { status: "running" } })
+      sink.push(sessionEvent("data", { phase: "request",
+        response: "tool",
+        raw: JSON.stringify({ choices: [{ delta: { tool_calls: [{}] } }] }) }))
+      await Bun.sleep(10)
+      expect(fixture.orchestrator.activityBuffer.value()).toBe("Đang đóng phiên")
+      expect(fixture.events.some((e) => e.type === "cancel_finished")).toBe(false)
+      sink.push(sessionEvent("failed", { error: {
+        source: "provider", operation: "request", type: "cancelled",
+        message: "Request cancellation was requested", data: [], causes: [],
+      } }, 4))
+      sink.push({ ...sessionEvent(outcome, {
+        command_id: 9, ...(outcome === "cancel_failed" ? { error: native } : {}),
+      }, outcome === "cancel_failed" ? 4 : 2), source: "sessions" })
+      await until(() => fixture.events.some((e) => e.type === outcome))
+      await until(() => fixture.renderBuffer.snapshot().some((item) => item.type === "tool"
+        && item.name === "cancel" && item.payload.status !== "running"))
+      const rows = fixture.renderBuffer.snapshot().filter((item) => item.type === "tool" && item.name === "cancel")
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.id).toBe(running!.id)
+      expect(rows[0]).toMatchObject({ payload: { status: outcome === "cancel_finished" ? "completed" : "failed" } })
+      await until(() => fixture.orchestrator.activityBuffer.value() === "")
+      expect(fixture.events.filter((e) => e.type === "user_message")).toHaveLength(1)
+      if (outcome === "cancel_failed") {
+        expect(fixture.events.find((e) => e.type === outcome)!.error).toEqual(native)
+        expect(fixture.notices.some((notice) => notice.raw.includes('"code": 5'))).toBe(true)
+      } else {
+        expect(fixture.notices).toEqual([])
+      }
+      finish()
+      await Bun.sleep(15)
+      expect(fixture.orchestrator.activityBuffer.value()).toBe("")
+    } finally {
+      finish()
+    }
+  })
+}
+
+test("sending during an active Session reuses /cancel and starts queued messages only after closure", async () => {
+  let runs = 0
+  let cancelCalls = 0
+  let finishCancel!: () => void
+  const cancelGate = new Promise<void>((resolve) => { finishCancel = resolve })
+  let finishFirst!: () => void
+  const firstGate = new Promise<void>((resolve) => { finishFirst = resolve })
+  const fixture = fixtures(async (_config, buffer, _applyAccess, expose) => {
+    runs++
+    if (runs !== 1) return
+    expose?.({ cancel: async () => {
+      cancelCalls++
+      buffer.push({ ...sessionEvent("cancel_started", { command_id: 19 }), source: "sessions" })
+      await cancelGate
+      buffer.push({ ...sessionEvent("cancel_finished", { command_id: 19 }), source: "sessions" })
+      finishFirst()
+    } })
+    await firstGate
+  })
+  const activities: string[] = []
+  fixture.orchestrator.activityBuffer.subscribe((activity) => activities.push(activity))
+  fixture.send()
+  try {
+    await until(() => runs === 1)
+    fixture.orchestrator.inputBuffer.push({ type: "send", id: "follow-up-1", text: "second",
+      items: { model_id: "m", access: "read_only" } })
+    // A further message while the same Session is closing must not send a second Cancel.
+    fixture.orchestrator.inputBuffer.push({ type: "send", id: "follow-up-2", text: "third",
+      items: { model_id: "m", access: "read_only" } })
+    expect(fixture.orchestrator.activityBuffer.value()).toBe("Đang đóng phiên")
+    await until(() => cancelCalls === 1 && fixture.events.some((event) => event.type === "cancel_started"))
+    expect(runs).toBe(1)
+    expect(fixture.events.filter((event) => event.type === "user_message")).toHaveLength(1)
+    expect(fixture.events.some((event) => event.type === "cancel_finished")).toBe(false)
+
+    finishCancel()
+    await until(() => runs === 3 && fixture.events.filter((event) => event.type === "user_message").length === 3)
+    expect(cancelCalls).toBe(1)
+    expect(fixture.events.map((event) => event.type)).toEqual([
+      "user_message", "cancel_started", "cancel_finished", "user_message", "user_message",
+    ])
+    expect(activities).toContain("Đang đóng phiên")
+    await until(() => fixture.orchestrator.activityBuffer.value() === "")
+    expect(fixture.renderBuffer.snapshot().filter((item) => item.type === "tool" && item.name === "cancel"))
+      .toMatchObject([{ payload: { status: "completed" } }])
+    expect(fixture.notices).toEqual([])
+  } finally {
+    finishCancel()
+    finishFirst()
+  }
+})
+
+test("/cancel without an active Session persists a failed Cancel, not a user message or a new run", async () => {
+  let runs = 0
+  const fixture = fixtures(async () => { runs++ })
+  const activityChanges: string[] = []
+  fixture.orchestrator.activityBuffer.subscribe((value) => activityChanges.push(value))
+  fixture.orchestrator.inputBuffer.push({ type: "send", id: "cancel-idle", text: "/cancel", items: {} })
+  await until(() => fixture.events.some((event) => event.type === "host_failure"))
+  expect(runs).toBe(0)
+  expect(fixture.events.some((event) => event.type === "user_message")).toBe(false)
+  expect(fixture.events[0]!.error).toMatchObject({ operation: "cancel", type: "state_error" })
+  await fixture.orchestrator.restoreLatest()
+  expect(fixture.renderBuffer.snapshot()).toContainEqual(expect.objectContaining({
+    type: "tool", name: "cancel", payload: expect.objectContaining({ status: "failed" }),
+  }))
+  expect(fixture.orchestrator.activityBuffer.value()).toBe("")
+  expect(activityChanges).not.toContain("Đóng thất bại: No active Session to cancel")
+})
+
+test("activity comes from native DSL response classification, including Responses events without choices", async () => {
+  const fixture = fixtures(async (_config, buffer) => {
+    buffer.push(
+      sessionEvent("data", {
+        phase: "request", response: "reasoning",
+        raw: JSON.stringify({ type: "response.reasoning_summary_text.delta", delta: "thinking" }),
+      }),
+      sessionEvent("data", {
+        phase: "request", response: "content",
+        raw: JSON.stringify({ type: "response.output_text.delta", delta: "answer" }),
+      }),
+      sessionEvent("data", {
+        phase: "request", response: "tool",
+        raw: JSON.stringify({ type: "response.output_item.done",
+          item: { type: "function_call", name: "read", arguments: "{}" } }),
+      }),
+      // The summarization stream cannot override an active request's UI activity.
+      sessionEvent("data", {
+        phase: "summary", response: "content",
+        raw: JSON.stringify({ type: "response.output_text.delta", delta: "summary" }),
+      }),
+    )
+  })
+  const changes: string[] = []
+  fixture.orchestrator.activityBuffer.subscribe((activity) => changes.push(activity))
+  fixture.send()
+  await until(() => changes.includes("Đang dùng công cụ")
+    && fixture.orchestrator.activityBuffer.value() === "")
+  expect(changes).toEqual(["Đang suy nghĩ", "Đang trả lời", "Đang dùng công cụ", ""])
+  // The status itself creates no DB rows; the existing reasoning clock and
+  // Responses completed-item projection still persist their canonical data.
+  expect(fixture.events.map((event) => event.type)).toEqual([
+    "user_message", "reasoning_started", "reasoning_stopped", "protocol_snapshot",
+  ])
+})
 
 test("non-error-named session events, raw SSE errors, and tool errors are stored and shown live", async () => {
   const native = {

@@ -70,7 +70,8 @@ namespace sandbox
         const std::filesystem::path& workspace_path,
         sandbox::filesystem_access access,
         bool apply,
-        sandbox::registry_mode mode)
+        sandbox::registry_mode mode,
+        bool traverse_ancestors)
     {
         auto valid = validate_access(workspace_path, access);
         if (valid.error)
@@ -87,9 +88,9 @@ namespace sandbox
             return Result<apply_access_result>::failure(Error(*filesystem.error()));
 
         registry_result registration = apply
-            ? registry(registry_request{workspace_path, access}, mode)
+            ? registry(registry_request{workspace_path, access, traverse_ancestors}, mode)
             : detail::filesystem::reuse_permissions(
-                registry_request{workspace_path, access});
+                registry_request{workspace_path, access, traverse_ancestors});
 
         if (registration.final_error)
         {

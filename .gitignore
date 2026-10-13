@@ -10,6 +10,8 @@ node_modules/
 /build-windows/
 /.deps/
 /executable/
+# Host-only persistent Account Sandbox capability SIDs (not source files).
+/sandbox_state/
 
 # Generated Windows edit stress reports
 /package/tools/filesystems/tests/platform/windows/fsystem/edit/windows_edit_stress/index.html

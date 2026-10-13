@@ -13,6 +13,13 @@ namespace sandbox::detail::filesystem::windows
         PSID sid,
         filesystem_access access,
         registry_mode mode);
+    [[nodiscard]] Result<bool> apply_traverse_acl(
+        const std::filesystem::path& path,
+        PSID sid,
+        registry_mode mode);
+    [[nodiscard]] Result<bool> compatible_traverse_acl(
+        const std::filesystem::path& path,
+        PSID sid);
     [[nodiscard]] Result<bool> revoke_acl(
         const std::filesystem::path& path,
         PSID sid);

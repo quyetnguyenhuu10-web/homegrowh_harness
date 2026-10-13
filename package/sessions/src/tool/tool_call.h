@@ -1,6 +1,7 @@
 #pragma once
 
 #include <sandbox>
+#include <session>
 
 #include <cstdint>
 #include <filesystem>
@@ -17,6 +18,19 @@ namespace sessions::detail
         nlohmann::json tool_call;
         nlohmann::json result_message;
     };
+    // Internal representation of an elapsed tool execution deadline.
+    HandledToolCall timeout_tool_result(const nlohmann::json& tool_call, const Error& error);
+
+    // Finalize Terminal.run with the permissions bound to this Session;
+    // the tool runtime emits a validated launch plan, never grants access.
+    void finish_terminal_launch(
+        nlohmann::json& packet,
+        const sandbox::config& workspace_config,
+        const sandbox::config& runtime_config,
+        const std::filesystem::path& tool_runtime_executable,
+        sandbox::network_access network,
+        std::stop_token close_token = {},
+        const std::filesystem::path& runtime_settings_path = {});
 
     class ToolCallHandler final
     {

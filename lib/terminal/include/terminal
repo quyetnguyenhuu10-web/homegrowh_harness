@@ -1,0 +1,104 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <cstddef>
+#include <mutex>
+#include <memory>
+#include <filesystem>
+#include <stdexcept>
+#include <vector>
+#include <optional>
+
+// Platform-independent Terminal capability. Session only composes this public
+// API; PTY, IPC, protocol framing and the worker executable belong to this lib.
+namespace terminal
+{
+    struct Error
+    {
+        std::string source, operation, type, message;
+        nlohmann::json::array_t data;
+        std::vector<Error> causes;
+    };
+    inline void to_json(nlohmann::json& json, const Error& error)
+    {
+        json = {{"source", error.source}, {"operation", error.operation}, {"type", error.type},
+            {"message", error.message}, {"data", error.data}, {"causes", error.causes}};
+    }
+    inline void from_json(const nlohmann::json& json, Error& error)
+    {
+        error = {json.at("source").get<std::string>(), json.at("operation").get<std::string>(),
+            json.at("type").get<std::string>(), json.at("message").get<std::string>(),
+            json.at("data").get<nlohmann::json::array_t>(), json.at("causes").get<std::vector<Error>>()};
+    }
+    class ErrorException final : public std::runtime_error
+    {
+        Error error_;
+    public:
+        explicit ErrorException(Error&& error) : std::runtime_error(error.message), error_(std::move(error)) {}
+        const Error& error() const noexcept { return error_; }
+    };
+    enum class channel_scope { appcontainer, current_user };
+    class output_store final
+    {
+    public:
+        void append(std::string_view bytes);
+        void finish();
+        [[nodiscard]] nlohmann::json read(std::uint64_t cursor, std::size_t limit) const;
+
+    private:
+        static constexpr std::size_t capacity = 4 * 1024 * 1024;
+        mutable std::mutex mutex_;
+        std::string bytes_;
+        std::uint64_t base_ = 0;
+        bool finished_ = false;
+    };
+
+    class channel final
+    {
+    public:
+        struct resource;
+        channel() noexcept;
+        explicit channel(std::unique_ptr<resource>&& handle) noexcept;
+        ~channel();
+        channel(channel&&) noexcept;
+        channel& operator=(channel&&) noexcept;
+        channel(const channel&) = delete;
+        channel& operator=(const channel&) = delete;
+
+        [[nodiscard]] static channel listen(const std::string& name, channel_scope scope = channel_scope::appcontainer);
+        [[nodiscard]] static channel connect(const std::string& name, std::uint64_t owner_pid, channel_scope scope = channel_scope::appcontainer);
+        [[nodiscard]] channel accept();
+        [[nodiscard]] nlohmann::json receive();
+        void send(const nlohmann::json& message);
+
+    private:
+        std::unique_ptr<resource> resource_;
+    };
+#if defined(_WIN32)
+    struct service_launch
+    {
+        std::filesystem::path executable;
+        std::filesystem::path workspace;
+        std::string bootstrap;
+        std::uint32_t startup_timeout_ms = 20000;
+    };
+    // Launch one trusted orchestration binary outside workspace; the caller
+    // owns its protocol/lifetime. This primitive never executes model payload.
+    std::uint32_t launch_service(const service_launch& request);
+    std::uint32_t signal_service_ready(std::uint64_t inherited_event);
+#endif
+    // Binds a random endpoint name to the owning worker PID. Neither the
+    // caller nor Session needs to know platform-specific IPC namespaces.
+    [[nodiscard]] std::string make_id(const std::string& endpoint, std::uint64_t pid);
+
+    // One request, one response. No retries, reconnects or internal deadline.
+    // OS failures are propagated as native system_error; the caller wraps them
+    // in the repository's six-field Error schema at its orchestration boundary.
+    [[nodiscard]] nlohmann::json request(
+        const std::string& terminal_id,
+        const nlohmann::json& command);
+}

@@ -14,6 +14,7 @@ không thuộc contract public và không được xem là API ổn định.
 | Context usage | `<context_usage>` | `context_usage` | `context_usage` |
 | Event port | `<event_port>` | `event_port` | `event_port` |
 | IPC | `<ipc>` | `ipc` | `ipc` |
+| Model protocol | `<model_protocol>` | `model_protocol` | `model_protocol` |
 | Provider | `<provider>` | `provider` | `provider` |
 | Secrets | `<secrets>` | `secrets` | `secrets` |
 | Filesystems | `<fsystem>` | `fsystem` | `filesystems` |
@@ -25,6 +26,12 @@ Umbrella include:
 ```cpp
 #include <homegrowh_harness>
 ```
+
+`model_protocol::tool_results::validate(json)` và `project(json, content)` kiểm
+tra/thực thi rule JSON cho tool results, trả `Result<void>` và
+`Result<std::string>`. Mọi payload field/index nằm trong JSON; Session nạp file
+`tool_results` từ protocol registry vào `request_protocol.tool_result_rules`.
+Xem [grammar, lỗi và giới hạn chứng minh](../lib/model_protocol/src/tool_results/README.md).
 
 ### TypeScript
 
@@ -225,7 +232,14 @@ Chỉ dùng `value`/`data` khi `error == std::nullopt`.
 
 ---
 
-## 6. `provider`
+## 6. `provider` (archived API, removed 2026-10-11)
+
+**Không còn là public API của repo.** Toàn bộ `lib/provider` đã được xóa.
+Session hiện sở hữu các kiểu `sessions::TransportProvider`,
+`sessions::RequestUsage`, `sessions::EventSink`, `sessions::Result` và
+`sessions::Error` trong `package/sessions/include/session_contract.h`.
+HTTP/SSE V2 dùng `model_protocol::endpoint_client::request()`.
+Phần mô tả phía dưới chỉ giữ để tra cứu lịch sử, không dùng để tích hợp mới.
 
 ```cpp
 #include <provider>
@@ -609,6 +623,34 @@ Session register_session(SessionConfig&& config);
 void register_runtime_permissions(SessionConfig& config);
 SessionResult close_session(Session&& session);
 ```
+
+### Cancel qua runtime / Host CLI
+
+Host nhận `/cancel` ngoài hàng đợi Send và gọi API plugin hiện có
+`cancel_session(runtime_id, command_id)` (id 29). Kết quả `{ submitted: true }`
+chỉ xác nhận gửi lệnh, không xác nhận đóng phiên. IPC reader gửi stop ngay
+trước khi đưa command vào executor; không chờ lượt tool/provider kết thúc.
+Trên Windows, stop callback ngắt job của cây tool thuộc Session; HTTP đang chờ
+được đánh thức bằng `curl_multi_wakeup`. Kiểm tra token trong vòng lặp chỉ bảo vệ
+race, không phải đường điều khiển chính từ Host.
+
+EventPort hiện có truyền các event `source: "sessions"`, với `data.command_id`
+và reference `command_id` để tương quan:
+
+- `cancel_started`: đã bắt đầu hủy/đóng.
+- `cancel_finished`: `close_session` đã hoàn tất và giải phóng Session.
+- `cancel_failed`: `data.error` chứa HHError gốc, đủ sáu field và nguyên causes.
+
+Host ghi event vào Database trước khi dựng/cập nhật dòng tool `cancel`; TUI sở
+hữu ba trạng thái hiển thị. Khôi phục và phân trang tương quan start/result từ
+DB, giữ ID dòng start. Cancel không được thêm vào model-facing tool history.
+Không có Session đang hoạt động: Host lưu `host_failure` với operation `cancel`,
+type `state_error`; TUI dựng một dòng Cancel thất bại, không tạo Session mới.
+
+Kiểm thử xuyên suốt dùng worker/native/SQLite thật (Windows, sau khi build
+`session_runtime`): tại `host/cli`, đặt `HH_SESSION_RUNTIME_INTEGRATION=1` rồi chạy
+`bun test --preload @opentui/solid/preload test/cancel-native-integration.test.ts`.
+Fixture chỉ dùng HTTP cục bộ, không apply ACL và tự xóa credential giả của nó.
 
 `Session` là move-only. `SessionConfig::settings_path` trỏ tới file runtime TOML
 (`configs/runtime.toml` trong repo), độc lập với cấu hình model/app ở

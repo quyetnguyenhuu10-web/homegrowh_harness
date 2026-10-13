@@ -2,6 +2,7 @@
 #include "acl.h"
 #include "acl_tree.h"
 #include "acl_lock.h"
+#include "ancestor_paths.h"
 #include "identity.h"
 
 namespace sandbox::detail::filesystem::windows
@@ -62,6 +63,18 @@ namespace sandbox::detail::filesystem::windows
                 }
                 if (batch.finished)
                 {
+                    // Each capability SID is derived from the requested tree,
+                    // so removing its ancestor traversal cannot affect other
+                    // workspaces or independent capabilities.
+                    for (const auto& ancestor : ancestor_paths(root))
+                    {
+                        auto revoked = revoke_acl(ancestor, identity.sid());
+                        if (revoked.error)
+                        {
+                            result.path_errors.push_back({ancestor, std::move(*revoked.error)});
+                            return Result<bool>::success(false);
+                        }
+                    }
                     bool value = true;
                     return Result<bool>::success(std::move(value));
                 }

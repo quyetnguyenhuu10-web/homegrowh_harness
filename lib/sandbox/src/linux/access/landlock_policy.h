@@ -38,5 +38,6 @@ namespace sandbox::detail::filesystem::linux
         }
     };
 
-    landlock_error use_landlock(const std::vector<bound_permission>& permissions) noexcept;
+    landlock_error use_landlock(const std::vector<bound_permission>& permissions,
+        bool allow_pty_devices = false) noexcept;
 }

@@ -29,7 +29,11 @@ test("native error is detected regardless of event type or severity and forwarde
 test("embedded provider SSE and tool-result errors are recognized without misclassifying success", () => {
   const providerError = { message: "Too many requests", code: 429 }
   expect(sessionEventFailure(event("data", { phase: "request", raw: JSON.stringify({ error: providerError }) })))
-    .toEqual(providerError)
+    .toMatchObject({
+      source: "provider", operation: "data", type: "exception",
+      message: "Too many requests", data: [expect.objectContaining({ message: "Too many requests", code: 429 })],
+      causes: [],
+    })
   const toolError = { message: "Permission denied", code: "EACCES" }
   const toolData = (ok: boolean) => ({
     result: {
@@ -37,7 +41,11 @@ test("embedded provider SSE and tool-result errors are recognized without miscla
       content: JSON.stringify({ results: [{ ok, error: ok ? null : toolError }] }),
     },
   })
-  expect(sessionEventFailure(event("tool_result", toolData(false)))).toEqual(toolError)
+  expect(sessionEventFailure(event("tool_result", toolData(false)))).toMatchObject({
+    source: "provider", operation: "tool_result", type: "exception",
+    message: "Permission denied", data: [expect.objectContaining({ message: "Permission denied", code: "EACCES" })],
+    causes: [],
+  })
   expect(sessionEventFailure(event("tool_result", toolData(true)))).toBeNull()
   expect(sessionEventFailure(event("data", { raw: "{invalid json" }))).toBeNull()
 })

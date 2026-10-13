@@ -19,6 +19,7 @@ add_library(sandbox STATIC
     src/access/filesystem_access.h
     src/access/permission_resource.h
     src/process/process.cpp
+    src/process/detached.cpp
     src/process/process_config.cpp
     src/process/process_config.h
     src/error/error.h
@@ -51,6 +52,7 @@ if(WIN32)
         src/windows/process/process_internal.h
         src/windows/process/process_io.cpp
         src/windows/process/process_launch.cpp
+        src/windows/process/detached.cpp
         src/windows/process/appcontainer.cpp
         src/windows/process/appcontainer.h
         src/windows/process/job.cpp
@@ -89,6 +91,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/linux/process/process_internal.h
         src/linux/process/process_io.cpp
         src/linux/process/process_child.cpp
+        src/linux/process/detached.cpp
+        src/linux/process/detached.h
         src/linux/process/network.cpp
         src/linux/process/network.h
         src/linux/access/landlock.cpp
@@ -135,6 +139,10 @@ if(SANDBOX_BUILD_TESTS)
     set_tests_properties(sandbox_registry sandbox_process PROPERTIES RUN_SERIAL TRUE)
 
     if(WIN32)
+        add_executable(sandbox_detached_process_test tests/detached_process_test.cpp)
+        target_link_libraries(sandbox_detached_process_test PRIVATE sandbox)
+        add_test(NAME sandbox_detached_process COMMAND sandbox_detached_process_test)
+        set_tests_properties(sandbox_detached_process PROPERTIES RUN_SERIAL TRUE TIMEOUT 35)
         add_executable(sandbox_directory_scope_test tests/directory_scope_test.cpp)
         target_link_libraries(sandbox_directory_scope_test PRIVATE sandbox)
         target_include_directories(sandbox_directory_scope_test PRIVATE
@@ -143,6 +151,12 @@ if(SANDBOX_BUILD_TESTS)
         )
         add_test(NAME sandbox_directory_scope COMMAND sandbox_directory_scope_test)
         set_tests_properties(sandbox_directory_scope PROPERTIES RUN_SERIAL TRUE TIMEOUT 30)
+        add_executable(sandbox_parent_only_exe_test tests/parent_only_exe_test.cpp)
+        target_link_libraries(sandbox_parent_only_exe_test PRIVATE sandbox Advapi32)
+        target_include_directories(sandbox_parent_only_exe_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src ${sandbox_generated_config_dir})
+        add_test(NAME sandbox_parent_only_exe COMMAND sandbox_parent_only_exe_test)
+        set_tests_properties(sandbox_parent_only_exe PROPERTIES RUN_SERIAL TRUE TIMEOUT 35)
         add_executable(sandbox_registry_batch_test tests/registry_batch_test.cpp)
         target_link_libraries(sandbox_registry_batch_test PRIVATE sandbox)
         target_include_directories(sandbox_registry_batch_test PRIVATE
@@ -151,6 +165,14 @@ if(SANDBOX_BUILD_TESTS)
         )
         add_test(NAME sandbox_registry_batch COMMAND sandbox_registry_batch_test)
         set_tests_properties(sandbox_registry_batch PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(sandbox_detached_linux_test tests/detached_linux_test.cpp)
+        target_link_libraries(sandbox_detached_linux_test PRIVATE sandbox)
+        # The child fixture is the test executable itself; linking it static
+        # avoids requiring broad /usr/lib grants after Landlock is installed.
+        target_link_options(sandbox_detached_linux_test PRIVATE -static)
+        add_test(NAME sandbox_detached_linux COMMAND sandbox_detached_linux_test)
+        set_tests_properties(sandbox_detached_linux PROPERTIES RUN_SERIAL TRUE TIMEOUT 30)
     endif()
 endif()
 

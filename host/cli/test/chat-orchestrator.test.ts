@@ -73,7 +73,18 @@ test("orchestrator persists selected session snapshots event-driven through DB",
       return { row_position: value.row_position }
     },
     async readMessageBody() {
+      throw new Error("Legacy history reader must not be used")
+    },
+    async materializeNormalizedHistory() {
+      order.push("materialize")
+      return { row_position: row, message_count: 1 }
+    },
+    async readNormalizedHistory() {
       order.push("history")
+      return { messages: [{ role: "user", content: "old" }] }
+    },
+    async readProtocolHistory() {
+      order.push("protocol_history")
       return { messages: [{ role: "user", content: "old" }] }
     },
     async getSessionCurrent() {
@@ -107,40 +118,38 @@ test("orchestrator persists selected session snapshots event-driven through DB",
   } satisfies DatabaseApi
 
   const modelApi = {
-    async setActiveModel(modelId: string) {
+    async setActiveModel(modelId: string, reasoningEffort: string | null) {
+      expect(reasoningEffort).toBe("high")
       order.push(`set_active_model:${modelId}`)
     },
   } satisfies Pick<ModelApi, "setActiveModel">
 
   const prepared: PreparedSessionConfig = {
     repo_json_path: "D:/db/repo.json",
-    credential_signature: "fixture-key",
-    history: [],
-    session_current: {},
-    tool_definitions: [],
-    provider: "openai",
-    endpoint: "https://example.invalid",
-    model_id: "fixture-model",
-    context_limit: 1000,
-    compact_threshold: 800,
-    tool_result_timeout_ms: 1000,
-    session_timeout_ms: 1000,
-    compaction_prompt: "compact",
-    workspace_path: "D:/repo",
-    settings_path: "D:/runtime.toml",
-    filesystem_access: "read_write",
-    network_access: "none",
-    workspace_registry_mode: "refresh",
+    model: { id: "fixture-model", url: "https://example.invalid", credential_signature: "fixture-key" },
+    protocol: { registry_path: "D:/protocol.json" },
+    conversation: { history: [], current: {}, context_prompt: "", compaction_prompt: "compact" },
+    tools: { definitions: [], result_timeout_ms: 1000 },
+    context: { limit_tokens: 1000, compact_threshold_tokens: 800 },
+    runtime: {
+      session_timeout_ms: 1000, workspace_path: "D:/repo", settings_path: "D:/runtime.toml",
+      filesystem_access: "read_write", network_access: "none", workspace_registry_mode: "refresh",
+    },
   }
   const sessionConfig = {
-    async build(workspace, conversationId, modelId, history, current) {
+    async build(workspace, conversationId, modelId, history, current, reasoningEffort) {
       order.push("build_config")
       expect(workspace).toBe("D:/repo")
       expect(conversationId).toBe("conversation-1")
       expect(modelId).toBe("fixture-model")
       expect(history).toEqual([{ role: "user", content: "old" }])
       expect(current).toMatchObject({ model_id: "fixture-model" })
-      return { ...prepared, history, session_current: current }
+      expect(reasoningEffort).toBe("high")
+      return {
+        ...prepared,
+        model: { ...prepared.model, reasoning_effort: reasoningEffort },
+        conversation: { ...prepared.conversation, history, current },
+      }
     },
   } satisfies SessionConfigApi
 
@@ -152,11 +161,13 @@ test("orchestrator persists selected session snapshots event-driven through DB",
   let releaseSummaryFinished!: () => void
   const summaryFinishedGate = new Promise<void>((resolve) => { releaseSummaryFinished = resolve })
   const runSession = async (_config: PreparedSessionConfig, buffer: SessionEventBuffer) => {
+    expect(_config.model.reasoning_effort).toBe("high")
     order.push("run_session")
     buffer.push(
       { ...event(1, "sessions", "request_start", { turn_id: 1 }), timestamp_ms: startedAt },
       { ...event(2, "provider", "data", {
         phase: "request",
+        response: "reasoning",
         raw: JSON.stringify({ choices: [{ delta: { reasoning_content: "think" } }] }),
       }), timestamp_ms: startedAt + 100 },
     )
@@ -165,6 +176,7 @@ test("orchestrator persists selected session snapshots event-driven through DB",
       { ...event(3, "provider", "reasoning_snapshot", { phase: "request", reasoning: "think" }), timestamp_ms: startedAt + 2450 },
       event(4, "provider", "data", {
         phase: "request",
+        response: "tool",
         raw: JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0 }] } }] }),
       }),
       event(5, "sessions", "tool_snapshot", {
@@ -179,6 +191,7 @@ test("orchestrator persists selected session snapshots event-driven through DB",
       }),
       event(6, "provider", "data", {
         phase: "request",
+        response: "content",
         raw: JSON.stringify({ choices: [{ delta: { content: "reply" } }] }),
       }),
       event(7, "provider", "content_snapshot", { phase: "request", content: "reply" }),
@@ -214,6 +227,8 @@ test("orchestrator persists selected session snapshots event-driven through DB",
     name: "Fixture",
     credential_signature: "fixture-key",
     context_limit: 128000,
+    reasoning_efforts: ["low", "medium", "high"],
+    reasoning_effort: "medium",
   }]
   const accessOptions: AccessOption[] = [{
     id: "full_access",
@@ -238,14 +253,14 @@ test("orchestrator persists selected session snapshots event-driven through DB",
   })
   const activities: string[] = []
   orchestrator.activityBuffer.subscribe((value) => activities.push(value))
-  const contextUsage: Array<{ used: number; limit: number }> = []
+  const contextUsage: Array<{ used: number | null; limit: number }> = []
   orchestrator.contextUsageBuffer.subscribe((value) => contextUsage.push(value))
 
   orchestrator.inputBuffer.push({
     type: "send",
     id: "input-1",
     text: "hello",
-    items: { model_id: "fixture-model", access: "full_access" },
+    items: { model_id: "fixture-model", access: "full_access", reasoning_effort: "high" },
   })
 
   expect(orchestrator.activityBuffer.value()).toBe("Đang suy nghĩ")
@@ -280,10 +295,14 @@ test("orchestrator persists selected session snapshots event-driven through DB",
   expect(order[0]).toBe("set_active_model:fixture-model")
   expect(order.indexOf("set_active_model:fixture-model")).toBeLessThan(order.indexOf("set_access"))
   expect(order.indexOf("set_access")).toBeLessThan(order.indexOf("append:user_message"))
+  expect(order.indexOf("append:user_message")).toBeLessThan(order.indexOf("materialize"))
+  expect(order.indexOf("materialize")).toBeLessThan(order.indexOf("history"))
   expect(order.indexOf("append:user_message")).toBeLessThan(order.indexOf("history"))
   expect(order.indexOf("append:user_message")).toBeLessThan(order.indexOf("session_current"))
   expect(order.indexOf("history")).toBeLessThan(order.indexOf("build_config"))
   expect(order.indexOf("session_current")).toBeLessThan(order.indexOf("build_config"))
+  expect(order.indexOf("build_config")).toBeLessThan(order.indexOf("protocol_history"))
+  expect(order.indexOf("protocol_history")).toBeLessThan(order.indexOf("run_session"))
   expect(order.indexOf("build_config")).toBeLessThan(order.indexOf("run_session"))
 
   expect(events.map((item) => item.type)).toEqual([
@@ -330,6 +349,9 @@ test("summary started stops the active Thinking clock before any tool, reply, or
     async appendUser(_directory: string, _file: string, value: RuntimeEvent) { return append(value) },
     async appendEvent(_directory: string, _file: string, value: RuntimeEvent) { return append(value) },
     async readMessageBody() { return { messages: [] } },
+    async materializeNormalizedHistory() { return { row_position: row, message_count: 0 } },
+    async readNormalizedHistory() { return { messages: [] } },
+    async readProtocolHistory() { return { input: [] } },
     async getSessionCurrent() { return { provider: "openai", model_id: "fixture-model", messages: [] } },
     async page(_directory: string, _file: string, before?: bigint, limit = 120, after?: bigint) {
       const candidates = persisted.filter((entry) => entry.row_position !== undefined
@@ -346,7 +368,8 @@ test("summary started stops the active Thinking clock before any tool, reply, or
   const runSession = async (_config: PreparedSessionConfig, buffer: SessionEventBuffer) => {
     buffer.push(
       { ...event(1, "provider", "data", {
-        phase: "request", raw: JSON.stringify({ choices: [{ delta: { reasoning_content: "thinking" } }] }),
+        phase: "request", response: "reasoning",
+        raw: JSON.stringify({ choices: [{ delta: { reasoning_content: "thinking" } }] }),
       }, "request-stream"), timestamp_ms: startedAt + 100 },
       { ...event(2, "provider", "started", { phase: "summary" }, "summary-stream"), timestamp_ms: startedAt + 2200 },
     )
@@ -376,7 +399,10 @@ test("summary started stops the active Thinking clock before any tool, reply, or
     activeModelId: "fixture-model",
     accessOptions: [{ id: "read_only", filesystem_access: "read_only", network_access: "none", description: "Read only" }],
     renderBuffer,
-    sessionConfig: { build: async () => ({} as PreparedSessionConfig) },
+    sessionConfig: { build: async () => ({
+      model: { url: "https://api.openai.com/v1/responses" },
+      protocol: { include_thinking_in_history: true },
+    } as PreparedSessionConfig) },
     runSession,
     onError: (error) => errors.push(error),
   })
@@ -438,6 +464,18 @@ test("Send persists the selected model and repository access before DB append an
     async appendEvent() { return { row_position: 2n } },
     async page() { return { events: [], has_older: false, has_newer: false } },
     async readMessageBody() { return { messages: [] } },
+    async materializeNormalizedHistory() {
+      order.push("materialize")
+      return { row_position: 1n, message_count: 0 }
+    },
+    async readNormalizedHistory() {
+      order.push("read_normalized")
+      return { messages: [] }
+    },
+    async readProtocolHistory() {
+      order.push("read_protocol")
+      return { messages: [] }
+    },
     async getSessionCurrent() {
       order.push("read_session_current")
       return { provider: "deepseek", model_id: "selected-model", messages: [] }
@@ -452,7 +490,8 @@ test("Send persists the selected model and repository access before DB append an
     conversation,
     database,
     modelApi: {
-      async setActiveModel(modelId) {
+      async setActiveModel(modelId, effort) {
+        expect(effort).toBeNull()
         order.push("write_settings_toml")
         await modelSaved
         persistedModel = modelId
@@ -468,7 +507,10 @@ test("Send persists the selected model and repository access before DB append an
         expect(modelId).toBe("selected-model")
         expect(persistedModel).toBe("selected-model")
         expect(repository).toMatchObject({ access: "read_only", filesystem_access: "read_only", network_access: "none" })
-        return {} as PreparedSessionConfig
+        return {
+          model: { url: "https://api.deepseek.com/chat/completions" },
+          protocol: { include_thinking_in_history: true },
+        } as PreparedSessionConfig
       },
     },
     runSession: async () => { order.push("run_session") },
@@ -489,7 +531,8 @@ test("Send persists the selected model and repository access before DB append an
   await until(() => order.includes("run_session"))
   expect(order).toEqual([
     "write_settings_toml", "write_repo_json", "append_user",
-    "read_session_current", "build_session", "run_session",
+    "materialize", "read_normalized", "read_session_current",
+    "build_session", "read_protocol", "run_session",
   ])
   expect(orchestrator.contextUsageBuffer.value().limit).toBe(64000)
 })
@@ -517,6 +560,9 @@ for (const failedOperation of ["model", "access"] as const) {
         async appendEvent() { return { row_position: 2n } },
         async page() { return { events: [], has_older: false, has_newer: false } },
         async readMessageBody() { return null },
+        async materializeNormalizedHistory() { return { row_position: 1n, message_count: 0 } },
+        async readNormalizedHistory() { return null },
+        async readProtocolHistory() { return { input: [] } },
         async getSessionCurrent() { return null },
       },
       modelApi: {
@@ -555,6 +601,9 @@ test("Session request_failed is durably appended, rendered as failed compaction,
     appendEvent: async (_directory, _file, entry) => append(entry),
     appendUser: async (_directory, _file, entry) => append(entry),
     readMessageBody: async () => ({ messages: [] }),
+    materializeNormalizedHistory: async () => ({ row_position: nextRow, message_count: 0 }),
+    readNormalizedHistory: async () => ({ messages: [] }),
+    readProtocolHistory: async () => ({ input: [] }),
     getSessionCurrent: async () => ({ provider: "openai", model_id: "fixture", messages: [] }),
     page: async (_directory, _file, before, limit = 120, after) => {
       const selected = events.filter((entry) =>
@@ -579,14 +628,17 @@ test("Session request_failed is durably appended, rendered as failed compaction,
         repository: { path: "D:/repo", access: "read_only", filesystem_access: "read_only", network_access: "none" } }),
       setAccess: async () => {}, acquireAccessPending: async () => {}, completePendingAccess: async () => {},
       setErrorHandler: () => {},
-    } as ConversationApi,
+    } as unknown as ConversationApi,
     database,
     modelApi: { setActiveModel: async () => {} },
     models: [{ provider: "openai", model_id: "fixture", name: "Fixture", credential_signature: "key", context_limit: 64000 }],
     activeModelId: "fixture",
     accessOptions: [{ id: "read_only", filesystem_access: "read_only", network_access: "none", description: "read only" }],
     renderBuffer,
-    sessionConfig: { build: async () => ({} as PreparedSessionConfig) },
+    sessionConfig: { build: async () => ({
+      model: { url: "https://api.openai.com/v1/responses" },
+      protocol: { include_thinking_in_history: true },
+    } as PreparedSessionConfig) },
     runSession: async (_config, buffer) => {
       buffer.push({ ...event(1, "provider", "started", { phase: "summary" }, "summary-1"), timestamp_ms: now - 5000 })
       buffer.push({ ...event(2, "provider", "http_error", { phase: "summary", error: error.causes[0] }, "summary-1"),

@@ -175,4 +175,42 @@ namespace sandbox::detail::filesystem::windows
         }
         return exact(2, false);
     }
+
+    Result<bool> matches_traverse_acl(
+        const std::filesystem::path& path,
+        PACL dacl,
+        PSID sid)
+    {
+        if (dacl == nullptr)
+            return Result<bool>::success(false);
+
+        ACCESS_MASK allowed = 0;
+        ACCESS_MASK denied = 0;
+        constexpr BYTE inheritance = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
+            | NO_PROPAGATE_INHERIT_ACE | INHERIT_ONLY_ACE;
+        for (DWORD index = 0; index < dacl->AceCount; ++index)
+        {
+            void* raw = nullptr;
+            if (!GetAce(dacl, index, &raw))
+                return Result<bool>::failure(win32_error("GetAce", GetLastError(), path));
+            auto parsed = read_capability_ace(path, raw);
+            if (parsed.error)
+                return Result<bool>::failure(std::move(*parsed.error));
+            const auto& ace = *parsed.value;
+            if (!ace || !EqualSid(ace->sid, sid)) continue;
+            if (!ace->basic || (ace->flags & inheritance) != 0)
+                return Result<bool>::success(false);
+
+            GENERIC_MAPPING mapping{FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+                FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
+            ACCESS_MASK mask = ace->mask;
+            MapGenericMask(&mask, &mapping);
+            if (ace->deny) denied |= mask;
+            else allowed |= mask;
+        }
+        // FILE_TRAVERSE is the *only* right intentionally added. In
+        // particular, FILE_LIST_DIRECTORY (bit 0) is never granted.
+        return Result<bool>::success(allowed == FILE_TRAVERSE
+            && (denied & FILE_TRAVERSE) == 0);
+    }
 }

@@ -7,6 +7,18 @@
   },
   "configurePresets": [
     {
+      "name": "lint-analysis",
+      "displayName": "Clang-Tidy compile database (isolated Ninja tree)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-lint",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "HH_BUILD_TESTS": "OFF",
+        "HH_PACKAGE_RUNTIME_TOOLS": "OFF"
+      }
+    },
+    {
       "name": "release",
       "displayName": "Configure Homegrowh Harness (Release)",
       "binaryDir": "${sourceDir}/build",

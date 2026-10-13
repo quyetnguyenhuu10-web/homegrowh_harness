@@ -1,4 +1,5 @@
 import type { MouseEvent, Renderable, RootRenderable, ScrollBoxRenderable } from "@opentui/core"
+import { useRenderer } from "@opentui/solid"
 import { createSignal, onCleanup, onMount } from "solid-js"
 
 import type {
@@ -24,6 +25,7 @@ export type ChatScrollOptions = {
 
 /** Owns transcript viewport geometry, paging and scroll position preservation. */
 export function createChatScrollController(options: ChatScrollOptions) {
+  const renderer = useRenderer()
   const [renderItems, setRenderItems] = createSignal<readonly ChatRenderItem[]>([
     ...options.renderBuffer.snapshot(),
   ])
@@ -50,14 +52,15 @@ export function createChatScrollController(options: ChatScrollOptions) {
 
   const syncScrollGeometryFromLayout = () => {
     if (scroll === undefined) return
-    const contentLayout = scroll.content.getLayoutNode().getComputedLayout()
-    const viewportLayout = scroll.viewport.getLayoutNode().getComputedLayout()
+    const contentLayout = scroll.content.getLayout()
+    const viewportLayout = scroll.viewport.getLayout()
+    if (!Number.isFinite(contentLayout.height) || !Number.isFinite(viewportLayout.height)) return
     scroll.verticalScrollBar.scrollSize = Math.max(0, contentLayout.height)
     scroll.verticalScrollBar.viewportSize = Math.max(0, viewportLayout.height)
   }
 
   const forceLayout = () => {
-    layoutRoot?.calculateLayout()
+    layoutRoot?.requestRender()
     syncScrollGeometryFromLayout()
   }
 
@@ -65,6 +68,7 @@ export function createChatScrollController(options: ChatScrollOptions) {
   type ScrollIntent =
     | { kind: "bottom" }
     | { kind: "anchor"; anchor: ScrollAnchor; fallbackTop: number }
+    | { kind: "position"; top: number }
 
   let pendingScrollIntent: ScrollIntent | null = { kind: "bottom" }
   let scrollIntentTimer: ReturnType<typeof setTimeout> | null = null
@@ -99,6 +103,12 @@ export function createChatScrollController(options: ChatScrollOptions) {
       pinnedToBottom = true
       return
     }
+    if (pendingScrollIntent.kind === "position") {
+      // Native scene geometry is asynchronous in OpenTUI 0.6: restoring a
+      // manual scroll here (before the first painted frame) would clamp it
+      // against an empty content tree. The frame listener below owns it.
+      return
+    }
     if (restoreScrollAnchor(pendingScrollIntent.anchor)) {
       pendingScrollIntent = null
       pinnedToBottom = atBottom(scroll)
@@ -123,7 +133,8 @@ export function createChatScrollController(options: ChatScrollOptions) {
     const children = scroll.getChildren()
     const selected = fromStart ? children.slice(0, count) : children.slice(Math.max(0, children.length - count))
     return selected.reduce((height, child) => {
-      return height + child.getLayoutNode().getComputedLayout().height
+      const measured = child.getLayout().height
+      return height + (Number.isFinite(measured) ? measured : 0)
     }, 0)
   }
 
@@ -210,13 +221,21 @@ export function createChatScrollController(options: ChatScrollOptions) {
       setHasNewer(false)
     }
     const keepPinned = pagingDirection === null && atBottom(scroll)
+    // OpenTUI 0.6 native sticky-scroll otherwise resets a manually selected
+    // viewport when a destructive latest-page replacement briefly clears the
+    // content tree. Let our explicit scroll intent own this transition.
+    if (scroll !== undefined && pagingDirection === null)
+      scroll.stickyScroll = keepPinned
     const anchor = pagingDirection === null && !keepPinned ? captureScrollAnchor() : null
     const oldTop = scroll?.scrollTop ?? 0
     const removedStartHeight = renderedHeight(trimStartCount(change), true)
 
+    const destructiveReplace = change.type === "clear"
+      || (change.type === "batch" && change.mutations.some((mutation) => mutation.type === "clear"))
     if (pagingDirection === null) {
       pendingScrollIntent = keepPinned
         ? { kind: "bottom" }
+        : destructiveReplace ? { kind: "position", top: oldTop }
         : anchor === null ? null : { kind: "anchor", anchor, fallbackTop: oldTop }
     }
 
@@ -228,8 +247,6 @@ export function createChatScrollController(options: ChatScrollOptions) {
     // Paging and destructive replacement need immediate geometry for scroll
     // compensation. Ordinary live/latest diffs (append/update/trim) use the
     // deferred scroll intent above and never force Yoga layout synchronously.
-    const destructiveReplace = change.type === "clear"
-      || (change.type === "batch" && change.mutations.some((mutation) => mutation.type === "clear"))
     if (pagingDirection !== null || destructiveReplace) forceLayout()
 
     if (scroll !== undefined) {
@@ -239,7 +256,8 @@ export function createChatScrollController(options: ChatScrollOptions) {
         for (const item of added) {
           const child = scroll.getChildren().find((entry) => entry.id === renderRowId(item))
           if (child !== undefined) {
-            addedHeight += child.getLayoutNode().getComputedLayout().height
+            const measured = child.getLayout().height
+            addedHeight += Number.isFinite(measured) ? measured : 0
           }
         }
         const max = Math.max(0, scroll.scrollHeight - scroll.viewport.height)
@@ -254,7 +272,8 @@ export function createChatScrollController(options: ChatScrollOptions) {
           for (const item of added) {
             const child = scroll.getChildren().find((entry) => entry.id === renderRowId(item))
             if (child !== undefined) {
-              addedHeight += child.getLayoutNode().getComputedLayout().height
+              const measured = child.getLayout().height
+              addedHeight += Number.isFinite(measured) ? measured : 0
             }
           }
           scroll.scrollTop = Math.max(0, Math.min(scrollMaxTop(scroll), oldTop + addedHeight - removedStartHeight))
@@ -267,7 +286,20 @@ export function createChatScrollController(options: ChatScrollOptions) {
   }
 
   const unsubscribe = options.renderBuffer.subscribe(refresh)
+  const onFrame = () => {
+    const intent = pendingScrollIntent
+    if (intent?.kind !== "position" || scroll === undefined) return
+    const max = scrollMaxTop(scroll)
+    scroll.scrollTop = Math.min(max, intent.top)
+    // Keep waiting if the native scene is still between the clear and
+    // replacement frames; the requested content has not acquired its height.
+    if (max < intent.top) return
+    pendingScrollIntent = null
+    pinnedToBottom = atBottom(scroll)
+  }
+  renderer.on("frame", onFrame)
   onCleanup(() => {
+    renderer.off("frame", onFrame)
     unsubscribe()
     if (scrollIntentTimer !== null) clearTimeout(scrollIntentTimer)
   })

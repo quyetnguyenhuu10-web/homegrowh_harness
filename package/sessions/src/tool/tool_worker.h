@@ -21,7 +21,7 @@ namespace sessions::detail
         ToolWorker(const ToolWorker&) = delete;
         ToolWorker& operator=(const ToolWorker&) = delete;
         nlohmann::json execute(const nlohmann::json& call, std::uint32_t timeout_ms);
-        void finish(std::uint32_t timeout_ms);
+        void finish();
         void cancel() noexcept;
     private:
         static sandbox::Result<std::optional<std::string>> input(void*, std::stop_token);

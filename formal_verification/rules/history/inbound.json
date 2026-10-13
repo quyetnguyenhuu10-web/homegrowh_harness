@@ -1,0 +1,46 @@
+{"responses":
+ {"cases":
+  [{"when": {"path": ["role"], "equals": "user"},
+    "kind": "row",
+    "emit":
+    {"object": {"role": {"const": "user"}, "content": {"path": ["content"]}}}},
+   {"when": {"path": ["role"], "equals": "assistant"},
+    "kind": "assistant_text",
+    "emit": {"path": ["content"]}},
+   {"when": {"path": ["type"], "equals": "function_call"},
+    "kind": "assistant_call",
+    "emit":
+    {"object":
+     {"type": {"const": "function"},
+      "id": {"path": ["call_id"]},
+      "function":
+      {"object":
+       {"name": {"path": ["name"]}, "arguments": {"path": ["arguments"]}}}}}},
+   {"when": {"path": ["type"], "equals": "function_call_output"},
+    "kind": "row",
+    "emit":
+    {"object":
+     {"tool_call_id": {"path": ["call_id"]},
+      "role": {"const": "tool"},
+      "content": {"path": ["output"]}}}}]},
+ "chat_completions":
+ {"cases":
+  [{"when": {"path": ["role"], "equals": "user"},
+    "kind": "row",
+    "emit":
+    {"object": {"role": {"const": "user"}, "content": {"path": ["content"]}}}},
+   {"when": {"path": ["role"], "equals": "assistant"},
+    "kind": "row",
+    "emit":
+    {"object":
+     {"tool_calls": {"optional_path": ["tool_calls"]},
+      "role": {"const": "assistant"},
+      "reasoning_content": {"optional_path": ["reasoning_content"]},
+      "content": {"optional_path": ["content"]}}}},
+   {"when": {"path": ["role"], "equals": "tool"},
+    "kind": "row",
+    "emit":
+    {"object":
+     {"tool_call_id": {"path": ["tool_call_id"]},
+      "role": {"const": "tool"},
+      "content": {"path": ["content"]}}}}]}}

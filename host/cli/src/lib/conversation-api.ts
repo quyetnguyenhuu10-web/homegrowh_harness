@@ -3,6 +3,7 @@ import { basename, dirname, resolve } from "node:path"
 
 import { normalize_error, type HHError } from "@hh/plugin-loader"
 import type { DatabaseApi } from "./database-api.js"
+import { lockFile, type LockedFile } from "./file-lock-api.js"
 
 export type ConversationAccess = "approval_required" | "full_access" | "read_only"
 export type ConversationAccessState = ConversationAccess | "pending"
@@ -35,11 +36,7 @@ export type ConversationApi = {
   setErrorHandler(handler: (error: unknown) => void): void
 }
 
-type RepositoryFile = {
-  read(): Promise<string>
-  write(text: string): Promise<void>
-  close(): Promise<void>
-}
+type RepositoryFile = LockedFile
 
 const CONVERSATION_CONFIG = new URL("../../../../configs/conversation.toml", import.meta.url)
 const DATABASE_FILE = "conversation.db"
@@ -62,11 +59,11 @@ async function databaseRoot(): Promise<string> {
   const parsed = Bun.TOML.parse(source) as Record<string, unknown>
   const storage = parsed.storage
   if (typeof storage !== "object" || storage === null || Array.isArray(storage)) {
-    throw new Error("conversation.toml storage must be a table")
+    throw conversationError("database_root", "configuration_error", "conversation.toml storage must be a table")
   }
   const directory = (storage as Record<string, unknown>).conversation_db_directory
   if (typeof directory !== "string" || directory.length === 0) {
-    throw new Error("conversation.toml storage.conversation_db_directory must be a non-empty string")
+    throw conversationError("database_root", "configuration_error", "conversation.toml storage.conversation_db_directory must be a non-empty string")
   }
   return resolve(directory)
 }
@@ -97,11 +94,7 @@ async function writeRepository(path: string, conversationId: string, repository:
 }
 
 async function openRepositoryFile(path: string): Promise<RepositoryFile> {
-  return {
-    read: () => readFile(path, "utf8"),
-    write: async text => { await writeFile(path, text, "utf8") },
-    close: async () => {},
-  }
+  return lockFile(path)
 }
 
 async function createConversationState(
@@ -111,7 +104,7 @@ async function createConversationState(
   databaseApi?: DatabaseApi,
 ): Promise<ConversationApi> {
   const repositoryName = basename(resolve(workspace))
-  if (!repositoryName) throw new Error(`workspace does not have a repository name: ${workspace}`)
+  if (!repositoryName) throw conversationError("create_conversation", "configuration_error", `workspace does not have a repository name: ${workspace}`, [{ workspace }])
   const conversationId = conversationArgument === "new" ? crypto.randomUUID() : conversationArgument
   const dbPath = resolve(await databaseRoot(), repositoryName, conversationId)
   const repositoryFile = resolve(dbPath, REPOSITORY_FILE)
@@ -181,14 +174,17 @@ async function createConversationState(
             { conversation_id: conversationId, workspace },
           ])
         }
-        repository = {
+        const next: ConversationRepository = {
           path: workspace,
           access: access.id,
           filesystem_access: access.filesystem_access,
           network_access: access.network_access,
         }
 
-        await locked.write(`${JSON.stringify({ conversation_id: conversationId, repository }, null, 2)}\n`)
+        await locked.write(`${JSON.stringify({ conversation_id: conversationId, repository: next }, null, 2)}\n`)
+        // User-selected permissions are persistent; a pending registration is not.
+        await locked.commit()
+        repository = next
         } finally { await locked.close() }
 
         if (databaseApi !== undefined) {
@@ -234,10 +230,10 @@ async function createConversationState(
       return run(async () => {
         const owned = pending
         if (!owned || owned.token !== token) throw conversationError("complete_pending_access", "state_error", "Access lease token does not match")
-        // Keep ownership when restore/flush fails: no other caller may mutate pending.
-        await owned.file.write(`${JSON.stringify({ conversation_id: conversationId, repository: owned.original }, null, 2)}\n`)
-        repository = owned.original
+        // Native close rolls back uncommitted pending bytes before releasing
+        // the OS handle. A failed rollback is returned as HHError.
         await owned.file.close()
+        repository = owned.original
         pending = null
         return repository
       })

@@ -21,21 +21,27 @@ namespace sessions::detail
         return left + right;
     }
 
-    std::uint64_t tool_definition_estimate(
-        const nlohmann::json& tool_definitions)
+    std::uint64_t fixed_context_estimate(
+        const nlohmann::json& tool_definitions,
+        std::string_view context_prompt)
     {
-        if (tool_definitions.empty())
-            return 0;
-
-        return context_usage::estimate(nlohmann::json{
-            {"tools", tool_definitions}
-        });
+        // This is the single budget for data repeated in every model request
+        // but absent from DB history and compaction. Future fixed-context
+        // fields can be appended here without changing checkpoint arithmetic.
+        nlohmann::json fixed_context = nlohmann::json::object();
+        if (!tool_definitions.empty())
+            fixed_context["tools"] = tool_definitions;
+        if (!context_prompt.empty())
+            fixed_context["messages"] = nlohmann::json::array({
+                {{"role", "system"}, {"content", context_prompt}}
+            });
+        return fixed_context.empty() ? 0 : context_usage::estimate(fixed_context);
     }
 
     std::uint64_t exact_context_usage(
-        const provider::RequestUsage& usage)
+        const sessions::RequestUsage& usage)
     {
-        if (std::holds_alternative<provider::UsageState>(usage))
+        if (std::holds_alternative<sessions::UsageState>(usage))
         {
             throw std::runtime_error(
                 "sessions loop requires provider usage after each request");
@@ -45,18 +51,18 @@ namespace sessions::detail
             [](const auto& value) -> std::uint64_t
             {
                 using T = std::decay_t<decltype(value)>;
-                if constexpr (std::is_same_v<T, provider::UsageState>)
+                if constexpr (std::is_same_v<T, sessions::UsageState>)
                 {
                     throw std::runtime_error(
                         "sessions loop requires provider usage after each request");
                 }
-                else if constexpr (std::is_same_v<T, provider::OpenAIUsage>)
+                else if constexpr (std::is_same_v<T, sessions::OpenAIUsage>)
                 {
                     return context_usage::openai(
                         value.prompt_tokens,
                         value.completion_tokens);
                 }
-                else if constexpr (std::is_same_v<T, provider::DeepSeekUsage>)
+                else if constexpr (std::is_same_v<T, sessions::DeepSeekUsage>)
                 {
                     return context_usage::deepseek(
                         value.prompt_cache_hit_tokens,

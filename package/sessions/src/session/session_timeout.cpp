@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 
 #include <nlohmann/json.hpp>
 #include <secrets>
@@ -43,6 +44,13 @@ namespace sessions::detail
             [this, timeout_ms]
             {
                 std::unique_lock lock(mutex_);
+                // normalize_timeout_ms maps -1 to UINT32_MAX. It means no
+                // deadline, not a watchdog that exits after ~49 days.
+                if (timeout_ms == (std::numeric_limits<std::uint32_t>::max)())
+                {
+                    wake_.wait(lock, [this] { return cancelled_; });
+                    return;
+                }
                 const bool cancelled = wake_.wait_for(
                     lock,
                     std::chrono::milliseconds(timeout_ms),

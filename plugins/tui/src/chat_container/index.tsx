@@ -6,10 +6,13 @@ import { For, Show, createSignal, onCleanup, onMount } from "solid-js"
 
 import type { ChatContainerOptions } from "./types.js"
 import { createErrorBanner, ErrorBanner } from "../error_banner/index.js"
-import { ChatComposer } from "./composer.js"
+import { ChatComposer, type ChatComposerModelMenuRequest } from "./composer.js"
+import { ModelMenu } from "../menu_model/index.js"
+import { menuItems } from "./menu_data.js"
 import { createChatScrollController } from "./scroll_controller.js"
 import { renderChatItem } from "./render_item.js"
 import { ACTIVITY_SPINNER, CHAT_THEME } from "./theme.js"
+import { tuiError } from "../error.js"
 
 export type * from "./types.js"
 export {
@@ -20,6 +23,10 @@ export {
 
 /** Composition root: the transcript and composer own their respective behaviors. */
 export function createChatContainer(options: ChatContainerOptions): JSX.Element {
+  if (options.menuData && options.composerItems) {
+    throw tuiError("create_chat_container", "Provide menuData or composerItems, not both")
+  }
+  const composerItems = options.menuData ? menuItems(options.menuData) : options.composerItems
   const transcript = createChatScrollController(options)
   const banner = options.errorBanner ?? createErrorBanner()
   const unsubscribeBanner = options.renderBuffer.subscribe((change) => {
@@ -33,6 +40,7 @@ export function createChatContainer(options: ChatContainerOptions): JSX.Element 
   })
   const [activity, setActivity] = createSignal(options.activityBuffer?.value() ?? "")
   const [activityFrame, setActivityFrame] = createSignal(0)
+  const [modelMenu, setModelMenu] = createSignal<ChatComposerModelMenuRequest | null>(null)
 
   onMount(() => {
     const timer = setInterval(() => {
@@ -100,13 +108,35 @@ export function createChatContainer(options: ChatContainerOptions): JSX.Element 
       <box width="100%" height={2} flexShrink={0} />
 
       <ChatComposer
-        composerItems={options.composerItems}
+        composerItems={composerItems}
         placeholder={options.placeholder}
         inputBuffer={options.inputBuffer}
         pinToBottom={transcript.pinToBottom}
         onPageUp={transcript.pageUp}
         onPageDown={transcript.pageDown}
+        onModelMenuChange={setModelMenu}
       />
+      <Show when={modelMenu()}>
+        {(menu) => (
+          <box
+            id="chat-model-overlay"
+            position="absolute"
+            bottom={9}
+            left={2}
+            width="75%"
+            maxWidth={76}
+            zIndex={100}
+            shouldFill={false}
+          >
+            <ModelMenu
+              models={menu().models}
+              selectedModelId={menu().selectedModelId}
+              onSelect={(model) => menu().select(model.model_id)}
+              onClose={() => menu().close()}
+            />
+          </box>
+        )}
+      </Show>
       <ErrorBanner banner={banner} />
     </box>
   )

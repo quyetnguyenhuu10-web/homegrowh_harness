@@ -146,7 +146,8 @@ namespace sandbox::detail::filesystem::linux
     }
 #endif
 
-    landlock_error use_landlock(const std::vector<bound_permission>& permissions) noexcept
+    landlock_error use_landlock(const std::vector<bound_permission>& permissions,
+        bool allow_pty_devices) noexcept
     {
 #if !HOMEGROWPH_HAS_LANDLOCK
         return {
@@ -201,6 +202,36 @@ namespace sandbox::detail::filesystem::linux
                 : read_write_access(handled, directory);
             auto failure = add_path_rule(ruleset_fd, registered.resource->directory_fd, access, index);
             if (failure) return finish_failure(std::move(failure));
+        }
+
+        if (allow_pty_devices)
+        {
+            // forkpty()/posix_openpt() open /dev/ptmx, which is a distinct
+            // character device on some systems (including WSL), not always a
+            // symlink to /dev/pts/ptmx. Explicitly grant it as well as the
+            // dynamically allocated PTY slaves under /dev/pts.
+            const auto permitted = handled & (
+                LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE);
+            const int ptmx = ::open("/dev/ptmx", O_PATH | O_CLOEXEC);
+            if (ptmx < 0)
+                return finish_failure({errno, landlock_error_stage::open_path});
+            const auto ptmx_failure = add_path_rule(ruleset_fd, ptmx, permitted, permissions.size());
+            const int ptmx_close_error = ::close(ptmx) == 0 ? 0 : errno;
+            if (ptmx_failure) return finish_failure(ptmx_failure);
+            if (ptmx_close_error)
+                return finish_failure({ptmx_close_error, landlock_error_stage::close_path});
+
+            // Grant only file read/write within devpts;
+            // do not expose /dev, directory listing, device creation, or any
+            // unrelated filesystem capability. Linux DAC is still enforced.
+            const int devpts = ::open("/dev/pts", O_PATH | O_DIRECTORY | O_CLOEXEC);
+            if (devpts < 0)
+                return finish_failure({errno, landlock_error_stage::open_path});
+            const auto failure = add_path_rule(ruleset_fd, devpts, permitted, permissions.size());
+            const int close_error = ::close(devpts) == 0 ? 0 : errno;
+            if (failure) return finish_failure(failure);
+            if (close_error)
+                return finish_failure({close_error, landlock_error_stage::close_path});
         }
 
         if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)

@@ -1,0 +1,15 @@
+{
+  "chat_completions": {
+    "usage_path": ["timings"],
+    "fields": {
+      "cache": [["cache_n"]],
+      "prompt": [["prompt_n"]],
+      "completion": [["predicted_n"]]
+    },
+    "calculations": {
+      "context": {
+        "add": [{"ref": "cache"}, {"ref": "prompt"}, {"ref": "completion"}]
+      }
+    }
+  }
+}

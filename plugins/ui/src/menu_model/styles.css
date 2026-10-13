@@ -1,0 +1,117 @@
+/*
+ * Direct visual port of the effective rules for .model-dropup in
+ * D:/md_ai/src/plugins/chat/ui/composer/ChatComposer.css (1673–1900).
+ * No provider groups, fixed search header, result counters or model IDs.
+ */
+.hh-chat-container .model-dropup {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  z-index: 20;
+  display: block;
+  width: min(340px, calc(100vw - 56px));
+  max-width: min(340px, calc(100% - 24px));
+  max-height: min(320px, calc(100vh - 180px));
+  box-sizing: border-box;
+  overflow: hidden auto;
+  padding: 6px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 13px;
+  color: #ececec;
+  background: #292929;
+  box-shadow: 0 24px 60px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.24);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+  overscroll-behavior: contain;
+  font-family: "Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+}
+.hh-chat-container .model-dropup__options { display: block; }
+.hh-chat-container .model-dropup__option {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 18px;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: #ececec;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition: color 100ms ease, background-color 100ms ease;
+}
+.hh-chat-container .model-dropup__option:hover,
+.hh-chat-container .model-dropup__option:not(.is-selected):focus-visible {
+  border-color: transparent;
+  outline: none;
+  background: #414141;
+}
+.hh-chat-container .model-dropup__option:hover .model-dropup__option-name,
+.hh-chat-container .model-dropup__option:not(.is-selected):focus-visible .model-dropup__option-name {
+  color: #fff;
+}
+.hh-chat-container .model-dropup__option:hover .model-dropup__option-meta,
+.hh-chat-container .model-dropup__option:not(.is-selected):focus-visible .model-dropup__option-meta {
+  color: #c0c0c0;
+}
+.hh-chat-container .model-dropup__option.is-selected:not(:hover) {
+  border-color: transparent;
+  outline: none;
+  background: transparent;
+}
+.hh-chat-container .model-dropup__option-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.hh-chat-container .model-dropup__option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #ececec;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 560;
+}
+.hh-chat-container .model-dropup__option-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #9b9b9b;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+.hh-chat-container .iicon-model-dropup-check {
+  display: block;
+  width: 16px;
+  height: 16px;
+  color: #c4c4c4;
+  opacity: 0;
+}
+.hh-chat-container .model-dropup__option.is-selected .iicon-model-dropup-check { opacity: 1; }
+.hh-chat-container .model-dropup__query {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  margin: 0 2px 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: #aaa;
+  background: #222;
+  font-size: 12px;
+}
+.hh-chat-container .model-dropup__query span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.hh-chat-container .model-dropup__query button { display: grid; place-items: center; color: #aaa; }
+.hh-chat-container .model-dropup__empty { padding: 12px 10px; margin: 0; color: #999; font-size: 12px; }
+.hh-chat-container .model-dropup__reasoning { border-top: 1px solid rgba(255,255,255,.09); margin-top: 4px; }
+.hh-chat-container .model-dropup__reasoning .composer-reasoning-editor { border-top: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .model-dropup__option { transition: none; }
+}

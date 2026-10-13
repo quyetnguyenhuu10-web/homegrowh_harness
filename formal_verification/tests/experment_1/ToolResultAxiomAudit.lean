@@ -1,0 +1,11 @@
+import experment_1.ToolResultJsonCases
+
+#print axioms Experiment1.ToolResultJson.applyRule_sound
+#print axioms Experiment1.ToolResultJson.extract_sound
+#print axioms Experiment1.ToolResultJson.matched_missing_text_rejected
+#print axioms Experiment1.ToolResultJson.no_match_ignored
+#print axioms Experiment1.ToolResultJson.rule_observation_equivalence
+#print axioms Experiment1.ToolResultJson.parsed_config_uses_same_interpreter
+#print axioms Experiment1.ToolResultJsonCases.direct_text_for_all
+#print axioms Experiment1.ToolResultJsonCases.executable_text_for_all
+#print axioms Experiment1.ToolResultJsonCases.renamed_text_for_all

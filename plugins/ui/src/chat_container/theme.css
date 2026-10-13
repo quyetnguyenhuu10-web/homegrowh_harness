@@ -1,0 +1,152 @@
+/*
+ * Effective conversation theme from D:/md_ai's ChatThread.css / ChatComposer.css.
+ * These are FINAL values after its overrides, not earlier blue-grey rules.
+ * Styling only; the renderer behavior is owned by Homegrowh UI modules.
+ */
+.hh-chat-container {
+  --md-conversation-bg: #1a1a1a;
+  --md-raised: #2a2a2a;
+  --md-composer: #252525;
+  --md-composer-hover: #343434;
+  --md-text: #ececec;
+  --md-muted: #a2a2a2;
+  --md-edge: rgba(255,255,255,.095);
+  --md-link: #e0e0e0;
+  --ui-focus: #9fb7d8;
+  --chat-x-padding: calc(max(20px,4%) + 61px);
+  color: var(--md-text);
+  background: var(--md-conversation-bg);
+  font-family: "Segoe WPC", "Segoe UI", sans-serif;
+}
+
+/* Conversation viewport, rows, and message surfaces. */
+.hh-chat-container .chat-transcript {
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+  /* Anchor compensation is owned by scroll_controller, like the TUI. */
+  overflow-anchor: none;
+  background: var(--md-conversation-bg);
+  -webkit-font-smoothing: antialiased;
+}
+.hh-chat-container .transcript-inner {
+  padding: 18px var(--chat-x-padding) 24px;
+  gap: 0;
+}
+.hh-chat-container .transcript-row { padding-bottom: 0; }
+.hh-chat-container .transcript-row--user { padding-bottom: 24px; }
+.hh-chat-container .transcript-row--thinking { padding-bottom: 8px; }
+.hh-chat-container .transcript-row--reply { padding-bottom: 12px; }
+.hh-chat-container .transcript-row--reply:has(+ .transcript-row--tool),
+.hh-chat-container .transcript-row--reply:has(+ .transcript-row--thinking) { padding-bottom: 8px; }
+.hh-chat-container .transcript-row--tool { padding-bottom: 2px; }
+.hh-chat-container .transcript-row--tool:has(+ .transcript-row--reply),
+.hh-chat-container .transcript-row--tool:has(+ .transcript-row--user) { padding-bottom: 8px; }
+.hh-chat-container .user-avatar,
+.hh-chat-container .assistant-mark { display: none; }
+.hh-chat-container .message.assistant { flex-direction: column; align-items: flex-start; }
+.hh-chat-container .user-bubble {
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  color: #f0f0f0;
+  background: var(--md-raised);
+  box-shadow: none;
+  font: 400 14.5px/1.62 "Segoe UI Variable Text","Segoe UI",sans-serif;
+}
+.hh-chat-container .markdown {
+  max-width: 100%;
+  color: #fff;
+  font-family: "Segoe WPC", "Segoe UI", sans-serif;
+  font-size: 14.5px;
+  font-size-adjust: .51;
+  font-weight: 400;
+  line-height: 1.68;
+  letter-spacing: .0075em;
+  white-space: normal;
+  -webkit-font-smoothing: antialiased;
+}
+.hh-chat-container .markdown p { margin: 0 0 16px; }
+.hh-chat-container .markdown p:last-child { margin-bottom: 0; }
+.hh-chat-container .markdown h3 {
+  margin: 1.5em 0 .875em;
+  font-size: 1.077em;
+  font-weight: 600;
+  color: #fff;
+}
+.hh-chat-container .markdown > h3:first-child { margin-top: 0; }
+.hh-chat-container .markdown strong { color: #fff; font-weight: 600; }
+.hh-chat-container .markdown a {
+  color: var(--md-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.hh-chat-container .markdown a:hover { color: #fff; }
+.hh-chat-container .markdown code {
+  padding: 1px 3px;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 4px;
+  color: #f4f4f4;
+  background: rgba(255,255,255,.08);
+  font: 12.3px/1.45 Consolas,monospace;
+  letter-spacing: 0;
+  font-size-adjust: none;
+}
+.hh-chat-container .markdown-code {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--md-edge);
+  border-radius: 8px;
+  color: #d4d4d4;
+  background: #101010;
+  font: 12.75px/1.58 "Cascadia Mono","Cascadia Code",Consolas,monospace;
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+  font-size-adjust: none;
+}
+.hh-chat-container .markdown-code code {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.hh-chat-container .md-list { padding-left: 24px; margin: 4px 0; }
+.hh-chat-container .activity-row {
+  padding: 0 0 8px;
+  color: #a2a2a2;
+  font: 12.5px/1.4 "Segoe UI",sans-serif;
+}
+.hh-chat-container .page-control {
+  border: 1px solid var(--md-edge) !important;
+  border-radius: 20px;
+  color: #a2a2a2 !important;
+  font-size: 11px;
+}
+.hh-chat-container .empty-chat { color: #989898; }
+.hh-chat-container .empty-logo { color: #d7d7d7; font-size: 45px; }
+.hh-chat-container .empty-chat h2 {
+  color: #f2f2f2;
+  font: 500 28px/1.24 "Segoe WPC","Segoe UI",sans-serif;
+}
+
+/* Responsive layout follows md_ai's compact chat horizontal padding. */
+@media (max-width: 850px) {
+  .hh-chat-container { --chat-x-padding: 24px; }
+}
+@media (max-width: 570px) {
+  .hh-chat-container { --chat-x-padding: 16px; }
+
+
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container *,
+  .hh-chat-container *::before,
+  .hh-chat-container *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

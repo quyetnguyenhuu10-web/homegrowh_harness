@@ -1,0 +1,150 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <filesystem>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace model_protocol
+{
+    struct Error
+    {
+        std::string source;
+        std::string operation;
+        std::string type;
+        std::string message;
+        nlohmann::json::array_t data;
+        std::vector<Error> causes;
+    };
+
+    template <typename T>
+    struct Result
+    {
+        std::optional<T> value;
+        std::optional<Error> error;
+
+        static Result success(T&& value)
+        {
+            return {std::move(value), std::nullopt};
+        }
+
+        static Result failure(Error&& error)
+        {
+            return {std::nullopt, std::move(error)};
+        }
+
+        explicit operator bool() const noexcept
+        {
+            return value.has_value() && !error.has_value();
+        }
+    };
+
+    template <>
+    struct Result<void>
+    {
+        std::optional<std::monostate> value;
+        std::optional<Error> error;
+
+        static Result success()
+        {
+            return {std::monostate{}, std::nullopt};
+        }
+
+        static Result failure(Error&& error)
+        {
+            return {std::nullopt, std::move(error)};
+        }
+
+        explicit operator bool() const noexcept
+        {
+            return value.has_value() && !error.has_value();
+        }
+    };
+
+    namespace endpoint_client
+    {
+        using EventHandler = Result<void> (*)(void*, std::string&&);
+        using FinishedHandler = Result<void> (*)(void*);
+
+        struct EventSink
+        {
+            void* context = nullptr;
+            EventHandler on_event = nullptr;
+            FinishedHandler on_finished = nullptr;
+            std::stop_token stop_token;
+        };
+
+        // Sends body unchanged and forwards each SSE data payload without
+        // decoding protocol-specific messages, errors, usage, or tool calls.
+        Result<void> request(
+            const std::string& url,
+            std::string_view authorization,
+            const nlohmann::json& body,
+            EventSink sink = {});
+    }
+
+    namespace context_usage
+    {
+        // Apply provider/endpoint-specific usage selectors and arithmetic
+        // described entirely by JSON. No provider names or field names are
+        // hardcoded in the interpreter. Missing optional fields are omitted;
+        // a missing required calculated "context" is a validation failure.
+        Result<nlohmann::json> evaluate(
+            const nlohmann::json& configuration,
+            std::string_view endpoint,
+            const nlohmann::json& response);
+
+        // Reads the JSON configuration explicitly selected by the caller on
+        // each call. Changes to the file do not require recompilation.
+        Result<nlohmann::json> evaluate_file(
+            const std::filesystem::path& configuration_path,
+            std::string_view endpoint,
+            const nlohmann::json& response);
+    }
+
+    namespace history
+    {
+        // Convert canonical DB/session history into the selected endpoint's
+        // input items. Configuration is a JSON object keyed by endpoint, each
+        // with a "rules" object keyed by message role.
+        //
+        // Expressions: {"const": value}, {"path": [...]},
+        // {"optional_path": [...]}, {"object": {field: expression}}.
+        // Actions: {"emit": expression}, optionally with "each": [...]
+        // or "when_present": [...]. "each" expands one message into N items.
+        // Missing mandatory values and unknown roles are errors.
+        Result<nlohmann::json> convert(
+            const nlohmann::json& configuration,
+            std::string_view endpoint,
+            const nlohmann::json& history);
+
+        // Read explicit provider rules on every invocation, without caching.
+        Result<nlohmann::json> convert_file(
+            const std::filesystem::path& configuration_path,
+            std::string_view endpoint,
+            const nlohmann::json& history);
+    }
+
+    namespace tool_results
+    {
+        // Configuration supplies ordered {when, text} rules and remove_fields.
+        // Every payload key and array index comes from the supplied JSON.
+        // Malformed rules fail even when there is no JSON content to project.
+        Result<void> validate(const nlohmann::json& configuration);
+
+        // The first matching rule selects an exact string subtree. A matched
+        // missing/non-string text path fails; it never tries another rule.
+        // Otherwise remove explicitly configured keys recursively from parsed
+        // JSON. Unchanged JSON and non-JSON text preserve their original bytes.
+        // Neither configuration nor source content is mutated.
+        Result<std::string> project(
+            const nlohmann::json& configuration,
+            std::string_view content);
+    }
+}

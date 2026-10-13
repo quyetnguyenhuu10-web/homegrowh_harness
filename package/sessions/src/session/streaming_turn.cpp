@@ -98,6 +98,9 @@ namespace sessions::detail
     {
         try
         {
+            if (stop.stop_requested())
+                throw ErrorException(Error{"sessions", "request", "cancelled",
+                    "Session cancellation was requested", {}, {}});
             checked_port(event_port::Emit{
                 "sessions",
                 event_port::Level::info,
@@ -106,7 +109,7 @@ namespace sessions::detail
                 {{"turn_id", id_}, {"delta_sequence", 1}}
             });
             auto turn = run_turn(input.credential_signature, input.endpoint, input.model_id,
-                input.selected_provider, input.compaction_prompt, input.session_current,
+                input.selected_provider, input.compaction_prompt, input.context_prompt, input.session_current,
                 input.tool_definitions, input.compact, input.history,
                 [this, &input](const nlohmann::json& snapshot) { observe(snapshot, input.tool_definitions); },
                 [this](const nlohmann::json& messages)
@@ -114,7 +117,7 @@ namespace sessions::detail
                     std::lock_guard lock(mutex_);
                     request_messages_ = messages;
                 },
-                stop);
+                stop, input.request_options, input.request_protocol);
             std::lock_guard lock(mutex_);
             if (completed_ == 0)
             {

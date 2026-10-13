@@ -27,6 +27,53 @@ function userEvent(row: number): RuntimeEvent {
   }
 }
 
+test("Terminal action results restore distinct snapshots across database pages", async () => {
+  const actions = [
+    ["run", { shell: "auto", argv: ["-NoLogo"], command: "npm run dev" }, { terminalId: "t-0123456789abcdef_p42", pid: 42, status: "starting" }],
+    ["write", { terminalId: "t-0123456789abcdef_p42", command: "echo ready", stopBefore: true }, { bytes: 10 }],
+    ["read", { terminalId: "t-0123456789abcdef_p42", cursor: 0, limit: 100 }, { output: "ready", cursor: 5, baseCursor: 0, truncated: false }],
+    ["status", { terminalId: "t-0123456789abcdef_p42" }, { running: true, pid: 42, exitCode: null }],
+    ["resize", { terminalId: "t-0123456789abcdef_p42", columns: 100, rows: 32 }, { columns: 100, rows: 32 }],
+    ["kill", { terminalId: "t-0123456789abcdef_p42" }, { killed: true }],
+  ] as const
+  const events: RuntimeEvent[] = []
+  for (const [index, [action, args, value]] of actions.entries()) {
+    const callId = `terminal-call-${index}`
+    const name = `Terminal${action[0]!.toUpperCase()}${action.slice(1)}`
+    events.push({ ...userEvent(index * 2 + 1), source: "sessions", type: "tool_snapshot",
+      data: { tool_call: { id: callId, type: "function", function: { name, arguments: JSON.stringify(args) } }, ready: true } })
+    events.push({ ...userEvent(index * 2 + 2), source: "sessions", type: "tool_result",
+      data: { call_id: callId, result: { role: "tool", tool_call_id: callId,
+        content: JSON.stringify({ results: [{ ok: true, value, error: null }] }) } } })
+  }
+  const renderBuffer = createChatRenderBuffer()
+  const caller = createDatabaseChatCaller(fakeDatabase(events),
+    { directory: "fixture", file: "conversation.db" }, renderBuffer,
+    { pageSize: 7, maxPages: 2, databaseReadLimit: 1 })
+  await caller.restoreLatest()
+  const restored = renderBuffer.snapshot()
+  expect(restored).toHaveLength(6)
+  for (const [index, [action, args, value]] of actions.entries()) {
+    const name = `Terminal${action[0]!.toUpperCase()}${action.slice(1)}`
+    expect(restored[index]).toMatchObject({ type: "tool", name,
+      payload: { action, arguments: args, result: value, success: true } })
+  }
+})
+
+test("Terminal failure remains renderable with its original action", async () => {
+  const call = { id: "terminal-failure", type: "function", function: { name: "Terminal", arguments: JSON.stringify({ action: "run", shell: "bash", command: "echo ready" }) } }
+  const events: RuntimeEvent[] = [
+    { ...userEvent(1), source: "sessions", type: "tool_snapshot", data: { ready: true, tool_call: call } },
+    { ...userEvent(2), source: "sessions", type: "tool_result", data: { call_id: call.id,
+      result: { role: "tool", tool_call_id: call.id, content: JSON.stringify({ results: [{ ok: false,
+        value: null, error: { message: "Shell executable not found" } }] }) } } },
+  ]
+  const renderBuffer = createChatRenderBuffer()
+  await createDatabaseChatCaller(fakeDatabase(events), { directory: "fixture", file: "conversation.db" }, renderBuffer).restoreLatest()
+  expect(renderBuffer.snapshot()).toMatchObject([{ type: "tool", name: "Terminal",
+    payload: { action: "run", success: false, failureMessage: "Shell executable not found" } }])
+})
+
 test("whitespace-only content snapshots do not create blank rows before tools", async () => {
   const emptyContent = {
     ...userEvent(5),
@@ -85,6 +132,9 @@ function fakeDatabase(events: RuntimeEvent[]): DatabaseApi {
     appendEvent: async () => ({ row_position: 1n }),
     appendUser: async () => ({ row_position: 1n }),
     readMessageBody: async () => null,
+    materializeNormalizedHistory: async () => ({ row_position: 1n, message_count: 0 }),
+    readNormalizedHistory: async () => null,
+    readProtocolHistory: async () => ({ input: [] }),
     getSessionCurrent: async () => null,
     page: async (_directory, _file, before, limit = 120, after) => {
       if (after !== undefined) {
@@ -112,6 +162,51 @@ function fakeDatabase(events: RuntimeEvent[]): DatabaseApi {
 function rows(items: readonly ChatRenderItem[]): number[] {
   return items.map((item) => Number(item.id!.slice("db-row-".length)))
 }
+
+test("Cancel restores one correlated row across raw DB pages and reused command ids", async () => {
+  const cancel = (row: number, type: string, error?: unknown): RuntimeEvent => ({
+    kind: "event", row_position: BigInt(row), sequence: row, timestamp_ms: row,
+    source: "sessions", type, level: error === undefined ? 2 : 4,
+    references: [{ type: "command_id", value: "7" }],
+    data: { command_id: 7, ...(error === undefined ? {} : { error }) },
+  })
+  const events = [cancel(1, "cancel_started")]
+  const buffer = createChatRenderBuffer()
+  const database = fakeDatabase(events)
+  const caller = createDatabaseChatCaller(database, { directory: "fixture", file: "conversation.db" }, buffer,
+    { databaseReadLimit: 1, pageSize: 2 })
+  await caller.restoreLatest()
+  expect(buffer.snapshot()).toMatchObject([{ id: "db-row-1", name: "cancel", payload: { status: "running" } }])
+  events.push(cancel(2, "cancel_finished"))
+  await caller.refreshAfterAppend(2n)
+  expect(buffer.snapshot()).toMatchObject([{ id: "db-row-1", name: "cancel", payload: { status: "completed" } }])
+  const error = { source: "sandbox", operation: "close", type: "system_error",
+    message: "native cleanup failed", data: [{ code: 5 }], causes: [] }
+  events.push(cancel(3, "cancel_started"), cancel(4, "cancel_failed", error))
+  const restored = createChatRenderBuffer()
+  await createDatabaseChatCaller(database, { directory: "fixture", file: "conversation.db" }, restored,
+    { databaseReadLimit: 1, pageSize: 2 }).restoreLatest()
+  expect(restored.snapshot()).toMatchObject([
+    { id: "db-row-1", name: "cancel", payload: { status: "completed" } },
+    { id: "db-row-3", name: "cancel", payload: { status: "failed", error } },
+  ])
+})
+
+test("newer paging updates an existing Cancel row without duplicating its terminal event", async () => {
+  const started: RuntimeEvent = {
+    kind: "event", row_position: 1n, sequence: 1, timestamp_ms: 1, source: "sessions",
+    type: "cancel_started", level: 2, references: [], data: { command_id: 3 },
+  }
+  const events = [started]
+  const buffer = createChatRenderBuffer()
+  const caller = createDatabaseChatCaller(fakeDatabase(events), { directory: "fixture", file: "conversation.db" }, buffer,
+    { databaseReadLimit: 1, pageSize: 1 })
+  await caller.restoreLatest()
+  events.push({ ...started, row_position: 2n, sequence: 2, type: "cancel_finished" })
+  caller.requestBuffer.push({ type: "page", direction: "newer", requestId: 18 })
+  await settle()
+  expect(buffer.snapshot()).toMatchObject([{ id: "db-row-1", name: "cancel", payload: { status: "completed" } }])
+})
 
 async function settle(): Promise<void> {
   await Promise.resolve()
@@ -497,6 +592,132 @@ test("tool result restores glob UI from tool_snapshot even across DB pages", asy
       },
     },
   ])
+})
+
+test("Shell result restores command, description and ANSI output from DB across pages", async () => {
+  const colored = "\x1b[32mPASS\x1b[0m\n"
+  const toolCall = {
+    id: "call-shell-1",
+    type: "function",
+    function: {
+      name: "Shell",
+      arguments: JSON.stringify({
+        command: "npm test",
+        description: "Run unit tests",
+        shell: "pwsh",
+      }),
+    },
+  }
+  const events: RuntimeEvent[] = [
+    {
+      ...userEvent(1),
+      source: "sessions",
+      type: "tool_snapshot",
+      data: { ready: true, tool_call: toolCall },
+    },
+    {
+      ...userEvent(2),
+      source: "sessions",
+      type: "tool_result",
+      data: {
+        call_id: "call-shell-1",
+        result: {
+          role: "tool",
+          tool_call_id: "call-shell-1",
+          content: JSON.stringify({
+            version: 1,
+            call_id: "call-shell-1",
+            results: [{
+              ok: true,
+              value: {
+                output: "PASS\n",
+                ansiOutput: colored,
+                metadata: { terminalOutput: colored, exitCode: 0 },
+              },
+              error: null,
+            }],
+          }),
+        },
+      },
+    },
+  ]
+  const renderBuffer = createChatRenderBuffer()
+  const caller = createDatabaseChatCaller(fakeDatabase(events),
+    { directory: "fixture", file: "conversation.db" }, renderBuffer,
+    { pageSize: 1, maxPages: 2, databaseReadLimit: 1 })
+
+  await caller.restoreLatest()
+  expect(renderBuffer.snapshot()).toEqual([{
+    id: "db-row-2",
+    type: "tool",
+    name: "Shell",
+    payload: {
+      command: "npm test",
+      description: "Run unit tests",
+      output: colored,
+    },
+  }])
+
+  const snapshotBuffer = createChatRenderBuffer()
+  await createDatabaseChatCaller(fakeDatabase(events),
+    { directory: "fixture", file: "conversation.db" }, snapshotBuffer,
+    { pageSize: 1, maxPages: 2, databaseReadLimit: 1 }).restoreLatest()
+  expect(snapshotBuffer.snapshot()).toEqual(renderBuffer.snapshot())
+})
+
+test("Shell live DB refresh uses the same result path and handles plain output and errors", async () => {
+  const toolCall = (id: string, command: string) => ({
+    id,
+    type: "function",
+    function: { name: "Shell", arguments: { command, description: "Inspect shell" } },
+  })
+  const snapshot = (row: number, call: ReturnType<typeof toolCall>): RuntimeEvent => ({
+    ...userEvent(row),
+    source: "sessions",
+    type: "tool_snapshot",
+    data: { ready: true, tool_call: call },
+  })
+  const result = (row: number, id: string, content: unknown): RuntimeEvent => ({
+    ...userEvent(row),
+    source: "sessions",
+    type: "tool_result",
+    data: {
+      call_id: id,
+      result: { role: "tool", tool_call_id: id, content: JSON.stringify(content) },
+    },
+  })
+  const events: RuntimeEvent[] = [userEvent(1)]
+  const renderBuffer = createChatRenderBuffer()
+  const caller = createDatabaseChatCaller(fakeDatabase(events),
+    { directory: "fixture", file: "conversation.db" }, renderBuffer)
+  await caller.restoreLatest()
+
+  events.push(snapshot(2, toolCall("shell-plain", "pwd")))
+  events.push(result(3, "shell-plain", {
+    results: [{ ok: true, value: { output: "D:/repo" } }],
+  }))
+  await caller.refreshAfterAppend(3n)
+  expect(renderBuffer.snapshot().at(-1)).toMatchObject({
+    type: "tool", name: "Shell",
+    payload: { command: "pwd", description: "Inspect shell", output: "D:/repo" },
+  })
+
+  events.push(snapshot(4, toolCall("shell-error", "invalid-command")))
+  events.push(result(5, "shell-error", {
+    ok: false, error: {
+      source: "Shell", operation: "select_shell", type: "dependency_error",
+      message: "Shell 'pwsh' executable not found", data: [], causes: [],
+    },
+  }))
+  await caller.refreshAfterAppend(5n)
+  expect(renderBuffer.snapshot().at(-1)).toMatchObject({
+    type: "tool", name: "Shell",
+    payload: {
+      command: "invalid-command",
+      description: "Inspect shell",
+      output: "Shell 'pwsh' executable not found",
+    },
+  })
 })
 
 test("restore skips webfetch tool snapshots and results", async () => {

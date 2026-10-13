@@ -1,0 +1,405 @@
+{
+  "title": "NanoGPT Chat Completions API",
+  "url": "https://nano-gpt.com/api/v1/chat/completions",
+  "description": "NanoGPT Chat Completions OpenAI-compatible với các extension về provider routing, billing, sampling, cache và reasoning. URL theo configs/settings.toml; API host https://api.nano-gpt.com được khuyến nghị cho request lớn. Tài liệu: https://docs.nano-gpt.com/api-reference/endpoint/chat-completion",
+  "required": {
+    "request": [
+      "model",
+      "messages"
+    ],
+    "response": [
+      "id",
+      "object",
+      "created",
+      "choices"
+    ]
+  },
+  "request": {
+    "model": {
+      "type": "string",
+      "description": "Mã model, ví dụ inception/mercury-2.5-preview.",
+      "alias": [
+        "model"
+      ]
+    },
+    "messages": {
+      "type": "array",
+      "description": "Các system/user/assistant/tool messages theo định dạng tương thích OpenAI.",
+      "alias": [
+        "messages"
+      ]
+    },
+    "billing_mode": {
+      "type": "string",
+      "description": "Chế độ thanh toán qua NanoGPT.",
+      "alias": [
+        "billing_mode"
+      ]
+    },
+    "billingMode": {
+      "type": "string",
+      "description": "Alias cho billing_mode.",
+      "alias": [
+        "billingMode"
+      ]
+    },
+    "provider": {
+      "type": "string",
+      "description": "Chỉ định upstream provider nếu model cho phép.",
+      "alias": [
+        "provider"
+      ]
+    },
+    "caching": {
+      "type": "boolean",
+      "description": "Thiết lập caching dạng đơn giản.",
+      "alias": [
+        "caching"
+      ]
+    },
+    "stickyprovider": {
+      "type": "boolean",
+      "description": "Ưu tiên duy trì upstream provider.",
+      "alias": [
+        "stickyprovider"
+      ]
+    },
+    "stickyProvider": {
+      "type": "boolean",
+      "description": "Alias của stickyprovider.",
+      "alias": [
+        "stickyProvider"
+      ]
+    },
+    "stream": {
+      "type": "boolean",
+      "description": "Bật streaming qua SSE.",
+      "alias": [
+        "stream"
+      ]
+    },
+    "stream_options": {
+      "type": "object",
+      "description": "Tùy chọn streaming khi backend hỗ trợ.",
+      "alias": [
+        "stream_options"
+      ]
+    },
+    "temperature": {
+      "type": "number",
+      "description": "Nhiệt độ sampling.",
+      "alias": [
+        "temperature"
+      ]
+    },
+    "max_tokens": {
+      "type": "integer",
+      "description": "Giới hạn token sinh.",
+      "alias": [
+        "max_tokens"
+      ]
+    },
+    "top_p": {
+      "type": "number",
+      "description": "Ngưỡng nucleus sampling.",
+      "alias": [
+        "top_p"
+      ]
+    },
+    "frequency_penalty": {
+      "type": "number",
+      "description": "Hệ số phạt lặp theo tần suất.",
+      "alias": [
+        "frequency_penalty"
+      ]
+    },
+    "presence_penalty": {
+      "type": "number",
+      "description": "Hệ số khuyến khích token mới.",
+      "alias": [
+        "presence_penalty"
+      ]
+    },
+    "repetition_penalty": {
+      "type": "number",
+      "description": "Hệ số phạt lặp bổ sung của một số backend.",
+      "alias": [
+        "repetition_penalty"
+      ]
+    },
+    "top_k": {
+      "type": "integer",
+      "description": "Giới hạn top-k sampling.",
+      "alias": [
+        "top_k"
+      ]
+    },
+    "top_a": {
+      "type": "number",
+      "description": "Ngưỡng top-a sampling.",
+      "alias": [
+        "top_a"
+      ]
+    },
+    "min_p": {
+      "type": "number",
+      "description": "Ngưỡng min-p sampling.",
+      "alias": [
+        "min_p"
+      ]
+    },
+    "tfs": {
+      "type": "number",
+      "description": "Tail free sampling.",
+      "alias": [
+        "tfs"
+      ]
+    },
+    "eta_cutoff": {
+      "type": "number",
+      "description": "Tham số eta cutoff.",
+      "alias": [
+        "eta_cutoff"
+      ]
+    },
+    "epsilon_cutoff": {
+      "type": "number",
+      "description": "Tham số epsilon cutoff.",
+      "alias": [
+        "epsilon_cutoff"
+      ]
+    },
+    "typical_p": {
+      "type": "number",
+      "description": "Ngưỡng typical sampling.",
+      "alias": [
+        "typical_p"
+      ]
+    },
+    "mirostat_tau": {
+      "type": "number",
+      "description": "Đích entropy Mirostat.",
+      "alias": [
+        "mirostat_tau"
+      ]
+    },
+    "mirostat_eta": {
+      "type": "number",
+      "description": "Tốc độ điều chỉnh Mirostat.",
+      "alias": [
+        "mirostat_eta"
+      ]
+    },
+    "min_tokens": {
+      "type": "integer",
+      "description": "Số token đầu ra tối thiểu.",
+      "alias": [
+        "min_tokens"
+      ]
+    },
+    "stop": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "description": "Một hay nhiều chuỗi dừng.",
+      "alias": [
+        "stop"
+      ]
+    },
+    "stop_token_ids": {
+      "type": "array",
+      "description": "Danh sách token ID làm điều kiện dừng.",
+      "alias": [
+        "stop_token_ids"
+      ]
+    },
+    "include_stop_str_in_output": {
+      "type": "boolean",
+      "description": "Có giữ chuỗi dừng trong kết quả hay không.",
+      "alias": [
+        "include_stop_str_in_output"
+      ]
+    },
+    "ignore_eos": {
+      "type": "boolean",
+      "description": "Bỏ qua token EOS nếu backend cho phép.",
+      "alias": [
+        "ignore_eos"
+      ]
+    },
+    "no_repeat_ngram_size": {
+      "type": "integer",
+      "description": "Kích thước n-gram cần chống lặp.",
+      "alias": [
+        "no_repeat_ngram_size"
+      ]
+    },
+    "custom_token_bans": {
+      "type": "array",
+      "description": "Danh sách token ID cần cấm.",
+      "alias": [
+        "custom_token_bans"
+      ]
+    },
+    "logit_bias": {
+      "type": "object",
+      "description": "Ánh xạ token ID đến logit bias.",
+      "alias": [
+        "logit_bias"
+      ]
+    },
+    "logprobs": {
+      "type": "boolean",
+      "description": "Yêu cầu log probabilities output.",
+      "alias": [
+        "logprobs"
+      ]
+    },
+    "prompt_logprobs": {
+      "type": "boolean",
+      "description": "Yêu cầu log probabilities của prompt.",
+      "alias": [
+        "prompt_logprobs"
+      ]
+    },
+    "seed": {
+      "type": "integer",
+      "description": "Seed sampling khi route hỗ trợ.",
+      "alias": [
+        "seed"
+      ]
+    },
+    "web_search": {
+      "type": "boolean",
+      "description": "Bật web search qua NanoGPT.",
+      "alias": [
+        "web_search"
+      ]
+    },
+    "web_search_options": {
+      "type": "object",
+      "description": "Cấu hình tìm kiếm web, có thể gồm vị trí gần đúng.",
+      "alias": [
+        "web_search_options"
+      ]
+    },
+    "prompt_caching": {
+      "type": "object",
+      "description": "Cache configuration như enabled, ttl và stickyProvider.",
+      "alias": [
+        "prompt_caching"
+      ]
+    },
+    "reasoning": {
+      "type": "object",
+      "description": "Thiết lập reasoning, gồm exclude và delta_field.",
+      "alias": [
+        "reasoning"
+      ]
+    },
+    "reasoning_delta_field": {
+      "type": "string",
+      "description": "Tên trường reasoning delta, ví dụ reasoning_content.",
+      "alias": [
+        "reasoning_delta_field"
+      ]
+    },
+    "reasoning_content_compat": {
+      "type": "boolean",
+      "description": "Bật tương thích trường reasoning_content.",
+      "alias": [
+        "reasoning_content_compat"
+      ]
+    },
+    "tools": {
+      "type": "array",
+      "description": "Function tools do model/router hỗ trợ.",
+      "alias": [
+        "tools"
+      ]
+    },
+    "tool_choice": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Chính sách chọn tool.",
+      "alias": [
+        "tool_choice"
+      ]
+    },
+    "parallel_tool_calls": {
+      "type": "boolean",
+      "description": "Cho phép nhiều tool calls song song khi hỗ trợ.",
+      "alias": [
+        "parallel_tool_calls"
+      ]
+    },
+    "response_format": {
+      "type": "object",
+      "description": "Định dạng kết quả tương thích OpenAI khi route hỗ trợ.",
+      "alias": [
+        "response_format"
+      ]
+    }
+  },
+  "response": {
+    "id": {
+      "type": "string",
+      "description": "ID Chat Completion.",
+      "alias": [
+        "id"
+      ]
+    },
+    "object": {
+      "type": "string",
+      "description": "chat.completion hoặc chat.completion.chunk.",
+      "alias": [
+        "object"
+      ]
+    },
+    "created": {
+      "type": "integer",
+      "description": "Unix timestamp giây.",
+      "alias": [
+        "created"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "description": "Tên model/route thực tế nếu được trả.",
+      "alias": [
+        "model"
+      ]
+    },
+    "choices": {
+      "type": "array",
+      "description": "Message/delta, có thể có reasoning, reasoning_content, reasoning_details và tool_calls.",
+      "alias": [
+        "choices"
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "description": "Thống kê token/cache, có thể có cache_creation_input_tokens, cache_read_input_tokens, reasoning_tokens.",
+      "alias": [
+        "usage"
+      ]
+    },
+    "service_tier": {
+      "type": "string",
+      "description": "Tầng dịch vụ thực tế.",
+      "alias": [
+        "service_tier"
+      ]
+    },
+    "advisor": {
+      "type": "object",
+      "description": "Thông tin lượt tham vấn advisor theo extension NanoGPT.",
+      "alias": [
+        "advisor"
+      ]
+    }
+  }
+}

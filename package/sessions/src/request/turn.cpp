@@ -52,6 +52,7 @@ namespace sessions::detail
             std::uint64_t delta_sequence = 0;
             const std::function<void(const nlohmann::json&)>* on_tools = nullptr;
             ResponseAccumulator response;
+            const nlohmann::json* request_protocol = nullptr;
         };
 
         event_port::EventPtr publish_port_event(
@@ -83,13 +84,60 @@ namespace sessions::detail
             if (!payload.is_object())
                 return ResponseCheckpoint::none;
 
+            if (context.request_protocol != nullptr && !context.request_protocol->empty())
+            {
+                const auto& schema = context.request_protocol->at("request");
+                if (schema.contains("stream_content") || schema.contains("stream_reasoning"))
+                {
+                    const bool has_tool = context.tool_parser != nullptr
+                        && context.tool_parser->is_tool_event(raw);
+                    const auto append = [&](const char* selector, std::string& destination) -> bool
+                    {
+                        if (!schema.contains(selector)) return false;
+                        const auto& field = schema.at(selector);
+                        if (!field.is_object() || !field.contains("path")
+                            || !field.at("path").is_array())
+                            throw std::invalid_argument("Invalid stream field selector");
+                        if (field.contains("type")
+                            && payload.value("type", "") != field.at("type"))
+                            return false;
+                        const nlohmann::json* selected = &payload;
+                        for (const auto& step : field.at("path"))
+                        {
+                            if (step.is_string() && selected->is_object())
+                            {
+                                const auto found = selected->find(step.get<std::string>());
+                                if (found == selected->end()) return false;
+                                selected = &*found;
+                            }
+                            else if (step.is_number_unsigned() && selected->is_array()
+                                && step.get<std::size_t>() < selected->size())
+                                selected = &(*selected)[step.get<std::size_t>()];
+                            else
+                                return false;
+                        }
+                        if (!selected->is_string() || selected->get_ref<const std::string&>().empty())
+                            return false;
+                        destination += selected->get_ref<const std::string&>();
+                        return true;
+                    };
+                    if (append("stream_content", context.response.content))
+                        return ResponseCheckpoint::content;
+                    if (has_tool) return ResponseCheckpoint::tool;
+                    if (append("stream_reasoning", context.response.reasoning))
+                        return ResponseCheckpoint::reasoning;
+                    return ResponseCheckpoint::none;
+                }
+            }
+
             const auto choices = payload.find("choices");
             if (choices == payload.end() || !choices->is_array())
                 return ResponseCheckpoint::none;
 
             bool has_reasoning = false;
             bool has_content = false;
-            bool has_tool = false;
+            const bool has_tool = context.tool_parser != nullptr
+                && context.tool_parser->is_tool_event(raw);
             for (const auto& choice : *choices)
             {
                 if (!choice.is_object())
@@ -124,9 +172,6 @@ namespace sessions::detail
                     has_content = true;
                 }
 
-                const auto calls = delta->find("tool_calls");
-                if (calls != delta->end() && calls->is_array() && !calls->empty())
-                    has_tool = true;
             }
 
             if (has_content)
@@ -204,7 +249,7 @@ namespace sessions::detail
             publish_snapshot(context, context.response.checkpoint);
         }
 
-        provider::Result<void> receive_provider_event(void* raw_context, std::string&& raw)
+        sessions::Result<void> receive_provider_event(void* raw_context, std::string&& raw)
         {
             try
             {
@@ -226,6 +271,26 @@ namespace sessions::detail
                     {"delta_sequence", context->delta_sequence++},
                     {"raw", std::move(raw)}
                 };
+                // Activity is derived from the same protocol selectors and
+                // ToolStreamParser DSL used for response snapshots/tool calls.
+                // Consumers must not parse provider-specific raw SSE again.
+                if (std::string_view(context->phase) == "request")
+                {
+                    switch (next)
+                    {
+                        case ResponseCheckpoint::reasoning:
+                            data["response"] = "reasoning";
+                            break;
+                        case ResponseCheckpoint::content:
+                            data["response"] = "content";
+                            break;
+                        case ResponseCheckpoint::tool:
+                            data["response"] = "tool";
+                            break;
+                        case ResponseCheckpoint::none:
+                            break;
+                    }
+                }
 
                 const event_port::EventPtr emitted = publish_port_event(
                     *context,
@@ -240,21 +305,21 @@ namespace sessions::detail
                     if (context->on_tools != nullptr && *context->on_tools)
                         (*context->on_tools)(context->tool_parser->snapshot());
                 }
-                return provider::Result<void>::success();
+                return sessions::Result<void>::success();
             }
             catch (const std::exception& exception)
             {
-                return provider::Result<void>::failure(convert_error<provider::Error>(
+                return sessions::Result<void>::failure(convert_error<sessions::Error>(
                     exception_error("receive_provider_event", exception)));
             }
             catch (...)
             {
-                return provider::Result<void>::failure(
-                    provider::Error{"sessions", "receive_provider_event", "unknown_exception", "", {}, {}});
+                return sessions::Result<void>::failure(
+                    sessions::Error{"sessions", "receive_provider_event", "unknown_exception", "", {}, {}});
             }
         }
 
-        provider::Result<void> finish_provider_stream(void* raw_context)
+        sessions::Result<void> finish_provider_stream(void* raw_context)
         {
             try
             {
@@ -272,23 +337,23 @@ namespace sessions::detail
                 {
                     *context->finished = true;
                 }
-                return provider::Result<void>::success();
+                return sessions::Result<void>::success();
             }
             catch (const std::exception& exception)
             {
-                return provider::Result<void>::failure(convert_error<provider::Error>(
+                return sessions::Result<void>::failure(convert_error<sessions::Error>(
                     exception_error("finish_provider_stream", exception)));
             }
             catch (...)
             {
-                return provider::Result<void>::failure(
-                    provider::Error{"sessions", "finish_provider_stream", "unknown_exception", "", {}, {}});
+                return sessions::Result<void>::failure(
+                    sessions::Error{"sessions", "finish_provider_stream", "unknown_exception", "", {}, {}});
             }
         }
 
-        provider::EventSink provider_sink(PortSinkContext* context, std::stop_token stop) noexcept
+        sessions::EventSink provider_sink(PortSinkContext* context, std::stop_token stop) noexcept
         {
-            return provider::EventSink{
+            return sessions::EventSink{
                 context,
                 &receive_provider_event,
                 &finish_provider_stream,
@@ -333,14 +398,16 @@ namespace sessions::detail
         }
     }
 
-    provider::CompactionResult compact_turn_history(
+    CompactionResult compact_turn_history(
         const std::string& credential_signature,
         const std::string& endpoint,
         const std::string& model_id,
-        provider::Provider selected_provider,
+        sessions::TransportProvider selected_provider,
         std::string_view compaction_prompt,
         const nlohmann::json& history,
-        std::stop_token stop)
+        std::stop_token stop,
+        const nlohmann::json& request_options,
+        const nlohmann::json& request_protocol)
     {
         const std::string stream_id =
             "provider-" + std::to_string(
@@ -352,6 +419,7 @@ namespace sessions::detail
             &summary_finished,
             nullptr
         };
+        summary_context.request_protocol = &request_protocol;
         publish_port_event(
             summary_context,
             event_port::Level::info,
@@ -364,25 +432,31 @@ namespace sessions::detail
             model_id,
             compaction_prompt,
             history,
-            provider_sink(&summary_context, stop));
+            provider_sink(&summary_context, stop), request_options, request_protocol);
     }
 
     TurnResult run_turn(
         const std::string& credential_signature,
         const std::string& endpoint,
         const std::string& model_id,
-        provider::Provider selected_provider,
+        sessions::TransportProvider selected_provider,
         std::string_view compaction_prompt,
+        std::string_view context_prompt,
         const nlohmann::json& session_current,
         const nlohmann::json& tool_definitions,
         bool compact,
         const nlohmann::json& history,
         const std::function<void(const nlohmann::json&)>& on_tools,
         const std::function<void(const nlohmann::json&)>& on_messages,
-        std::stop_token stop)
+        std::stop_token stop,
+        const nlohmann::json& request_options,
+        const nlohmann::json& request_protocol)
     {
+        if (stop.stop_requested())
+            throw ErrorException(Error{"sessions", "request", "cancelled",
+                "Session cancellation was requested", {}, {}});
         const bool has_summary = compact && !history.empty();
-        ToolStreamParser tool_parser;
+        ToolStreamParser tool_parser(endpoint);
 
         const std::string stream_id =
             "provider-" + std::to_string(
@@ -401,6 +475,8 @@ namespace sessions::detail
             &summary_finished,
             nullptr
         };
+        request_context.request_protocol = &request_protocol;
+        summary_context.request_protocol = &request_protocol;
         request_context.on_tools = &on_tools;
 
         if (has_summary)
@@ -412,16 +488,20 @@ namespace sessions::detail
                 nlohmann::json{{"phase", "summary"}});
         }
 
-        provider::CompactionResult request_result = [&]
+        CompactionResult request_result = [&]
         {
             try
             {
+                if (stop.stop_requested())
+                    throw ErrorException(Error{"sessions", "request", "cancelled",
+                        "Session cancellation was requested", {}, {}});
                 return sessions::request(
                     credential_signature,
                     selected_provider,
                     endpoint,
                     model_id,
                     compaction_prompt,
+                    context_prompt,
                     session_current,
                     tool_definitions,
                     compact,
@@ -429,9 +509,9 @@ namespace sessions::detail
                     provider_sink(&request_context, stop),
                     has_summary
                         ? provider_sink(&summary_context, stop)
-                        : provider::EventSink{},
+                        : sessions::EventSink{},
                     nullptr,
-                    on_messages);
+                    on_messages, request_options, request_protocol);
             }
             catch (const ErrorException&)
             {

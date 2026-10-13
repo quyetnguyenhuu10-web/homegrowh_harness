@@ -1,5 +1,5 @@
 import type { SessionEvent } from "./session-runner.js"
-import { is_hh_error, normalize_error } from "@hh/plugin-loader"
+import { is_hh_error, normalize_error, type HHError } from "@hh/plugin-loader"
 
 function object(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -11,7 +11,7 @@ function nonNullError(value: unknown): unknown | undefined {
 }
 
 /** Recognize failure facts independently of the EventPort event's type name. */
-export function sessionEventFailure(event: SessionEvent): unknown | null {
+export function sessionEventFailure(event: SessionEvent): HHError | null {
   const packet = event as SessionEvent & { error?: unknown; result?: unknown; state?: string }
   const data = object(event.data)
   const result = object(data?.result ?? packet.result)
@@ -57,10 +57,9 @@ export function sessionEventFailure(event: SessionEvent): unknown | null {
     || result?.ok === false
     || result?.status === "failed" || result?.status === "error"
 
-  if (native instanceof Error) {
+  if (native !== undefined) {
     return normalize_error(native, { source: event.source, operation: event.type })
   }
-  if (native !== undefined) return native
   if (!markedFailed) return null
   // No original error object was supplied. Preserve the native event payload
   // verbatim as diagnostic data, without claiming an invented lower-level cause.

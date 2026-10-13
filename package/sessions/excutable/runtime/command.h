@@ -17,6 +17,7 @@ namespace sessions_runtime
         request_status = 10,
         approve_tool = 11,
         complete_request = 12,
+        cancel_session = 13,
     };
 
     struct Command final

@@ -78,6 +78,7 @@ namespace sandbox::detail::process::linux
         apply_landlock = 7,
         execute = 8,
         apply_network = 9,
+        close_extra_descriptors = 10,
     };
 
     struct child_error_packet

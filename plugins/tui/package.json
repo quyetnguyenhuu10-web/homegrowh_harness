@@ -11,14 +11,17 @@
     "test-grep": "bun --preload @opentui/solid/preload test/grep.test.tsx",
     "test-write": "bun --preload @opentui/solid/preload test/write.test.tsx",
     "test-read": "bun --preload @opentui/solid/preload test/read.test.tsx",
+    "test-shell": "bun --preload @opentui/solid/preload test/shell.test.tsx",
     "test-todo-write": "bun --preload @opentui/solid/preload test/todo-write.test.tsx",
     "test-thinking": "bun --preload @opentui/solid/preload test/thinking.test.tsx",
     "test-dispatch-delay": "bun --preload @opentui/solid/preload test/dispatch-delay.test.tsx",
-    "test-chat-container": "bun --preload @opentui/solid/preload test/chat-container.test.tsx"
+    "test-chat-container": "bun --preload @opentui/solid/preload test/chat-container.test.tsx",
+    "test-terminal-panel": "bun test --preload @opentui/solid/preload src/terminal/buffers.test.ts src/terminal/panel.test.tsx",
+    "demo-terminal-panel": "bun --preload @opentui/solid/preload src/terminal/demo.tsx"
   },
   "dependencies": {
-    "@opentui/core": "0.2.15",
-    "@opentui/solid": "0.2.15",
+    "@opentui/core": "0.6.2",
+    "@opentui/solid": "0.6.2",
     "marked": "17.0.1",
     "n-readlines": "^3.4.1",
     "solid-js": "1.9.12"

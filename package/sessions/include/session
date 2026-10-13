@@ -15,12 +15,10 @@
 #include <utility>
 
 #include <nlohmann/json.hpp>
-#include <provider>
+#include <session_contract.h>
 
 namespace sessions
 {
-    using Error = secrets::Error;
-
     // Preserve structured failures across the existing exception-based Session API.
     class ErrorException final : public std::exception
     {
@@ -49,25 +47,43 @@ namespace sessions
         streaming = 5,
     };
 
+    // Native normalized representation. The Session Runtime accepts the
+    // grouped SessionConfig V2 wire contract and resolves its URL/protocol
+    // before constructing this object. Legacy C++ callers still use the
+    // original fields until request/stream transport migration is complete.
     struct SessionConfig
     {
         std::string credential_signature;
         nlohmann::json history = nlohmann::json::array();
         nlohmann::json session_current;
         nlohmann::json tool_definitions = nlohmann::json::array();
-        provider::Provider provider = provider::Provider::openai;
+        sessions::TransportProvider provider = sessions::TransportProvider::openai;
         std::string endpoint;
         std::string model_id;
+        // Resolved at Session registration; JSON patch for provider request body.
+        // Empty object means no model-specific request options.
+        nlohmann::json request_options = nlohmann::json::object();
+        // Selected once from protocol registry by runtime; immutable per Session.
+        // Includes request, history_rules, usage_rules and tool_result_rules.
+        nlohmann::json request_protocol = nlohmann::json::object();
         std::uint64_t context_limit = 0;
         std::uint64_t compact_threshold = 0;
+        // Tool execution wait only: -1 = wait until result/close, >0 = milliseconds.
+        // An elapsed tool deadline becomes a tool error result, not Session failure.
         int tool_result_timeout_ms = -1;
+        // Overall Session deadline: -1 disables the watchdog.
         int session_timeout_ms = -1;
         std::string compaction_prompt;
+        // Fixed model-facing context; excluded from stored transcript and compaction.
+        std::string context_prompt;
         std::filesystem::path workspace_path;
         std::filesystem::path settings_path;
         sandbox::filesystem_access filesystem_access = sandbox::filesystem_access::none;
         sandbox::network_access network_access = sandbox::network_access::none;
         bool apply = true;
+        // Windows: allow path resolution through parents using non-inheriting
+        // FILE_TRAVERSE only; does not broaden filesystem_access on parents.
+        bool traverse_ancestors = false;
         sandbox::registry_mode workspace_registry_mode = sandbox::registry_mode::reconcile;
         std::stop_token close_token;
     };
@@ -75,7 +91,7 @@ namespace sessions
     struct SessionResult
     {
         nlohmann::json history;
-        provider::RequestUsage usage = provider::UsageState::unavailable;
+        sessions::RequestUsage usage = sessions::UsageState::unavailable;
     };
 
     class Session final
@@ -90,6 +106,7 @@ namespace sessions
 
         [[nodiscard]] SessionState state() const noexcept;
         [[nodiscard]] bool finished() const noexcept;
+        [[nodiscard]] bool cancel_requested() const noexcept;
 
     private:
         explicit Session(std::unique_ptr<detail::SessionData>&& data) noexcept;
@@ -97,6 +114,7 @@ namespace sessions
         std::unique_ptr<detail::SessionData> data_;
 
         friend Session register_session(SessionConfig&& config);
+        friend bool cancel_session(Session& session) noexcept;
         friend SessionResult close_session(Session&& session);
         friend RequestStage declare_request(Session& session);
         friend std::uint64_t start_request(Session& session, RequestStage&& stage);
@@ -118,7 +136,7 @@ namespace sessions
         [[nodiscard]] std::uint64_t context_usage() const noexcept;
         [[nodiscard]] std::uint64_t context_limit() const noexcept;
         [[nodiscard]] const std::string& model() const noexcept;
-        [[nodiscard]] provider::Provider selected_provider() const noexcept;
+        [[nodiscard]] sessions::TransportProvider selected_provider() const noexcept;
 
     private:
         RequestStage(
@@ -128,7 +146,7 @@ namespace sessions
             std::uint64_t context_usage,
             std::uint64_t context_limit,
             std::string model,
-            provider::Provider selected_provider) noexcept;
+            sessions::TransportProvider selected_provider) noexcept;
 
         std::uint64_t generation_ = 0;
         std::uint64_t token_ = 0;
@@ -136,7 +154,7 @@ namespace sessions
         std::uint64_t context_usage_ = 0;
         std::uint64_t context_limit_ = 0;
         std::string model_;
-        provider::Provider selected_provider_ = provider::Provider::openai;
+        sessions::TransportProvider selected_provider_ = sessions::TransportProvider::openai;
 
         friend RequestStage declare_request(Session& session);
         friend std::uint64_t start_request(Session& session, RequestStage&& stage);
@@ -145,10 +163,14 @@ namespace sessions
     struct LoopResult
     {
         nlohmann::json history;
-        provider::RequestUsage usage = provider::UsageState::unavailable;
+        sessions::RequestUsage usage = sessions::UsageState::unavailable;
     };
 
     Session register_session(SessionConfig&& config);
+    // Request cancellation without joining provider/tool threads or closing
+    // Session. Safe to call repeatedly. Returns true only for the first request.
+    // close_session remains the separate, potentially blocking cleanup API.
+    bool cancel_session(Session& session) noexcept;
     SessionResult close_session(Session&& session);
 
     RequestStage declare_request(Session& session);

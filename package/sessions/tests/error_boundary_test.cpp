@@ -137,6 +137,49 @@ namespace
             "Non-standard exception was not represented explicitly");
     }
 
+    void check_cancel_success(const char* settings)
+    {
+        auto session_events = sessions::detail::checked_port(event_port::Register{"sessions", {}});
+        auto runtime_events = sessions::detail::checked_port(event_port::Register{"session_runtime", {}});
+        sessions_runtime::Runtime runtime;
+        json config = {
+            {"model", {{"id", "fixture"}, {"url", "https://api.openai.com/v1/responses"},
+                {"credential_signature", "fixture"}}},
+            {"protocol", {{"registry_path", HH_PROTOCOL_REGISTRY}}},
+            {"conversation", {{"history", json::array()},
+                {"current", {{"messages", json::array({{{"role", "user"}, {"content", "cancel fixture"}}})}}},
+                {"compaction_prompt", ""}}},
+            {"tools", {{"definitions", json::array()}, {"result_timeout_ms", -1}}},
+            {"context", {{"limit_tokens", 10}, {"compact_threshold_tokens", 8}}},
+            {"runtime", {{"session_timeout_ms", -1},
+                {"workspace_path", std::filesystem::path(settings).parent_path().string()},
+                {"settings_path", settings}, {"filesystem_access", "read_only"},
+                {"network_access", "none"}, {"apply", false}, {"workspace_registry_mode", "reconcile"}}}
+        };
+        require(!runtime.execute({1, sessions_runtime::CommandOpcode::register_session, std::move(config)}),
+            "Registration unexpectedly closed the runtime");
+        const auto registered = sessions::detail::checked_port(event_port::Read{runtime_events});
+        if (registered->type == "command_failed") throw std::runtime_error(registered->data.dump());
+        require(registered->type == "command_finished", "Cancel fixture registration failed");
+        require(sessions::detail::checked_port(event_port::Read{session_events})->type == "workspace_access_ready",
+            "Workspace-ready event was lost");
+        sessions_runtime::Command cancel{2, sessions_runtime::CommandOpcode::cancel_session, nullptr};
+        runtime.request_cancel(cancel);
+        require(sessions::detail::checked_port(event_port::Read{session_events})->type == "cancel_started",
+            "Cancel must emit start before cleanup");
+        require(!runtime.execute(std::move(cancel)), "Cancel must preserve the runtime transport");
+        const auto completed = sessions::detail::checked_port(event_port::Read{session_events});
+        require(completed->type == "cancel_finished" && completed->data.at("command_id") == 2,
+            "Successful Session cleanup did not emit a correlated final event");
+        const auto command = sessions::detail::checked_port(event_port::Read{runtime_events});
+        require(command->type == "command_finished" && command->data.at("state") == "closed",
+            "Cancel success preceded actual closed state");
+        require(!runtime.execute({3, sessions_runtime::CommandOpcode::request_status, nullptr}),
+            "Status unexpectedly closed the runtime");
+        require(read_error(runtime_events)->data.at("error").at("message") == "session is not registered",
+            "Cancelled Session was still retained");
+    }
+
     void check_events()
     {
         std::vector<std::exception_ptr> failures{
@@ -216,15 +259,21 @@ namespace
         require(logic->data.at("error").at("operation") == "declare_request",
             "Command error operation was lost");
 
-        json config = {{"credential_signature", "fixture"}, {"history", json::array()},
-            {"session_current", json{{"messages", json::array()}}}, {"tool_definitions", json::array()},
-            {"provider", "openai"}, {"endpoint", "unused"}, {"model_id", "fixture"},
-            {"context_limit", 10}, {"compact_threshold", 8}, {"tool_result_timeout_ms", -1},
-            {"session_timeout_ms", -1}, {"compaction_prompt", ""}, {"workspace_path", "."},
-            {"settings_path", "unused-settings.toml"},
-            {"filesystem_access", "none"}, {"network_access", "none"},
-            {"apply", true},
-            {"workspace_registry_mode", "reconcile"}};
+        json config = {
+            {"model", {{"id", "fixture"},
+                       {"url", "https://api.openai.com/v1/responses"},
+                       {"credential_signature", "fixture"}}},
+            {"protocol", {{"registry_path", HH_PROTOCOL_REGISTRY}}},
+            {"conversation", {{"history", json::array()},
+                {"current", {{"messages", json::array()}}},
+                {"compaction_prompt", ""}}},
+            {"tools", {{"definitions", json::array()}, {"result_timeout_ms", -1}}},
+            {"context", {{"limit_tokens", 10}, {"compact_threshold_tokens", 8}}},
+            {"runtime", {{"session_timeout_ms", -1}, {"workspace_path", "."},
+                {"settings_path", "unused-settings.toml"},
+                {"filesystem_access", "read_only"}, {"network_access", "none"},
+                {"apply", true}, {"workspace_registry_mode", "reconcile"}}}
+        };
         require(!runtime.execute({3, sessions_runtime::CommandOpcode::register_session, std::move(config)}),
             "Filesystem registration failure must not close the runtime");
         const auto filesystem = read_error(runtime_events);
@@ -232,6 +281,21 @@ namespace
             "Registration filesystem failure did not reach the boundary");
         require(filesystem->data.at("error").at("data").at(0).at("path1") ==
             "unused-settings.toml", "Registration filesystem path was lost");
+
+        sessions_runtime::Command cancel{4, sessions_runtime::CommandOpcode::cancel_session, nullptr};
+        runtime.request_cancel(cancel);
+        const auto started = sessions::detail::checked_port(event_port::Read{session_events});
+        require(started && started->type == "cancel_started"
+            && started->data.at("command_id") == 4,
+            "Cancel must start on the reader before executor cleanup");
+        require(!runtime.execute(std::move(cancel)), "Cancel must leave transport cleanup to its owner");
+        const auto cancelled = read_error(session_events);
+        const auto command_cancelled = read_error(runtime_events);
+        require(cancelled->type == "cancel_failed", "No active Session must not report Cancel success");
+        require(cancelled->data.at("error") == command_cancelled->data.at("error"),
+            "Cancel event must retain the original command failure");
+        require(cancelled->data.at("error").at("operation") == "cancel_session",
+            "Cancel failure lost its operation");
     }
 }
 
@@ -242,6 +306,7 @@ int main(int argc, char** argv)
         print_wire = argc == 2 && std::string_view(argv[1]) == "--wire";
         check_serialization();
         check_events();
+        if (argc == 3 && std::string_view(argv[1]) == "--cancel-settings") check_cancel_success(argv[2]);
         if (!print_wire)
             std::cout << "sessions exception, EventPort and runtime boundary tests passed\n";
         return 0;

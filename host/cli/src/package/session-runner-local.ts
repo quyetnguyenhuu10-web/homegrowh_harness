@@ -1,8 +1,9 @@
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 
 import { PluginRegistry, type HHError, type PluginHandle } from "@hh/plugin-loader"
 import type { PreparedSessionConfig } from "../lib/session-config-api.js"
+import { lockFile, isFileLockContention, type LockedFile } from "../lib/file-lock-api.js"
 
 export type UInt64 = number | bigint
 
@@ -72,7 +73,7 @@ type AccessOption = {
 }
 
 type AccessLease = AccessOption & {
-  repo_json_path: string
+  file: LockedFile
 }
 
 function runnerError(operation: string, type: string, message: string, data: unknown[] = []): HHError {
@@ -120,60 +121,91 @@ async function readAccessOptions(): Promise<Map<string, AccessOption>> {
   return options
 }
 
-async function readRepo(path: string): Promise<Record<string, unknown>> {
-  const parsed = JSON.parse(await readFile(path, "utf8")) as unknown
+async function readRepo(file: LockedFile): Promise<Record<string, unknown>> {
+  const parsed = JSON.parse(await file.read()) as unknown
   return objectValue(parsed, "acquire_access", "repo.json")
 }
 
-async function writeRepo(path: string, root: Record<string, unknown>): Promise<void> {
-  await writeFile(path, `${JSON.stringify(root, null, 2)}\n`, "utf8")
+async function repoIsPending(path: string): Promise<boolean> {
+  // Observe without acquiring a writer lock: the current owner allows reads.
+  // A concurrent in-place write can briefly expose incomplete JSON; the
+  // authoritative validation always happens again under the native lock.
+  const source = await readFile(path, "utf8")
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(source) as unknown
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return false
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return false
+  const repository = (parsed as Record<string, unknown>).repository
+  return typeof repository === "object" && repository !== null && !Array.isArray(repository)
+    && (repository as Record<string, unknown>).access === "pending"
 }
 
-async function acquireAccess(repoJsonPath: string): Promise<AccessLease> {
+async function writeRepo(file: LockedFile, root: Record<string, unknown>): Promise<void> {
+  await file.write(`${JSON.stringify(root, null, 2)}\n`)
+}
+
+export async function acquireAccess(repoJsonPath: string): Promise<AccessLease> {
   const options = await readAccessOptions()
 
   for (;;) {
-    const root = await readRepo(repoJsonPath)
-    const repository = objectValue(root.repository, "acquire_access", "repo.json.repository")
-    const access = repository.access
-
-    if (access === "pending") {
+    // Do not contend for the writer lock while its owner reports pending.
+    // Await without a timeout until the state returns to a configured access.
+    if (await repoIsPending(repoJsonPath)) {
       await Bun.sleep(25)
       continue
     }
 
-    if (typeof access !== "string") {
-      throw runnerError("acquire_access", "state_error", "repo.json repository access is invalid", [
-        { path: repoJsonPath, access: access ?? null },
-      ])
+    let file: LockedFile
+    try { file = await lockFile(repoJsonPath) }
+    catch (error) {
+      if (!isFileLockContention(error)) throw error
+      await Bun.sleep(25)
+      continue
     }
+    try {
+      // Another process may have changed the state between reading and
+      // acquiring: re-read and validate with the exclusive write handle.
+      const root = await readRepo(file)
+      const repository = objectValue(root.repository, "acquire_access", "repo.json.repository")
+      const access = repository.access
 
-    const selected = options.get(access)
-    if (selected === undefined) {
-      throw runnerError("acquire_access", "state_error", "repo.json repository access is not configured", [
-        { path: repoJsonPath, access },
-      ])
-    }
+      if (access === "pending") {
+        await file.close()
+        await Bun.sleep(25)
+        continue
+      }
 
-    repository.access = "pending"
-    root.repository = repository
-    await writeRepo(repoJsonPath, root)
+      if (typeof access !== "string") {
+        throw runnerError("acquire_access", "state_error", "repo.json repository access is invalid", [
+          { path: repoJsonPath, access: access ?? null },
+        ])
+      }
 
-    return {
-      ...selected,
-      repo_json_path: repoJsonPath,
+      const selected = options.get(access)
+      if (selected === undefined) {
+        throw runnerError("acquire_access", "state_error", "repo.json repository access is not configured", [
+          { path: repoJsonPath, access },
+        ])
+      }
+
+      repository.access = "pending"
+      root.repository = repository
+      await writeRepo(file, root)
+      return { ...selected, file }
+    } catch (error) {
+      await file.close().catch(() => {})
+      throw error
     }
   }
 }
 
-async function restoreAccess(lease: AccessLease): Promise<void> {
-  const root = await readRepo(lease.repo_json_path)
-  const repository = objectValue(root.repository, "restore_access", "repo.json.repository")
-  repository.access = lease.id
-  repository.filesystem_access = lease.filesystem_access
-  repository.network_access = lease.network_access
-  root.repository = repository
-  await writeRepo(lease.repo_json_path, root)
+export async function restoreAccess(lease: AccessLease): Promise<void> {
+  // RAII close restores the pre-pending snapshot before releasing the lock.
+  await lease.file.close()
 }
 
 function fail(error: HHError): never {
@@ -197,6 +229,8 @@ async function sessionPlugin(): Promise<PluginHandle> {
 export async function prepareSessionRunnerLocal(): Promise<void> {
   await sessionPlugin()
 }
+
+export type SessionRunControl = { cancel(): Promise<void> }
 
 async function value<T>(
   result: Awaited<ReturnType<PluginHandle["call"]>>,
@@ -246,6 +280,7 @@ export async function runSessionModelLocal(
   config: PreparedSessionConfig,
   buffer: SessionEventBuffer,
   applyAccess = true,
+  exposeControl?: (control: SessionRunControl) => void,
 ): Promise<void> {
   const lease = await acquireAccess(config.repo_json_path)
   let accessRestored = false
@@ -259,15 +294,18 @@ export async function runSessionModelLocal(
   const { repo_json_path: _repoJsonPath, ...nativeConfig } = config
   const sessionConfig = {
     ...nativeConfig,
-    filesystem_access: lease.filesystem_access,
-    network_access: lease.network_access,
+    runtime: {
+      ...nativeConfig.runtime,
+      filesystem_access: lease.filesystem_access,
+      network_access: lease.network_access,
+    },
   }
 
   try {
     const session = await sessionPlugin()
 
     const opened = await value<{ runtime_id: bigint }>(
-      await session.call("open_runtime", config.settings_path),
+      await session.call("open_runtime", config.runtime.settings_path),
     )
     const runtimeId = opened.runtime_id
 
@@ -277,6 +315,10 @@ export async function runSessionModelLocal(
     let activityVersion = 0
     let wake: (() => void) | null = null
     let pumpError: unknown = null
+    let cancelSubmission: Promise<void> | null = null
+    let cancelId: bigint | null = null
+    let finishCancel: ((event: SessionEvent) => void) | null = null
+    let cancelTerminal: Promise<SessionEvent> | null = null
 
     const signalActivity = () => {
       activityVersion += 1
@@ -296,12 +338,27 @@ export async function runSessionModelLocal(
       })
     }
 
+    let cancelRequested = false
     const command = async (
       name: string,
       ...args: unknown[]
-    ): Promise<CommandResult> => value<CommandResult>(
-      await session.call(name, runtimeId, commandId++, ...args),
-    )
+    ): Promise<CommandResult> => {
+      // Cancel is a terminal command: the native runtime destroys its Session
+      // before emitting cancel_finished. Never enqueue a later request_status,
+      // approve_tool, etc. behind it (even if the turn loop just woke up).
+      // The outer loop awaits cancelled() and handles the terminal event.
+      if (cancelRequested && name !== "close") {
+        throw runnerError(name, "cancelled", "Session command blocked during Cancel")
+      }
+      return value<CommandResult>(
+        await session.call(name, runtimeId, commandId++, ...args),
+      )
+    }
+
+    const completeCancel = (event: SessionEvent) => {
+      finishCancel?.(event)
+      finishCancel = null
+    }
 
     const eventPump = (async () => {
       try {
@@ -309,11 +366,33 @@ export async function runSessionModelLocal(
           const raw = await value<unknown | null>(
             await session.call("stream_event", runtimeId),
           )
-          if (raw === null) return
+          if (raw === null) {
+            if (finishCancel !== null) throw {
+              source: "host_cli", operation: "cancel", type: "protocol_error",
+              message: "Session event stream closed before the Cancel result",
+              data: [{ runtime_id: runtimeId, command_id: cancelId }], causes: [],
+            } satisfies HHError
+            return
+          }
 
           const event = await value<SessionEvent>(
             await session.call("parse_event", raw),
           )
+
+          const isCancel = event.source === "sessions"
+            && (event.type === "cancel_started" || event.type === "cancel_finished" || event.type === "cancel_failed")
+          if (isCancel) {
+            buffer.push(event)
+            const data = event.data
+            if (event.type !== "cancel_started" && cancelId !== null
+              && typeof data === "object" && data !== null && "command_id" in data
+              && (typeof data.command_id === "bigint" || typeof data.command_id === "number")
+              && sameUInt64(data.command_id, cancelId)) {
+              completeCancel(event)
+            }
+            signalActivity()
+            continue
+          }
 
           if (!forwardEvents) {
             if (isWorkspaceAccessReady(event)) {
@@ -333,18 +412,70 @@ export async function runSessionModelLocal(
       }
     })()
 
+    // This control sends the existing plugin API immediately, independently
+    // of the turn loop and its outstanding approve_tool/provider command.
+    const control: SessionRunControl = { cancel: () => {
+      if (cancelSubmission !== null) return cancelSubmission
+      cancelRequested = true
+      cancelId = commandId++
+      cancelTerminal = new Promise<SessionEvent>((complete) => { finishCancel = complete })
+      cancelSubmission = (async () => {
+        try {
+          await value(await session.call("cancel_session", runtimeId, cancelId))
+        } catch (error) {
+          finishCancel = null
+          cancelTerminal = null
+          // Cancellation is terminal even if submission fails: do not reopen
+          // request_status/approve_tool against a runtime that may have begun
+          // teardown. Preserve the failed promise for the loop to propagate.
+          throw error
+        } finally {
+          signalActivity()
+        }
+      })()
+      return cancelSubmission
+    } }
+
+    const cancelled = async (): Promise<boolean> => {
+      if (cancelSubmission === null) return false
+      await cancelSubmission
+      if (cancelTerminal === null) return false
+      // Keep draining the same event stream until real Session cleanup ends.
+      // Pump failure wakes this wait, so a lost terminal event cannot hang it.
+      for (;;) {
+        if (finishCancel === null) break
+        const version = activityVersion
+        if (pumpError !== null) throw pumpError
+        await waitForActivity(version)
+      }
+      if (pumpError !== null) throw pumpError
+      const event = await cancelTerminal
+      if (event.type === "cancel_failed") {
+        const data = event.data
+        if (typeof data === "object" && data !== null && "error" in data) throw data.error
+      }
+      registered = false
+      return true
+    }
+
     try {
       await command("register_session", sessionConfig, applyAccess)
       registered = true
+      // "active" must mean native registration has succeeded; exposing Cancel
+      // before this point lets the UI close a Session that does not exist yet.
+      exposeControl?.(control)
 
       for (;;) {
+        if (await cancelled()) return
         await command("declare_request")
+        if (await cancelled()) return
         await command("start_request")
 
         let statusVersion = activityVersion
         let status = requestStatus((await command("request_status")).result)
 
         for (;;) {
+          if (await cancelled()) return
           if (status.next_tool?.ready) {
             statusVersion = activityVersion
             const approved = await command(
@@ -367,26 +498,37 @@ export async function runSessionModelLocal(
 
           await waitForActivity(statusVersion)
           if (pumpError !== null) throw pumpError
+          // cancel_started also wakes waitForActivity. Its native Cancel may
+          // already have removed the Session; do not query it again.
+          if (await cancelled()) return
           statusVersion = activityVersion
           status = requestStatus((await command("request_status")).result)
         }
       }
+    } catch (error) {
+      if (!await cancelled()) throw error
     } finally {
-      signalActivity()
-
-      if (registered) {
-        try {
-          await command("close")
-        } catch {
-          // close_runtime below remains mandatory even if the native session
-          // has already failed or closed.
-        }
-      }
-
       try {
-        await value(await session.call("close_runtime", runtimeId))
+        // A final complete_request can race an incoming Cancel; never close
+        // its transport before the correlated terminal event is drained.
+        await cancelled()
       } finally {
-        await Promise.allSettled([eventPump])
+        signalActivity()
+
+        if (registered) {
+          try {
+            await command("close")
+          } catch {
+            // close_runtime below remains mandatory even if the native session
+            // has already failed or closed.
+          }
+        }
+
+        try {
+          await value(await session.call("close_runtime", runtimeId))
+        } finally {
+          await Promise.allSettled([eventPump])
+        }
       }
     }
   } finally {

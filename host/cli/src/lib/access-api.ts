@@ -1,3 +1,5 @@
+import { normalize_error, type HHError } from "@hh/plugin-loader"
+
 export type AccessOption = {
   id: string
   filesystem_access: "read_only" | "read_write"
@@ -11,25 +13,16 @@ export type AccessApi = {
   setErrorHandler(handler: (error: unknown) => void): void
 }
 
-type HHError = {
-  source: string
-  operation: string
-  type: string
-  message: string
-  data: unknown[]
-  causes: HHError[]
-}
-
 const ACCESS_LIST = new URL("../../../../configs/list_access.toml", import.meta.url)
 
-function accessError(operation: string, type: string, message: string, data: unknown[] = []): HHError {
+function accessError(operation: string, type: string, message: string, data: unknown[] = [], causes: HHError[] = []): HHError {
   return {
     source: "cli_access",
     operation,
     type,
     message,
     data,
-    causes: [],
+    causes,
   }
 }
 
@@ -81,24 +74,18 @@ async function readAccessList(): Promise<AccessOption[]> {
   try {
     source = await Bun.file(ACCESS_LIST).text()
   } catch (error) {
-    const details = error instanceof Error
-      ? { name: error.name, message: error.message, stack: error.stack ?? null }
-      : { value: error }
     throw accessError("list_access", "system_error", "Failed to read access list", [
-      { path: ACCESS_LIST.pathname, error: details },
-    ])
+      { path: ACCESS_LIST.pathname },
+    ], [normalize_error(error, { source: "cli_access", operation: "read_access_list" })])
   }
 
   let parsed: unknown
   try {
     parsed = Bun.TOML.parse(source)
   } catch (error) {
-    const details = error instanceof Error
-      ? { name: error.name, message: error.message, stack: error.stack ?? null }
-      : { value: error }
     throw accessError("list_access", "configuration_error", "Failed to parse access list", [
-      { path: ACCESS_LIST.pathname, error: details },
-    ])
+      { path: ACCESS_LIST.pathname },
+    ], [normalize_error(error, { source: "cli_access", operation: "parse_access_list" })])
   }
 
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
@@ -130,24 +117,18 @@ async function readDefaultAccess(): Promise<AccessOption> {
   try {
     source = await Bun.file(ACCESS_LIST).text()
   } catch (error) {
-    const details = error instanceof Error
-      ? { name: error.name, message: error.message, stack: error.stack ?? null }
-      : { value: error }
     throw accessError("default_access", "system_error", "Failed to read access list", [
-      { path: ACCESS_LIST.pathname, error: details },
-    ])
+      { path: ACCESS_LIST.pathname },
+    ], [normalize_error(error, { source: "cli_access", operation: "read_access_list" })])
   }
 
   let parsed: unknown
   try {
     parsed = Bun.TOML.parse(source)
   } catch (error) {
-    const details = error instanceof Error
-      ? { name: error.name, message: error.message, stack: error.stack ?? null }
-      : { value: error }
     throw accessError("default_access", "configuration_error", "Failed to parse access list", [
-      { path: ACCESS_LIST.pathname, error: details },
-    ])
+      { path: ACCESS_LIST.pathname },
+    ], [normalize_error(error, { source: "cli_access", operation: "parse_access_list" })])
   }
 
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {

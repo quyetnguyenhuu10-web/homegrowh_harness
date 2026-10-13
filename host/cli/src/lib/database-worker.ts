@@ -1,15 +1,19 @@
 import { resolve } from "node:path"
 
-import { PluginRegistry, type HHError, type PluginHandle } from "@hh/plugin-loader"
+import { PluginRegistry, normalize_error, type HHError, type PluginHandle } from "@hh/plugin-loader"
 import type { RuntimeEvent } from "../runtime.js"
 
 const DATABASE_MANIFEST = resolve(import.meta.dir, "../../../../plugins/database/plugin.json")
+const PROTOCOL_REGISTRY = resolve(import.meta.dir, "../../../../configs/model_protocol.json")
 
 type DatabaseWorkerMethod =
   | "append_event"
   | "append_user"
   | "page"
   | "read_message_body"
+  | "materialize_normalized_history"
+  | "read_normalized_history"
+  | "read_protocol_history"
   | "get_session_current"
 
 type DatabaseWorkerRequest = {
@@ -28,6 +32,11 @@ type DatabaseWorkerReady =
 
 function fail(error: HHError): never {
   throw error
+}
+
+function missingApi(name: string): HHError {
+  return { source: "host_cli", operation: "database_worker", type: "configuration_error",
+    message: `Database ${name} API was not found`, data: [{ api: name }], causes: [] }
 }
 
 async function value<T>(result: Awaited<ReturnType<PluginHandle["call"]>>): Promise<T> {
@@ -55,7 +64,11 @@ async function invoke(request: DatabaseWorkerRequest): Promise<unknown> {
     case "append_event":
     case "append_user": {
       const [directory, file, event] = request.args as [string, string, RuntimeEvent]
-      return value<{ row_position: bigint }>(await database.call("append", directory, file, event))
+      const api = database.apis.find((entry) => entry.name === "append")
+      if (api === undefined) throw missingApi("append")
+      return value<{ row_position: bigint }>(await api.invoke({
+        directory, file, event, protocol_registry_path: PROTOCOL_REGISTRY,
+      }))
     }
     case "page": {
       const [directory, file, before, limit, after] = request.args as [
@@ -66,7 +79,7 @@ async function invoke(request: DatabaseWorkerRequest): Promise<unknown> {
         bigint | undefined,
       ]
       const api = database.apis.find((candidate) => candidate.name === "read_event_page")
-      if (api === undefined) throw new Error("Database read_event_page API was not found")
+      if (api === undefined) throw missingApi("read_event_page")
       const result = await api.invoke({
         directory,
         file,
@@ -81,11 +94,37 @@ async function invoke(request: DatabaseWorkerRequest): Promise<unknown> {
     }
     case "read_message_body": {
       const [directory, file] = request.args as [string, string]
-      return value(await database.call("read_message_body", directory, file))
+      const api = database.apis.find((entry) => entry.name === "read_message_body")
+      if (api === undefined) throw missingApi("read_message_body")
+      const result = await api.invoke({ directory, file, protocol_registry_path: PROTOCOL_REGISTRY })
+      return value(result)
+    }
+    case "materialize_normalized_history":
+    case "read_normalized_history": {
+      const [directory, file] = request.args
+      const api = database.apis.find((entry) => entry.name === request.method)
+      if (api === undefined) throw missingApi(request.method)
+      return value(await api.invoke({
+        directory, file,
+        protocol_registry_path: PROTOCOL_REGISTRY,
+      }))
+    }
+    case "read_protocol_history": {
+      const [directory, file, endpointUrl, includeThinking] = request.args
+      const api = database.apis.find((entry) => entry.name === "read_protocol_history")
+      if (api === undefined) throw missingApi("read_protocol_history")
+      return value(await api.invoke({
+        directory, file, endpoint_url: endpointUrl,
+        protocol_registry_path: PROTOCOL_REGISTRY,
+        include_thinking_in_history: includeThinking,
+      }))
     }
     case "get_session_current": {
       const [directory, file] = request.args as [string, string]
-      return value(await database.call("get_session_current", directory, file))
+      const api = database.apis.find((entry) => entry.name === "get_session_current")
+      if (api === undefined) throw missingApi("get_session_current")
+      const result = await api.invoke({ directory, file, protocol_registry_path: PROTOCOL_REGISTRY })
+      return value(result)
     }
   }
 }
@@ -96,7 +135,7 @@ self.onmessage = (event: MessageEvent<DatabaseWorkerRequest>) => {
     try {
       response = { id: event.data.id, ok: true, value: await invoke(event.data) }
     } catch (error) {
-      response = { id: event.data.id, ok: false, error }
+      response = { id: event.data.id, ok: false, error: normalize_error(error, { source: "host_cli", operation: "database_worker" }) }
     }
     self.postMessage(response)
   })()

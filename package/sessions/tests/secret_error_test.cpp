@@ -29,7 +29,7 @@ int main()
         std::exception_ptr failure;
         try
         {
-            (void)sessions::request("", provider::Provider::openai, "", "", "",
+            (void)sessions::request("", sessions::TransportProvider::openai, "", "", "", "",
                 nlohmann::json::object(), nlohmann::json::array(), false);
         }
         catch (const sessions::ErrorException& exception)
@@ -76,18 +76,16 @@ int main()
         require(grouped_wire == nlohmann::json(*invalid.error),
             "IPC lost independent causes or changed the envelope");
 
-        provider::Error provider_failure{
+        sessions::Error provider_failure{
             "provider", "compaction", "dependency_error", "Provider failure",
             {{{"model", "fixture"}}}, {}};
-        provider_failure.causes.push_back(provider::Error{
+        provider_failure.causes.push_back(sessions::Error{
             "provider", "request", "http_error", "HTTP 429",
             {{{"status_code", 429}, {"body", { {"retry_after", 3} }}}}, {}});
-        const auto original_provider = provider::serialize_error(provider_failure);
-        require(original_provider.value && !original_provider.error,
-            "Provider fixture could not be serialized");
+        const auto original_provider = nlohmann::json(provider_failure);
         const auto imported_provider = sessions::detail::convert_error<sessions::Error>(
             std::move(provider_failure));
-        require(nlohmann::json(imported_provider) == *original_provider.value,
+        require(nlohmann::json(imported_provider) == original_provider,
             "Session adapter changed provider identity, payload or causes");
 
         std::cout << "session credential resolution, EventPort and IPC tests passed\n";

@@ -1,6 +1,7 @@
 #include "tool_worker.h"
 #include <error/error.h>
 #include <chrono>
+#include <limits>
 #include <utility>
 
 namespace sessions::detail
@@ -123,7 +124,11 @@ namespace sessions::detail
         const auto id = ++command_id_;
         input_.push_back(nlohmann::json{{"command_id", id}, {"tool_call", call}}.dump() + "\n");
         wake_.notify_all();
-        if (!wake_.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return done_ || !output_.empty(); }))
+        const auto ready = [&] { return done_ || !output_.empty(); };
+        const bool received = timeout_ms == (std::numeric_limits<std::uint32_t>::max)()
+            ? (wake_.wait(lock, ready), true)
+            : wake_.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
+        if (!received)
         {
             lock.unlock();
             cancel();
@@ -146,22 +151,15 @@ namespace sessions::detail
             protocol_error("Tool result call id does not match the canonical call", {{"command_id", id}, {"packet", packet}});
         return packet;
     }
-    void ToolWorker::finish(std::uint32_t timeout_ms)
+    void ToolWorker::finish()
     {
         {
             std::unique_lock lock(mutex_);
             closing_ = true;
             wake_.notify_all();
-            if (!wake_.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return done_; }))
-            {
-                lock.unlock();
-                cancel();
-                lock.lock();
-                std::vector<Error> causes;
-                if (error_) causes.push_back(exception_error("tool_worker", error_));
-                throw ErrorException(Error{"sessions", "complete_request", "timeout", "Tool runtime did not exit after EOF",
-                    {{{"timeout_ms", timeout_ms}}}, std::move(causes)});
-            }
+            // tool_result_timeout_ms bounds tool execution only. Idle broker
+            // EOF cleanup is independent and can be interrupted by close().
+            wake_.wait(lock, [&] { return done_; });
         }
         if (process_.joinable()) process_.join();
         std::lock_guard lock(mutex_);

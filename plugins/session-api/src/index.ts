@@ -1,9 +1,9 @@
 import type { Plugin, PluginRequest } from "@hh/plugin-loader";
 import {
-    closeSession, declareRequest, registerSession,
+    cancelSession, closeSession, declareRequest, registerSession,
     startRequest, requestStatus, approveTool, completeRequest,
     type CommandId, type SessionCommand,
-    type SessionConfig, type UInt64,
+    type SessionConfig, type UInt64, isUInt64,
 } from "./commands.js";
 import { setCredential } from "./credential.js";
 import { failure, makeError, normalizeError, success, type HHError, type Result } from "./error.js";
@@ -32,7 +32,7 @@ const Api = {
     getActiveModel: 25,
     buildSessionConfig: 26,
     streamEventJson: 27,
-    sessionCurrentFromText: 28,
+    sessionCurrentFromText: 28, cancelSession: 29,
 } as const;
 
 const errors: HHError[] = [];
@@ -66,7 +66,7 @@ async function execute(input: CommandInput, prepared: Result<SessionCommand>): P
 }
 
 async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
-    if (!Object.values(Api).includes(request.api as typeof Api[keyof typeof Api])) {
+    if (!Object.values(Api).some((apiId) => apiId === request.api)) {
         return failure(makeError("invoke", "validation_error", "Session API is unsupported", [{ api_id: request.api }]));
     }
     const parsedInput = inputObject(request);
@@ -84,6 +84,20 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
         case Api.close: {
             const command = input as CommandInput;
             return execute(command, closeSession(command.command_id));
+        }
+        case Api.cancelSession: {
+            if (!isUInt64(input.runtime_id) || !isUInt64(input.command_id)) {
+                return failure(makeError("cancel_session", "validation_error",
+                    "runtime_id and command_id must be uint64"));
+            }
+            const prepared = cancelSession(input.command_id);
+            if (prepared.error !== null) return failure(prepared.error);
+            // Do NOT await command_finished: the native IPC reader signals
+            // cancellation immediately, even if its executor is in a tool.
+            const sent = await sendRuntime(input.runtime_id, prepared.value);
+            return sent.error === null
+                ? success({ command_id: prepared.value[0], submitted: true })
+                : failure(sent.error);
         }
         case Api.startRequest: {
             const command = input as CommandInput;
@@ -132,7 +146,14 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
         case Api.listModels:
             return listModels(String(input.runtime_config_path));
         case Api.setActiveModel:
-            return setActiveModel(String(input.runtime_config_path), String(input.model_id));
+            if (input.reasoning_effort !== null && typeof input.reasoning_effort !== "string") {
+                return failure(makeError("set_active_model", "validation_error",
+                    "reasoning_effort must be a non-empty string or null"));
+            }
+            return setActiveModel(
+                String(input.runtime_config_path), String(input.model_id),
+                input.reasoning_effort,
+            );
         case Api.getActiveModel:
             return getActiveModel(String(input.runtime_config_path));
         case Api.buildSessionConfig:

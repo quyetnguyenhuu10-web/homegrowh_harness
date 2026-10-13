@@ -17,7 +17,7 @@ namespace sessions
         std::uint64_t context_usage,
         std::uint64_t context_limit,
         std::string model,
-        provider::Provider selected_provider) noexcept
+        sessions::TransportProvider selected_provider) noexcept
         : generation_(generation),
           token_(token),
           compact_(compact),
@@ -48,7 +48,7 @@ namespace sessions
         return model_;
     }
 
-    provider::Provider RequestStage::selected_provider() const noexcept
+    sessions::TransportProvider RequestStage::selected_provider() const noexcept
     {
         return selected_provider_;
     }
@@ -60,6 +60,7 @@ namespace sessions
 
         try
         {
+            detail::require_not_cancelled(data, "declare_request");
             const std::uint64_t current_estimate =
                 context_usage::estimate(data.session_current);
             const std::uint64_t total_usage = detail::checked_add(

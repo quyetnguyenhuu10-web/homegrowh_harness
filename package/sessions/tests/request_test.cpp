@@ -1,6 +1,7 @@
 #include <context_usage>
 #include <context/context.h>
-#include <provider>
+#include <session_contract.h>
+#include <request/compaction.h>
 
 #include <nlohmann/json.hpp>
 
@@ -47,6 +48,19 @@ int main()
     require(
         !sessions::detail::should_compact(1000, 0, 1000),
         "usage at custom threshold must not compact");
+    const json fixed_tools = json::array({
+        {{"type", "function"}, {"function", {{"name", "demo"}}}}
+    });
+    const auto tools_budget = sessions::detail::fixed_context_estimate(fixed_tools, "");
+    const auto prompt_budget = sessions::detail::fixed_context_estimate(
+        json::array(), "always-on workspace prompt");
+    const auto combined_budget = sessions::detail::fixed_context_estimate(
+        fixed_tools, "always-on workspace prompt");
+    require(tools_budget > 0 && prompt_budget > 0
+        && combined_budget > tools_budget && combined_budget > prompt_budget,
+        "fixed context budget must account for both tools and persistent prompt");
+    require(sessions::detail::fixed_context_estimate(json::array(), "") == 0,
+        "empty fixed context must cost no tokens");
     require(
         sessions::detail::should_compact(1001, 0, 1000),
         "usage above custom threshold must compact");
@@ -77,9 +91,9 @@ int main()
             700),
         "session estimate must contribute to compaction decision");
 
-    provider::CompactionResponse compaction_response;
+    sessions::CompactionResponse compaction_response;
     require(
-        std::holds_alternative<provider::UsageState>(compaction_response.usage),
+        std::holds_alternative<sessions::UsageState>(compaction_response.usage),
         "compaction request usage must default to unavailable");
 
     require_throws<std::overflow_error>(
@@ -107,9 +121,14 @@ int main()
                     {"content", "history"}
                 }
             });
+            const json protocol = {
+                {"request", json::object()},
+                {"history_rules", json::object()},
+                {"usage_rules", json::object()}
+            };
 
-            return provider::compaction(
-                provider::Provider::bonsai,
+            return sessions::detail::request_with_key(
+                sessions::TransportProvider::bonsai,
                 "http://unused.invalid/v1/chat/completions",
                 "bonsai",
                 "unused",
@@ -120,12 +139,21 @@ int main()
                 {},
                 true,
                 {},
-                nullptr);
+                nullptr, {}, {}, json::object(), protocol);
         }();
     require(invalid_compaction.error && !invalid_compaction.value,
         "compact without current messages or tools must return an error before summary request");
     require(invalid_compaction.error->type == "invalid_argument",
         "compaction validation must preserve the error type");
+
+    const auto missing_protocol = sessions::detail::request_with_key(
+        sessions::TransportProvider::openai,
+        "http://unused.invalid/v1/responses", "model", "unused",
+        "summary", json::object(), json::array(), json::array(), {},
+        false, {}, nullptr);
+    require(missing_protocol.error && !missing_protocol.value
+        && missing_protocol.error->type == "configuration_error",
+        "A request without V2 protocol must fail before any HTTP transport");
 
     std::cout << "sessions request tests passed\n";
     return 0;

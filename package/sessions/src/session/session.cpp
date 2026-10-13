@@ -3,6 +3,7 @@
 #include "runtime_requirements.h"
 
 #include <context/context.h>
+#include <context/tool_result_projection.h>
 #include <session/session_state.h>
 
 #include <context_usage>
@@ -91,7 +92,8 @@ namespace sessions::detail
 
         sandbox::config prepare_runtime_permissions(
             RuntimeRequirements& requirements,
-            bool apply)
+            bool apply,
+            bool traverse_ancestors)
         {
             sandbox::config config;
             for (const RuntimePermission& permission : requirements.permissions)
@@ -100,7 +102,8 @@ namespace sessions::detail
                     permission.path,
                     permission.access,
                     apply,
-                    requirements.registry_mode);
+                    requirements.registry_mode,
+                    traverse_ancestors);
                 if (prepared.error)
                     sandbox_failure(std::move(*prepared.error));
 
@@ -152,6 +155,13 @@ namespace sessions::detail
                 ", current " +
                 state_name(data.state));
         }
+    }
+
+    void require_not_cancelled(const SessionData& data, const char* operation)
+    {
+        if (data.close_token.stop_requested())
+            throw ErrorException(Error{"sessions", operation, "cancelled",
+                "Session cancellation was requested", {}, {}});
     }
 
     std::uint64_t declare_stage(SessionData& data)
@@ -221,6 +231,11 @@ namespace sessions
         return state() == SessionState::finished;
     }
 
+    bool Session::cancel_requested() const noexcept
+    {
+        return data_ != nullptr && data_->close_token.stop_requested();
+    }
+
     Session register_session(SessionConfig&& config)
     {
         if (!config.history.is_array())
@@ -235,6 +250,15 @@ namespace sessions
             throw std::invalid_argument("context_limit must be positive");
         if (config.credential_signature.empty())
             throw std::invalid_argument("credential_signature must not be empty");
+        if (!config.request_options.is_object())
+            throw std::invalid_argument("request_options must be an object");
+        if (!config.request_protocol.is_object() || config.request_protocol.empty()
+            || !config.request_protocol.contains("request")
+            || !config.request_protocol.contains("history_rules")
+            || !config.request_protocol.contains("usage_rules")
+            || !config.request_protocol.contains("tool_result_rules"))
+            throw ErrorException(Error{"sessions", "register_session", "validation_error",
+                "V2 request_protocol requires request, history_rules, usage_rules and tool_result_rules", {}, {}});
 
         std::error_code settings_code;
         std::filesystem::path settings_path =
@@ -253,14 +277,16 @@ namespace sessions
             config.workspace_path,
             config.filesystem_access,
             config.apply,
-            config.workspace_registry_mode);
+            config.workspace_registry_mode,
+            config.traverse_ancestors);
         if (workspace_access.error)
             detail::sandbox_failure(std::move(*workspace_access.error));
 
         detail::emit_sandbox_path_errors(std::move(workspace_access.value->path_errors));
 
         sandbox::config runtime_config =
-            detail::prepare_runtime_permissions(runtime_requirements, config.apply);
+            detail::prepare_runtime_permissions(
+                runtime_requirements, config.apply, config.traverse_ancestors);
 
         detail::emit_workspace_access_ready(
             config.workspace_path,
@@ -277,11 +303,17 @@ namespace sessions
 
         (void)detail::current_messages(config.session_current);
 
-        const std::uint64_t tools_estimate =
-            detail::tool_definition_estimate(config.tool_definitions);
+        // DB history retains full tool events; sanitize only the context
+        // Session owns before any provider request or usage calculation.
+        const auto& tool_result_rules = config.request_protocol.at("tool_result_rules");
+        detail::project_tool_messages_for_model(config.history, tool_result_rules);
+        detail::project_tool_messages_for_model(config.session_current.at("messages"), tool_result_rules);
+
+        const std::uint64_t fixed_context_estimate = detail::fixed_context_estimate(
+            config.tool_definitions, config.context_prompt);
         const std::uint64_t usage_checkpoint = detail::checked_add(
             context_usage::estimate(config.history),
-            tools_estimate);
+            fixed_context_estimate);
 
         return Session(std::make_unique<detail::SessionData>(
             std::move(config.history),
@@ -290,11 +322,14 @@ namespace sessions
             config.provider,
             std::move(config.endpoint),
             std::move(config.model_id),
+            std::move(config.request_options),
+            std::move(config.request_protocol),
             config.context_limit,
             config.compact_threshold,
             tool_result_timeout_ms,
             session_timeout_ms,
             std::move(config.compaction_prompt),
+            std::move(config.context_prompt),
             std::move(config.workspace_path),
             std::move(runtime_requirements.tool_runtime_executable),
             std::move(settings_path),
@@ -302,9 +337,14 @@ namespace sessions
             std::move(runtime_config),
             config.network_access,
             std::move(config.credential_signature),
-            tools_estimate,
+            fixed_context_estimate,
             usage_checkpoint,
             config.close_token));
+    }
+
+    bool cancel_session(Session& session) noexcept
+    {
+        return session.data_ != nullptr && session.data_->cancel_source.request_stop();
     }
 
     SessionResult close_session(Session&& session)

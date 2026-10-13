@@ -40,17 +40,20 @@ Root facade không yêu cầu consumer import registry, _shared, read_file hoặ
 
 ## 3. Một nguồn schema
 
-Schema public của cả bảy tool nằm tại:
+Nguồn duy nhất được chỉnh sửa cho schema public nằm tại:
 
 ~~~text
-lib/tools/src/tool_definitions.json
+package/tools/src/tool_definitions.json
 ~~~
 
 TypeScript toolDefinition(name) đọc file JSON này và trả structured clone.
 
-Build tổng đóng gói file này cạnh executable `tool_runtime` tại
-`executable/tool_runtime_tools/tool_definitions.json`. App/host có thể lấy path
-explicit từ:
+TypeScript tự sinh bản JSON trong `package/tools/dist/src/` khi build.
+Packaging chỉ chép cây `dist` một lần vào `executable/tool_runtime_tools/`;
+Host và Node runtime cùng dùng bản đã đóng gói tại
+`executable/tool_runtime_tools/src/tool_definitions.json`. Không tạo thêm bản
+JSON ở thư mục cha. Cấu hình đường dẫn trong `configs/settings.toml` qua
+`tool_definitions_path`.
 
 ~~~toml
 [runtime]
@@ -76,8 +79,20 @@ Executable tool_runtime đăng ký worker như sau:
 | todowrite | TypeScript/Node |
 | edit_file | native C++ executable |
 
-Sessions lấy timeout process từ `SessionConfig::tool_result_timeout_ms` sau khi
-validate/normalize. Quyền filesystem và network do caller khai báo trong
+Sessions lấy thời hạn chờ **kết quả của từng tool** từ
+`SessionConfig::tool_result_timeout_ms` sau khi validate/normalize; `-1` là
+chờ không giới hạn. Tool quá hạn được dừng riêng và trả về `tool_result`
+chứa lỗi `timeout` có cấu trúc để model xử lý trong request tiếp theo;
+không kết thúc Session và không áp dụng giá trị này cho EOF của broker.
+Native `Shell` nằm độc lập trong `lib/shell/`: API tại
+`include/shell`, implementation tại `src/shell.cpp`, backend OS tại
+`src/windows/process.cpp` và `src/linux/process.cpp`, giao thức executable tại
+`executable/shell.cpp`. Build xuất `shell_tool.exe` trên Windows và
+`shell_tool` trên Linux. `tool_runtime` đọc `runtime.native_tools` từ
+cấu hình để gọi executable bằng giao thức native chung, không include mã Shell.
+Shell không có timeout riêng; schema không nhận `timeout`. Hạn chờ kết quả
+do Session quyết định.
+Quyền filesystem và network do caller khai báo trong
 `SessionConfig::sandbox_config` cho cả process tool_runtime; runtime không tự
 đổi quyền sandbox theo tên tool.
 
@@ -297,4 +312,4 @@ database persistence
 UI rendering
 ~~~
 
-> Schema có một nguồn tại lib/tools/src/tool_definitions.json; Sessions chạy executable tool_runtime qua sandbox để thực thi cùng tập tool.
+> Schema chỉ có một nguồn được chỉnh sửa tại package/tools/src/tool_definitions.json; các file trong dist/executable là sản phẩm build, không chỉnh sửa độc lập.

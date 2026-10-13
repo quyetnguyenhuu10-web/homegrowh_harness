@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 
 import { resolve } from "node:path"
+import type { HHError } from "@hh/plugin-loader"
 
 import {
   createCliRenderer,
@@ -23,6 +24,10 @@ type CliArgs = {
   workspace: string
   conversation: string
   credentials: Array<{ signature: string; rawApiKey: Buffer }>
+}
+
+function startupError(operation: string, message: string): HHError {
+  return { source: "host_cli", operation, type: "configuration_error", message, data: [], causes: [] }
 }
 
 async function setupCredentials(
@@ -50,14 +55,14 @@ function parseCredentials(value: string): Array<{ signature: string; rawApiKey: 
     .map((entry) => {
       const separator = entry.indexOf(",")
       if (separator <= 0 || separator === entry.length - 1) {
-        throw new Error(
+        throw startupError("parse_credentials",
           "--credentials entries must use <apikey signature>,<api key raw>;",
         )
       }
       const signature = entry.slice(0, separator).trim()
       const rawApiKeyText = entry.slice(separator + 1).trim()
       if (signature.length === 0 || rawApiKeyText.length === 0) {
-        throw new Error(
+        throw startupError("parse_credentials",
           "--credentials entries must use <apikey signature>,<api key raw>;",
         )
       }
@@ -75,28 +80,28 @@ function readArgs(argv: string[]): CliArgs {
 
     if (argument === "--workspace" || argument === "-w") {
       const value = argv[index + 1]
-      if (!value || value.startsWith("-")) throw new Error(`${argument} requires a path`)
+      if (!value || value.startsWith("-")) throw startupError("parse_args", `${argument} requires a path`)
       workspace = resolve(value)
       index += 1
       continue
     }
     if (argument.startsWith("--workspace=")) {
       const value = argument.slice("--workspace=".length)
-      if (!value) throw new Error("--workspace requires a path")
+      if (!value) throw startupError("parse_args", "--workspace requires a path")
       workspace = resolve(value)
       continue
     }
 
     if (argument === "--conversation" || argument === "-c") {
       const value = argv[index + 1]
-      if (!value || value.startsWith("-")) throw new Error(`${argument} requires new or a conversation id`)
+      if (!value || value.startsWith("-")) throw startupError("parse_args", `${argument} requires new or a conversation id`)
       conversation = value
       index += 1
       continue
     }
     if (argument.startsWith("--conversation=")) {
       const value = argument.slice("--conversation=".length)
-      if (!value) throw new Error("--conversation requires new or a conversation id")
+      if (!value) throw startupError("parse_args", "--conversation requires new or a conversation id")
       conversation = value
       continue
     }
@@ -104,7 +109,7 @@ function readArgs(argv: string[]): CliArgs {
     if (argument === "--credentials") {
       const value = argv[index + 1]
       if (!value || value.startsWith("-")) {
-        throw new Error("--credentials requires <apikey signature>,<api key raw>;")
+        throw startupError("parse_args", "--credentials requires <apikey signature>,<api key raw>;")
       }
       credentials.push(...parseCredentials(value))
       index += 1
@@ -113,7 +118,7 @@ function readArgs(argv: string[]): CliArgs {
     if (argument.startsWith("--credentials=")) {
       const value = argument.slice("--credentials=".length)
       if (!value) {
-        throw new Error("--credentials requires <apikey signature>,<api key raw>;")
+        throw startupError("parse_args", "--credentials requires <apikey signature>,<api key raw>;")
       }
       credentials.push(...parseCredentials(value))
       continue
@@ -121,7 +126,7 @@ function readArgs(argv: string[]): CliArgs {
   }
 
   if (!workspace || !conversation) {
-    throw new Error(
+    throw startupError("parse_args",
       "Usage: bun run start -- --workspace <path> --conversation <new|conversation_id>",
     )
   }
@@ -154,17 +159,9 @@ async function boot(): Promise<void> {
     modelApi.activeModel(),
     accessApi.listAccess(),
   ])
-  if (models.length === 0) throw new Error("No models are configured")
+  if (models.length === 0) throw startupError("boot", "No models are configured")
 
-  const activeModelIndex = Math.max(
-    0,
-    models.findIndex((entry) => entry.model_id === activeModel.model_id),
-  )
   const repositoryAccess = conversationApi.currentConversation().repository?.access
-  const activeAccessIndex = Math.max(
-    0,
-    accessOptions.findIndex((entry) => entry.id === repositoryAccess),
-  )
 
   const renderBuffer = createChatRenderBuffer()
   const orchestrator = createChatOrchestrator({
@@ -196,32 +193,13 @@ async function boot(): Promise<void> {
       requestBuffer: orchestrator.requestBuffer,
       activityBuffer: orchestrator.activityBuffer,
       placeholder: "Nhập message...",
-      composerItems: [
-        {
-          id: "model_id",
-          label: "Model",
-          selectedIndex: activeModelIndex,
-          options: models.map((model) => ({
-            label: model.name,
-            description: `${model.provider} · ${model.model_id}`,
-            value: model.model_id,
-          })),
-        },
-        {
-          id: "access",
-          label: "Access",
-          selectedIndex: activeAccessIndex,
-          options: accessOptions.map((access) => ({
-            label: access.id,
-            description: access.description,
-            value: access.id,
-          })),
-        },
-        {
-          kind: "context_window",
-          usageBuffer: orchestrator.contextUsageBuffer,
-        },
-      ],
+      menuData: {
+        models,
+        activeModelId: activeModel.model_id,
+        accessOptions,
+        activeAccessId: repositoryAccess,
+        contextUsageBuffer: orchestrator.contextUsageBuffer,
+      },
     }),
     renderer,
   )

@@ -143,6 +143,8 @@ namespace sandbox::detail::process::linux
             return system_error("setpgid");
         case child_error_stage::set_parent_death_signal:
             return system_error("prctl(PR_SET_PDEATHSIG)");
+        case child_error_stage::close_extra_descriptors:
+            return system_error("close_range(CLOSE_RANGE_CLOEXEC)");
         case child_error_stage::duplicate_stdin:
             return system_error("dup2(stdin)");
         case child_error_stage::duplicate_stdout:

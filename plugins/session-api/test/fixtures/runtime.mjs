@@ -33,12 +33,42 @@ async function run() {
         return outcome;
     }
     try {
+        let pendingCancelProbe = null;
         for await (const received of connection.messages()) {
             if (received.error !== null) {
                 outcome = received;
                 break;
             }
             const [commandId, kind] = received.value;
+            if (kind === 11 && commandId === 777n) {
+                // Only this fixture ID simulates a stuck tool executor.
+                pendingCancelProbe = commandId;
+                continue;
+            }
+            if (kind === 13 && pendingCancelProbe !== null) {
+                outcome = await publish("sessions", 2, "cancel_started", { command_id: commandId });
+                if (outcome.error !== null) break;
+                outcome = await publish("session_runtime", 4, "command_failed", {
+                    command_id: pendingCancelProbe,
+                    error: { source: "sessions", operation: "approve_tool", type: "cancelled",
+                        message: "Session cancellation was requested", data: [], causes: [] },
+                });
+                pendingCancelProbe = null;
+                if (outcome.error !== null) break;
+                // The final result is deliberately held until another fixture
+                // command: submission must never be mistaken for completion.
+                continue;
+            }
+            if (kind === 13) {
+                outcome = await publish("sessions", 2, "cancel_started", { command_id: commandId });
+                if (outcome.error !== null) break;
+                outcome = await publish("sessions", 4, "cancel_failed", { command_id: commandId, error: secondary });
+                if (outcome.error !== null) break;
+            }
+            if (kind === 10 && commandId === 779n) {
+                outcome = await publish("sessions", 2, "cancel_finished", { command_id: 778n });
+                if (outcome.error !== null) break;
+            }
             if (kind === 11) {
                 outcome = await publish("session_runtime", 4, "command_failed", { command_id: commandId, error: primary });
                 if (outcome.error !== null) break;

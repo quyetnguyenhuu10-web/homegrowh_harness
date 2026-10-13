@@ -1,0 +1,190 @@
+{
+  "title": "DeepSeek Chat Completions API",
+  "url": "https://api.deepseek.com/chat/completions",
+  "description": "Các trường cấp cao nhất của DeepSeek Chat Completions. Tài liệu: https://api-docs.deepseek.com/api/create-chat-completion/",
+  "required": {
+    "request": [
+      "model",
+      "messages"
+    ],
+    "response": [
+      "id",
+      "choices",
+      "created",
+      "model",
+      "object"
+    ]
+  },
+  "request": {
+    "model": {
+      "type": "string",
+      "description": "ID model, ví dụ deepseek-flash hoặc deepseek-v4-pro.",
+      "alias": [
+        "model"
+      ]
+    },
+    "messages": {
+      "type": "array",
+      "description": "Các message system/user/assistant/tool; assistant có thể kèm reasoning_content để tiếp nối.",
+      "alias": [
+        "messages"
+      ]
+    },
+    "frequency_penalty": {
+      "type": "number",
+      "description": "Hệ số giảm lặp từ ngữ.",
+      "alias": [
+        "frequency_penalty"
+      ]
+    },
+    "presence_penalty": {
+      "type": "number",
+      "description": "Hệ số khuyến khích từ hoặc chủ đề mới.",
+      "alias": [
+        "presence_penalty"
+      ]
+    },
+    "max_tokens": {
+      "type": "integer",
+      "description": "Giới hạn token sinh, có thể bao gồm reasoning tokens.",
+      "alias": [
+        "max_tokens"
+      ]
+    },
+    "response_format": {
+      "type": "object",
+      "description": "Cấu hình text hoặc json_object; cần chỉ dẫn JSON trong prompt.",
+      "alias": [
+        "response_format"
+      ]
+    },
+    "stop": {
+      "type": [
+        "string",
+        "array",
+        "null"
+      ],
+      "description": "Một hoặc nhiều chuỗi dừng.",
+      "alias": [
+        "stop"
+      ]
+    },
+    "stream": {
+      "type": "boolean",
+      "description": "Bật SSE; kết thúc bằng data: [DONE].",
+      "alias": [
+        "stream"
+      ]
+    },
+    "stream_options": {
+      "type": "object",
+      "description": "Tùy chọn như include_usage, chỉ gửi khi stream=true.",
+      "alias": [
+        "stream_options"
+      ]
+    },
+    "temperature": {
+      "type": "number",
+      "description": "Nhiệt độ sampling; tác dụng phụ thuộc chế độ suy luận.",
+      "alias": [
+        "temperature"
+      ]
+    },
+    "top_p": {
+      "type": "number",
+      "description": "Ngưỡng nucleus sampling.",
+      "alias": [
+        "top_p"
+      ]
+    },
+    "logprobs": {
+      "type": "boolean",
+      "description": "Yêu cầu thống kê log probabilities.",
+      "alias": [
+        "logprobs"
+      ]
+    },
+    "top_logprobs": {
+      "type": "integer",
+      "description": "Số token ứng viên có log probabilities cần trả.",
+      "alias": [
+        "top_logprobs"
+      ]
+    },
+    "tools": {
+      "type": "array",
+      "description": "Danh sách function tools.",
+      "alias": [
+        "tools"
+      ]
+    },
+    "tool_choice": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Quy tắc chọn function tool.",
+      "alias": [
+        "tool_choice"
+      ]
+    },
+    "reasoning_effort": {
+      "type": "string",
+      "description": "Mức nỗ lực suy luận theo các giá trị được DeepSeek hỗ trợ.",
+      "alias": [
+        "reasoning_effort"
+      ]
+    }
+  },
+  "response": {
+    "id": {
+      "type": "string",
+      "description": "ID lượt chat; các chunk SSE cùng lượt dùng chung ID.",
+      "alias": [
+        "id"
+      ]
+    },
+    "choices": {
+      "type": "array",
+      "description": "Các lựa chọn; message hoặc delta có thể chứa content, reasoning_content, tool_calls.",
+      "alias": [
+        "choices"
+      ]
+    },
+    "created": {
+      "type": "integer",
+      "description": "Unix timestamp giây.",
+      "alias": [
+        "created"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "description": "ID model thực thi.",
+      "alias": [
+        "model"
+      ]
+    },
+    "object": {
+      "type": "string",
+      "description": "chat.completion hoặc chat.completion.chunk.",
+      "alias": [
+        "object"
+      ]
+    },
+    "system_fingerprint": {
+      "type": "string",
+      "description": "Dấu vân tay cấu hình máy chủ.",
+      "alias": [
+        "system_fingerprint"
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "description": "prompt/completion/total tokens, cache hit/miss và reasoning tokens nếu có.",
+      "alias": [
+        "usage"
+      ]
+    }
+  }
+}

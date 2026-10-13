@@ -18,8 +18,11 @@ namespace sessions::detail
         std::string credential_signature;
         std::string endpoint;
         std::string model_id;
-        provider::Provider selected_provider;
+        nlohmann::json request_options = nlohmann::json::object();
+        nlohmann::json request_protocol = nlohmann::json::object();
+        sessions::TransportProvider selected_provider;
         std::string compaction_prompt;
+        std::string context_prompt;
         nlohmann::json session_current;
         nlohmann::json tool_definitions;
         nlohmann::json history;

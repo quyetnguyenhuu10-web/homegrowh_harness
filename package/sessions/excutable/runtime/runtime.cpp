@@ -9,7 +9,20 @@ namespace sessions_runtime
 {
     void Runtime::request_close() noexcept
     {
+        request_cancel();
+    }
+
+    void Runtime::request_cancel() noexcept
+    {
         close_source_.request_stop();
+    }
+
+    void Runtime::request_cancel(const Command& command)
+    {
+        // The reader calls this before enqueueing: cancellation interrupts
+        // provider/tool I/O even while the command executor is blocked.
+        emit_cancel_event(command, "cancel_started");
+        request_cancel();
     }
 
     bool Runtime::execute(Command&& command)
@@ -40,6 +53,11 @@ namespace sessions_runtime
                 case CommandOpcode::request_status: result = request_status(); break;
                 case CommandOpcode::approve_tool: result = approve_tool(command.payload); break;
                 case CommandOpcode::complete_request: result = complete_request(command.payload); break;
+                case CommandOpcode::cancel_session:
+                    result = cancel();
+                    emit_cancel_event(command, "cancel_finished");
+                    emit_finished(command, std::move(result), "closed");
+                    return false;
                 case CommandOpcode::close:
                     result = close();
                     emit_finished(

@@ -1,0 +1,3748 @@
+{
+  "id": "session-api-v2",
+  "version": "4.0.0",
+  "api_version": 1,
+  "execution": {
+    "mode": "module",
+    "runtimes": [
+      "node",
+      "bun"
+    ],
+    "entry": "./dist/index.js"
+  },
+  "lifecycle": {
+    "scope": "host"
+  },
+  "sandbox": {
+    "enabled": false,
+    "filesystem": [],
+    "network": "none"
+  },
+  "references": [
+    [
+      "runtime",
+      "session_runtime"
+    ]
+  ],
+  "apis": [
+    {
+      "id": 1,
+      "name": "register_session",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "command_id",
+          "config"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "command_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "config": {
+            "$ref": "#/$defs/session_config"
+          }
+        },
+        "$defs": {
+          "session_config": {
+            "type": "object",
+            "required": [
+              "model",
+              "protocol",
+              "conversation",
+              "tools",
+              "context",
+              "runtime"
+            ],
+            "properties": {
+              "model": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "url",
+                  "credential_signature"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "credential_signature": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reasoning_effort": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "protocol": {
+                "type": "object",
+                "required": [
+                  "registry_path"
+                ],
+                "properties": {
+                  "registry_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "include_thinking_in_history": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "conversation": {
+                "type": "object",
+                "required": [
+                  "history",
+                  "current",
+                  "compaction_prompt"
+                ],
+                "properties": {
+                  "compaction_prompt": {
+                    "type": "string"
+                  },
+                  "context_prompt": {
+                    "type": "string"
+                  },
+                  "history": {
+                    "type": "array"
+                  },
+                  "current": {
+                    "type": "object",
+                    "required": [
+                      "messages"
+                    ],
+                    "properties": {
+                      "messages": {
+                        "type": "array"
+                      }
+                    }
+                  },
+                  "terminal_owner_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                }
+              },
+              "tools": {
+                "type": "object",
+                "required": [
+                  "definitions",
+                  "result_timeout_ms"
+                ],
+                "properties": {
+                  "definitions": {
+                    "type": "array"
+                  },
+                  "result_timeout_ms": {
+                    "anyOf": [
+                      {
+                        "const": -1
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    ]
+                  }
+                }
+              },
+              "context": {
+                "type": "object",
+                "required": [
+                  "limit_tokens",
+                  "compact_threshold_tokens"
+                ],
+                "properties": {
+                  "limit_tokens": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "compact_threshold_tokens": {
+                    "x-hh-type": "uint64"
+                  }
+                }
+              },
+              "runtime": {
+                "type": "object",
+                "required": [
+                  "workspace_path",
+                  "runtime_path",
+                  "session_timeout_ms"
+                ],
+                "properties": {
+                  "workspace_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "session_timeout_ms": {
+                    "anyOf": [
+                      {
+                        "const": -1
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    ]
+                  },
+                  "runtime_path": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "state",
+                  "result"
+                ],
+                "properties": {
+                  "command_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "result": {}
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "declare_request",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "command_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "command_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "state",
+                  "result"
+                ],
+                "properties": {
+                  "command_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "result": {}
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 8,
+      "name": "close",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "command_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "command_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "state",
+                  "result"
+                ],
+                "properties": {
+                  "command_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "result": {}
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 9,
+      "name": "open_runtime",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "settings_path"
+        ],
+        "properties": {
+          "settings_path": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "runtime_id"
+                ],
+                "properties": {
+                  "runtime_id": {
+                    "x-hh-type": "uint64-positive"
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 10,
+      "name": "send",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "message"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "message": {}
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 11,
+      "name": "receive",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/runtime_event"
+                  }
+                ]
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          },
+          "runtime_event": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "sequence",
+              "timestamp_ms",
+              "source",
+              "level",
+              "type",
+              "references",
+              "data"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "event",
+                  "ready",
+                  "protocol_error",
+                  "runtime_failed",
+                  "command_finished",
+                  "command_failed",
+                  "provider_http_error",
+                  "provider_failed",
+                  "session_failed",
+                  "session_secondary_error",
+                  "workspace_access_ready"
+                ]
+              },
+              "sequence": {
+                "x-hh-type": "uint64"
+              },
+              "timestamp_ms": {
+                "x-hh-type": "uint64"
+              },
+              "source": {
+                "type": "string"
+              },
+              "level": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              },
+              "references": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "data": {},
+              "command_id": {
+                "x-hh-type": "uint64-positive"
+              },
+              "state": {
+                "type": "string"
+              },
+              "result": {},
+              "protocol_version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "workspace_path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "filesystem_access": {
+                "enum": [
+                  "none",
+                  "read_only",
+                  "read_write"
+                ]
+              },
+              "apply": {
+                "type": "boolean"
+              },
+              "registry_mode": {
+                "enum": [
+                  "refresh",
+                  "reconcile"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "level": {
+                          "minimum": 4,
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "protocol_error",
+                            "runtime_failed",
+                            "command_failed",
+                            "provider_http_error",
+                            "provider_failed",
+                            "session_failed",
+                            "session_secondary_error"
+                          ],
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "error"
+                          ],
+                          "properties": {
+                            "error": {}
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "error"
+                      ],
+                      "properties": {
+                        "error": {
+                          "$ref": "#/$defs/hh_error"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 12,
+      "name": "close_runtime",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "signal"
+                ],
+                "properties": {
+                  "code": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "signal": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 13,
+      "name": "parse_event",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "raw"
+        ],
+        "properties": {
+          "raw": {}
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/runtime_event"
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          },
+          "runtime_event": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "sequence",
+              "timestamp_ms",
+              "source",
+              "level",
+              "type",
+              "references",
+              "data"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "event",
+                  "ready",
+                  "protocol_error",
+                  "runtime_failed",
+                  "command_finished",
+                  "command_failed",
+                  "provider_http_error",
+                  "provider_failed",
+                  "session_failed",
+                  "session_secondary_error",
+                  "workspace_access_ready"
+                ]
+              },
+              "sequence": {
+                "x-hh-type": "uint64"
+              },
+              "timestamp_ms": {
+                "x-hh-type": "uint64"
+              },
+              "source": {
+                "type": "string"
+              },
+              "level": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              },
+              "references": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "data": {},
+              "command_id": {
+                "x-hh-type": "uint64-positive"
+              },
+              "state": {
+                "type": "string"
+              },
+              "result": {},
+              "protocol_version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "workspace_path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "filesystem_access": {
+                "enum": [
+                  "none",
+                  "read_only",
+                  "read_write"
+                ]
+              },
+              "apply": {
+                "type": "boolean"
+              },
+              "registry_mode": {
+                "enum": [
+                  "refresh",
+                  "reconcile"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "level": {
+                          "minimum": 4,
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "protocol_error",
+                            "runtime_failed",
+                            "command_failed",
+                            "provider_http_error",
+                            "provider_failed",
+                            "session_failed",
+                            "session_secondary_error"
+                          ],
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "error"
+                          ],
+                          "properties": {
+                            "error": {}
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "error"
+                      ],
+                      "properties": {
+                        "error": {
+                          "$ref": "#/$defs/hh_error"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "name": "stream_event",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 7,
+                    "maxItems": 7,
+                    "items": false,
+                    "prefixItems": [
+                      {
+                        "x-hh-type": "uint64"
+                      },
+                      {
+                        "x-hh-type": "uint64"
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": false,
+                          "prefixItems": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      {}
+                    ]
+                  }
+                ]
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 15,
+      "name": "get_error",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "array",
+        "items": true,
+        "allOf": [
+          {
+            "items": {
+              "$ref": "#/$defs/hh_error"
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 16,
+      "name": "stream_error",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/hh_error"
+                  }
+                ]
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 17,
+      "name": "set_credential",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "settings_path",
+          "credential_signature",
+          "raw_api_key"
+        ],
+        "properties": {
+          "settings_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "credential_signature": {
+            "type": "string",
+            "minLength": 1
+          },
+          "raw_api_key": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "const": true
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 18,
+      "name": "start_request",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "command_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "command_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "state",
+                  "result"
+                ],
+                "properties": {
+                  "command_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "result": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "turn_id"
+                    ],
+                    "properties": {
+                      "turn_id": {
+                        "x-hh-type": "uint64-positive"
+                      }
+                    }
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 19,
+      "name": "request_status",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "command_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "command_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "state",
+                  "result"
+                ],
+                "properties": {
+                  "command_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "result": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "turn_id",
+                      "model_finished",
+                      "tools_seen",
+                      "tools_completed",
+                      "next_tool",
+                      "context_usage",
+                      "context_limit",
+                      "checkpoint_exact"
+                    ],
+                    "properties": {
+                      "turn_id": {
+                        "x-hh-type": "uint64-positive"
+                      },
+                      "model_finished": {
+                        "type": "boolean"
+                      },
+                      "tools_seen": {
+                        "x-hh-type": "uint64"
+                      },
+                      "tools_completed": {
+                        "x-hh-type": "uint64"
+                      },
+                      "next_tool": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "tool_index",
+                              "tool_call",
+                              "ready"
+                            ],
+                            "properties": {
+                              "tool_index": {
+                                "x-hh-type": "uint64"
+                              },
+                              "tool_call": {},
+                              "ready": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "context_usage": {
+                        "x-hh-type": "uint64"
+                      },
+                      "context_limit": {
+                        "x-hh-type": "uint64-positive"
+                      },
+                      "checkpoint_exact": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 20,
+      "name": "approve_tool",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "command_id",
+          "turn_id",
+          "tool_index"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "command_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "turn_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "tool_index": {
+            "x-hh-type": "uint64"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "state",
+                  "result"
+                ],
+                "properties": {
+                  "command_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "result": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "turn_id",
+                      "model_finished",
+                      "tools_seen",
+                      "tools_completed",
+                      "next_tool",
+                      "context_usage",
+                      "context_limit",
+                      "checkpoint_exact"
+                    ],
+                    "properties": {
+                      "turn_id": {
+                        "x-hh-type": "uint64-positive"
+                      },
+                      "model_finished": {
+                        "type": "boolean"
+                      },
+                      "tools_seen": {
+                        "x-hh-type": "uint64"
+                      },
+                      "tools_completed": {
+                        "x-hh-type": "uint64"
+                      },
+                      "next_tool": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "tool_index",
+                              "tool_call",
+                              "ready"
+                            ],
+                            "properties": {
+                              "tool_index": {
+                                "x-hh-type": "uint64"
+                              },
+                              "tool_call": {},
+                              "ready": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "context_usage": {
+                        "x-hh-type": "uint64"
+                      },
+                      "context_limit": {
+                        "x-hh-type": "uint64-positive"
+                      },
+                      "checkpoint_exact": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 21,
+      "name": "complete_request",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "command_id",
+          "turn_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "command_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "turn_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "state",
+                  "result"
+                ],
+                "properties": {
+                  "command_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "result": {
+                    "type": "object",
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 22,
+      "name": "map_static_config",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workspace_path",
+          "runtime_config_path",
+          "model_id"
+        ],
+        "properties": {
+          "workspace_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "runtime_config_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "protocol",
+                  "conversation",
+                  "tools",
+                  "context",
+                  "runtime"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "url",
+                      "credential_signature"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "url": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "credential_signature": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning_effort": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "protocol": {
+                    "type": "object",
+                    "required": [
+                      "registry_path"
+                    ],
+                    "properties": {
+                      "registry_path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "include_thinking_in_history": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "conversation": {
+                    "type": "object",
+                    "required": [
+                      "compaction_prompt"
+                    ],
+                    "properties": {
+                      "compaction_prompt": {
+                        "type": "string"
+                      },
+                      "context_prompt": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "tools": {
+                    "type": "object",
+                    "required": [
+                      "definitions",
+                      "result_timeout_ms"
+                    ],
+                    "properties": {
+                      "definitions": {
+                        "type": "array"
+                      },
+                      "result_timeout_ms": {
+                        "anyOf": [
+                          {
+                            "const": -1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "context": {
+                    "type": "object",
+                    "required": [
+                      "limit_tokens",
+                      "compact_threshold_tokens"
+                    ],
+                    "properties": {
+                      "limit_tokens": {
+                        "x-hh-type": "uint64-positive"
+                      },
+                      "compact_threshold_tokens": {
+                        "x-hh-type": "uint64"
+                      }
+                    }
+                  },
+                  "runtime": {
+                    "type": "object",
+                    "required": [
+                      "workspace_path",
+                      "settings_path",
+                      "filesystem_access",
+                      "network_access",
+                      "workspace_registry_mode",
+                      "session_timeout_ms"
+                    ],
+                    "properties": {
+                      "workspace_path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "settings_path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "filesystem_access": {
+                        "enum": [
+                          "none",
+                          "read_only",
+                          "read_write"
+                        ]
+                      },
+                      "network_access": {
+                        "enum": [
+                          "none",
+                          "internet_client"
+                        ]
+                      },
+                      "workspace_registry_mode": {
+                        "enum": [
+                          "refresh",
+                          "reconcile"
+                        ]
+                      },
+                      "traverse_ancestors": {
+                        "type": "boolean"
+                      },
+                      "session_timeout_ms": {
+                        "anyOf": [
+                          {
+                            "const": -1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 23,
+      "input": {
+        "properties": {
+          "runtime_config_path": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runtime_config_path"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "provider",
+                    "model_id",
+                    "name",
+                    "credential_signature",
+                    "context_limit",
+                    "reasoning_efforts"
+                  ],
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "credential_signature": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "reasoning_efforts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "uniqueItems": true
+                    },
+                    "reasoning_effort": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "context_limit": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "name": "list_models"
+    },
+    {
+      "id": 24,
+      "name": "set_active_model",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_config_path",
+          "model_id",
+          "reasoning_effort"
+        ],
+        "properties": {
+          "runtime_config_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reasoning_effort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "const": true
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 25,
+      "name": "get_active_model",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_config_path"
+        ],
+        "properties": {
+          "runtime_config_path": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "provider",
+                  "model_id",
+                  "name",
+                  "credential_signature",
+                  "context_limit",
+                  "reasoning_efforts"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "credential_signature": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reasoning_efforts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "uniqueItems": true
+                  },
+                  "reasoning_effort": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "context_limit": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 26,
+      "name": "build_session_config",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workspace_path",
+          "runtime_config_path",
+          "model_id",
+          "history",
+          "session_current",
+          "terminal_owner_id"
+        ],
+        "properties": {
+          "workspace_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "runtime_config_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "history": {
+            "type": "array"
+          },
+          "session_current": {
+            "type": "object"
+          },
+          "terminal_owner_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "protocol",
+                  "conversation",
+                  "tools",
+                  "context",
+                  "runtime"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "url",
+                      "credential_signature"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "url": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "credential_signature": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning_effort": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "protocol": {
+                    "type": "object",
+                    "required": [
+                      "registry_path"
+                    ],
+                    "properties": {
+                      "registry_path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "include_thinking_in_history": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "conversation": {
+                    "type": "object",
+                    "required": [
+                      "history",
+                      "current",
+                      "compaction_prompt"
+                    ],
+                    "properties": {
+                      "compaction_prompt": {
+                        "type": "string"
+                      },
+                      "context_prompt": {
+                        "type": "string"
+                      },
+                      "history": {
+                        "type": "array"
+                      },
+                      "current": {
+                        "type": "object",
+                        "required": [
+                          "messages"
+                        ],
+                        "properties": {
+                          "messages": {
+                            "type": "array"
+                          }
+                        }
+                      },
+                      "terminal_owner_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      }
+                    }
+                  },
+                  "tools": {
+                    "type": "object",
+                    "required": [
+                      "definitions",
+                      "result_timeout_ms"
+                    ],
+                    "properties": {
+                      "definitions": {
+                        "type": "array"
+                      },
+                      "result_timeout_ms": {
+                        "anyOf": [
+                          {
+                            "const": -1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "context": {
+                    "type": "object",
+                    "required": [
+                      "limit_tokens",
+                      "compact_threshold_tokens"
+                    ],
+                    "properties": {
+                      "limit_tokens": {
+                        "x-hh-type": "uint64-positive"
+                      },
+                      "compact_threshold_tokens": {
+                        "x-hh-type": "uint64"
+                      }
+                    }
+                  },
+                  "runtime": {
+                    "type": "object",
+                    "required": [
+                      "workspace_path",
+                      "runtime_path",
+                      "session_timeout_ms"
+                    ],
+                    "properties": {
+                      "workspace_path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "session_timeout_ms": {
+                        "anyOf": [
+                          {
+                            "const": -1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          }
+                        ]
+                      },
+                      "runtime_path": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 27,
+      "name": "stream_event_json",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 28,
+      "name": "session_current_from_text",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "messages"
+                ],
+                "properties": {
+                  "messages": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "role",
+                        "content"
+                      ],
+                      "properties": {
+                        "role": {
+                          "const": "user"
+                        },
+                        "content": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 29,
+      "name": "cancel_session",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id",
+          "command_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          },
+          "command_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "submitted"
+                ],
+                "properties": {
+                  "command_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "submitted": {
+                    "const": true
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 31,
+      "name": "open_persistent_runtime",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "settings_path",
+          "terminal_owner_id"
+        ],
+        "properties": {
+          "settings_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "terminal_owner_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "runtime_id",
+                  "next_command_id"
+                ],
+                "properties": {
+                  "runtime_id": {
+                    "x-hh-type": "uint64-positive"
+                  },
+                  "next_command_id": {
+                    "x-hh-type": "uint64-positive"
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 32,
+      "name": "release_persistent_runtime",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "x-hh-type": "uint64-positive"
+          }
+        }
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "released",
+                  "runtime_id"
+                ],
+                "properties": {
+                  "released": {
+                    "type": "boolean"
+                  },
+                  "runtime_id": {
+                    "x-hh-type": "uint64-positive"
+                  }
+                }
+              },
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "error"
+            ],
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/hh_error"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "data": {}
+}

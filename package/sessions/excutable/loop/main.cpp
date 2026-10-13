@@ -208,13 +208,13 @@ int main(int argc, char** argv)
             input,
             "credential_signature");
         auto provider_result =
-            provider::provider_from_name(required_string(input, "provider"));
+            sessions::transport_from_name(required_string(input, "provider"));
         if (provider_result.error)
         {
             throw sessions::ErrorException(sessions::detail::convert_error<sessions::Error>(
                 std::move(*provider_result.error)));
         }
-        const provider::Provider selected_provider = *provider_result.value;
+        const sessions::TransportProvider selected_provider = *provider_result.value;
         std::string endpoint = required_string(input, "endpoint");
         std::string model_id = required_string(input, "model_id");
         const std::uint64_t context_limit =

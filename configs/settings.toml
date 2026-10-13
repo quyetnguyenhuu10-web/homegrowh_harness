@@ -1,10 +1,12 @@
-tool_definitions_path = "D:/homegrowh_harness/executable/tool_runtime_tools/tool_definitions.json"
+tool_definitions_path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/tool_definitions.json"
 active_model = "inception/mercury-2.5-preview"
 
 [[model]]
-provider = "openai"
-endpoint = "https://api.openai.com/v1/chat/completions"
+active_endpoint = "https://api.openai.com/v1/responses"
 model_id = "gpt-5.6-sol"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
 name = "GPT-5.6 Sol"
 credential_id = "openai/default"
 context_limit = 1050000
@@ -12,9 +14,284 @@ compact_threshold = 840000
 compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 
 [[model]]
-provider = "deepseek"
-endpoint = "https://api.deepseek.com/chat/completions"
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-sol"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT-5.6 Sol"
+credential_id = "codex-gateway/local"
+context_limit = 1050000
+compact_threshold = 840000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+# 9Router Codex LLM catalog (2026-10-11); [1m]/review are gateway aliases.
+# Context limits are local compaction estimates, not upstream guarantees.
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-6.1-sol"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 6.1 Sol"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-6-astra"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 6.0 Astra"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-6-astra[1m]"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 6.0 Astra (extended context)"
+credential_id = "codex-gateway/local"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-6-sol"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 6.0 Sol"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-6-sol[1m]"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 6.0 Sol (extended context)"
+credential_id = "codex-gateway/local"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-6-luna"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 6.0 Luna"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-6-luna[1m]"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 6.0 Luna (extended context)"
+credential_id = "codex-gateway/local"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-sol[1m]"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 5.6 Sol (extended context)"
+credential_id = "codex-gateway/local"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-sol-review"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 5.6 Sol Review"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-terra"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 5.6 Terra"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-terra[1m]"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 5.6 Terra (extended context)"
+credential_id = "codex-gateway/local"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-terra-review"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 5.6 Terra Review"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-luna"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 5.6 Luna"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-luna[1m]"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 5.6 Luna (extended context)"
+credential_id = "codex-gateway/local"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.6-luna-review"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high", "xhigh"]
+name = "Codex Gateway - GPT 5.6 Luna Review"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.5"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
+name = "Codex Gateway - GPT 5.5"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-5.5-review"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
+name = "Codex Gateway - GPT 5.5 Review"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-daybreak-blue-latest"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
+name = "Codex Gateway - GPT Daybreak Blue"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/gpt-reserve"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
+name = "Codex Gateway - GPT Reserve"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+[[model]]
+active_endpoint = "http://127.0.0.1:20128/v1/responses"
+model_id = "codex/codex-auto-review"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
+name = "Codex Gateway - Codex Auto Review"
+credential_id = "codex-gateway/local"
+context_limit = 128000
+compact_threshold = 102400
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+active_endpoint = "https://api.deepseek.com/responses"
 model_id = "deepseek-flash"
+include_thinking_in_history = true
+reasoning_effort = "high"
+reasoning_efforts = ["low", "medium", "high"]
 name = "DeepSeek V4.1 Flash"
 credential_id = "deepseek/default"
 context_limit = 1000000
@@ -22,9 +299,11 @@ compact_threshold = 800000
 compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 
 [[model]]
-provider = "deepseek"
-endpoint = "https://api.deepseek.com/chat/completions"
+active_endpoint = "https://api.deepseek.com/responses"
 model_id = "deepseek-v4-pro"
+include_thinking_in_history = true
+reasoning_effort = "high"
+reasoning_efforts = ["low", "medium", "high"]
 name = "DeepSeek V4 Pro"
 credential_id = "deepseek/default"
 context_limit = 1000000
@@ -32,9 +311,10 @@ compact_threshold = 800000
 compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 
 [[model]]
-provider = "bonsai"
-endpoint = "https://flanking-strategic-murkiness.ngrok-free.dev/v1/chat/completions"
+active_endpoint = "https://flanking-strategic-murkiness.ngrok-free.dev/v1/chat/completions"
 model_id = "bonsai2"
+include_thinking_in_history = true
+reasoning_efforts = []
 name = "Bonsai 2"
 credential_id = "bonsai/default"
 context_limit = 64000
@@ -42,9 +322,10 @@ compact_threshold = 50000
 compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 
 [[model]]
-provider = "openai"
-endpoint = "http://127.0.0.1:18080/v1/chat/completions"
+active_endpoint = "http://127.0.0.1:18080/v1/chat/completions"
 model_id = "hh-stress-model"
+include_thinking_in_history = true
+reasoning_efforts = []
 name = "Mock Stress"
 credential_id = "hh-stress/local"
 context_limit = 200000
@@ -52,9 +333,11 @@ compact_threshold = 180000
 compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 
 [[model]]
-provider = "openai"
-endpoint = "https://nano-gpt.com/api/v1/chat/completions"
+active_endpoint = "https://nano-gpt.com/api/v1/responses"
 model_id = "inception/mercury-2.5-preview"
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
 name = "Mercury 2.5 Preview - NanoGPT"
 credential_id = "openai/default"
 context_limit = 64000

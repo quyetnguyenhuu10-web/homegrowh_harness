@@ -1,5 +1,10 @@
 # BLOCK COMPACTION
 
+**LƯU TRỮ LỊCH SỬ (2026-10-11):** Compaction hiện nằm ở
+`package/sessions/src/request/compaction.cpp`, dùng
+`model_protocol::endpoint_client::request()`, không còn thư viện `lib/provider`.
+Các ví dụ `provider::compaction()` bên dưới đã lỗi thời.
+
 ## 1. Vị trí hiện tại
 
 Compaction không còn là package TypeScript @hh/compaction riêng.

@@ -12,8 +12,10 @@
 #include <Windows.h>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <utility>
@@ -223,6 +225,19 @@ namespace sandbox::detail::process::windows
             std::ref(stderr_error), process_request::output_sink{});
         stderr_reader.protect_on_unwind(input_stop, static_cast<HANDLE>(job.get()), io_thread_cleanup_error);
 
+        std::atomic<DWORD> cancel_error{ERROR_SUCCESS};
+        std::atomic<bool> cancelled{false};
+        std::optional<std::stop_callback<std::function<void()>>> cancel_process;
+        cancel_process.emplace(request.stop_token, [&]
+        {
+            // The job is this invocation's owned process tree. Stop callbacks
+            // interrupt it immediately, independent of the wait-loop guard.
+            cancelled.store(true);
+            if (!TerminateJobObject(static_cast<HANDLE>(job.get()), ERROR_CANCELLED))
+                cancel_error.store(GetLastError());
+            input_stop.request_stop();
+        });
+
         const auto deadline = std::chrono::steady_clock::now() + request.timeout;
         DWORD wait = WAIT_TIMEOUT;
         bool io_failed = false;
@@ -304,6 +319,15 @@ namespace sandbox::detail::process::windows
         stdin_writer.join();
         stdout_reader.join();
         stderr_reader.join();
+        cancel_process.reset();
+        if (cancelled.load())
+        {
+            result.state.cancelled = true;
+            result.state.terminated = true;
+        }
+        if (const DWORD code = cancel_error.load(); code != ERROR_SUCCESS)
+            merge_failure(result.state.final_error,
+                sandbox::detail::make_native_error("TerminateJobObject(cancel)", code));
         if (auto io_failure = collect_io_errors(
                 stdin_error,
                 stdout_error,

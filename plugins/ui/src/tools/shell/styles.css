@@ -1,0 +1,133 @@
+/* Shell keeps its own collapse semantics; bubble geometry from md_ai's
+   assistant-bash-tool, ANSI coloring from the TUI shell parser. */
+.hh-chat-container .shell-tool {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.hh-chat-container .shell-tool__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  cursor: pointer;
+  text-align: left;
+}
+.hh-chat-container .shell-tool__heading {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  line-height: 1.5;
+}
+.hh-chat-container .shell-tool__name {
+  flex: none;
+  color: #d1d2d4;
+  line-height: 1.5;
+}
+.hh-chat-container .shell-tool__detail {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #b4bac3;
+  font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace;
+}
+.hh-chat-container .shell-tool__chevron {
+  display: block;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  color: #a2a2a2;
+  transition: transform 120ms ease;
+}
+.hh-chat-container .shell-tool__chevron.is-open { transform: rotate(90deg); }
+.hh-chat-container .shell-tool__bubble {
+  position: relative;
+  width: calc(100% - 26px);
+  max-width: calc(100% - 26px);
+  margin: 5px 0 6px 26px;
+  overflow: hidden;
+  border: 1px solid #484848;
+  border-radius: 8px;
+  color: #b8b8b8;
+  background: #242424;
+}
+.hh-chat-container .shell-tool__command-area,
+.hh-chat-container .shell-tool__output-area { position: relative; min-width: 0; }
+.hh-chat-container .shell-tool__command {
+  max-height: 96px;
+  min-width: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 8px 40px 8px 11px;
+  color: #b8b8b8;
+  background: #242424;
+  font: 12px/1.5 "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.11) transparent;
+}
+.hh-chat-container .shell-tool__command code { font: inherit; color: inherit; }
+.hh-chat-container .shell-tool__output-area {
+  border-top: 1px solid rgba(255,255,255,.13);
+  background: #242424;
+}
+.hh-chat-container .shell-tool__output {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  min-height: 40px;
+  margin: 0;
+  padding: 10px 40px 11px 11px;
+  overflow: auto;
+  color: #b8b8b8;
+  background: #242424;
+  font: 12px/1.55 "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  white-space: pre;
+  tab-size: 4;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.11) transparent;
+}
+.hh-chat-container .shell-tool__line { white-space: pre; }
+.hh-chat-container .shell-tool__empty { color: #888; }
+.hh-chat-container .shell-tool__copy {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: #a4a4a4;
+  background: #303030;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease, visibility 0s linear 120ms;
+}
+.hh-chat-container .shell-tool__command-area:hover > .shell-tool__copy,
+.hh-chat-container .shell-tool__command-area:focus-within > .shell-tool__copy,
+.hh-chat-container .shell-tool__output-area:hover > .shell-tool__copy,
+.hh-chat-container .shell-tool__output-area:focus-within > .shell-tool__copy {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+.hh-chat-container .shell-tool__copy:hover { color: #fff; background: #3b3b3b; }
+.hh-chat-container .shell-tool__copy:focus-visible { outline: 2px solid #a2a2a2; opacity: 1; visibility: visible; }
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .shell-tool__chevron,
+  .hh-chat-container .shell-tool__copy { transition: none; }
+}

@@ -1,6 +1,8 @@
 #include "filesystem.h"
 #include "filesystem_operations.h"
 #include "identity.h"
+#include "acl.h"
+#include "ancestor_paths.h"
 #include "../../access/permission_resource.h"
 #include "../../error/error_schema.h"
 
@@ -42,6 +44,29 @@ namespace sandbox::detail::filesystem::windows
             return result;
         }
         capability_identity identity = std::move(*identity_result.value);
+
+        // Reuse must never silently accept an incomplete ancestor path.
+        // This is read-only: apply=false never changes host ACLs.
+        if (request.traverse_ancestors)
+        {
+            for (const auto& ancestor : ancestor_paths(root))
+            {
+                auto compatible = compatible_traverse_acl(ancestor, identity.sid());
+                if (compatible.error)
+                {
+                    result.path_errors.push_back({ancestor, std::move(*compatible.error)});
+                    return result;
+                }
+                if (!*compatible.value)
+                {
+                    result.path_errors.push_back({ancestor, sandbox::detail::make_error(
+                        "reuse_traverse_acl", "permission_not_registered",
+                        "Ancestor FILE_TRAVERSE capability is not registered; apply access first",
+                        {{{"path", sandbox::detail::error_path_text(ancestor)}}})});
+                    return result;
+                }
+            }
+        }
 
         auto resource = std::make_shared<sandbox::detail::permission_resource>();
         resource->path = root;

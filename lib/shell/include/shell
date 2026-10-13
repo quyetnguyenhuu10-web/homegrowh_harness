@@ -1,0 +1,25 @@
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <utility>
+#include <nlohmann/json.hpp>
+
+namespace shell
+{
+    template <typename T>
+    struct Result
+    {
+        std::optional<T> value;
+        std::optional<nlohmann::json> error;
+        static Result success(T&& value) { return {std::move(value), std::nullopt}; }
+        static Result failure(nlohmann::json&& error) { return {std::nullopt, std::move(error)}; }
+    };
+
+    // A single Shell invocation. No timeouts or lifecycle policy are owned here.
+    // Session exclusively controls how long it waits for the returned tool result.
+    Result<nlohmann::json> execute(
+        const nlohmann::json& arguments,
+        const std::filesystem::path& workspace);
+}

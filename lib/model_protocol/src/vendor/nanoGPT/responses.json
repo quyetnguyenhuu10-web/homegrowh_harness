@@ -1,0 +1,374 @@
+{
+  "title": "NanoGPT Responses API",
+  "url": "https://nano-gpt.com/api/v1/responses",
+  "description": "NanoGPT OpenAI-compatible Responses API có thể lưu response và nối lịch sử bằng previous_response_id/conversation khi bật store và retention phù hợp. API host https://api.nano-gpt.com được khuyến nghị cho request lớn. Tài liệu: https://docs.nano-gpt.com/api-reference/endpoint/responses",
+  "required": {
+    "request": [
+      "model",
+      "input"
+    ],
+    "response": [
+      "id",
+      "object",
+      "created_at",
+      "model",
+      "status",
+      "output"
+    ]
+  },
+  "request": {
+    "model": {
+      "type": "string",
+      "description": "ID model NanoGPT hỗ trợ Responses.",
+      "alias": [
+        "model"
+      ]
+    },
+    "input": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "description": "Prompt hoặc danh sách input item; bắt buộc.",
+      "alias": [
+        "input"
+      ]
+    },
+    "billing_mode": {
+      "type": "string",
+      "description": "Chế độ thanh toán được chọn.",
+      "alias": [
+        "billing_mode"
+      ]
+    },
+    "billingMode": {
+      "type": "string",
+      "description": "Alias của billing_mode.",
+      "alias": [
+        "billingMode"
+      ]
+    },
+    "instructions": {
+      "type": "string",
+      "description": "System instructions.",
+      "alias": [
+        "instructions"
+      ]
+    },
+    "max_output_tokens": {
+      "type": "integer",
+      "description": "Giới hạn token output; NanoGPT quy định giá trị tối thiểu theo API.",
+      "alias": [
+        "max_output_tokens"
+      ]
+    },
+    "max_tool_calls": {
+      "type": "integer",
+      "description": "Giới hạn lượt tool call.",
+      "alias": [
+        "max_tool_calls"
+      ]
+    },
+    "temperature": {
+      "type": "number",
+      "description": "Nhiệt độ sampling, tùy model.",
+      "alias": [
+        "temperature"
+      ]
+    },
+    "top_p": {
+      "type": "number",
+      "description": "Ngưỡng nucleus sampling.",
+      "alias": [
+        "top_p"
+      ]
+    },
+    "presence_penalty": {
+      "type": "number",
+      "description": "Hệ số phạt sự hiện diện token.",
+      "alias": [
+        "presence_penalty"
+      ]
+    },
+    "frequency_penalty": {
+      "type": "number",
+      "description": "Hệ số phạt tần suất token.",
+      "alias": [
+        "frequency_penalty"
+      ]
+    },
+    "top_logprobs": {
+      "type": "integer",
+      "description": "Số token ứng viên với log probabilities.",
+      "alias": [
+        "top_logprobs"
+      ]
+    },
+    "tools": {
+      "type": "array",
+      "description": "Danh sách function/custom tools, hoặc hosted tool search khi hỗ trợ.",
+      "alias": [
+        "tools"
+      ]
+    },
+    "tool_choice": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Quy tắc lựa chọn tool.",
+      "alias": [
+        "tool_choice"
+      ]
+    },
+    "parallel_tool_calls": {
+      "type": "boolean",
+      "description": "Cho phép nhiều tool calls đồng thời.",
+      "alias": [
+        "parallel_tool_calls"
+      ]
+    },
+    "stream": {
+      "type": "boolean",
+      "description": "Bật SSE Responses semantic events.",
+      "alias": [
+        "stream"
+      ]
+    },
+    "stream_options": {
+      "type": "object",
+      "description": "Các tùy chọn như include_obfuscation.",
+      "alias": [
+        "stream_options"
+      ]
+    },
+    "store": {
+      "type": "boolean",
+      "description": "Lưu response phía NanoGPT để truy xuất hoặc nối lịch sử.",
+      "alias": [
+        "store"
+      ]
+    },
+    "retention_days": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Số ngày lưu 0..365; null dùng thiết lập mặc định.",
+      "minimum": 0,
+      "maximum": 365,
+      "alias": [
+        "retention_days"
+      ]
+    },
+    "retentionDays": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Alias của retention_days; khi có cả hai phải trùng nhau.",
+      "minimum": 0,
+      "maximum": 365,
+      "alias": [
+        "retentionDays"
+      ]
+    },
+    "previous_response_id": {
+      "type": "string",
+      "description": "Nối với response cũ đã lưu, yêu cầu store và retention phù hợp.",
+      "alias": [
+        "previous_response_id"
+      ]
+    },
+    "reasoning": {
+      "type": "object",
+      "description": "Cấu hình thinking, effort và các tùy chọn tương ứng.",
+      "alias": [
+        "reasoning"
+      ]
+    },
+    "text": {
+      "type": "object",
+      "description": "Cấu hình định dạng text, JSON và verbosity.",
+      "alias": [
+        "text"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Siêu dữ liệu gắn vào response.",
+      "alias": [
+        "metadata"
+      ]
+    },
+    "truncation": {
+      "type": "string",
+      "description": "Chiến lược auto hoặc disabled.",
+      "alias": [
+        "truncation"
+      ]
+    },
+    "user": {
+      "type": "string",
+      "description": "Mã nhận dạng người dùng do ứng dụng cấp.",
+      "alias": [
+        "user"
+      ]
+    },
+    "seed": {
+      "type": "integer",
+      "description": "Seed cho những model/route có hỗ trợ.",
+      "alias": [
+        "seed"
+      ]
+    },
+    "conversation": {
+      "type": "object",
+      "description": "Ngữ cảnh hội thoại qua id hoặc messages.",
+      "alias": [
+        "conversation"
+      ]
+    },
+    "include": {
+      "type": "array",
+      "description": "Danh sách thông tin bổ sung cần trả về.",
+      "alias": [
+        "include"
+      ]
+    },
+    "safety_identifier": {
+      "type": "string",
+      "description": "Mã định danh an toàn người dùng.",
+      "alias": [
+        "safety_identifier"
+      ]
+    },
+    "prompt_cache_key": {
+      "type": "string",
+      "description": "Khóa prompt cache.",
+      "alias": [
+        "prompt_cache_key"
+      ]
+    },
+    "background": {
+      "type": "boolean",
+      "description": "Chế độ bất đồng bộ cho yêu cầu dài.",
+      "alias": [
+        "background"
+      ]
+    },
+    "service_tier": {
+      "type": "string",
+      "description": "Tầng xử lý như auto/default/flex/fast.",
+      "alias": [
+        "service_tier"
+      ]
+    },
+    "advisor": {
+      "type": "object",
+      "description": "Extension gọi advisor model khi đáp ứng điều kiện NanoGPT.",
+      "alias": [
+        "advisor"
+      ]
+    }
+  },
+  "response": {
+    "id": {
+      "type": "string",
+      "description": "ID Response.",
+      "alias": [
+        "id"
+      ]
+    },
+    "object": {
+      "type": "string",
+      "description": "Giá trị response.",
+      "alias": [
+        "object"
+      ]
+    },
+    "created_at": {
+      "type": "integer",
+      "description": "Unix timestamp giây.",
+      "alias": [
+        "created_at"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "description": "Model thực thi.",
+      "alias": [
+        "model"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "description": "queued/in_progress/completed/incomplete/failed.",
+      "alias": [
+        "status"
+      ]
+    },
+    "output": {
+      "type": "array",
+      "description": "Các item message/reasoning/tool_call.",
+      "alias": [
+        "output"
+      ]
+    },
+    "output_text": {
+      "type": "string",
+      "description": "Đầu ra văn bản đã ghép khi NanoGPT cung cấp.",
+      "alias": [
+        "output_text"
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "description": "Token usage, chi tiết reasoning/cache và phí khi có.",
+      "alias": [
+        "usage"
+      ]
+    },
+    "error": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Chi tiết lỗi khi xử lý thất bại.",
+      "alias": [
+        "error"
+      ]
+    },
+    "incomplete_details": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Nguyên nhân output chưa hoàn chỉnh.",
+      "alias": [
+        "incomplete_details"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Siêu dữ liệu đi kèm.",
+      "alias": [
+        "metadata"
+      ]
+    },
+    "service_tier": {
+      "type": "string",
+      "description": "Mức dịch vụ thực tế.",
+      "alias": [
+        "service_tier"
+      ]
+    },
+    "advisor": {
+      "type": "object",
+      "description": "Dữ liệu tham vấn advisor theo extension NanoGPT.",
+      "alias": [
+        "advisor"
+      ]
+    }
+  }
+}

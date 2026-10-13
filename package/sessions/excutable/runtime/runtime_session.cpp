@@ -40,4 +40,16 @@ namespace sessions_runtime
             {"usage", usage_json(result.usage)}
         };
     }
+
+    nlohmann::json Runtime::cancel()
+    {
+        require_session();
+        // Signal was requested by the IPC reader before this command entered
+        // the potentially busy executor. This second call is idempotent.
+        sessions::cancel_session(*session_);
+        // Reuse the Session's existing close/RAII path. A submitted stop is
+        // not a successful close; all workers must have joined first.
+        (void)close();
+        return {{"cancel_requested", true}};
+    }
 }

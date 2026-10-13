@@ -28,4 +28,10 @@ namespace sandbox::detail::filesystem::windows
         PSID sid,
         filesystem_access access,
         bool directory);
+    // Exact, object-only traversal grant. Any inherited, wider, or deny ACE
+    // for this capability makes the ACL incompatible.
+    [[nodiscard]] Result<bool> matches_traverse_acl(
+        const std::filesystem::path& path,
+        PACL dacl,
+        PSID sid);
 }

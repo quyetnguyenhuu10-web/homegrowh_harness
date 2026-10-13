@@ -1,0 +1,15 @@
+Checks: >-
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  -bugprone-unchecked-optional-access,
+  performance-*,
+  portability-*,
+  cert-*,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-pro-type-member-init,
+  cppcoreguidelines-slicing,
+  misc-throw-by-value-catch-by-reference
+WarningsAsErrors: ''
+HeaderFilterRegex: '(^|.*[\\/])(lib|package)[\\/].*'
+FormatStyle: none

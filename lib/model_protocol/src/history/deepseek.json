@@ -1,0 +1,27 @@
+{"responses":
+ {"rules":
+  {"user": [{"emit": {"object": {"role": {"const": "user"}, "content": {"path": ["content"]}}}}],
+   "tool": [{"emit": {"object": {"type": {"const": "function_call_output"}, "output": {"path": ["content"]}, "call_id": {"path": ["tool_call_id"]}}}}],
+   "assistant": [
+     {"when_present": ["content"], "emit": {"object": {"role": {"const": "assistant"}, "content": {"path": ["content"]}}}},
+     {"each": ["tool_calls"], "emit": {"object": {"type": {"const": "function_call"}, "name": {"path": ["function", "name"]}, "call_id": {"path": ["id"]}, "arguments": {"path": ["function", "arguments"]}}}}
+   ]}},
+ "chat_completions":
+ {"rules":
+  {"user":
+   [{"emit":
+     {"object":
+      {"role": {"const": "user"}, "content": {"path": ["content"]}}}}],
+   "tool":
+   [{"emit":
+     {"object":
+      {"tool_call_id": {"path": ["tool_call_id"]},
+       "role": {"const": "tool"},
+       "content": {"path": ["content"]}}}}],
+   "assistant":
+   [{"emit":
+     {"object":
+      {"tool_calls": {"optional_path": ["tool_calls"]},
+       "role": {"const": "assistant"},
+       "reasoning_content": {"optional_path": ["reasoning_content"]},
+       "content": {"optional_path": ["content"]}}}}]}}}

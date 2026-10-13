@@ -1,0 +1,28 @@
+{
+  "rules": [
+    {
+      "when": [
+        {"path": ["title"], "exists": true},
+        {"path": ["metadata"], "exists": true},
+        {"path": ["output"], "type": "string"},
+        {"path": ["ansiOutput"], "exists": false},
+        {"path": ["terminalOutput"], "exists": false}
+      ],
+      "text": ["output"]
+    },
+    {
+      "when": [
+        {"path": ["results"], "length": 1},
+        {"path": ["results", 0, "ok"], "equals": true},
+        {"path": ["results", 0, "error"], "equals": null},
+        {"path": ["results", 0, "value", "title"], "exists": true},
+        {"path": ["results", 0, "value", "metadata"], "exists": true},
+        {"path": ["results", 0, "value", "output"], "type": "string"},
+        {"path": ["results", 0, "value", "ansiOutput"], "exists": false},
+        {"path": ["results", 0, "value", "terminalOutput"], "exists": false}
+      ],
+      "text": ["results", 0, "value", "output"]
+    }
+  ],
+  "remove_fields": ["ansiOutput", "terminalOutput"]
+}

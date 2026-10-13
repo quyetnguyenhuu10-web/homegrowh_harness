@@ -2,6 +2,10 @@ import { requireDurableEvent } from "./persistence.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { messageBodyFromEvents, sessionCurrentFromData, userMessageFromData } from "./message_body.js";
+import { loadDatabaseProjection, projectEvent, type ProtocolRules, type LogicalEvent } from "./protocol_projection.js";
+import { decodeCanonicalForEndpoint } from "./vendor_history.js";
+import { canonicalizeEvent, isCanonicalEvent, type CanonicalEvent } from "./canonical_event.js";
+import { historyFromNormalizedEvents } from "./normalized_history.js";
 import type { RuntimeEvent, UInt64 } from "./types.js";
 
 const SQLITE_INT64_MAX = 9223372036854775807n;
@@ -86,6 +90,7 @@ async function openDatabase(directory: string, file: string): Promise<Database> 
             references_json TEXT NOT NULL,
             data_json TEXT NOT NULL,
             error_json TEXT,
+            normalized_json TEXT,
             command_id TEXT,
             state TEXT,
             result_json TEXT,
@@ -98,18 +103,27 @@ async function openDatabase(directory: string, file: string): Promise<Database> 
     if (!columns.some((column) => column.name === "error_json")) {
         database.exec("ALTER TABLE events ADD COLUMN error_json TEXT");
     }
+    // HH-RAW-NORMALIZED-20261011: each raw event row may own an independently
+    // materialized canonical semantic fragment. Never rewrite data_json.
+    if (!columns.some((column) => column.name === "normalized_json")) {
+        database.exec("ALTER TABLE events ADD COLUMN normalized_json TEXT");
+    }
     return database;
 }
 
-function insertEvent(database: Database, rowPosition: bigint, event: RuntimeEvent): void {
-    requireDurableEvent(event);
-    if (event.type === "user_message") userMessageFromData(event.data);
+function insertEvent(
+    database: Database, rowPosition: bigint, event: RuntimeEvent, protocol: ProtocolRules,
+): void {
+    requireDurableEvent(event, protocol);
+    if (projectEvent(event, protocol.events)?.action === "user") {
+        userMessageFromData(event.data, protocol.events);
+    }
     database.prepare(`
         INSERT INTO events (
             row_position, kind, sequence, timestamp_ms, source, level, type,
-            references_json, data_json, error_json, command_id, state, result_json,
+            references_json, data_json, normalized_json, error_json, command_id, state, result_json,
             protocol_version, exit_code
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
         rowPosition,
         event.kind,
@@ -120,6 +134,10 @@ function insertEvent(database: Database, rowPosition: bigint, event: RuntimeEven
         event.type,
         jsonText(event.references),
         jsonText(event.data),
+        (() => {
+            const fragment = canonicalizeEvent(event, protocol);
+            return fragment === null ? null : jsonText(fragment);
+        })(),
         event.error === undefined ? null : jsonText(event.error),
         uint64Text(event.command_id),
         event.state ?? null,
@@ -157,7 +175,10 @@ function transaction<T>(database: Database, body: () => T): T {
     }
 }
 
-export async function appendEvent(directory: string, file: string, event: RuntimeEvent): Promise<bigint> {
+export async function appendEvent(
+    directory: string, file: string, event: RuntimeEvent, registryPath?: string,
+): Promise<bigint> {
+    const protocol = loadDatabaseProjection(registryPath);
     const database = await openDatabase(directory, file);
     try {
         return transaction(database, () => {
@@ -165,7 +186,8 @@ export async function appendEvent(directory: string, file: string, event: Runtim
             if (rowPosition > SQLITE_INT64_MAX) {
                 throw new RangeError("row_position exceeded SQLite INTEGER range");
             }
-            insertEvent(database, rowPosition, event);
+            insertEvent(database, rowPosition, event, protocol);
+            // Raw and normalized values are persisted in the same insert.
             return rowPosition;
         });
     } finally {
@@ -177,8 +199,10 @@ export async function appendEventsBatch(
     directory: string,
     file: string,
     events: RuntimeEvent[],
+    registryPath?: string,
 ): Promise<bigint[]> {
     if (events.length === 0) return [];
+    const protocol = loadDatabaseProjection(registryPath);
     const database = await openDatabase(directory, file);
     try {
         return transaction(database, () => {
@@ -189,7 +213,7 @@ export async function appendEventsBatch(
                 if (rowPosition > SQLITE_INT64_MAX) {
                     throw new RangeError("row_position exceeded SQLite INTEGER range");
                 }
-                insertEvent(database, rowPosition, event);
+                insertEvent(database, rowPosition, event, protocol);
                 inserted.push(rowPosition);
             }
             return inserted;
@@ -224,7 +248,9 @@ export async function insertEventAfter(
     file: string,
     rowPositionValue: UInt64,
     event: RuntimeEvent,
+    registryPath?: string,
 ): Promise<bigint> {
+    const protocol = loadDatabaseProjection(registryPath);
     const rowPosition = asRowPosition(rowPositionValue);
     const database = await openDatabase(directory, file);
     try {
@@ -240,7 +266,7 @@ export async function insertEventAfter(
                 .run(rowPosition);
             database.prepare("UPDATE events SET row_position = -row_position + 1 WHERE row_position < ?")
                 .run(-rowPosition);
-            insertEvent(database, inserted, event);
+            insertEvent(database, inserted, event, protocol);
             return inserted;
         });
     } finally {
@@ -259,36 +285,96 @@ export async function readAllEvents(directory: string, file: string): Promise<Ru
 
 type SessionCurrentRow = { row_position: bigint; data_json: string };
 
-function sessionCurrentRow(database: Database): SessionCurrentRow | undefined {
+function matchLiteral(protocol: ProtocolRules, action: LogicalEvent, selector: readonly string[]): string {
+    const predicate = protocol.events[action].match.find(rule =>
+        rule.path.length === selector.length && rule.path.every((component, index) => component === selector[index]));
+    if (typeof predicate?.equals !== "string") {
+        throw {
+            source: "database", operation: "read_protocol", type: "configuration_error",
+            message: "Database projection lacks a literal SQL filter",
+            data: [{ action, path: selector }], causes: [],
+        };
+    }
+    return predicate.equals;
+}
+
+function dataPath(selector: readonly (string | number)[]): string {
+    if (selector[0] !== "data" || selector.length < 2) {
+        throw {
+            source: "database", operation: "read_protocol", type: "configuration_error",
+            message: "Event data selector cannot be used as a SQLite JSON path",
+            data: [{ path: selector }], causes: [],
+        };
+    }
+    return "$" + selector.slice(1)
+        .map(component => typeof component === "number"
+            ? `[${component}]` : `.${JSON.stringify(component)}`)
+        .join("");
+}
+
+function sessionCurrentRow(database: Database, protocol: ProtocolRules): SessionCurrentRow | undefined {
+    const userType = matchLiteral(protocol, "user", ["type"]);
+    const user = protocol.events.user;
+    const contentPaths = user.content ?? [];
+    const modelPaths = user.model_id ?? [];
+    if (contentPaths.length === 0 || modelPaths.length === 0) {
+        throw {
+            source: "database", operation: "read_protocol", type: "configuration_error",
+            message: "Generic user message must describe content and model ID",
+            data: [], causes: [],
+        };
+    }
+    // Resolve OR alternatives declaratively; SQLite's paths are bound values,
+    // never interpolated into SQL.
+    const readable = (paths: readonly (readonly (string | number)[])[]) =>
+        "(" + paths.map(() => "json_type(u.data_json, ?) = 'text'").join(" OR ") + ")";
+    const phases = (["reasoning", "content", "tool_call"] as const).map(action => {
+        const source = matchLiteral(protocol, action, ["source"]);
+        const type = matchLiteral(protocol, action, ["type"]);
+        const condition = protocol.events[action].match.find(rule =>
+            rule.path.length > 1 && rule.path[0] === "data");
+        const clause = condition
+            ? "(a.source = ? AND a.type = ? AND json_extract(a.data_json, ?) = ?)"
+            : "(a.source = ? AND a.type = ?)";
+        return {
+            clause,
+            params: condition ? [source, type, dataPath(condition.path), condition.equals] : [source, type],
+        };
+    });
+    // Native completed items can answer a user even when no extra Session
+    // content_snapshot was generated. Query only our common normalized action.
+    const nativeAnswered =
+        "(a.source = ? AND a.type = ? AND json_extract(a.normalized_json, '$.action') IN (?, ?, ?))";
     const statement = bigintStatement(database.prepare(`
         SELECT u.row_position, u.data_json
         FROM events AS u
-        WHERE u.type = 'user_message'
-          AND json_type(u.data_json, '$.content') = 'text'
-          AND json_type(u.data_json, '$.provider') = 'text'
-          AND length(json_extract(u.data_json, '$.provider')) > 0
-          AND json_type(u.data_json, '$.model_id') = 'text'
-          AND length(json_extract(u.data_json, '$.model_id')) > 0
+        WHERE u.type = ?
+          AND ${readable(contentPaths)}
+          AND ${readable(modelPaths)}
           AND NOT EXISTS (
               SELECT 1
               FROM events AS a
               WHERE a.row_position > u.row_position
-                AND (
-                    (
-                        a.source = 'provider'
-                        AND a.type IN ('reasoning_snapshot', 'content_snapshot')
-                        AND json_extract(a.data_json, '$.phase') = 'request' 
-                    )
-                    OR (
-                        a.source = 'sessions'
-                        AND a.type IN ('tool_snapshot')
-                    )
-                )
+                AND (${[...phases.map(phase => phase.clause), nativeAnswered].join(" OR ")})
           )
         ORDER BY u.row_position DESC
         LIMIT 1
     `));
-    return statement.get() as SessionCurrentRow | undefined;
+    const row = statement.get(
+        userType,
+        ...contentPaths.map(dataPath),
+        ...modelPaths.map(dataPath),
+        ...phases.flatMap(phase => phase.params),
+        "provider", "protocol_snapshot", "content", "reasoning", "tool_call",
+    );
+    if (row === undefined) return undefined;
+    if (typeof row.data_json !== "string"
+        || (typeof row.row_position !== "bigint"
+            && typeof row.row_position !== "number"
+            && typeof row.row_position !== "string")) {
+        throw new Error("SQLite session current row has invalid types");
+    }
+    return { row_position: BigInt(row.row_position), data_json: row.data_json };
 }
 
 function eventRowsBefore(database: Database, beforePosition: bigint): Array<Record<string, unknown>> {
@@ -306,25 +392,131 @@ function eventRowsBefore(database: Database, beforePosition: bigint): Array<Reco
 export async function readMessageBody(
     directory: string,
     file: string,
+    registryPath?: string,
 ): Promise<{ messages: Array<Record<string, unknown>> } | null> {
+    const rules = loadDatabaseProjection(registryPath);
     const database = await openDatabase(directory, file);
     try {
-        const current = sessionCurrentRow(database);
+        const current = sessionCurrentRow(database, rules);
         if (current === undefined) return null;
-        return messageBodyFromEvents(rowsToEvents(eventRowsBefore(database, current.row_position)));
+        return messageBodyFromEvents(rowsToEvents(eventRowsBefore(database, current.row_position)), rules);
     } finally {
         database.close();
     }
 }
 
+/** Read raw events alongside their independently persisted semantic fragments.
+ * Never replace data_json with an encoded vendor history or checkpoint. */
+function pairedEventRows(database: Database): Array<Record<string, unknown>> {
+    return database.prepare("SELECT * FROM events ORDER BY row_position").all();
+}
+
+function historyFromPairedRows(
+    rows: Array<Record<string, unknown>>, rules: ProtocolRules,
+): { messages: Array<Record<string, unknown>> } {
+    const events = rowsToEvents(rows);
+    const fragments: Array<CanonicalEvent | null> = rows.map(row => {
+        if (row.normalized_json === null || row.normalized_json === undefined) return null;
+        if (typeof row.normalized_json !== "string")
+            throw new TypeError("normalized_json must be a JSON string");
+        const value = jsonValue(row.normalized_json);
+        if (!isCanonicalEvent(value)) {
+            throw new Error("Legacy or invalid normalized_json; re-materialize from raw events");
+        }
+        return value;
+    });
+    return historyFromNormalizedEvents(events, fragments, rules);
+}
+
+/** Backfill/recompute each event row's independent normalized_json from its
+ * immutable original data_json. This can migrate old aggregate checkpoints. */
+export async function materializeNormalizedHistory(
+    directory: string, file: string, registryPath?: string,
+): Promise<{ row_position: bigint; message_count: number }> {
+    const rules = loadDatabaseProjection(registryPath);
+    const database = await openDatabase(directory, file);
+    try {
+        return transaction(database, () => {
+            const position = maxPosition(database);
+            if (position === 0n) throw new Error("Cannot materialize an empty event log");
+            const rows = pairedEventRows(database);
+            const events = rowsToEvents(rows);
+            const update = database.prepare(
+                "UPDATE events SET normalized_json = ? WHERE row_position = ?",
+            );
+            for (let index = 0; index < rows.length; index++) {
+                const fragment = canonicalizeEvent(events[index], rules);
+                const serialized = fragment === null ? null : jsonText(fragment);
+                update.run(serialized, BigInt(String(rows[index].row_position)));
+                rows[index].normalized_json = serialized;
+            }
+            const current = sessionCurrentRow(database, rules);
+            const historyRows = current === undefined ? rows
+                : rows.filter(row => BigInt(String(row.row_position)) < current.row_position);
+            const projection = historyFromPairedRows(historyRows, rules);
+            return { row_position: position, message_count: projection.messages.length };
+        });
+    } finally {
+        database.close();
+    }
+}
+
+/** Reconstruct common history from the per-event normalized column. The
+ * current pending user is deliberately not included in replay history. */
+export async function readNormalizedHistory(
+    directory: string, file: string, registryPath?: string,
+): Promise<{ messages: Array<Record<string, unknown>> } | null> {
+    const rules = loadDatabaseProjection(registryPath);
+    const database = await openDatabase(directory, file);
+    try {
+        const rows = pairedEventRows(database);
+        if (rows.length === 0) return null;
+        const current = sessionCurrentRow(database, rules);
+        const replay = current === undefined ? rows
+            : rows.filter(row => BigInt(String(row.row_position)) < current.row_position);
+        return historyFromPairedRows(replay, rules);
+    } finally {
+        database.close();
+    }
+}
+
+/** Convert a persisted canonical checkpoint for the requested target endpoint. */
+export async function readProtocolHistory(
+    directory: string, file: string,
+    endpointUrl: string, registryPath?: string,
+    includeThinking = true,
+): Promise<{ messages: unknown[] } | { input: unknown[] }> {
+    if (typeof includeThinking !== "boolean")
+        throw new TypeError("include_thinking_in_history must be boolean");
+    const normalized = await readNormalizedHistory(directory, file, registryPath);
+    if (normalized === null) {
+        throw new Error("No normalized history; materialize_normalized_history is required");
+    }
+    const messages = includeThinking ? normalized.messages : normalized.messages.flatMap(row => {
+        if (row.role !== "assistant") return [row];
+        const projected = { ...row };
+        delete projected.reasoning;
+        delete projected.reasoning_content;
+        delete projected.reasoning_details;
+        const hasContent = projected.content !== undefined && projected.content !== null
+            && projected.content !== "";
+        const calls = projected.tool_calls;
+        const hasCalls = Array.isArray(calls) ? calls.length > 0 : calls != null;
+        return hasContent || hasCalls ? [projected] : [];
+    });
+    return decodeCanonicalForEndpoint(messages, endpointUrl, registryPath);
+}
+
 export async function getSessionCurrent(
     directory: string,
     file: string,
+    registryPath?: string,
 ): Promise<Record<string, unknown> | null> {
+    const rules = loadDatabaseProjection(registryPath);
     const database = await openDatabase(directory, file);
     try {
-        const current = sessionCurrentRow(database);
-        return current === undefined ? null : sessionCurrentFromData(jsonValue(current.data_json));
+        const current = sessionCurrentRow(database, rules);
+        return current === undefined ? null : sessionCurrentFromData(jsonValue(current.data_json), rules.events);
     } finally {
         database.close();
     }

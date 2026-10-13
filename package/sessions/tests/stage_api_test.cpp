@@ -10,6 +10,7 @@ int main()
 
     [[maybe_unused]] auto* register_api = &sessions::register_session;
     [[maybe_unused]] auto* close_api = &sessions::close_session;
+    [[maybe_unused]] auto* cancel_api = &sessions::cancel_session;
     [[maybe_unused]] auto* declare_request_api = &sessions::declare_request;
     [[maybe_unused]] auto* start_request_api = &sessions::start_request;
     [[maybe_unused]] auto* request_status_api = &sessions::request_status;

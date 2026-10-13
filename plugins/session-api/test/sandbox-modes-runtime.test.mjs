@@ -12,16 +12,23 @@ import { errorOf, valueOf } from "./support.mjs";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const runtime = path.join(root, "build/package/sessions/Release/session_runtime.exe");
 const runtimeSettings = path.join(root, "configs/runtime.toml");
+const protocolRegistry = path.join(root, "configs/model_protocol.json");
 const enabled = process.env.HH_SESSION_RUNTIME_INTEGRATION === "1"
     && process.platform === "win32" && existsSync(runtime);
 
 const config = {
-    credential_signature: "hh-test/sandbox-modes", history: [],
-    session_current: { messages: [{ role: "user", content: "fixture" }] }, tool_definitions: [],
-    provider: "openai", endpoint: "http://127.0.0.1/", model_id: "fixture-model",
-    context_limit: 64000, compact_threshold: 63000, tool_result_timeout_ms: 1000, session_timeout_ms: -1,
-    compaction_prompt: "", workspace_path: root, settings_path: runtimeSettings,
-    filesystem_access: "none", network_access: "none", workspace_registry_mode: "reconcile",
+    model: {
+        id: "fixture-model", url: "http://127.0.0.1/v1/chat/completions",
+        credential_signature: "hh-test/sandbox-modes",
+    },
+    protocol: { registry_path: protocolRegistry },
+    conversation: { history: [], current: { messages: [{ role: "user", content: "fixture" }] }, compaction_prompt: "" },
+    tools: { definitions: [], result_timeout_ms: 1000 },
+    context: { limit_tokens: 64000, compact_threshold_tokens: 63000 },
+    runtime: {
+        session_timeout_ms: -1, workspace_path: root, settings_path: runtimeSettings,
+        filesystem_access: "none", network_access: "none", workspace_registry_mode: "reconcile",
+    },
 };
 
 async function open(t) {
@@ -41,7 +48,9 @@ function errorTree(error) {
 for (const mode of ["refresh", "reconcile"]) {
     test(`native runtime accepts ${mode} SessionConfig without requesting a provider`, { skip: !enabled, timeout: 15000 }, async t => {
         const { api, id } = await open(t);
-        const result = valueOf(valueOf(await api.call("register_session", id, 1n, { ...config, workspace_registry_mode: mode }, true)));
+        const result = valueOf(valueOf(await api.call("register_session", id, 1n, {
+            ...config, runtime: { ...config.runtime, workspace_registry_mode: mode },
+        }, true)));
         assert.equal(result.state, "request");
         assert.equal(valueOf(valueOf(await api.call("close", id, 2n))).state, "closed");
     });
@@ -58,9 +67,8 @@ test("workspace_access_ready reaches the plugin before register_session finishes
 
     const registering = api.call("register_session", id, 1n, {
         ...config,
-        workspace_path: workspace,
-        filesystem_access: "read_write",
-        workspace_registry_mode: "reconcile",
+        runtime: { ...config.runtime, workspace_path: workspace,
+            filesystem_access: "read_write", workspace_registry_mode: "reconcile" },
     }, true);
 
     const accessReady = valueOf(valueOf(await api.call("receive", id)));
@@ -81,7 +89,9 @@ test("native IPC rejects old boolean and unsupported workspace modes and preserv
     for (const mode of [true, false, "reuse", "false", "", null, 1, {}]) {
         const sentId = commandId++;
         // Raw send intentionally bypasses manifest/builder validation to exercise the native wire boundary.
-        valueOf(valueOf(await api.call("send", id, [sentId, 1, { ...config, workspace_registry_mode: mode, apply: true }])));
+        valueOf(valueOf(await api.call("send", id, [sentId, 1, {
+            ...config, runtime: { ...config.runtime, workspace_registry_mode: mode, apply: true },
+        }])));
         const event = valueOf(valueOf(await api.call("receive", id)));
         assert.equal(event.kind, "command_failed");
         assert.equal(BigInt(event.command_id), sentId);
@@ -103,7 +113,9 @@ test("native runtime TOML rejects old boolean and unsupported modes with the ori
         });
         try { await writeFile(settings, `[runtime]\nregistry_mode = ${entry}\n`, "utf8"); }
         catch (error) { throw normalizeError(error, "test_settings_write", "system_error", [{ path: settings }]); }
-        const failed = valueOf(await api.call("register_session", id, commandId++, { ...config, settings_path: settings }, true));
+        const failed = valueOf(await api.call("register_session", id, commandId++, {
+            ...config, runtime: { ...config.runtime, settings_path: settings },
+        }, true));
         const original = errorOf(failed);
         assert.ok(errorTree(original).some(error => error.operation === "load_runtime_requirements"
             && error.data.some(data => data?.field === "runtime.registry_mode" && data.path === settings)));

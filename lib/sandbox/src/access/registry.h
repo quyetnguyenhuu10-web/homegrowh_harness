@@ -13,6 +13,10 @@ namespace sandbox
     {
         std::filesystem::path path;
         filesystem_access access = filesystem_access::read_only;
+        // Windows opt-in: grant only non-inheriting FILE_TRAVERSE to the
+        // requested tree's capability SID on its existing parent directories.
+        // Does not grant LIST_DIRECTORY, read, write, or descendant access.
+        bool traverse_ancestors = false;
     };
 
     struct registered_permission

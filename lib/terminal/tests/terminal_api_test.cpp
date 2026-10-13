@@ -1,0 +1,62 @@
+#include <terminal>
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace
+{
+    void require(bool pass, const char* message)
+    {
+        if (!pass) throw std::runtime_error(message);
+    }
+}
+
+int main(int argc, char** argv)
+{
+    try
+    {
+        if (argc > 2 && std::string(argv[1]) == "--kill")
+        {
+            for (int i = 2; i < argc; ++i)
+            {
+                const auto response = terminal::request(argv[i], {{"action", "kill"}});
+                if (response.at("ok") != true || response.at("value").at("killed") != true)
+                    throw std::runtime_error("terminal kill failed: " + response.dump());
+                std::cout << "KILLED " << argv[i] << '\n';
+            }
+            return 0;
+        }
+        const auto id = terminal::make_id("hhterm-example", 1234);
+        require(id == "hhterm-example_p1234", "terminal identifier lost the PID");
+        for (const auto& invalid : {"", "invalid", "hhterm-example_p0", "hhterm-example_pABC"})
+        {
+            bool rejected = false;
+            try { (void)terminal::request(invalid, {{"action", "status"}}); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            require(rejected, "malformed terminal identifier was not rejected");
+        }
+
+        // An explicit externally created worker can be passed as an optional
+        // argument. Normal CTest requires no pre-existing processes or IPC.
+        if (argc == 2)
+        {
+            const auto response = terminal::request(argv[1], {{"action", "status"}});
+            require(response.at("ok") == true, "live terminal status failed");
+            require(response.at("value").contains("pid"), "terminal status missing PID");
+        }
+        else if (argc != 1)
+            throw std::invalid_argument("usage: terminal_api_test [terminal_id]");
+
+        std::cout << "terminal id and optional live IPC contract PASS\n";
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "terminal_api_test: " << error.what() << '\n';
+        return 1;
+    }
+}

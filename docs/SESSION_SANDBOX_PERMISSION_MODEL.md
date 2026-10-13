@@ -1,5 +1,10 @@
 # Session / Sandbox Permission Model
 
+> **Lưu ý về bảo mật Sandbox V2:** [SANDBOX_V2_SECURITY_NOTES.md](SANDBOX_V2_SECURITY_NOTES.md)
+> ghi yêu cầu chặn ghi/xóa ngoài workspace bằng OS, thiết kế Windows
+> sandbox-user dự kiến và chính sách **từ chối mọi filesystem link**.
+> Đây là yêu cầu tương lai, không phải cam kết về AppContainer hiện tại.
+
 ## 1. Mục tiêu
 
 Thiết kế tách rõ hai trách nhiệm vốn không nên nằm trong cùng một API:

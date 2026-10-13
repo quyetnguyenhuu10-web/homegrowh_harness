@@ -16,14 +16,14 @@ namespace
         if (!condition) throw std::runtime_error(message);
     }
 
-    void send(provider::EventSink sink, std::string raw)
+    void send(sessions::EventSink sink, std::string raw)
     {
         require(sink.on_event != nullptr, "Missing provider event callback");
         auto result = sink.on_event(sink.context, std::move(raw));
         require(!result.error, "Provider event callback failed");
     }
 
-    void finish(provider::EventSink sink)
+    void finish(sessions::EventSink sink)
     {
         require(sink.on_finished != nullptr, "Missing provider finished callback");
         auto result = sink.on_finished(sink.context);
@@ -44,20 +44,30 @@ namespace
 
 namespace sessions
 {
-    provider::CompactionResult compact_history(
-        const std::string&, provider::Provider, const std::string&, const std::string&,
-        std::string_view, const nlohmann::json&, provider::EventSink)
+    CompactionResult compact_history(
+        const std::string&, sessions::TransportProvider, const std::string&, const std::string&,
+        std::string_view, const nlohmann::json&, sessions::EventSink,
+        const nlohmann::json&, const nlohmann::json&)
     {
         throw std::runtime_error("compact_history is not used by the turn snapshot fixture");
     }
 
-    provider::CompactionResult request(
-        const std::string&, provider::Provider, const std::string&, const std::string&,
-        std::string_view, const nlohmann::json&, const nlohmann::json&, bool compact,
-        const nlohmann::json&, provider::EventSink response_sink,
-        provider::EventSink summary_sink, provider::CompactionResponse*,
-        const std::function<void(const nlohmann::json&)>&)
+    CompactionResult request(
+        const std::string&, sessions::TransportProvider, const std::string& endpoint, const std::string&,
+        std::string_view, std::string_view, const nlohmann::json&, const nlohmann::json&, bool compact,
+        const nlohmann::json&, sessions::EventSink response_sink,
+        sessions::EventSink summary_sink, CompactionResponse*,
+        const std::function<void(const nlohmann::json&)>&,
+        const nlohmann::json&, const nlohmann::json&)
     {
+        if (endpoint.find("/responses") != std::string::npos)
+        {
+            send(response_sink, R"({"type":"response.reasoning_summary_text.delta","delta":"thinking"})");
+            send(response_sink, R"({"type":"response.output_text.delta","delta":"answer"})");
+            send(response_sink, R"({"type":"response.output_item.done","item":{"type":"function_call","call_id":"call_2","name":"read","arguments":"{}"}})");
+            finish(response_sink);
+            return CompactionResult{json::array(), sessions::UsageState::unavailable};
+        }
         if (!compact)
         {
             send(response_sink, R"({"choices":[{"index":0,"delta":{"reasoning_content":"before "}}]})");
@@ -65,7 +75,7 @@ namespace sessions
             send(response_sink, R"({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"filePath\":\""}}]}}]})");
             send(response_sink, R"({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"a.ts\"}"}}]}}]})");
             finish(response_sink);
-            return provider::CompactionResult{json::array(), provider::UsageState::unavailable};
+            return CompactionResult{json::array(), sessions::UsageState::unavailable};
         }
 
         send(summary_sink, R"({"choices":[{"index":0,"delta":{"content":"sum "}}]})");
@@ -78,7 +88,7 @@ namespace sessions
         send(response_sink, R"({"choices":[{"index":0,"delta":{"content":"done"}}]})");
         finish(response_sink);
 
-        return provider::CompactionResult{json::array(), provider::UsageState::unavailable};
+        return CompactionResult{json::array(), sessions::UsageState::unavailable};
     }
 }
 
@@ -112,20 +122,29 @@ int main()
         });
 
         (void)sessions::detail::run_turn(
-            "fixture", "unused", "fixture", provider::Provider::openai,
-            "summary", json::object(), json::array(), true,
+            "fixture", "https://api.openai.com/v1/chat/completions", "fixture", sessions::TransportProvider::openai,
+            "summary", "", json::object(), json::array(), true,
             json::array({json{{"role", "user"}, {"content", "fixture"}}}));
 
         (void)sessions::detail::run_turn(
-            "fixture", "unused", "fixture", provider::Provider::openai,
-            "summary", json::object(), json::array(), false, json::array());
+            "fixture", "https://api.openai.com/v1/chat/completions", "fixture", sessions::TransportProvider::openai,
+            "summary", "", json::object(), json::array(), false, json::array());
+
+        const json responses_protocol = {{"request", {
+            {"stream_content", {{"type", "response.output_text.delta"}, {"path", json::array({"delta"})}}},
+            {"stream_reasoning", {{"type", "response.reasoning_summary_text.delta"}, {"path", json::array({"delta"})}}}
+        }}};
+        (void)sessions::detail::run_turn(
+            "fixture", "https://api.openai.com/v1/responses", "fixture", sessions::TransportProvider::openai,
+            "summary", "", json::object(), json::array(), false, json::array(),
+            {}, {}, {}, json::object(), responses_protocol);
 
         auto closed = event_port::port(event_port::Close{registration});
         reader.join();
         require(!closed.error, "Provider registration could not be closed");
         if (reader_failure) std::rethrow_exception(reader_failure);
 
-        require(events.size() == 18, "Unexpected provider event count");
+        require(events.size() == 24, "Unexpected provider event count");
 
         event_at(events, 0, "started");
         event_at(events, 1, "data");
@@ -144,6 +163,8 @@ int main()
 
         // The reasoning snapshot must be published before the first reply delta.
         const auto& first_reply = event_at(events, 8, "data");
+        require(first_reply.data.at("response") == "content",
+            "Chat Completions content activity was not resolved");
         require(first_reply.data.at("raw").get<std::string>().find("reply ") != std::string::npos,
             "Reasoning snapshot was not emitted before reply");
         event_at(events, 9, "data");
@@ -161,10 +182,24 @@ int main()
         require(before_tools.data.at("reasoning") == "before tools",
             "Reasoning must be complete when the first tool delta arrives");
         const auto& first_tool_delta = event_at(events, 15, "data");
+        require(first_tool_delta.data.at("response") == "tool",
+            "Chat Completions tool activity was not resolved via tool DSL");
         require(first_tool_delta.data.at("raw").get<std::string>().find("tool_calls") != std::string::npos,
             "Reasoning snapshot was not emitted before first tool delta");
         event_at(events, 16, "data");
         event_at(events, 17, "finished");
+
+        require(event_at(events, 5, "data").data.at("response") == "reasoning",
+            "Chat Completions reasoning activity was not resolved");
+        require(event_at(events, 18, "data").data.at("response") == "reasoning",
+            "Responses reasoning activity was not resolved from protocol selectors");
+        event_at(events, 19, "reasoning_snapshot");
+        require(event_at(events, 20, "data").data.at("response") == "content",
+            "Responses content activity was not resolved from protocol selectors");
+        event_at(events, 21, "content_snapshot");
+        require(event_at(events, 22, "data").data.at("response") == "tool",
+            "Responses tool activity was not resolved via tool DSL");
+        event_at(events, 23, "finished");
 
         std::cout << "sessions response snapshot tests passed\n";
         return 0;

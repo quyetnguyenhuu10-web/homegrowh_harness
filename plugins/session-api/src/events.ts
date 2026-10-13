@@ -136,7 +136,14 @@ function parseWireEvent(raw: unknown): EventParseResult {
     };
     const payload = objectData(data);
     const hasError = payload !== null && Object.hasOwn(payload, "error");
-    if (level >= EventLevel.error || failureKinds.has(kind) || hasError) {
+    const cancelEvent = source === "sessions"
+        && (type === "cancel_started" || type === "cancel_finished" || type === "cancel_failed");
+    if (cancelEvent && (payload === null || !isUInt64(payload.command_id)
+        || payload.command_id === 0 || payload.command_id === 0n)) {
+        return invalid(raw, "data.command_id", "Cancel event must contain a positive uint64 command_id", payload?.command_id);
+    }
+    if (level >= EventLevel.error || failureKinds.has(kind) || hasError
+        || (cancelEvent && type === "cancel_failed")) {
         if (payload === null || !isHHError(payload.error)) {
             return invalid(raw, "data.error", "Error event data.error must be HHError", payload?.error);
         }

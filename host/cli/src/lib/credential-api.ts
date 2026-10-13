@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { resolve } from "node:path"
 
-import type { HHError } from "@hh/plugin-loader"
+import { is_hh_error, normalize_error, type HHError } from "@hh/plugin-loader"
 
 export type CredentialApi = {
   set(credentialSignature: string, apiKey: Buffer): Promise<HHError>
@@ -9,19 +9,8 @@ export type CredentialApi = {
 
 const CREDENTIAL_EXECUTABLE = resolve(import.meta.dir, "../../../../executable/credential.exe")
 
-function error(operation: string, type: string, message: string, data: unknown[] = []): HHError {
-  return { source: "cli_credential", operation, type, message, data, causes: [] }
-}
-
-function isHHError(value: unknown): value is HHError {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
-  const record = value as Record<string, unknown>
-  return typeof record.source === "string"
-    && typeof record.operation === "string"
-    && typeof record.type === "string"
-    && typeof record.message === "string"
-    && Array.isArray(record.data)
-    && Array.isArray(record.causes)
+function error(operation: string, type: string, message: string, data: unknown[] = [], causes: HHError[] = []): HHError {
+  return { source: "cli_credential", operation, type, message, data, causes }
 }
 
 function jsonStringBytes(value: Buffer): Buffer {
@@ -107,13 +96,13 @@ async function setCredential(
       stderr.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
     })
     child.once("error", (cause) => {
-      finish(error("set", "process_error", "Credential process failed", [
-        { cause: cause instanceof Error ? cause.message : String(cause) },
+      finish(error("set", "process_error", "Credential process failed", [], [
+        normalize_error(cause, { source: "cli_credential", operation: "spawn" }),
       ]))
     })
     child.stdin.once("error", (cause) => {
-      finish(error("set", "process_error", "Credential request could not be sent", [
-        { cause: cause instanceof Error ? cause.message : String(cause) },
+      finish(error("set", "process_error", "Credential request could not be sent", [], [
+        normalize_error(cause, { source: "cli_credential", operation: "write" }),
       ]))
     })
     child.once("close", (code, signal) => {
@@ -121,15 +110,15 @@ async function setCredential(
       try {
         const parsed = JSON.parse(output.toString("utf8")) as { value?: unknown; error?: unknown }
         output.fill(0)
-        if (isHHError(parsed.error)) return finish(parsed.error)
+        if (is_hh_error(parsed.error)) return finish(parsed.error)
         return finish(error("set", "protocol_error", "Credential process returned no HHError result", [
           { exit_code: code, signal },
         ]))
       } catch (cause) {
         output.fill(0)
         return finish(error("set", "protocol_error", "Credential process output could not be parsed", [
-          { exit_code: code, signal, cause: cause instanceof Error ? cause.message : String(cause) },
-        ]))
+          { exit_code: code, signal },
+        ], [normalize_error(cause, { source: "cli_credential", operation: "parse_response" })]))
       }
     })
 
@@ -140,8 +129,8 @@ async function setCredential(
         wipe()
       })
     } catch (cause) {
-      finish(error("set", "process_error", "Credential request could not be built or sent", [
-        { cause: cause instanceof Error ? cause.message : String(cause) },
+      finish(error("set", "process_error", "Credential request could not be built or sent", [], [
+        normalize_error(cause, { source: "cli_credential", operation: "send" }),
       ]))
       child.stdin.destroy()
     }

@@ -1,0 +1,315 @@
+{
+  "title": "Chat Completions API",
+  "url": "https://api.openai.com/v1/chat/completions",
+  "description": "Bộ mô tả các trường cấp cao nhất cho request và response của POST /v1/chat/completions.",
+  "required": {
+    "request": [
+      "model",
+      "messages"
+    ],
+    "response": [
+      "id",
+      "choices",
+      "created",
+      "model",
+      "object"
+    ]
+  },
+  "request": {
+    "messages": {
+      "type": "array",
+      "description": "Danh sách thông điệp hội thoại gửi đến mô hình, bao gồm vai trò, nội dung đa phương thức và kết quả công cụ khi có.",
+      "alias": [
+        "messages"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "description": "Mã định danh mô hình dùng để tạo câu trả lời; khả năng hỗ trợ các tham số khác phụ thuộc vào mô hình.",
+      "alias": [
+        "model"
+      ]
+    },
+    "audio": {
+      "type": "object",
+      "description": "Cấu hình định dạng và giọng nói cho đầu ra âm thanh khi yêu cầu tạo âm thanh.",
+      "alias": [
+        "audio"
+      ]
+    },
+    "frequency_penalty": {
+      "type": "number",
+      "description": "Hệ số phạt những token đã xuất hiện nhiều lần để giảm sự lặp lại.",
+      "alias": [
+        "frequency_penalty"
+      ]
+    },
+    "logit_bias": {
+      "type": "object",
+      "description": "Bản đồ token ID sang mức thiên lệch logit nhằm tăng hoặc giảm khả năng sinh token.",
+      "alias": [
+        "logit_bias"
+      ]
+    },
+    "logprobs": {
+      "type": "boolean",
+      "description": "Yêu cầu trả về xác suất log của các token trong nội dung đầu ra.",
+      "alias": [
+        "logprobs"
+      ]
+    },
+    "max_completion_tokens": {
+      "type": "integer",
+      "description": "Giới hạn tổng số token được sinh, bao gồm token suy luận và token đầu ra hiển thị; thay thế max_tokens.",
+      "alias": [
+        "max_completion_tokens"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Các cặp khóa–giá trị siêu dữ liệu gắn với bản ghi để quản lý hoặc truy vấn.",
+      "alias": [
+        "metadata"
+      ]
+    },
+    "modalities": {
+      "type": "array",
+      "description": "Các loại đầu ra được yêu cầu, ví dụ văn bản và âm thanh khi mô hình hỗ trợ.",
+      "alias": [
+        "modalities"
+      ]
+    },
+    "moderation": {
+      "type": "object",
+      "description": "Cấu hình kiểm duyệt đối với nội dung đầu vào và đầu ra.",
+      "alias": [
+        "moderation"
+      ]
+    },
+    "n": {
+      "type": "integer",
+      "description": "Số phương án hoàn thành được sinh cho một lượt yêu cầu; có thể tăng chi phí token.",
+      "alias": [
+        "n"
+      ]
+    },
+    "parallel_tool_calls": {
+      "type": "boolean",
+      "description": "Cho phép mô hình tạo nhiều lời gọi công cụ song song.",
+      "alias": [
+        "parallel_tool_calls"
+      ]
+    },
+    "prediction": {
+      "type": "object",
+      "description": "Nội dung đầu ra dự đoán trước để tăng tốc tác vụ tái tạo văn bản với nhiều phần không đổi.",
+      "alias": [
+        "prediction"
+      ]
+    },
+    "presence_penalty": {
+      "type": "number",
+      "description": "Hệ số phạt token đã xuất hiện để khuyến khích mô hình chuyển sang chủ đề hoặc từ ngữ mới.",
+      "alias": [
+        "presence_penalty"
+      ]
+    },
+    "prompt_cache_key": {
+      "type": "string",
+      "description": "Khóa ổn định để gom nhóm các yêu cầu có tiền tố giống nhau nhằm tối ưu bộ nhớ đệm prompt; thay thế mục đích cache của user.",
+      "alias": [
+        "prompt_cache_key"
+      ]
+    },
+    "prompt_cache_options": {
+      "type": "object",
+      "description": "Thiết lập chế độ và thời hạn bộ nhớ đệm prompt; thay thế prompt_cache_retention. Chỉ một số mô hình hỗ trợ.",
+      "alias": [
+        "prompt_cache_options"
+      ]
+    },
+    "reasoning_effort": {
+      "type": "string",
+      "description": "Mức nỗ lực suy luận của mô hình, chẳng hạn low, medium, high hoặc xhigh khi được hỗ trợ.",
+      "alias": [
+        "reasoning_effort"
+      ]
+    },
+    "response_format": {
+      "type": "object",
+      "description": "Định dạng đầu ra, trong đó json_schema là cách ưu tiên để yêu cầu dữ liệu có cấu trúc.",
+      "alias": [
+        "response_format"
+      ]
+    },
+    "safety_identifier": {
+      "type": "string",
+      "description": "Mã định danh người dùng ứng dụng phục vụ an toàn và chống lạm dụng; thay thế chức năng nhận diện của user.",
+      "alias": [
+        "safety_identifier"
+      ]
+    },
+    "service_tier": {
+      "type": "string",
+      "description": "Chế độ xử lý và mức ưu tiên phục vụ yêu cầu; các giá trị khả dụng phụ thuộc quyền truy cập.",
+      "alias": [
+        "service_tier"
+      ]
+    },
+    "stop": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "description": "Một hoặc nhiều chuỗi làm điều kiện dừng sinh nội dung; không được hỗ trợ trên mọi mô hình suy luận.",
+      "alias": [
+        "stop"
+      ]
+    },
+    "store": {
+      "type": "boolean",
+      "description": "Chọn lưu kết quả hoàn thành để có thể sử dụng với những chức năng tương ứng của nền tảng.",
+      "alias": [
+        "store"
+      ]
+    },
+    "stream": {
+      "type": "boolean",
+      "description": "Bật xuất kết quả tuần tự qua Server-Sent Events thay vì chờ đối tượng hoàn chỉnh.",
+      "alias": [
+        "stream"
+      ]
+    },
+    "stream_options": {
+      "type": "object",
+      "description": "Tùy chọn SSE, gồm việc kèm thống kê token cuối luồng và điều khiển trường làm nhiễu kích thước sự kiện.",
+      "alias": [
+        "stream_options"
+      ]
+    },
+    "temperature": {
+      "type": "number",
+      "description": "Hệ số nhiệt độ lấy mẫu điều chỉnh mức độ đa dạng đầu ra; một số mô hình suy luận không hỗ trợ.",
+      "alias": [
+        "temperature"
+      ]
+    },
+    "tool_choice": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Chính sách lựa chọn công cụ: không gọi, tự chọn, bắt buộc hoặc chỉ định công cụ cụ thể.",
+      "alias": [
+        "tool_choice"
+      ]
+    },
+    "tools": {
+      "type": "array",
+      "description": "Danh sách công cụ được khai báo cho mô hình, bao gồm function tool và custom tool khi hỗ trợ.",
+      "alias": [
+        "tools"
+      ]
+    },
+    "top_logprobs": {
+      "type": "integer",
+      "description": "Số token ứng viên cùng log xác suất cần trả tại mỗi vị trí; sử dụng kết hợp logprobs.",
+      "alias": [
+        "top_logprobs"
+      ]
+    },
+    "top_p": {
+      "type": "number",
+      "description": "Ngưỡng nucleus sampling giới hạn tập token ứng viên theo khối xác suất tích lũy.",
+      "alias": [
+        "top_p"
+      ]
+    },
+    "verbosity": {
+      "type": "string",
+      "description": "Mức độ dài và chi tiết của câu trả lời, gồm low, medium và high khi mô hình hỗ trợ.",
+      "alias": [
+        "verbosity"
+      ]
+    },
+    "web_search_options": {
+      "type": "object",
+      "description": "Cấu hình công cụ tìm kiếm web tích hợp với Chat Completions, gồm mức ngữ cảnh và vị trí khi hỗ trợ.",
+      "alias": [
+        "web_search_options"
+      ]
+    }
+  },
+  "response": {
+    "id": {
+      "type": "string",
+      "description": "Định danh duy nhất của lượt Chat Completion; các chunk thuộc cùng một lượt dùng chung ID.",
+      "alias": [
+        "id"
+      ]
+    },
+    "choices": {
+      "type": "array",
+      "description": "Danh sách phương án trả lời; ở chế độ SSE chứa các delta và lý do kết thúc, ở chế độ thường chứa thông điệp hoàn chỉnh.",
+      "alias": [
+        "choices"
+      ]
+    },
+    "created": {
+      "type": "integer",
+      "description": "Thời điểm tạo kết quả dưới dạng Unix timestamp tính bằng giây.",
+      "alias": [
+        "created"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "description": "Mã mô hình thực tế đã dùng để tạo kết quả.",
+      "alias": [
+        "model"
+      ]
+    },
+    "object": {
+      "type": "string",
+      "description": "Loại đối tượng: chat.completion khi trả đầy đủ hoặc chat.completion.chunk khi streaming.",
+      "alias": [
+        "object"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Siêu dữ liệu đi kèm đối tượng Chat Completion khi được lưu hoặc trả về; không phải trường bắt buộc của chunk.",
+      "alias": [
+        "metadata"
+      ]
+    },
+    "moderation": {
+      "type": "object",
+      "description": "Kết quả kiểm duyệt đầu vào hoặc đầu ra khi bật kiểm duyệt, có thể xuất hiện trong chunk kiểm duyệt.",
+      "alias": [
+        "moderation"
+      ]
+    },
+    "obfuscation": {
+      "type": "string",
+      "description": "Chuỗi làm nhiễu kích thước payload nhằm giảm rò rỉ qua phân tích lưu lượng; chỉ áp dụng một số chunk SSE.",
+      "alias": [
+        "obfuscation"
+      ]
+    },
+    "service_tier": {
+      "type": "string",
+      "description": "Chế độ xử lý thực tế đã dùng; có thể khác chế độ người gọi yêu cầu.",
+      "alias": [
+        "service_tier"
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "description": "Thống kê token đầu vào, đầu ra và tổng token; có thể nằm ở chunk thống kê cuối nếu stream_options.include_usage được bật.",
+      "alias": [
+        "usage"
+      ]
+    }
+  }
+}

@@ -1,5 +1,10 @@
 # BLOCK PROVIDER
 
+**LƯU TRỮ LỊCH SỬ — không còn đúng với phiên bản hiện tại (2026-10-11).**
+`lib/provider` đã được xóa. Session dùng `session_contract.h` cho các kiểu public,
+và `lib/model_protocol` cho HTTP/SSE cùng diễn giải protocol V2. Các API
+`provider::` liệt kê bên dưới không còn khả dụng.
+
 ## 1. Public boundary
 
 Provider hiện tại là C++ library `lib/provider`.

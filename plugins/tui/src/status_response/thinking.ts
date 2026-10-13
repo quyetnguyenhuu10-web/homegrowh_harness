@@ -52,5 +52,5 @@ export function thinking(content: string, seconds?: number): JSX.Element {
   insertNode(root, header)
   insertNode(root, body)
 
-  return root
+  return root as unknown as JSX.Element
 }

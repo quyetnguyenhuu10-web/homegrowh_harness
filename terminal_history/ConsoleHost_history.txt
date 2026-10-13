@@ -1,0 +1,31 @@
+Write-Output ('TERMINAL' + '_FIRST_RUN_OK')
+Write-Output ('HH_HISTORY_RESULT=' + (Get-PSReadLineOption).HistorySavePath)
+echo TERMINAL_PTY_RECEIVED:INTERACTIVE_OK
+Write-Output ('TERMINAL' + '_OPTION_ENTER_OK')
+Write-Output ('TERMINAL' + '_CTRL_C_OK')
+Write-Output ('TERMINAL' + '_FIRST_RUN_OK')
+Write-Output ('HH_HISTORY_RESULT=' + (Get-PSReadLineOption).HistorySavePath)
+echo TERMINAL_PTY_RECEIVED:INTERACTIVE_OK
+Write-Output ('TERMINAL' + '_OPTION_ENTER_OK')
+Write-Output ('TERMINAL' + '_CTRL_C_OK')
+Write-Output ('TERMINAL' + '_FIRST_RUN_OK')
+echo TERMINAL_PTY_RECEIVED:INTERACTIVE_OK
+Write-Output ('TERMINAL' + '_OPTION_ENTER_OK')
+Write-Output ('TERMINAL' + '_CTRL_C_OK')
+Write-Output ('TERMINAL' + '_FIRST_RUN_OK')
+echo TERMINAL_PTY_RECEIVED:INTERACTIVE_OK
+Write-Output ('TERMINAL' + '_OPTION_ENTER_OK')
+Write-Output ('TERMINAL' + '_CTRL_C_OK')
+Write-Output ('TERMINAL' + '_FIRST_RUN_OK')
+echo TERMINAL_PTY_RECEIVED:INTERACTIVE_OK
+Write-Output ('TERMINAL' + '_OPTION_ENTER_OK')
+Write-Output ('TERMINAL' + '_CTRL_C_OK')
+notepad
+python gui_app.py
+python3 gui_app.py
+$env:Path -split ';' | Select-String python
+python gui_app.py
+& "C:\Users\HP\AppData\Local\Programs\Python\Python311\python.exe" gui_app.py
+Start-Process "C:\Users\HP\AppData\Local\Programs\Python\Python311\python.exe" -ArgumentList "gui_app.py"
+python gui_app.py
+py gui_app.py

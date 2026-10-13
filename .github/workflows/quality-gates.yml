@@ -1,0 +1,116 @@
+name: Quality gates
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guardrails:
+    name: Guardrails / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install checker dependencies
+        run: npm ci --ignore-scripts --no-audit
+      - name: Architecture, contracts, secrets and negative tests
+        run: npm run verify:quick
+
+  semantic:
+    name: Maintained semantic contracts / Windows
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - name: Build IPC client
+        run: |
+          npm ci --prefix lib/ipc-client --ignore-scripts --no-audit
+          npm run build --prefix lib/ipc-client
+      - name: Build plugin loader
+        run: |
+          npm ci --prefix package/plugin_loader --ignore-scripts --no-audit
+          npm run build --prefix package/plugin_loader
+      - name: Build Session API
+        run: |
+          npm ci --prefix plugins/session-api --ignore-scripts --no-audit
+          npm run build --prefix plugins/session-api
+      - name: Install database, TUI and Host
+        run: |
+          npm ci --prefix plugins/database --ignore-scripts --no-audit
+          npm ci --prefix plugins/tui --ignore-scripts --no-audit
+          npm ci --prefix host/cli --ignore-scripts --no-audit
+          npm ci --ignore-scripts --no-audit
+      - name: Run maintained cross-layer contracts
+        run: npm run verify:semantic
+
+  native-lint:
+    name: Clang checks / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned LLVM analysis tools in isolated venv
+        run: node scripts/quality/install_cpp_tools.mjs
+      - name: Configure dedicated Ninja compilation database
+        run: node scripts/quality/cpp_tools.mjs configure
+      - name: Check changed C++ formatting
+        run: node scripts/quality/cpp_tools.mjs format-changed
+      - name: Analyze changed compiled C++ translation units
+        run: node scripts/quality/cpp_tools.mjs tidy-changed
+
+  # Native integration tests need CMake's Windows/Linux builds and external
+  # toolchain dependencies; keep them visible as an explicit manual gate.
+  native-contracts:
+    if: github.event_name == 'workflow_dispatch'
+    name: Native contracts / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Configure tests
+        run: cmake -S . -B build-ci -DHH_BUILD_TESTS=ON -DHH_PACKAGE_RUNTIME_TOOLS=OFF
+      - name: Compile native targets
+        run: cmake --build build-ci --config Release --parallel 2
+      - name: Run native unit and contract tests
+        run: ctest --test-dir build-ci -C Release --output-on-failure --timeout 120 -E "(bench|stress|interference_rejection_rate|nowatcher)"

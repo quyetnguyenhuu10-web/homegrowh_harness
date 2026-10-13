@@ -1,7 +1,7 @@
 #pragma once
 
 #include <event_port>
-#include <provider>
+#include <session_contract.h>
 
 #include <optional>
 #include <thread>
@@ -11,7 +11,7 @@ namespace sessions_loop::util
     class TerminalEventUi final
     {
     public:
-        explicit TerminalEventUi(provider::Provider selected_provider);
+        explicit TerminalEventUi(sessions::TransportProvider selected_provider);
 
         TerminalEventUi(const TerminalEventUi&) = delete;
         TerminalEventUi& operator=(const TerminalEventUi&) = delete;
@@ -37,7 +37,7 @@ namespace sessions_loop::util
         void finish_text();
         void close_summary();
 
-        provider::Provider provider_;
+        sessions::TransportProvider provider_;
         std::optional<event_port::Registration> registration_;
         std::thread thread_;
         TextMode text_mode_ = TextMode::none;

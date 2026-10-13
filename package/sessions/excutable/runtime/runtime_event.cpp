@@ -113,6 +113,8 @@ namespace sessions_runtime
     {
         try
         {
+            if (command.opcode == CommandOpcode::cancel_session)
+                emit_cancel_event(command, "cancel_failed", error);
             emit_runtime_event(
                 event_port::Level::error,
                 "command_failed",
@@ -129,6 +131,16 @@ namespace sessions_runtime
         catch (...)
         {
         }
+    }
+
+    void Runtime::emit_cancel_event(const Command& command, const char* type,
+        std::exception_ptr error) const
+    {
+        nlohmann::json data{{"command_id", command.id}};
+        if (error) data["error"] = error_json(error, "cancel_session");
+        sessions::detail::checked_port(event_port::Emit{
+            "sessions", error ? event_port::Level::error : event_port::Level::info,
+            type, command_references(command.id), std::move(data)});
     }
 }
 

@@ -9,6 +9,7 @@ import { edit } from "../src/tools/edit/index.js"
 import { glob } from "../src/tools/glob/index.js"
 import { grep } from "../src/tools/grep/index.js"
 import { read } from "../src/tools/read/index.js"
+import { shell } from "../src/tools/shell/index.js"
 import { todoWriteSidebar, todoWriteTool, type TodoTask } from "../src/tools/todo_write/index.js"
 import { web } from "../src/tools/web/index.js"
 import { write } from "../src/tools/write/index.js"
@@ -147,6 +148,12 @@ await render(
           "</entries>",
         ].join("\n"),
         true,
+      )}
+
+      {shell(
+        "Get-ChildItem plugins/tui/src/tools",
+        "edit\nglob\ngrep\nread\nshell\nsummary\ntodo_write\nweb\nwrite",
+        "List TUI tools",
       )}
 
       {todoWriteTool(todoTasks, true)}

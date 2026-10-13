@@ -12,6 +12,7 @@ import { errorOf, valueOf } from "./support.mjs";
 
 const fixturePath = fileURLToPath(new URL("./fixtures/runtime.mjs", import.meta.url));
 const repositoryRuntimeConfig = fileURLToPath(new URL("../../../configs/runtime.toml", import.meta.url));
+const protocolRegistry = fileURLToPath(new URL("../../../configs/model_protocol.json", import.meta.url));
 
 async function settingsFor(t, executable) {
     const settings = path.join(path.dirname(fixturePath), `settings-${randomUUID()}.toml`);
@@ -47,6 +48,52 @@ function fixtureSpawn(t, args) {
     });
 }
 
+test("cancel_session acknowledges IPC submission while a tool command is still pending", { timeout: 10000 }, async t => {
+    fixtureSpawn(t, args => [fixturePath, ...args]);
+    const loaded = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
+    const settings = await settingsFor(t, fixturePath);
+    const id = valueOf(valueOf(await loaded.call("open_runtime", settings))).runtime_id;
+    t.after(async () => { await loaded.call("close_runtime", id); });
+    assert.equal(valueOf(valueOf(await loaded.call("receive", id))).kind, "ready");
+
+    // The fixture withholds this tool's response until the cancel request is
+    // observed. A cancel API that waits for the executor would deadlock here.
+    const pendingTool = loaded.call("approve_tool", id, 777n, 2n, 0n);
+    const submitted = valueOf(valueOf(await loaded.call("cancel_session", id, 778n)));
+    assert.deepEqual(submitted, { command_id: 778n, submitted: true });
+    const cancelled = errorOf(valueOf(await pendingTool));
+    assert.equal(cancelled.type, "cancelled");
+    const started = valueOf(valueOf(await loaded.call("receive", id)));
+    assert.equal(started.type, "cancel_started");
+    assert.equal(started.data.command_id, 778n);
+    assert.equal(valueOf(valueOf(await loaded.call("receive", id))).type, "command_failed");
+    let completed = false;
+    const terminal = loaded.call("receive", id).then(result => {
+        completed = true;
+        return valueOf(valueOf(result));
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(completed, false);
+    valueOf(valueOf(await loaded.call("request_status", id, 779n)));
+    assert.equal((await terminal).type, "cancel_finished");
+});
+
+test("cancel_session failure reaches both existing event and error streams with original cleanup HHError", { timeout: 10000 }, async t => {
+    fixtureSpawn(t, args => [fixturePath, ...args]);
+    const loaded = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
+    const id = valueOf(valueOf(await loaded.call("open_runtime", await settingsFor(t, fixturePath)))).runtime_id;
+    t.after(async () => { await loaded.call("close_runtime", id); });
+    valueOf(valueOf(await loaded.call("receive", id)));
+    valueOf(valueOf(await loaded.call("cancel_session", id, 780n)));
+    assert.equal(valueOf(valueOf(await loaded.call("receive", id))).type, "cancel_started");
+    const failed = valueOf(valueOf(await loaded.call("receive", id)));
+    assert.equal(failed.type, "cancel_failed");
+    const error = valueOf(valueOf(await loaded.call("stream_error", id)));
+    assert.equal(error, failed.data.error);
+    assert.equal(error.source, "sandbox");
+    assert.equal(error.data[0].code, 5);
+});
+
 test("real child process and IPC preserve command errors, get_error identity and independent streams", { timeout: 15000 }, async (t) => {
     fixtureSpawn(t, args => [fixturePath, ...args]);
     const loaded = valueOf(await new PluginRegistry().load(fileURLToPath(new URL("../plugin.json", import.meta.url))));
@@ -62,12 +109,15 @@ test("real child process and IPC preserve command errors, get_error identity and
     assert.equal(ready.kind, "ready");
     assert.equal(ready.protocol_version, 3);
     const config = {
-        credential_signature: "fixture-key", history: [], session_current: { messages: [{ role: "user", content: "fixture" }] }, tool_definitions: [],
-        provider: "openai", endpoint: "https://example.test", model_id: "fixture-model",
-        context_limit: 100n, compact_threshold: 60n, tool_result_timeout_ms: 1000,
-        session_timeout_ms: 1000, compaction_prompt: "", workspace_path: process.cwd(),
-        settings_path: repositoryRuntimeConfig,
-        filesystem_access: "none", network_access: "none", workspace_registry_mode: "reconcile",
+        model: { id: "fixture-model", url: "https://example.test", credential_signature: "fixture-key" },
+        protocol: { registry_path: protocolRegistry },
+        conversation: { history: [], current: { messages: [{ role: "user", content: "fixture" }] }, compaction_prompt: "" },
+        tools: { definitions: [], result_timeout_ms: 1000 },
+        context: { limit_tokens: 100n, compact_threshold_tokens: 60n },
+        runtime: {
+            session_timeout_ms: 1000, workspace_path: process.cwd(), settings_path: repositoryRuntimeConfig,
+            filesystem_access: "none", network_access: "none", workspace_registry_mode: "reconcile",
+        },
     };
     assert.equal(valueOf(valueOf(await loaded.call("register_session", id, 1n, config, true))).result.kind, 1);
     const commands = ["declare_request", "start_request", "request_status"];
@@ -178,6 +228,14 @@ test("set_credential sends the secret only through stdin and preserves credentia
         data: [{ code: 7 }],
         causes: [],
     };
+    const nativeSuccess = {
+        source: "secrets",
+        operation: "set",
+        type: "success",
+        message: "Secret stored successfully",
+        data: [{ signature: "openai/default" }],
+        causes: [],
+    };
     const script = `
 let raw = "";
 process.stdin.setEncoding("utf8");
@@ -188,7 +246,7 @@ process.stdin.on("end", () => {
         process.stdout.write(JSON.stringify({value:null,error:${JSON.stringify(nativeError)}}));
         return;
     }
-    process.stdout.write(JSON.stringify({value:true,error:null}));
+    process.stdout.write(JSON.stringify({value:true,error:${JSON.stringify(nativeSuccess)}}));
 });`;
     t.mock.method(childProcess, "spawn", (target, args, options) => {
         requestedExecutable = target;
@@ -218,4 +276,15 @@ process.stdin.on("end", () => {
     syncBuiltinESMExports();
     const failed = valueOf(await loaded.call("set_credential", settings, "openai/default", "fixture-secret"));
     assert.deepEqual(errorOf(failed), nativeError);
+
+    // A value-only success is the obsolete protocol. Reject it rather than
+    // silently weakening the C++/TS six-field success envelope contract.
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    const obsoleteScript = 'process.stdin.resume(); process.stdin.on("end", () => process.stdout.write(JSON.stringify({ value: true, error: null })));';
+    t.mock.method(childProcess, "spawn", (_target, _args, options) =>
+        originalSpawn(process.execPath, ["-e", obsoleteScript], options));
+    syncBuiltinESMExports();
+    const obsolete = valueOf(await loaded.call("set_credential", settings, "openai/default", "fixture-secret"));
+    assert.equal(errorOf(obsolete).type, "protocol_error");
 });

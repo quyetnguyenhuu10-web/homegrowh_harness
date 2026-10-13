@@ -4,6 +4,22 @@ import { eventError, isErrorEvent, parseEvent } from "../dist/events.js";
 import { normalizeError } from "../dist/error.js";
 import { errorOf, hhError, nativeError, valueOf, wire } from "./support.mjs";
 
+for (const type of ["cancel_started", "cancel_finished", "cancel_failed"]) {
+    test(`${type} uses the existing event stream and validates correlation/error without rewriting HHError`, () => {
+        const error = hhError();
+        const data = { command_id: 19n, ...(type === "cancel_failed" ? { error } : {}) };
+        const event = valueOf(parseEvent(wire(type, data, "sessions", type === "cancel_failed" ? 4 : 2)));
+        assert.equal(event.kind, "event");
+        assert.equal(event.data, data);
+        if (type === "cancel_failed") {
+            assert.equal(eventError(event), error);
+            assert.equal(errorOf(parseEvent(wire(type, { command_id: 19n }, "sessions", 2))).type, "protocol_error");
+        }
+        assert.equal(errorOf(parseEvent(wire(type, {}, "sessions", 2))).type, "protocol_error");
+        assert.equal(errorOf(parseEvent(wire(type, { ...data, command_id: 0 }, "sessions", 2))).type, "protocol_error");
+    });
+}
+
 test("EventPort retains the original error only in data.error with event metadata outside", () => {
     const error = hhError();
     const raw = wire("command_failed", { error }, "sessions", 4);

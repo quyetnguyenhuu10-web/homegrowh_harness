@@ -4,7 +4,10 @@
 
 #include "windows/access/error.h"
 #include "windows/access/identity.h"
+#include "windows/access/acl.h"
+#include "windows/access/ancestor_paths.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cerrno>
 #include <cstdlib>
@@ -254,6 +257,72 @@ namespace
             require(acl_snapshot(unrelated) == sibling_before,
                 "release modified a sibling");
         }
+
+        // The new ancestor-only capability is *explicit* and never inherited.
+        // Exercise it inside an isolated fixture: never mutate volume-root
+        // ACLs (C:\ or D:\) from a test.
+        const auto pass = root / "pass";
+        const auto allowed = pass / "allowed";
+        const auto sibling = pass / "sibling";
+        std::filesystem::create_directories(allowed);
+        std::filesystem::create_directories(sibling);
+        const auto secret = sibling / "private.txt";
+        write_fixture(secret);
+        const auto pass_before = acl_snapshot(pass);
+        const auto allowed_before = acl_snapshot(allowed);
+        const auto pass_sibling_before = acl_snapshot(sibling);
+        const auto secret_before = acl_snapshot(secret);
+        auto capability = identity(allowed, sandbox::filesystem_access::read_write);
+
+        const auto parents = windows::ancestor_paths(allowed);
+        require(parents.size() >= 2 && parents.back() == pass
+            && std::find(parents.begin(), parents.end(), root) != parents.end(),
+            "ancestor list must include fixture ancestors but not volume root");
+        for (const auto& ancestor : parents)
+            require(ancestor != ancestor.root_path(),
+                "volume root must never receive an ancestor ACL write");
+        const auto shallow = allowed.root_path() / "workspace";
+        require(windows::ancestor_paths(shallow).empty(),
+            "workspace immediately under drive root must not modify the drive ACL");
+        for (const auto mode : {sandbox::registry_mode::refresh,
+                                sandbox::registry_mode::reconcile})
+        {
+            const auto set = windows::apply_traverse_acl(pass, capability.sid(), mode);
+            if (set.error) fail_error(std::move(*set.error));
+            require(contains_sid(pass, capability.sid()), "ancestor traverse ACE missing");
+            auto bytes = descriptor(pass);
+            PACL access_list = dacl(bytes);
+            unsigned int count = 0;
+            for (DWORD i = 0; i < access_list->AceCount; ++i)
+            {
+                auto* raw = ace_at(access_list, i);
+                if (!matches_sid(raw, capability.sid())) continue;
+                const auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw);
+                require(ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE,
+                    "ancestor must have a basic allow ACE");
+                require(ace->Mask == FILE_TRAVERSE,
+                    "ancestor ACE must grant FILE_TRAVERSE only");
+                require((ace->Header.AceFlags & (CONTAINER_INHERIT_ACE
+                    | OBJECT_INHERIT_ACE | INHERIT_ONLY_ACE)) == 0,
+                    "ancestor traversal must not inherit into children");
+                ++count;
+            }
+            require(count == 1, "ancestor must have exactly one capability ACE");
+            require(!contains_sid(allowed, capability.sid())
+                && !contains_sid(sibling, capability.sid())
+                && !contains_sid(secret, capability.sid()),
+                "ancestor traversal leaked into descendant ACLs");
+            require(acl_snapshot(allowed) == allowed_before
+                && acl_snapshot(sibling) == pass_sibling_before
+                && acl_snapshot(secret) == secret_before,
+                "ancestor traversal modified unrelated objects");
+            auto exact = windows::compatible_traverse_acl(pass, capability.sid());
+            require(exact.value && *exact.value,
+                "ancestor traversal ACL could not be reconciled");
+        }
+        const auto revoked = windows::revoke_acl(pass, capability.sid());
+        if (revoked.error) fail_error(std::move(*revoked.error));
+        require(acl_snapshot(pass) == pass_before, "ancestor revoke did not restore original ACL");
     }
 }
 

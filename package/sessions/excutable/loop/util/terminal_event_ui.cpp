@@ -22,7 +22,7 @@ namespace sessions_loop::util
         }
     }
 
-    TerminalEventUi::TerminalEventUi(provider::Provider selected_provider)
+    TerminalEventUi::TerminalEventUi(sessions::TransportProvider selected_provider)
         : provider_(selected_provider)
     {
         registration_.emplace(sessions::detail::checked_port(event_port::Register{
@@ -289,7 +289,7 @@ namespace sessions_loop::util
             if (delta == choice.end() || !delta->is_object())
                 continue;
 
-            if (provider_ != provider::Provider::openai)
+            if (provider_ != sessions::TransportProvider::openai)
             {
                 const auto reasoning = delta->find("reasoning_content");
                 if (

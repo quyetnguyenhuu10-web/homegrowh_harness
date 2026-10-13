@@ -42,6 +42,10 @@
           },
           "event": {
             "$ref": "#/$defs/runtime_event"
+          },
+          "protocol_registry_path": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "$defs": {
@@ -145,7 +149,6 @@
                       "type": "object",
                       "required": [
                         "content",
-                        "provider",
                         "model_id"
                       ],
                       "properties": {
@@ -153,11 +156,8 @@
                           "type": "string"
                         },
                         "provider": {
-                          "enum": [
-                            "openai",
-                            "deepseek",
-                            "bonsai"
-                          ]
+                          "type": "string",
+                          "minLength": 1
                         },
                         "model_id": {
                           "type": "string",
@@ -397,6 +397,10 @@
           },
           "event": {
             "$ref": "#/$defs/runtime_event"
+          },
+          "protocol_registry_path": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "$defs": {
@@ -500,7 +504,6 @@
                       "type": "object",
                       "required": [
                         "content",
-                        "provider",
                         "model_id"
                       ],
                       "properties": {
@@ -508,11 +511,8 @@
                           "type": "string"
                         },
                         "provider": {
-                          "enum": [
-                            "openai",
-                            "deepseek",
-                            "bonsai"
-                          ]
+                          "type": "string",
+                          "minLength": 1
                         },
                         "model_id": {
                           "type": "string",
@@ -703,6 +703,10 @@
           "file": {
             "minLength": 1,
             "type": "string"
+          },
+          "protocol_registry_path": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "type": "object",
@@ -767,6 +771,10 @@
               "$ref": "#/$defs/runtime_event"
             },
             "minItems": 1
+          },
+          "protocol_registry_path": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "type": "object",
@@ -877,7 +885,6 @@
                       "type": "object",
                       "required": [
                         "content",
-                        "provider",
                         "model_id"
                       ],
                       "properties": {
@@ -885,11 +892,8 @@
                           "type": "string"
                         },
                         "provider": {
-                          "enum": [
-                            "openai",
-                            "deepseek",
-                            "bonsai"
-                          ]
+                          "type": "string",
+                          "minLength": 1
                         },
                         "model_id": {
                           "type": "string",
@@ -918,6 +922,10 @@
           "file": {
             "minLength": 1,
             "type": "string"
+          },
+          "protocol_registry_path": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "type": "object",
@@ -928,13 +936,60 @@
         "additionalProperties": false
       },
       "output": true
+    },
+    {
+      "id": 10,
+      "name": "materialize_normalized_history",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["directory", "file"],
+        "properties": {
+          "directory": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 },
+          "protocol_registry_path": { "type": "string", "minLength": 1 }
+        }
+      },
+      "output": true
+    },
+    {
+      "id": 11,
+      "name": "read_normalized_history",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["directory", "file"],
+        "properties": {
+          "directory": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 },
+          "protocol_registry_path": { "type": "string", "minLength": 1 }
+        }
+      },
+      "output": true
+    },
+    {
+      "id": 12,
+      "name": "read_protocol_history",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["directory", "file", "endpoint_url"],
+        "properties": {
+          "directory": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 },
+          "endpoint_url": { "type": "string", "minLength": 1 },
+          "protocol_registry_path": { "type": "string", "minLength": 1 },
+          "include_thinking_in_history": { "type": "boolean" }
+        }
+      },
+      "output": true
     }
   ],
   "data": {
     "persistence": {
-      "version": 2,
+      "version": 4,
       "streaming_content": "rejected; use reasoning_snapshot, content_snapshot, summary_snapshot, tool_snapshot",
-      "history": "latest completed summary stream plus durable request snapshots; raw deltas are not reconstructed"
+      "history": "Each event retains original data_json for debug and its own normalized_json semantic fragment; replay history is assembled from normalized rows and converted by URL-configured vendor rules"
     }
   }
 }

@@ -19,3 +19,4 @@ lib/
 6. Các libary generic tuyệt đối, không tồn tại bất cứ hardcode nào.
 7. UI không được tồn tại trạng thái về dữ liệu, UI được dùng các api logic để thao tác lên các dữ liệu trong config. nhưng nó không được chứa thông tin dữ liệu.
 8. Nghiêm cấm dùng kill process cưỡng bức, nếu dùng hỏi user trước. còn lại phải return chuẩn schema error
+9. Trước khi hoàn thành thay đổi, chạy `npm run verify:quick` từ repo root; khi sửa TS/Session/Host/plugin, chạy thêm `npm run verify:semantic` và owner tests phù hợp. Không được vô hiệu checker để tạo PASS. Tham khảo `docs/VERIFICATION.md`. Mọi lỗi từ test cũ phải báo rõ, không được giả vờ pass.

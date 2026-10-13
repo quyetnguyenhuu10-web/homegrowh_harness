@@ -133,6 +133,24 @@ namespace sessions::detail
         const auto tools = entry_path(settings, settings_path, "tool_runtime_tools", PathKind::directory);
         require_contained(tools, executable, settings_path, "tool_runtime_tools.path");
 
+        if (const auto* native = settings["runtime"]["native_tools"].as_table())
+        {
+            for (const auto& [name, value] : *native)
+            {
+                const auto* entry = value.as_table();
+                const auto executable_path = entry == nullptr || entry->get("path") == nullptr
+                    ? std::optional<std::string>{}
+                    : entry->get("path")->value<std::string>();
+                if (!executable_path || executable_path->empty())
+                    configuration_error(settings_path, std::string("native_tools.") + std::string(name.str()),
+                        "Native tool executable path is required");
+                const auto path = checked_path(std::filesystem::u8path(*executable_path),
+                    PathKind::file, settings_path, std::string("native_tools.") + std::string(name.str()));
+                require_contained(path, executable, settings_path,
+                    std::string("native_tools.") + std::string(name.str()) + ".path");
+            }
+        }
+
         result.permissions.push_back({
             executable,
             directory_permission(settings, settings_path, "executable_directory", executable)});

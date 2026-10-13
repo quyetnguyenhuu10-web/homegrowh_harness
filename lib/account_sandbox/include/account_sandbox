@@ -1,0 +1,301 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <stop_token>
+#include <variant>
+#include <vector>
+#include <nlohmann/json.hpp>
+
+namespace account_sandbox
+{
+    struct Error
+    {
+        std::string source;
+        std::string operation;
+        std::string type;
+        std::string message;
+        nlohmann::json::array_t data;
+        std::vector<Error> causes;
+    };
+    void to_json(nlohmann::json&, const Error&);
+    void from_json(const nlohmann::json&, Error&);
+
+    template<class T> struct Result
+    {
+        std::optional<T> value;
+        std::optional<Error> error;
+        static Result success(T&& value) { return {std::move(value), std::nullopt}; }
+        static Result failure(Error&& error) { return {std::nullopt, std::move(error)}; }
+        explicit operator bool() const noexcept { return value.has_value() && !error; }
+    };
+    template<> struct Result<void>
+    {
+        std::optional<std::monostate> value;
+        std::optional<Error> error;
+        static Result success() { return {std::monostate{}, std::nullopt}; }
+        static Result failure(Error&& error) { return {std::nullopt, std::move(error)}; }
+        explicit operator bool() const noexcept { return value.has_value() && !error; }
+    };
+    struct input_source
+    {
+        void* context = nullptr;
+        Result<std::optional<std::string>> (*read)(void*, std::stop_token) = nullptr;
+    };
+    struct output_sink
+    {
+        void* context = nullptr;
+        Result<void> (*write)(void*, std::string_view) = nullptr;
+    };
+    struct terminal_size { std::uint16_t columns = 120, rows = 30; };
+    enum class terminal_control_kind : std::uint32_t { resize = 1, kill = 2 };
+    struct terminal_control
+    {
+        terminal_control_kind kind = terminal_control_kind::resize;
+        terminal_size size;
+    };
+    struct terminal_control_source
+    {
+        void* context = nullptr;
+        Result<std::optional<terminal_control>> (*read)(void*, std::stop_token) = nullptr;
+    };
+    struct terminal_control_sink
+    {
+        void* context = nullptr;
+        Result<void> (*write)(void*, Result<void>&&) = nullptr;
+    };
+    struct terminal_started_sink
+    {
+        void* context = nullptr;
+        Result<void> (*write)(void*, std::uint32_t process_id) = nullptr;
+    };
+    struct terminal_settings
+    {
+        terminal_size size;
+        terminal_control_source control_source;
+        terminal_control_sink control_sink;
+        terminal_started_sink started;
+    };
+
+    // APIs that return values directly report failures through this envelope.
+    class ErrorException : public std::runtime_error
+    {
+        Error error_;
+    public:
+        explicit ErrorException(Error&& error);
+        [[nodiscard]] const Error& error() const noexcept { return error_; }
+    };
+    // These credentials are only passed to Windows Logon APIs, never to a
+    // command line or to the model-owned process. Account provisioning is out
+    // of scope; the caller must arrange a non-admin local account beforehand.
+    struct account
+    {
+        std::wstring name;
+        std::wstring domain = L".";
+        std::wstring password;
+    };
+
+    // Network policy enum shared by native PSEC and separate-account WFP.
+    // The backends use different enforcement mechanisms.
+    enum class network_access : std::uint32_t
+    {
+        none = 0,
+        internet_client = 1
+    };
+
+    // An explicit WFP lease, independent of run()/run_native(). This is
+    // account-wide, not process-wide: all processes with the same user SID
+    // share the restriction. Keep the lease alive until ALL affected sandbox
+    // processes have exited. Closing it (or terminating its owner) removes
+    // the dynamic WFP rules. No implicit persistent firewall configuration.
+    class network_policy final
+    {
+        void* engine_ = nullptr;
+        explicit network_policy(void* engine) noexcept : engine_(engine) {}
+        friend Result<network_policy> acquire_network_policy(const account&, network_access);
+
+    public:
+        network_policy() = default;
+        ~network_policy() noexcept;
+        network_policy(const network_policy&) = delete;
+        network_policy& operator=(const network_policy&) = delete;
+        network_policy(network_policy&&) noexcept;
+        network_policy& operator=(network_policy&&) noexcept;
+
+        // Explicit close preserves WFP native failures in the six-field Error.
+        // Destructor also attempts cleanup but cannot report a result.
+        [[nodiscard]] Result<void> close() noexcept;
+        [[nodiscard]] bool enforcing() const noexcept { return engine_ != nullptr; }
+    };
+
+    // The account password is not read. A separate local user SID is resolved
+    // through Windows, and 'none' installs six SID-scoped WFP BLOCK filters
+    // atomically. Failure to install any filter fails the whole operation.
+    // 'internet_client' installs no filter; it cannot override OS firewall
+    // rules or another outstanding deny lease for the same SID.
+    // This is a standalone policy API: run()/Session never call it implicitly.
+    [[nodiscard]] Result<network_policy> acquire_network_policy(
+        const account& identity, network_access access);
+
+    // Native PSEC request. Permissions are filesystem roots, independent of
+    // the selected command. No account provisioning, ACL grants or tree scan.
+    struct native_request
+    {
+        std::filesystem::path workspace;
+        std::filesystem::path working_directory; // Defaults to workspace; does not add a write grant.
+        // Absolute path, path relative to working_directory, or a command name
+        // resolved through the caller's PATH under the sandbox account.
+        std::filesystem::path executable;
+        std::vector<std::wstring> arguments;
+        // Read-only carveouts within workspace; enforced by native PSEC.
+        std::vector<std::filesystem::path> deny_write_paths;
+        // Read/execute roots. A root can cover a whole volume; executable
+        // names and runtime installations do not add permission declarations.
+        std::vector<std::filesystem::path> read_only_paths;
+        // run_native(): native PSEC network egress. Default deny; allow only
+        // when explicitly requested. Does not modify host firewall rules.
+        // run(): separate-account network policy remains an independent WFP
+        // lease acquired through acquire_network_policy(), not this field.
+        network_access network = network_access::none;
+        std::uint32_t timeout_ms = 30000;
+        std::uint32_t startup_timeout_ms = 10000;
+        std::uint32_t drain_timeout_ms = 5000;
+        std::string stdin_data;
+        input_source stdin_source;
+        output_sink stdout_sink;
+        output_sink stderr_sink;
+        // A real ConPTY is created by the trusted runner before PSEC child
+        // launch. Output is merged on stdout. Use an infinite process timeout;
+        // input/close control the lifetime; an explicit, typed terminal kill
+        // request may terminate the job object owned by this sandboxed PTY.
+        std::optional<terminal_settings> terminal;
+        std::stop_token stop_token;
+    };
+
+    // Explicit separate-account API, retained independently of native launch.
+    struct request : native_request
+    {
+        std::filesystem::path runner;
+        account identity;
+        std::filesystem::path private_capability_store;
+    };
+
+    struct result
+    {
+        bool started = false;
+        bool separate_account = false;
+        std::uint32_t native_error = 0;
+        std::uint32_t exit_code = 0;
+        std::string message;
+        std::optional<Error> error;
+        std::string stdout_text;
+        std::string stderr_text;
+        [[nodiscard]] explicit operator bool() const noexcept
+        { return started && exit_code == 0 && !error; }
+    };
+
+    // Executes a trusted bootstrap under a dedicated non-admin Windows account.
+    // The child receives a native PSEC filesystem policy. Only workspace may
+    // be mutated; outside read grants are explicit. Unsupported native APIs
+    // return their original error, with no token/ACL fallback. An explicit
+    // terminal_control_kind::kill may terminate only its owned PTY Job Object.
+    result run(const request& req);
+
+    // Runs with the current non-elevated Windows user under native PSEC.
+    // Never switches accounts, grants RX, changes ACLs or scans a directory
+    // tree. Unsupported native enforcement fails without an unsandboxed fallback.
+    result run_native(const native_request& req);
+
+    // Entry point used only by the trusted account_sandbox_runner executable.
+    // The caller has already switched to the separate sandbox account.
+    int worker_main(int argc, wchar_t** argv);
+
+    namespace testing
+    {
+        // Same-account diagnostic for real ConPTY + native filesystem policy.
+        // Never used by production run(), and does not provision accounts/ACLs.
+        result native_terminal_probe(const request&);
+        // Exercises the same native filesystem policy without account setup.
+        // Child processes inherit OS enforcement; this never changes host ACLs.
+        result native_filesystem_probe(const std::filesystem::path& workspace,
+            const std::filesystem::path& executable,
+            const std::vector<std::wstring>& arguments,
+            const std::vector<std::filesystem::path>& read_only_paths,
+            const std::vector<std::filesystem::path>& deny_write_paths = {},
+            std::uint32_t timeout_ms = 30000);
+        // Isolated round-trip through the same protected argv file used by
+        // the separate-account runner. No account or workspace ACL changes.
+        std::vector<std::wstring> roundtrip_runner_arguments(
+            const std::filesystem::path& workspace,
+            const std::vector<std::wstring>& args);
+
+        // Read-only diagnostic: resolve a local user's SID using the same
+        // lookup path as the separate-account launch. Does not log on.
+        std::wstring lookup_local_account_sid(const std::wstring& username);
+
+        // Diagnostics ONLY. Neither mode may be used by production run().
+        // A full restricting-SID check applies to reads AND writes. The second
+        // option also adds a broad Windows OS package SID for compatibility
+        // testing, which is NOT a strict filesystem allowlist.
+        enum class token_diagnostic_mode
+        {
+            original_write_restricted,
+            full_restricted,
+            full_restricted_os_package_sid,
+            // Mirrors the SID composition used by Codex's restricted-token
+            // path; diagnostic ONLY when derived from the current user token.
+            codex_write_restricted,
+            // Write restriction checks ONLY the per-launch workspace SID.
+            // Experimental: process creation/runtime compatibility unproven.
+            workspace_write_sid_only,
+            workspace_write_sid_only_low_integrity,
+        };
+
+        // A same-account primitive test. It is NEVER proof of separate-account
+        // isolation; use an explicit account fixture to test that boundary.
+        result local_token_probe(const std::filesystem::path& workspace,
+            const std::filesystem::path& executable,
+            const std::vector<std::wstring>& args = {},
+            token_diagnostic_mode mode = token_diagnostic_mode::original_write_restricted,
+            // Optional *disposable* sibling fixture to receive a deny-write
+            // ACE for the fresh capability SID. Never accepts real user paths.
+            const std::filesystem::path& deny_write_fixture = {});
+    }
+}
+
+
+
+#include <filesystem>
+#include <string>
+
+namespace account_sandbox::provisioning
+{
+    // OS-only setup primitives. Caller owns credential storage and policy.
+    // Existing users are never reset or silently replaced.
+    void require_elevated();
+    bool account_exists(const std::wstring& user_name);
+    std::wstring generate_password();
+    bool ensure_local_account(const std::wstring& user_name, const std::wstring& password);
+    // Explicit privileged recovery primitive. Unlike ensure_local_account,
+    // this changes an EXISTING local account password. Never invoked by the
+    // Session runtime or on an ordinary setup path.
+    void reset_local_account_password(const std::wstring& user_name,
+        const std::wstring& new_password);
+    // Codex setup_provisioning/sandbox_users.rs: run from an explicitly
+    // elevated setup process, never from an untrusted sandboxed command.
+    void ensure_sandbox_users_group(const std::wstring& group_name);
+    void ensure_sandbox_user_membership(const std::wstring& group_name,
+        const std::wstring& user_name);
+    std::wstring lookup_group_sid(const std::wstring& group_name);
+
+    // Codex setup_provisioning.rs + acl.rs: grant RX only when none of the
+    // standard Windows read principals or the sandbox group already have it.
+    // Applies to the named root without rewriting a volume's descendants.
+    // Caller must explicitly select the authorized read root.
+    bool ensure_read_execute_root(const std::filesystem::path& root,
+        const std::wstring& sandbox_group_sid);
+}

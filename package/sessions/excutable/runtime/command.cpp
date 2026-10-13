@@ -37,6 +37,7 @@ namespace sessions_runtime
                 case 10:
                 case 11:
                 case 12:
+                case 13:
                     return static_cast<CommandOpcode>(value);
                 default:
                     throw sessions::ErrorException(sessions::Error{
@@ -113,6 +114,7 @@ namespace sessions_runtime
             case CommandOpcode::request_status: return "request_status";
             case CommandOpcode::approve_tool: return "approve_tool";
             case CommandOpcode::complete_request: return "complete_request";
+            case CommandOpcode::cancel_session: return "cancel_session";
         }
         return "unknown";
     }

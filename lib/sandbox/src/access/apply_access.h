@@ -23,5 +23,6 @@ namespace sandbox
         const std::filesystem::path& workspace_path,
         sandbox::filesystem_access access,
         bool apply,
-        sandbox::registry_mode mode);
+        sandbox::registry_mode mode,
+        bool traverse_ancestors = false);
 }

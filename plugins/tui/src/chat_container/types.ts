@@ -158,6 +158,22 @@ export type ChatComposerSelectItem<T = unknown> = {
   label: string
   options: readonly ChatComposerOption<T>[]
   selectedIndex?: number
+  /** Hidden if the selected parent value does not supply options. */
+  dependsOn?: {
+    id: string
+    optionsByValue: Readonly<Record<string, readonly ChatComposerOption<T>[]>>
+    selectedIndexByValue?: Readonly<Record<string, number>>
+  }
+}
+
+/** Dedicated model picker; the model catalog remains owned by the menu component. */
+export type ChatComposerModelItem = {
+  kind: "model"
+  id: string
+  label: string
+  models: readonly import("../menu_model/search.js").ModelMenuItem[]
+  selectedIndex?: number
+  dependsOn?: never
 }
 
 export type ChatComposerContextWindowItem = {
@@ -167,6 +183,7 @@ export type ChatComposerContextWindowItem = {
 
 export type ChatComposerItem<T = unknown> =
   | ChatComposerSelectItem<T>
+  | ChatComposerModelItem
   | ChatComposerContextWindowItem
 
 export type ChatInput = {
@@ -204,6 +221,22 @@ export type MutableChatContextUsageBuffer = ChatContextUsageBuffer & {
   set(value: ChatContextUsage): void
 }
 
+/** Raw selection data: only ChatContainer defines menus and their labels. */
+export type ChatContainerMenuData = {
+  models: readonly {
+    model_id: string
+    name: string
+    provider: string
+    context_limit?: number
+    reasoning_efforts?: readonly string[]
+    reasoning_effort?: string
+  }[]
+  activeModelId: string
+  accessOptions: readonly { id: string; description: string }[]
+  activeAccessId?: string
+  contextUsageBuffer: ChatContextUsageBuffer
+}
+
 export type ChatContainerOptions = {
   renderBuffer: ChatRenderBuffer
   inputBuffer: ChatInputBuffer
@@ -211,5 +244,6 @@ export type ChatContainerOptions = {
   requestBuffer?: ChatRequestBuffer
   activityBuffer?: ChatActivityBuffer
   composerItems?: readonly ChatComposerItem[]
+  menuData?: ChatContainerMenuData
   placeholder?: string
 }

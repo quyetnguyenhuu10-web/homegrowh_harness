@@ -124,6 +124,37 @@ namespace sandbox
     };
 
     [[nodiscard]] Result<void> process(process_request& request);
+
+    // Launch an independent sandboxed child without the process() supervisor.
+    // On Windows no Job Object is created or assigned. The child owns its
+    // lifetime after a successful launch. Windows requests a breakaway from
+    // inherited Jobs when the caller is in one. An external Job may still
+    // impose a lifecycle; invoke from a durable owner outside Agent Session.
+    // Standard streams are connected to the OS null device (not the caller).
+    // On Linux, double-fork and setsid replace the supervised process's
+    // PR_SET_PDEATHSIG while retaining Landlock/seccomp restrictions.
+    // Deliberately no implicit read/write/stop operation; a future terminal
+    // owner must arrange its own durable IPC and explicit termination policy.
+    struct detached_process_request
+    {
+        std::filesystem::path executable;
+        std::vector<std::string> arguments;
+        std::filesystem::path working_directory;
+        sandbox::config config;
+        sandbox::config runtime_config;
+        sandbox::network_access network = sandbox::network_access::none;
+        // Linux-only opt-in: permit opening PTY devices under /dev/pts for a
+        // detached interactive terminal. Ordinary tools never receive it.
+        // This does not grant arbitrary /dev access or change network policy.
+        bool allow_pty_devices = false;
+    };
+
+    struct detached_process_info
+    {
+        std::uint64_t process_id = 0;
+    };
+
+    [[nodiscard]] Result<detached_process_info> launch_detached(const detached_process_request& request);
 }
 
 

@@ -105,6 +105,38 @@ namespace sessions::detail
         }
     }
 
+    ToolStreamParser::ToolStreamParser(std::string_view endpoint_url)
+        : ToolStreamParser(endpoint_url, std::filesystem::path(HH_TOOL_RULES_DIR))
+    {
+    }
+
+    ToolStreamParser::ToolStreamParser(
+        std::string_view endpoint_url, const std::filesystem::path& directory)
+        : rule_(load_tool_stream_rule(endpoint_url, directory))
+    {
+    }
+
+    bool ToolStreamParser::is_tool_event(std::string_view raw) const
+    {
+        if (raw.empty() || raw == "[DONE]") return false;
+        const auto payload = nlohmann::json::parse(raw, nullptr, false);
+        if (!payload.is_object()) return false;
+        const auto& rule = rule_.stream;
+        const auto& mode = rule.at("mode").get_ref<const std::string&>();
+        if (mode == "indexed_delta_batch")
+        {
+            const auto calls = rule_select(payload, rule.at("items"));
+            return calls.is_array() && !calls.empty();
+        }
+        if (mode == "completed_item")
+        {
+            if (!rule_matches(payload, rule.at("event"))) return false;
+            const auto item = rule_select(payload, rule.at("item"));
+            return item.is_object() && rule_matches(item, rule.at("where"));
+        }
+        parser_error("validation_error", "Unknown tool stream mode", {{"mode", mode}});
+    }
+
     void ToolStreamParser::append_tool_call(const nlohmann::json& call)
     {
         if (!call.is_object())
@@ -174,23 +206,71 @@ namespace sessions::detail
             if (!payload.is_object())
                 parser_error("protocol_error", "Provider tool event must be an object", {{"event", payload}});
 
-            const auto choices = payload.find("choices");
-            if (choices == payload.end() || !choices->is_array()) return;
-
-            for (const auto& choice : *choices)
+            const auto& rule = rule_.stream;
+            const auto& mode = rule.at("mode").get_ref<const std::string&>();
+            if (mode == "indexed_delta_batch")
             {
-                if (!choice.is_object()) continue;
-                const auto delta = choice.find("delta");
-                if (delta == choice.end() || !delta->is_object()) continue;
-                const auto calls = delta->find("tool_calls");
-                if (calls == delta->end() || calls->is_null()) continue;
-                if (!calls->is_array())
+                if (rule_matches(payload, rule.at("finish_when")))
                 {
-                    malformed_calls_.push_back(*calls);
-                    continue;
+                    stream_finish_seen_ = true;
+                    return;
                 }
-                for (const auto& call : *calls) append_tool_call(call);
+                const auto calls = rule_select(payload, rule.at("items"));
+                if (calls.is_null()) return;
+                if (!calls.is_array())
+                {
+                    malformed_calls_.push_back(calls);
+                    return;
+                }
+                if (stream_finish_seen_ && !calls.empty())
+                    parser_error("protocol_error", "Tool delta after finish marker");
+                for (const auto& call : calls)
+                {
+                    if (!call.is_object())
+                    {
+                        malformed_calls_.push_back(call);
+                        continue;
+                    }
+                    const auto key = rule_select(call, rule.at("call_key"));
+                    const auto id = rule_select(call, rule.at("id"));
+                    const auto name = rule_select(call, rule.at("name"));
+                    const auto arguments = rule_select(call, rule.at("arguments"));
+                    nlohmann::json canonical = {{"index", key}, {"type", "function"},
+                        {"function", nlohmann::json::object()}};
+                    if (!id.is_null()) canonical["id"] = id;
+                    if (!name.is_null()) canonical["function"]["name"] = name;
+                    if (!arguments.is_null())
+                    {
+                        if (rule.value("arguments_mode", std::string()) != "append")
+                            parser_error("validation_error", "Unsupported argument accumulation mode");
+                        canonical["function"]["arguments"] = arguments;
+                    }
+                    append_tool_call(canonical);
+                }
             }
+            else if (mode == "completed_item")
+            {
+                if (!rule_matches(payload, rule.at("event"))) return;
+                const auto item = rule_select(payload, rule.at("item"));
+                if (!rule_matches(item, rule.at("where"))) return;
+                const auto id = rule_select(item, rule.at("id"));
+                const auto name = rule_select(item, rule.at("name"));
+                auto arguments = rule_select(item, rule.at("arguments"));
+                if (!id.is_string() || id.get_ref<const std::string&>().empty())
+                    parser_error("protocol_error", "Completed tool item has no call ID");
+                const auto& identifier = id.get_ref<const std::string&>();
+                if (!completed_ids_.insert(identifier).second)
+                    parser_error("protocol_error", "Duplicate completed tool call",
+                        {{"call_id", identifier}});
+                if (arguments.is_object() || arguments.is_array())
+                    arguments = arguments.dump();
+                nlohmann::json canonical = {{"index", completed_item_index_++}, {"id", id},
+                    {"type", "function"}, {"function", {
+                        {"name", name}, {"arguments", arguments}}}};
+                append_tool_call(canonical);
+            }
+            else
+                parser_error("validation_error", "Unknown tool stream mode", {{"mode", mode}});
 
             (void)collect(false);
         }

@@ -29,6 +29,8 @@ namespace sessions_runtime
 
         [[nodiscard]] bool execute(Command&& command);
         void request_close() noexcept;
+        void request_cancel() noexcept;
+        void request_cancel(const Command& command);
 
     private:
         nlohmann::json register_session(nlohmann::json&& payload);
@@ -38,6 +40,7 @@ namespace sessions_runtime
         nlohmann::json approve_tool(const nlohmann::json& payload);
         nlohmann::json complete_request(const nlohmann::json& payload);
         nlohmann::json close();
+        nlohmann::json cancel();
 
         void require_session() const;
         void require_no_pending_stage() const;
@@ -50,6 +53,8 @@ namespace sessions_runtime
         void emit_failed(
             const Command& command,
             std::exception_ptr error) const noexcept;
+        void emit_cancel_event(const Command& command, const char* type,
+            std::exception_ptr error = nullptr) const;
 
         std::optional<sessions::Session> session_;
         std::optional<sessions::RequestStage> request_stage_;

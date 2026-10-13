@@ -78,8 +78,8 @@ namespace
         std::exception_ptr propagated;
         try
         {
-            (void)sessions::detail::run_turn("fixture", "unused", "fixture", provider::Provider::openai,
-                "summary", json::object(), json::array(), compact,
+            (void)sessions::detail::run_turn("fixture", "https://api.openai.com/v1/chat/completions", "fixture", sessions::TransportProvider::openai,
+                "summary", "", json::object(), json::array(), compact,
                 compact ? json::array({json{{"role", "user"}, {"content", "fixture"}}}) : json::array());
         }
         catch (...)
@@ -183,19 +183,21 @@ namespace
 // can be exercised without credentials, provider access or network calls.
 namespace sessions
 {
-    provider::CompactionResult compact_history(
-        const std::string&, provider::Provider, const std::string&, const std::string&,
-        std::string_view, const nlohmann::json&, provider::EventSink)
+    CompactionResult compact_history(
+        const std::string&, sessions::TransportProvider, const std::string&, const std::string&,
+        std::string_view, const nlohmann::json&, sessions::EventSink,
+        const nlohmann::json&, const nlohmann::json&)
     {
         throw std::runtime_error("compact_history is not used by the turn failure fixture");
     }
 
-    provider::CompactionResult request(
-        const std::string&, provider::Provider, const std::string&, const std::string&,
-        std::string_view, const nlohmann::json&, const nlohmann::json&, bool,
-        const nlohmann::json&, provider::EventSink, provider::EventSink summary_sink,
-        provider::CompactionResponse*,
-        const std::function<void(const nlohmann::json&)>&)
+    CompactionResult request(
+        const std::string&, sessions::TransportProvider, const std::string&, const std::string&,
+        std::string_view, std::string_view, const nlohmann::json&, const nlohmann::json&, bool,
+        const nlohmann::json&, sessions::EventSink, sessions::EventSink summary_sink,
+        CompactionResponse*,
+        const std::function<void(const nlohmann::json&)>&,
+        const nlohmann::json&, const nlohmann::json&)
     {
         if (finish_summary && summary_sink.on_finished != nullptr)
         {

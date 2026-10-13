@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { EventEmitter, once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile, rm, copyFile, cp } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm, copyFile } from "node:fs/promises";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -23,6 +23,10 @@ const utfPath = (value) => value.replaceAll("\\", "/");
 const definition = { type: "function", function: { name: "read", parameters: {
     type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false,
 } } };
+const shellDefinition = JSON.parse(await readFile(path.join(root, "package/tools/src/tool_definitions.json"), "utf8"))
+    .find(tool => tool.function?.name === "Shell");
+assert.ok(shellDefinition, "Native Shell definition missing");
+assert.equal(Object.hasOwn(shellDefinition.function.parameters.properties, "timeout"), false);
 const call = (index, args) => ({ index, id: `call-${index}`, type: "function", function: { name: "read", arguments: args } });
 const delta = (calls) => ({ choices: [{ delta: { tool_calls: calls } }] });
 
@@ -60,7 +64,12 @@ async function fixture(t, provider, options = {}) {
         binaryPaths[field] = { path: utfPath(target) };
     }
     const toolsDirectory = path.join(directory, "tool_runtime_tools");
-    await cp(path.join(root, "executable/tool_runtime_tools"), toolsDirectory, { recursive: true });
+    // The fixture supplies its own standalone worker.mjs; it does not import
+    // the packaged tool modules. Keep this directory empty so permissions
+    // registration does not traverse thousands of unrelated dependency files.
+    await mkdir(toolsDirectory);
+    if (options.nativeShellCommand)
+        await copyFile(path.join(root, "executable/shell_tool.exe"), path.join(directory, "shell_tool.exe"));
     const worker = path.join(directory, "worker.mjs");
     await writeFile(worker, `import fs from "node:fs";
 let raw = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", s => raw += s);
@@ -68,6 +77,9 @@ process.stdin.on("end", () => { const request = JSON.parse(raw);
 const value = { broker_pid: process.ppid, worker_pid: process.pid, call_id: request.toolCall.id, read_files: request.readFiles, text: "x".repeat(400) };
 fs.appendFileSync("executions.jsonl", JSON.stringify(value) + "\\n");
 if (request.toolCall.function.arguments.path === "hang") { setInterval(() => {}, 1000); return; }
+if (request.toolCall.function.arguments.path === "slow") {
+setTimeout(() => process.stdout.write(JSON.stringify({ ok: true, result: { role: "tool", tool_call_id: request.toolCall.id,
+content: JSON.stringify(value) }, readFiles: ["slow"] })), 350); return; }
 process.stdout.write(JSON.stringify({ ok: true, result: { role: "tool", tool_call_id: request.toolCall.id,
 content: JSON.stringify(value) }, readFiles: [request.toolCall.function.arguments.path] })); });\n`);
     const settingsFields = {
@@ -77,12 +89,14 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
         tool_host: { path: utfPath(worker) },
         tool_runtime_tools: { path: utfPath(toolsDirectory) },
     };
-    await writeFile(settings, '[runtime]\nrefresh = "refresh"\n' + Object.entries(settingsFields)
-        .map(([key, value]) => `${key} = { ${Object.entries(value).map(([name, item]) => `${name} = ${JSON.stringify(item)}`).join(", ")} }\n`).join(""));
+    await writeFile(settings, '[runtime]\nregistry_mode = "refresh"\n' + Object.entries(settingsFields)
+        .map(([key, value]) => `${key} = { ${Object.entries(value).map(([name, item]) => `${name} = ${JSON.stringify(item)}`).join(", ")} }\n`).join("")
+        + (options.nativeShellCommand ? `\n[runtime.native_tools]\nShell = { path = ${JSON.stringify(utfPath(path.join(directory, "shell_tool.exe")))} }\n` : ""));
     const signature = `hh-test/streaming/${unique}`;
     const saved = spawnSync(credential, [], { input: JSON.stringify({ operation: "set", signature, value: "local-fixture-key" }), encoding: "utf8" });
     assert.equal(saved.status, 0, saved.stderr);
-    valueOf(JSON.parse(saved.stdout));
+    assert.equal(JSON.parse(saved.stdout).error?.type, "success",
+        "Credential executable did not confirm storage");
     let firstResponse;
     const bodies = [];
     const requests = new EventEmitter();
@@ -94,7 +108,13 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
             response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
             if (bodies.length === 1) {
                 firstResponse = response;
-                response.write(`data: ${JSON.stringify(delta([call(0, '{"path":'),
+                const first = options.nativeShellCommand
+                    ? { ...call(0, ""), function: { name: "Shell", arguments: JSON.stringify({
+                        command: options.nativeShellCommand, description: "Native Shell timeout test",
+                        shell: process.platform === "win32" ? "cmd" : "sh",
+                    }) } }
+                    : call(0, '{"path":');
+                response.write(`data: ${JSON.stringify(delta([first,
                     call(1, JSON.stringify({ path: options.hangSecond ? "hang" : "second" }))]))}\n\n`);
             } else {
                 response.end(`data: ${JSON.stringify(providerUsage(provider))}\n\ndata: [DONE]\n\n`);
@@ -155,17 +175,33 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
         await pump;
         const erased = spawnSync(credential, [], { input: JSON.stringify({ operation: "erase", signature }), encoding: "utf8" });
         assert.equal(erased.status, 0, erased.stderr);
-        valueOf(JSON.parse(erased.stdout));
+        assert.equal(JSON.parse(erased.stdout).error?.type, "success",
+            "Credential executable did not confirm erasure");
         for (const target of [directory, workspace]) {
             assert.ok(path.resolve(target).startsWith(path.resolve(root) + path.sep));
             await rm(target, { recursive: true, force: true });
         }
     });
-    const config = { credential_signature: signature, history: [], session_current: { messages: [{ role: "user", content: "fixture prompt" }] },
-        tool_definitions: [definition], provider, endpoint: `http://127.0.0.1:${server.address().port}/`, model_id: "fixture-model",
-        context_limit: 64000, compact_threshold: 63000, tool_result_timeout_ms: options.toolTimeout ?? 30000, session_timeout_ms: -1,
-        compaction_prompt: "", workspace_path: workspace, settings_path: settings,
-        filesystem_access: "read_write", network_access: "none", workspace_registry_mode: "refresh" };
+    const config = {
+        model: {
+            id: "fixture-model",
+            url: `http://127.0.0.1:${server.address().port}${provider === "bonsai" ? "/bonsai" : "/v1/chat/completions"}`,
+            credential_signature: signature,
+        },
+        protocol: { registry_path: path.join(root, "configs/model_protocol.json") },
+        conversation: {
+            history: [], current: { messages: [{ role: "user", content: "fixture prompt" }] }, compaction_prompt: "",
+        },
+        tools: {
+            definitions: options.nativeShellCommand ? [definition, shellDefinition] : [definition],
+            result_timeout_ms: options.toolTimeout ?? 30000,
+        },
+        context: { limit_tokens: 64000, compact_threshold_tokens: 63000 },
+        runtime: {
+            session_timeout_ms: -1, workspace_path: workspace, settings_path: settings,
+            filesystem_access: "read_write", network_access: "none", workspace_registry_mode: "refresh",
+        },
+    };
     await command("register_session", config, true);
     await command("declare_request");
     const started = await command("start_request");
@@ -190,7 +226,21 @@ content: JSON.stringify(value) }, readFiles: [request.toolCall.function.argument
         const prompt = path.join(workspace, "loop-prompt.txt");
         const input = path.join(workspace, "loop-input.json");
         await writeFile(prompt, "");
-        await writeFile(input, JSON.stringify({ ...config, compaction_prompt_path: prompt }));
+        // sessions_loop.exe is a separate legacy CLI; keep its input adapter here.
+        // The Session plugin above always receives the canonical V2 config.
+        const loopInput = {
+            provider, endpoint: config.model.url, model_id: config.model.id,
+            credential_signature: config.model.credential_signature,
+            history: config.conversation.history, session_current: config.conversation.current,
+            tool_definitions: config.tools.definitions, tool_result_timeout_ms: config.tools.result_timeout_ms,
+            context_limit: config.context.limit_tokens, compact_threshold: config.context.compact_threshold_tokens,
+            workspace_path: config.runtime.workspace_path, settings_path: config.runtime.settings_path,
+            filesystem_access: config.runtime.filesystem_access, network_access: config.runtime.network_access,
+            workspace_registry_mode: config.runtime.workspace_registry_mode,
+            session_timeout_ms: config.runtime.session_timeout_ms,
+            apply: true, compaction_prompt_path: prompt,
+        };
+        await writeFile(input, JSON.stringify(loopInput));
         const requested = once(requests, "request", { signal: AbortSignal.timeout(6000) });
         requested.catch(() => {});
         const child = spawn(path.join(root, "build/package/sessions/Release/sessions_loop.exe"), [input], {
@@ -301,8 +351,11 @@ test("loop uses streaming permits and keeps one broker for its tools", { skip: !
     assert.equal(records[0].broker_pid, records[1].broker_pid);
     assert.deepEqual(records[1].read_files, ["first"]);
     assert.equal(f.bodies.length, 2);
-    assert.deepEqual(f.bodies[1].messages[1].tool_calls.map(item => item.id), ["call-0", "call-1"]);
-    assert.deepEqual(f.bodies[1].messages.slice(2).map(item => item.tool_call_id), ["call-0", "call-1"]);
+    assert.deepEqual(f.bodies[1].messages
+        .filter(message => message.role === "assistant")
+        .flatMap(message => message.tool_calls ?? []).map(item => item.id), ["call-0", "call-1"]);
+    assert.deepEqual(f.bodies[1].messages
+        .filter(message => message.role === "tool").map(item => item.tool_call_id), ["call-0", "call-1"]);
 });
 
 test("loop wakes on a model failure while the queue head is incomplete", { skip: !enabled, timeout: 15000 }, async t => {
@@ -374,21 +427,119 @@ test("a call changing after readiness fails the request and is never executed ag
     assert.equal((await f.records()).length, 1);
 });
 
-test("tool timeout cancels the broker and its active child while preserving structured errors", { skip: !enabled, timeout: 25000 }, async t => {
-    const f = await fixture(t, "openai", { toolTimeout: 5000, hangSecond: true });
+test("tool timeout returns a structured tool result, continues with the next tool and reaches the model", { skip: !enabled, timeout: 45000 }, async t => {
+    const f = await fixture(t, "openai", { toolTimeout: 5000 });
     await f.until(s => s.tools_seen === 2);
-    f.send(delta([{ index: 0, function: { arguments: '"first"}' } }]));
+    f.send(delta([{ index: 0, function: { arguments: '"hang"}' } }]));
     await f.until(s => s.next_tool?.ready);
-    await f.command("approve_tool", f.turn, 0);
-    const failure = errorOf(await f.invoke("approve_tool", f.turn, 1));
-    assert.equal(failure.type, "timeout");
-    assert.equal(failure.data[0].timeout_ms, 5000);
-    assert.ok(Array.isArray(failure.causes));
+    f.finish();
+    const afterTimeout = await f.command("approve_tool", f.turn, 0);
+    assert.equal(afterTimeout.state, "streaming");
+    assert.equal(afterTimeout.result.tools_completed, 1);
+    const timeoutEvent = await f.waitEvent(e => e[2] === "sessions" && e[4] === "tool_result"
+        && e[6].call_id === "call-0");
+    const timeoutResult = JSON.parse(timeoutEvent[6].result.content);
+    assert.equal(timeoutResult.call_id, "call-0");
+    assert.equal(timeoutResult.results[0].ok, false);
+    assert.equal(timeoutResult.results[0].error.type, "timeout");
+    assert.equal(timeoutResult.results[0].error.data[0].timeout_ms, 5000);
+    assert.deepEqual(Object.keys(timeoutResult.results[0].error).sort(),
+        ["causes", "data", "message", "operation", "source", "type"]);
+    assert.equal(f.events.some(e => e[2] === "sessions" && e[4] === "failed"), false);
+
+    const second = await f.command("approve_tool", f.turn, 1);
+    assert.equal(second.result.tools_completed, 2);
+    const succeeded = await f.waitEvent(e => e[2] === "sessions" && e[4] === "tool_result"
+        && e[6].call_id === "call-1");
+    assert.equal(JSON.parse(succeeded[6].result.content).results[0].ok, true);
+    await f.until(s => s.model_finished);
+    assert.equal((await f.command("complete_request", f.turn)).state, "request");
+    await f.command("declare_request");
+    const next = await f.command("start_request");
+    await f.until(s => s.model_finished);
+    const nextMessages = f.bodies[1].messages;
+    const toolResults = nextMessages.filter(m => m.role === "tool");
+    assert.deepEqual(toolResults.map(m => m.tool_call_id), ["call-0", "call-1"]);
+    assert.equal(JSON.parse(toolResults[0].content).results[0].error.type, "timeout");
+    assert.equal((await f.command("complete_request", next.result.turn_id)).state, "finished");
+
     const records = await f.records();
     assert.equal(records.length, 2, "Timeout fixture did not reach the active child");
-    for (const pid of [records[1].broker_pid, records[1].worker_pid]) {
+    assert.notEqual(records[0].broker_pid, records[1].broker_pid,
+        "A timed-out broker was reused for the next tool");
+    for (const pid of [records[0].broker_pid, records[0].worker_pid]) {
         const check = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
             `if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }`]);
         assert.equal(check.status, 0, `Process ${pid} is still running`);
     }
+    await f.close();
 });
+
+test("tool_result_timeout_ms=-1 waits for a slow tool and forwards its successful result to model", { skip: !enabled, timeout: 30000 }, async t => {
+    const f = await fixture(t, "openai", { toolTimeout: -1 });
+    await f.until(s => s.tools_seen === 2);
+    f.send(delta([{ index: 0, function: { arguments: '"slow"}' } }]));
+    await f.until(s => s.next_tool?.ready);
+    f.finish();
+    const startedAt = Date.now();
+    const first = await f.command("approve_tool", f.turn, 0);
+    assert.ok(Date.now() - startedAt >= 300, "Shell result wait unexpectedly returned early");
+    assert.equal(first.state, "streaming");
+    assert.equal(first.result.tools_completed, 1);
+    const second = await f.command("approve_tool", f.turn, 1);
+    assert.equal(second.result.tools_completed, 2);
+    await f.until(s => s.model_finished);
+    assert.equal((await f.command("complete_request", f.turn)).state, "request");
+    await f.command("declare_request");
+    const next = await f.command("start_request");
+    await f.until(s => s.model_finished);
+    const messages = f.bodies[1].messages;
+    const toolResults = messages.filter(m => m.role === "tool");
+    assert.deepEqual(toolResults.map(m => m.tool_call_id), ["call-0", "call-1"]);
+    assert.equal(JSON.parse(toolResults[0].content).results[0].ok, true);
+    assert.equal(JSON.parse(toolResults[1].content).results[0].ok, true);
+    assert.equal((await f.command("complete_request", next.result.turn_id)).state, "finished");
+    await f.close();
+});
+
+for (const timeoutMs of [-1, 5000]) {
+    test(`native C++ Shell is controlled only by Session tool_result_timeout_ms=${timeoutMs}`,
+        { skip: !enabled, timeout: 30000 }, async t => {
+            const command = process.platform === "win32"
+                ? timeoutMs === -1
+                    ? "echo NATIVE_SHELL_DONE"
+                    : "for /L %i in (1,1,99999999) do @rem"
+                : timeoutMs === -1
+                    ? "sleep 0.4; echo NATIVE_SHELL_DONE"
+                    : "sleep 4; echo NATIVE_SHELL_DONE";
+            const f = await fixture(t, "openai", { toolTimeout: timeoutMs, nativeShellCommand: command });
+            await f.until(s => s.tools_seen === 2 && s.next_tool?.ready);
+            f.finish();
+            const result = await f.command("approve_tool", f.turn, 0);
+            assert.equal(result.state, "streaming");
+            assert.equal(result.result.tools_completed, 1);
+            const firstEvent = await f.waitEvent(e => e[2] === "sessions" && e[4] === "tool_result"
+                && e[6].call_id === "call-0");
+            const first = JSON.parse(firstEvent[6].result.content).results[0];
+            assert.equal(first.ok, timeoutMs === -1);
+            if (timeoutMs === -1) {
+                assert.match(first.value.output, /NATIVE_SHELL_DONE/);
+                assert.equal(first.value.metadata.timedOut, false);
+            } else {
+                assert.equal(first.error.type, "timeout");
+                assert.equal(first.error.data[0].timeout_ms, timeoutMs);
+            }
+            const second = await f.command("approve_tool", f.turn, 1);
+            assert.equal(second.result.tools_completed, 2);
+            assert.equal((await f.command("complete_request", f.turn)).state, "request");
+            await f.command("declare_request");
+            const next = await f.command("start_request");
+            await f.until(s => s.model_finished);
+            const received = f.bodies[1].messages.filter(message => message.role === "tool");
+            assert.deepEqual(received.map(message => message.tool_call_id), ["call-0", "call-1"]);
+            assert.equal(JSON.parse(received[0].content).results[0].ok, timeoutMs === -1);
+            assert.equal(JSON.parse(received[1].content).results[0].ok, true, JSON.stringify(received));
+            assert.equal((await f.command("complete_request", next.result.turn_id)).state, "finished");
+            await f.close();
+        });
+}

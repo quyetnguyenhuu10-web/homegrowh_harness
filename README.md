@@ -7,6 +7,22 @@ chính của repo: Session là owner của orchestration qua public lib API, Err
 HHError phải đối xứng qua C++/TypeScript/process, và mọi plugin phải tuân thủ
 `plugin.json` + plugin loader protocol.
 
+## Kiểm tra tự động
+
+Hướng dẫn đầy đủ: [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+```powershell
+npm ci
+npm run verify:quick
+npm run verify:semantic
+```
+
+`verify:quick` kiểm tra kiến trúc, schema plugin, cấu hình, secret và các
+fixture cố tình vi phạm luật. `verify:semantic` chạy thêm typecheck và những
+contract test đang được duy trì; yêu cầu dependencies tương ứng đã cài.
+`verify:full` thử chạy toàn bộ legacy test, bao gồm các test Host trước
+refactor. CI chạy quick trên Windows/Linux và semantic trên Windows.
+
 ## Build chung
 
 Yêu cầu: CMake >= 3.25, compiler C++20 và kết nối Internet cho lần lấy
@@ -42,6 +58,7 @@ executable/
 ├── sessions_loop.exe
 ├── session_runtime.exe
 ├── tool_runtime.exe
+├── terminal_session.exe
 ├── edit_file.exe
 └── node/
     ├── node.exe

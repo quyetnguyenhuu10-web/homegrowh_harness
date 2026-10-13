@@ -1,0 +1,74 @@
+import experment_1.Request
+import experment_1.History
+import experment_1.ToolCall
+import experment_1.ToolProjection
+import experment_1.Wire
+import experment_1.BatchFraming
+import experment_1.GlobalFraming
+import experment_1.ProtocolNeutrality
+import experment_1.ToolRuleJson
+import experment_1.UsageFormula
+import experment_1.HistoryRuleJson
+import experment_1.HistoryRuleJsonCases
+import experment_1.ProtocolHistoryRoundTrip
+import experment_1.ProtocolHistoryRoundTripCases
+import experment_1.CanonicalHistoryCodec
+import experment_1.ToolResultJson
+import experment_1.ToolResultJsonCases
+
+/-!
+Print the Lean kernel's axiom dependencies for the principal theorems.
+No `sorryAx`/admitted theorem is permitted in these verification modules.
+-/
+
+#print axioms Experiment1.Request.build_append
+#print axioms Experiment1.History.concatenate_preserves_history_order
+#print axioms Experiment1.ToolCall.explicit_end_prefix_never_ready
+#print axioms Experiment1.ToolCall.frozen_is_immutable
+#print axioms Experiment1.ToolProjection.project_arguments_sound
+#print axioms Experiment1.Wire.other_key_does_not_mutate
+#print axioms Experiment1.BatchFraming.missing_key_rejected
+#print axioms Experiment1.GlobalFraming.global_completion_recognized
+#print axioms Experiment1.ProtocolNeutrality.provider_independent
+#print axioms Experiment1.ProtocolNeutrality.all_other_keys_ignored
+#print axioms Experiment1.ToolRuleJson.project_preserves_arguments
+#print axioms Experiment1.ToolRuleJson.missing_tool_arguments_rejected
+#print axioms Experiment1.ToolRuleJson.json_rule_uses_same_interpreter
+#print axioms Experiment1.ToolRuleJson.runtime_packet_name
+#print axioms Experiment1.ToolRuleJson.runtime_packet_arguments
+#print axioms Experiment1.UsageFormula.formula_independent_of_provider
+#print axioms Experiment1.UsageFormula.simple_context
+#print axioms Experiment1.UsageFormula.zero_is_not_missing
+#print axioms Experiment1.UsageFormula.adding_vendor_preserves_existing
+#print axioms Experiment1.HistoryRuleJson.convertHistory_cons
+#print axioms Experiment1.HistoryRuleJson.missing_role_rejected
+#print axioms Experiment1.HistoryRuleJson.parsed_spec_same_interpreter
+#print axioms Experiment1.HistoryRuleJsonCases.response_user_all
+#print axioms Experiment1.HistoryRuleJsonCases.response_tool_result_all
+#print axioms Experiment1.HistoryRuleJsonCases.responses_two_calls_all
+#print axioms Experiment1.HistoryRuleJsonCases.deepseek_responses_two_calls_all
+#print axioms Experiment1.ProtocolHistoryRoundTrip.transcode_from_canonical
+#print axioms Experiment1.ProtocolHistoryRoundTrip.equal_db_implies_equal_target
+#print axioms Experiment1.ProtocolHistoryRoundTrip.decoding_failure_propagates
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.chat_round_trip_witness
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.responses_round_trip_witness
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.responses_to_chat_witness
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.chat_to_responses_witness
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.deepseek_optional_thinking_witness
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.deepseek_without_thinking_witness
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.responses_tool_only_witness
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.unknown_item_rejected
+#print axioms Experiment1.ProtocolHistoryRoundTripCases.missing_call_id_rejected
+#print axioms Experiment1.CanonicalHistoryCodec.decodeChat_encodeChat
+#print axioms Experiment1.CanonicalHistoryCodec.decodeResponses_encodeResponses
+#print axioms Experiment1.CanonicalHistoryCodec.decode_encode
+#print axioms Experiment1.CanonicalHistoryCodec.transcode_encode
+#print axioms Experiment1.CanonicalHistoryCodec.orphan_call_rejected
+#print axioms Experiment1.ToolResultJson.applyRule_sound
+#print axioms Experiment1.ToolResultJson.extract_sound
+#print axioms Experiment1.ToolResultJson.matched_missing_text_rejected
+#print axioms Experiment1.ToolResultJson.rule_observation_equivalence
+#print axioms Experiment1.ToolResultJson.parsed_config_uses_same_interpreter
+#print axioms Experiment1.ToolResultJsonCases.direct_text_for_all
+#print axioms Experiment1.ToolResultJsonCases.executable_text_for_all
+#print axioms Experiment1.ToolResultJsonCases.renamed_text_for_all

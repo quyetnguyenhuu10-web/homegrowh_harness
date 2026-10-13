@@ -1,0 +1,15 @@
+{
+  "endpoints": [
+    {"suffix": "/chat/completions", "key": "chat_completions"},
+    {"suffix": "/responses", "key": "responses"}
+  ],
+  "vendors": [
+    {"host": "api.openai.com", "file": "openai.json", "transport_provider": "openai"},
+    {"host": "api.deepseek.com", "file": "deepseek.json", "transport_provider": "deepseek"},
+    {"host": "nano-gpt.com", "file": "nanoGPT.json", "transport_provider": "openai"},
+    {"host": "api.nano-gpt.com", "file": "nanoGPT.json", "transport_provider": "openai"},
+    {"host": "127.0.0.1", "file": "openai.json", "transport_provider": "openai"},
+    {"host": "localhost", "file": "openai.json", "transport_provider": "openai"},
+    {"host": "flanking-strategic-murkiness.ngrok-free.dev", "file": "openai.json", "transport_provider": "bonsai"}
+  ]
+}

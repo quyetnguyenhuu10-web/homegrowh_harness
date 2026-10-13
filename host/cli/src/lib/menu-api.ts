@@ -1,3 +1,5 @@
+import { normalize_error, type HHError } from "@hh/plugin-loader"
+
 export type MenuTarget = "access" | "model" | "cancel"
 
 export type MenuOption = {
@@ -12,25 +14,16 @@ export type MenuApi = {
   setErrorHandler(handler: (error: unknown) => void): void
 }
 
-type HHError = {
-  source: string
-  operation: string
-  type: string
-  message: string
-  data: unknown[]
-  causes: HHError[]
-}
-
 const MENU_LIST = new URL("../../../../configs/list_menu.toml", import.meta.url)
 
-function menuError(operation: string, type: string, message: string, data: unknown[] = []): HHError {
+function menuError(operation: string, type: string, message: string, data: unknown[] = [], causes: HHError[] = []): HHError {
   return {
     source: "cli_menu",
     operation,
     type,
     message,
     data,
-    causes: [],
+    causes,
   }
 }
 
@@ -71,24 +64,18 @@ async function readMenuList(): Promise<MenuOption[]> {
   try {
     source = await Bun.file(MENU_LIST).text()
   } catch (error) {
-    const details = error instanceof Error
-      ? { name: error.name, message: error.message, stack: error.stack ?? null }
-      : { value: error }
     throw menuError("list_menu", "system_error", "Failed to read menu list", [
-      { path: MENU_LIST.pathname, error: details },
-    ])
+      { path: MENU_LIST.pathname },
+    ], [normalize_error(error, { source: "cli_menu", operation: "read_menu_list" })])
   }
 
   let parsed: unknown
   try {
     parsed = Bun.TOML.parse(source)
   } catch (error) {
-    const details = error instanceof Error
-      ? { name: error.name, message: error.message, stack: error.stack ?? null }
-      : { value: error }
     throw menuError("list_menu", "configuration_error", "Failed to parse menu list", [
-      { path: MENU_LIST.pathname, error: details },
-    ])
+      { path: MENU_LIST.pathname },
+    ], [normalize_error(error, { source: "cli_menu", operation: "parse_menu_list" })])
   }
 
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {

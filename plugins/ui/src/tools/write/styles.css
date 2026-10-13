@@ -1,0 +1,51 @@
+/* Write follows Edit's compact summary and disclosure-only diff surface. */
+.hh-chat-container .write-tool { width: 100%; max-width: 100%; min-width: 0; }
+.hh-chat-container .write-tool__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  cursor: pointer;
+  text-align: left;
+}
+.hh-chat-container .write-tool__heading {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  min-width: 0;
+  gap: 8px;
+  line-height: 1.5;
+}
+.hh-chat-container .write-tool__name { flex: 0 0 auto; line-height: 1.5; }
+.hh-chat-container .write-tool__path {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #b4bac3;
+  font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace;
+}
+.hh-chat-container .write-tool__added,
+.hh-chat-container .write-tool__failed {
+  flex: 0 0 auto;
+  color: #91bea0;
+  font: 12px/1.5 "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.hh-chat-container .write-tool__failed { color: #e19a9e; }
+.hh-chat-container .write-tool__chevron {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  color: #a2a2a2;
+  transition: transform 120ms ease;
+}
+.hh-chat-container .write-tool__chevron.is-open { transform: rotate(90deg); }
+.hh-chat-container .write-tool__error { padding: 8px 12px; color: #e19a9e; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .write-tool__chevron { transition: none; }
+}

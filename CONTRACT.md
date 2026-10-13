@@ -68,10 +68,24 @@ Luật:
 - [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) — danh mục public API.
 - [`lib/context_usage/include/context_usage`](lib/context_usage/include/context_usage)
 - [`lib/event_port/include/event_port`](lib/event_port/include/event_port)
-- [`lib/provider/include/provider`](lib/provider/include/provider)
+- [`package/sessions/include/session_contract.h`](package/sessions/include/session_contract.h) — Session-owned transport metadata, usage and callback types.
+- [`lib/model_protocol/include/model_protocol`](lib/model_protocol/include/model_protocol) — canonical V2 HTTP/SSE/protocol API.
 - [`lib/sandbox/include/sandbox`](lib/sandbox/include/sandbox)
 - [`lib/secrets/include/secrets`](lib/secrets/include/secrets)
 - [`lib/ipc/include/ipc`](lib/ipc/include/ipc)
+
+### Native Session V2 filesystem execution
+
+`package/sessions_v2` compose public API `account_sandbox::run_native`.
+Child chạy với user Windows hiện tại, bị giới hạn bằng native PSEC bắt buộc.
+Quyền đọc/chạy chỉ lấy từ `permissions.read_execute_roots` trong runtimev2;
+workspace của Session là vùng ghi/sửa/xóa, các carveout vẫn chỉ đọc.
+Session V2 không tạo account, đọc password account, cấp RX, sửa ACL hoặc quét
+cây thư mục. API account riêng `account_sandbox::run` không phải fallback của V2.
+Lỗi native giữ Error gốc; không chạy lại ngoài sandbox khi enforcement thất bại.
+Native child chỉ nhận các biến hệ thống Windows cùng PATH/PATHEXT để tìm lệnh;
+home/cache/temp được đặt trong workspace, không copy môi trường credential của host.
+Terminal vẫn thuộc resident runtime/conversation và sống qua việc đóng Session.
 
 ## 2. Error contract đối xứng
 
@@ -128,7 +142,7 @@ Không được trả đồng thời một success value có nghĩa và một er
 
 - [`lib/event_port/include/event_port`](lib/event_port/include/event_port)
 - [`lib/ipc/include/ipc`](lib/ipc/include/ipc)
-- [`lib/provider/src/error/error.h`](lib/provider/src/error/error.h)
+- [`package/sessions/include/session_contract.h`](package/sessions/include/session_contract.h)
 - [`lib/sandbox/src/error/error.h`](lib/sandbox/src/error/error.h)
 - [`lib/secrets/include/secrets`](lib/secrets/include/secrets)
 - [`lib/ipc-client/src/error.ts`](lib/ipc-client/src/error.ts)
@@ -199,7 +213,13 @@ declare_request -> start_request -> streaming
   close/cancel. Runtime chờ giữa các tool; giữ process sống không cấp quyền chạy.
 - Provider được chọn từ SessionConfig. Provider chỉ sở hữu transport/request,
   provider error/usage và forward raw SSE event data; Provider không parse hay
-  ghép tool call.
+  ghép tool call. Provider nhận JSON body do caller truyền **nguyên vẹn**:
+  không kiểm tra các field riêng của model, không tự thêm stream_options,
+  không ghép history và không tự thực hiện compaction.
+- Việc nối history, session_current, fixed context, tool definitions và dựng
+  yêu cầu tóm tắt được cô lập ở `package/sessions/src/util/` và được điều
+  phối bởi Session trước khi gọi Provider. Chỉ request gửi model mới được
+  gắn fixed context; history lưu lại và summary request không mang fixed context.
 - Session sở hữu `ToolStreamParser`: nhận raw provider event, ghép từng tool call,
   tạo snapshot chuẩn `{tool_index, tool_call, ready}` và sở hữu hàng đợi, event,
   approval, context cùng vòng đời tiến trình tool.
@@ -210,6 +230,11 @@ declare_request -> start_request -> streaming
   chốt khi stream kết thúc để runtime trả tool result lỗi qua cùng contract.
 - Request đang chạy sở hữu snapshot input. Tool result mới được ghi ngay theo
   từng tool, đúng call id, vào context của lượt kế tiếp; không sửa input đã gửi.
+- `tool_result_timeout_ms` giới hạn thời gian chờ kết quả của từng tool (`-1` là
+  không giới hạn). Tool quá hạn được dừng riêng; Session phát `tool_result` có
+  `results[].ok=false` và lỗi `timeout` theo Error sáu field, đánh dấu tool đã
+  hoàn thành và chuyển kết quả lỗi cho model ở request kế tiếp. Timeout tool
+  không làm Session thất bại; không dùng timeout này làm hạn đóng broker khi EOF.
 - Usage thực của Provider là checkpoint; phần tool result mới là estimate.
   Khi checkpoint về, thay baseline và tính lại estimate của toàn bộ result đã
   thu, không reset result và không cộng checkpoint nhiều lần.

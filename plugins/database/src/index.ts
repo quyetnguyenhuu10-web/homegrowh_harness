@@ -5,8 +5,8 @@ import {
     type PluginRequest,
     type Result,
 } from "@hh/plugin-loader";
-import { appendEvent, appendEventsBatch, deleteEvent, getSessionCurrent, insertEventAfter, readAllEvents, readEventPage, readMessageBody } from "./store.js";
-import type { AppendBatchInput, AppendInput, DeleteInput, GetSessionCurrentInput, InsertAfterInput, ReadAllInput, ReadEventPageInput, ReadMessageBodyInput } from "./types.js";
+import { appendEvent, appendEventsBatch, deleteEvent, getSessionCurrent, insertEventAfter, materializeNormalizedHistory, readAllEvents, readEventPage, readMessageBody, readNormalizedHistory, readProtocolHistory } from "./store.js";
+import type { AppendBatchInput, AppendInput, DeleteInput, InsertAfterInput, ReadAllInput, ReadEventPageInput } from "./types.js";
 
 const Api = {
     append: 1,
@@ -18,6 +18,9 @@ const Api = {
     readEventPage: 7,
     appendBatch: 8,
     getSessionCurrent: 9,
+    materializeNormalized: 10,
+    readNormalized: 11,
+    readProtocolHistory: 12,
 } as const;
 
 const errors: HHError[] = [];
@@ -42,6 +45,19 @@ function inputObject(request: PluginRequest): Result<Record<string, unknown>> {
     return success(request.input as Record<string, unknown>);
 }
 
+function requiredPath(input: Record<string, unknown>, name: string): string {
+    const value = input[name];
+    if (typeof value !== "string" || value.length === 0) {
+        throw new Error(`${name} must be a nonempty string`);
+    }
+    return value;
+}
+
+function optionalRegistry(input: Record<string, unknown>): string | undefined {
+    const value = input.protocol_registry_path;
+    return value === undefined ? undefined : requiredPath(input, "protocol_registry_path");
+}
+
 async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
     const parsed = inputObject(request);
     if (parsed.error !== null) return failure(parsed.error);
@@ -50,7 +66,7 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
         case Api.append: {
             const input = parsed.value as AppendInput;
             return success({
-                row_position: await appendEvent(input.directory, input.file, input.event),
+                row_position: await appendEvent(input.directory, input.file, input.event, input.protocol_registry_path),
             });
         }
         case Api.delete: {
@@ -67,6 +83,7 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
                     input.file,
                     input.row_position,
                     input.event,
+                    input.protocol_registry_path,
                 ),
             });
         }
@@ -75,8 +92,10 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
             return success(await readAllEvents(input.directory, input.file));
         }
         case Api.readMessageBody: {
-            const input = parsed.value as ReadMessageBodyInput;
-            return success(await readMessageBody(input.directory, input.file));
+            const input = parsed.value;
+            return success(await readMessageBody(
+                requiredPath(input, "directory"), requiredPath(input, "file"), optionalRegistry(input),
+            ));
         }
         case Api.readEventPage: {
             const input = parsed.value as ReadEventPageInput;
@@ -85,12 +104,37 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
         case Api.appendBatch: {
             const input = parsed.value as AppendBatchInput;
             return success({
-                row_positions: await appendEventsBatch(input.directory, input.file, input.events),
+                row_positions: await appendEventsBatch(input.directory, input.file, input.events, input.protocol_registry_path),
             });
         }
         case Api.getSessionCurrent: {
-            const input = parsed.value as GetSessionCurrentInput;
-            return success(await getSessionCurrent(input.directory, input.file));
+            const input = parsed.value;
+            return success(await getSessionCurrent(
+                requiredPath(input, "directory"), requiredPath(input, "file"), optionalRegistry(input),
+            ));
+        }
+        case Api.materializeNormalized: {
+            const input = parsed.value;
+            return success(await materializeNormalizedHistory(
+                requiredPath(input, "directory"), requiredPath(input, "file"), optionalRegistry(input),
+            ));
+        }
+        case Api.readNormalized: {
+            const input = parsed.value;
+            return success(await readNormalizedHistory(
+                requiredPath(input, "directory"), requiredPath(input, "file"), optionalRegistry(input),
+            ));
+        }
+        case Api.readProtocolHistory: {
+            const input = parsed.value;
+            const flag = input.include_thinking_in_history;
+            if (flag !== undefined && typeof flag !== "boolean") {
+                throw new TypeError("include_thinking_in_history must be boolean");
+            }
+            return success(await readProtocolHistory(
+                requiredPath(input, "directory"), requiredPath(input, "file"),
+                requiredPath(input, "endpoint_url"), optionalRegistry(input), flag,
+            ));
         }
         default:
             return failure(makeError("invoke", "validation_error", "Database API is unsupported",
@@ -115,6 +159,9 @@ async function invoke(request: PluginRequest): Promise<Result<unknown> | HHError
                                 : request.api === Api.readEventPage ? "read_event_page"
                                 : request.api === Api.appendBatch ? "append_batch"
                                     : request.api === Api.getSessionCurrent ? "get_session_current"
+                                        : request.api === Api.materializeNormalized ? "materialize_normalized_history"
+                                            : request.api === Api.readNormalized ? "read_normalized_history"
+                                                : request.api === Api.readProtocolHistory ? "read_protocol_history"
                         : "invoke",
         }));
     }

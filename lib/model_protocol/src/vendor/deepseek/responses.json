@@ -1,0 +1,222 @@
+{
+  "title": "DeepSeek Responses API",
+  "url": "https://api.deepseek.com/responses",
+  "description": "DeepSeek Responses API là stateless: không dùng previous_response_id để ghép hội thoại, cần gửi lịch sử đầy đủ trong input. Tài liệu: https://api-docs.deepseek.com/api/create-response/",
+  "required": {
+    "request": [
+      "model"
+    ],
+    "response": [
+      "id",
+      "object",
+      "created_at",
+      "status",
+      "model",
+      "output"
+    ]
+  },
+  "required_any_of": {
+    "request": [
+      [
+        "input"
+      ],
+      [
+        "instructions"
+      ]
+    ]
+  },
+  "request": {
+    "model": {
+      "type": "string",
+      "description": "ID model DeepSeek, ví dụ deepseek-flash hoặc deepseek-v4-pro.",
+      "alias": [
+        "model"
+      ]
+    },
+    "input": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "description": "Text hoặc danh sách message, reasoning, function_call/output; tự gửi lại lịch sử mọi lượt.",
+      "alias": [
+        "input"
+      ]
+    },
+    "instructions": {
+      "type": "string",
+      "description": "System instruction; cần ít nhất một trong input và instructions.",
+      "alias": [
+        "instructions"
+      ]
+    },
+    "reasoning": {
+      "type": "object",
+      "description": "Cấu hình effort: none/low/high/max; một số alias được ánh xạ.",
+      "alias": [
+        "reasoning"
+      ]
+    },
+    "max_output_tokens": {
+      "type": "integer",
+      "description": "Giới hạn tổng token sinh, gồm cả reasoning.",
+      "alias": [
+        "max_output_tokens"
+      ]
+    },
+    "stream": {
+      "type": "boolean",
+      "description": "SSE semantic events; kết thúc response.completed/incomplete/failed, không có [DONE].",
+      "alias": [
+        "stream"
+      ]
+    },
+    "temperature": {
+      "type": "number",
+      "description": "Nhiệt độ sampling; không ảnh hưởng trong thinking mode.",
+      "alias": [
+        "temperature"
+      ]
+    },
+    "top_p": {
+      "type": "number",
+      "description": "Ngưỡng nucleus sampling; tùy thinking mode.",
+      "alias": [
+        "top_p"
+      ]
+    },
+    "text": {
+      "type": "object",
+      "description": "Định dạng output text/json_object/json_schema.",
+      "alias": [
+        "text"
+      ]
+    },
+    "tools": {
+      "type": "array",
+      "description": "Khai báo function tools; built-in tool types không được bảo đảm.",
+      "alias": [
+        "tools"
+      ]
+    },
+    "tool_choice": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "none/auto/required hoặc chọn function.",
+      "alias": [
+        "tool_choice"
+      ]
+    },
+    "top_logprobs": {
+      "type": "integer",
+      "description": "Số log probabilities token ứng viên.",
+      "alias": [
+        "top_logprobs"
+      ]
+    },
+    "user": {
+      "type": "string",
+      "description": "Mã nhận dạng người dùng do ứng dụng cấp.",
+      "alias": [
+        "user"
+      ]
+    }
+  },
+  "response": {
+    "id": {
+      "type": "string",
+      "description": "ID response; không ngụ ý server lưu lịch sử.",
+      "alias": [
+        "id"
+      ]
+    },
+    "object": {
+      "type": "string",
+      "description": "Giá trị response.",
+      "alias": [
+        "object"
+      ]
+    },
+    "created_at": {
+      "type": "integer",
+      "description": "Unix timestamp giây.",
+      "alias": [
+        "created_at"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "description": "in_progress/completed/incomplete/failed.",
+      "alias": [
+        "status"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "description": "Model đã xử lý.",
+      "alias": [
+        "model"
+      ]
+    },
+    "output": {
+      "type": "array",
+      "description": "Các item reasoning, message, function_call; reasoning_text có thể tách riêng.",
+      "alias": [
+        "output"
+      ]
+    },
+    "error": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Chi tiết lỗi khi thất bại.",
+      "alias": [
+        "error"
+      ]
+    },
+    "incomplete_details": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Chi tiết output chưa hoàn chỉnh.",
+      "alias": [
+        "incomplete_details"
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "description": "input/output/total tokens, cached_tokens và reasoning_tokens.",
+      "alias": [
+        "usage"
+      ]
+    },
+    "store": {
+      "type": "boolean",
+      "description": "Cờ tương thích từ response; API DeepSeek vẫn stateless.",
+      "alias": [
+        "store"
+      ]
+    },
+    "parallel_tool_calls": {
+      "type": "boolean",
+      "description": "Chế độ gọi tool song song được ghi nhận.",
+      "alias": [
+        "parallel_tool_calls"
+      ]
+    },
+    "previous_response_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Có thể được trả dưới dạng null; không dùng để tiếp nối ở DeepSeek.",
+      "alias": [
+        "previous_response_id"
+      ]
+    }
+  }
+}

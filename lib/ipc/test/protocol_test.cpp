@@ -196,11 +196,11 @@ namespace
         try
         {
             write_raw(peer, std::vector<std::uint8_t>{1, 0});
-            if (!FlushFileBuffers(peer.get()))
-            {
-                const DWORD code = GetLastError();
-                throw native_failure(ipc::detail::win32_error("write", code, "FlushFileBuffers", nullptr));
-            }
+            // WriteFile on this synchronous test peer has already delivered two
+            // bytes. Closing it is what makes the truncated frame observable.
+            // FlushFileBuffers is not part of the protocol and can wait for a
+            // peer read to complete even though its header is intentionally
+            // incomplete, so do not introduce an unnecessary synchronization.
             close_raw(peer);
         }
         catch (...)

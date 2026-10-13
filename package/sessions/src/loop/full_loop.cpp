@@ -13,6 +13,9 @@ namespace sessions
 
         while (!session.finished())
         {
+            if (session.cancel_requested())
+                throw ErrorException(Error{"sessions", "loop", "cancelled",
+                    "Session cancellation was requested", {}, {}});
             switch (session.state())
             {
                 case SessionState::request:

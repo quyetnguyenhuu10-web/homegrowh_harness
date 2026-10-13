@@ -80,20 +80,17 @@ namespace sandbox::detail::filesystem::windows
             return Result<bool>::success(std::move(value));
         }
 
-        Result<void> grant(
+        Result<void> grant_mask(
             const std::filesystem::path& path,
             acl_object& object,
             PSID sid,
-            filesystem_access access)
+            ACCESS_MASK access_mask,
+            bool inherit)
         {
-            auto access_mask = requested_access(access, object.directory());
-            if (access_mask.error)
-                return Result<void>::failure(std::move(*access_mask.error));
-
             EXPLICIT_ACCESSW entry{};
-            entry.grfAccessPermissions = *access_mask.value;
+            entry.grfAccessPermissions = access_mask;
             entry.grfAccessMode = SET_ACCESS;
-            entry.grfInheritance = object.directory()
+            entry.grfInheritance = inherit
                 ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
                 : NO_INHERITANCE;
             entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
@@ -147,6 +144,18 @@ namespace sandbox::detail::filesystem::windows
             if (failure)
                 return Result<void>::failure(std::move(*failure));
             return Result<void>::success();
+        }
+
+        Result<void> grant(
+            const std::filesystem::path& path,
+            acl_object& object,
+            PSID sid,
+            filesystem_access access)
+        {
+            auto mask = requested_access(access, object.directory());
+            if (mask.error)
+                return Result<void>::failure(std::move(*mask.error));
+            return grant_mask(path, object, sid, *mask.value, object.directory());
         }
 
         Result<bool> contains(
@@ -241,6 +250,59 @@ namespace sandbox::detail::filesystem::windows
 
             bool value = true;
             return Result<bool>::success(std::move(value));
+        });
+    }
+
+    Result<bool> apply_traverse_acl(
+        const std::filesystem::path& path,
+        PSID sid,
+        registry_mode mode)
+    {
+        return with_object(path, [&](acl_object& object) -> Result<bool>
+        {
+            if (!object.directory())
+                return Result<bool>::failure(sandbox::detail::make_error(
+                    "apply_traverse_acl", "unsupported_path",
+                    "Traversal permission is valid only for a directory",
+                    {{{"path", sandbox::detail::error_path_text(path)}}}));
+
+            if (mode == registry_mode::reconcile)
+            {
+                auto exact = matches_traverse_acl(path, object.dacl(), sid);
+                if (exact.error)
+                    return Result<bool>::failure(std::move(*exact.error));
+                if (*exact.value)
+                    return Result<bool>::success(false);
+            }
+
+            // Explicit non-inheriting ACE on this ancestor only: it cannot
+            // propagate read/list/write permissions into siblings or files.
+            auto granted = grant_mask(path, object, sid, FILE_TRAVERSE, false);
+            if (granted.error)
+                return Result<bool>::failure(std::move(*granted.error));
+            auto reread = object.read();
+            if (reread.error)
+                return Result<bool>::failure(std::move(*reread.error));
+            auto exact = matches_traverse_acl(path, object.dacl(), sid);
+            if (exact.error)
+                return Result<bool>::failure(std::move(*exact.error));
+            if (!*exact.value)
+                return Result<bool>::failure(sandbox::detail::make_error(
+                    "verify_traverse_acl", "acl_verification_error",
+                    "Ancestor ACE must grant only non-inheriting FILE_TRAVERSE",
+                    {{{"path", sandbox::detail::error_path_text(path)}}}));
+            return Result<bool>::success(true);
+        });
+    }
+
+    Result<bool> compatible_traverse_acl(
+        const std::filesystem::path& path,
+        PSID sid)
+    {
+        return with_object(path, [&](acl_object& object) -> Result<bool>
+        {
+            if (!object.directory()) return Result<bool>::success(false);
+            return matches_traverse_acl(path, object.dacl(), sid);
         });
     }
 

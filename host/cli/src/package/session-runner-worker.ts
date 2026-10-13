@@ -1,37 +1,40 @@
-import type { PreparedSessionConfig } from "../lib/session-config-api.js"
+import { normalize_error } from "@hh/plugin-loader"
+import type { WorkerRequest, WorkerResponse } from "./session-runner.js"
 import {
   prepareSessionRunnerLocal,
   runSessionModelLocal,
-  type SessionEvent,
   type SessionEventBuffer,
+  type SessionRunControl,
 } from "./session-runner-local.js"
 
-type RunRequest = {
-  type: "run"
-  id: number
-  config: PreparedSessionConfig
-  applyAccess: boolean
-}
-
-type WorkerMessage = RunRequest
-
-type WorkerResponse =
-  | { type: "ready"; ok: true }
-  | { type: "ready"; ok: false; error: unknown }
-  | { type: "event"; id: number; event: SessionEvent }
-  | { type: "done"; id: number }
-  | { type: "error"; id: number; error: unknown }
+const controls = new Map<number, SessionRunControl>()
 
 try {
   await prepareSessionRunnerLocal()
   self.postMessage({ type: "ready", ok: true } satisfies WorkerResponse)
 } catch (error) {
-  self.postMessage({ type: "ready", ok: false, error } satisfies WorkerResponse)
+  self.postMessage({ type: "ready", ok: false, error: normalize_error(error, { source: "host_cli", operation: "prepare_session_runner" }) } satisfies WorkerResponse)
 }
 
-self.onmessage = (message: MessageEvent<WorkerMessage>) => {
+self.onmessage = (message: MessageEvent<WorkerRequest>) => {
   const request = message.data
-  if (request.type !== "run") return
+  if (request.type === "cancel") {
+    const control = controls.get(request.id)
+    if (control === undefined) {
+      self.postMessage({ type: "cancel_result", requestId: request.requestId, ok: false, error: {
+        source: "host_cli", operation: "cancel", type: "state_error",
+        message: "Session is no longer active", data: [{ run_id: request.id }], causes: [],
+      } } satisfies WorkerResponse)
+      return
+    }
+    void control.cancel().then(() => {
+      self.postMessage({ type: "cancel_result", requestId: request.requestId, ok: true } satisfies WorkerResponse)
+      return undefined
+    }, (error: unknown) => {
+      self.postMessage({ type: "cancel_result", requestId: request.requestId, ok: false, error: normalize_error(error, { source: "host_cli", operation: "cancel" }) } satisfies WorkerResponse)
+    })
+    return
+  }
 
   const sink: SessionEventBuffer = {
     push(...events) {
@@ -42,12 +45,16 @@ self.onmessage = (message: MessageEvent<WorkerMessage>) => {
     },
   }
 
-  void runSessionModelLocal(request.config, sink, request.applyAccess)
+  void runSessionModelLocal(request.config, sink, request.applyAccess, (control) => {
+    controls.set(request.id, control)
+    self.postMessage({ type: "control_ready", id: request.id } satisfies WorkerResponse)
+  })
     .then(() => {
+      controls.delete(request.id)
       self.postMessage({ type: "done", id: request.id } satisfies WorkerResponse)
     })
     .catch((error) => {
-      self.postMessage({ type: "error", id: request.id, error } satisfies WorkerResponse)
+      controls.delete(request.id)
+      self.postMessage({ type: "error", id: request.id, error: normalize_error(error, { source: "host_cli", operation: "run_session" }) } satisfies WorkerResponse)
     })
 }
-

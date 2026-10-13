@@ -1,0 +1,1223 @@
+homegrowh_harness/
+├── .githooks/
+│   └── pre-commit
+├── .github/
+│   └── workflows/
+│       ├── filesystems-ci.yml
+│       └── quality-gates.yml
+├── cmake/
+│   ├── tests/
+│   │   └── setup_node_test.cmake
+│   ├── dependencies.cmake
+│   ├── npm_ci.cmake
+│   ├── run_npm.cmake
+│   └── setup_node.cmake
+├── configs/
+│   ├── conversation.toml
+│   ├── list_access.toml
+│   ├── list_menu.toml
+│   ├── model_protocol.json
+│   ├── node-runtime.json
+│   ├── runtime.toml
+│   ├── settings.toml
+│   └── tool_results.json
+├── docs/
+│   ├── API_REFERENCE.md
+│   ├── BLOCK_COMPACTION.md
+│   ├── BLOCK_PROVIDER.md
+│   ├── BLOCK_SESSION.md
+│   ├── BLOCK_TOOLS.md
+│   ├── ERROR_SCHEMA.md
+│   ├── MAINTENANCE_BACKLOG.md
+│   ├── model_architech.md
+│   ├── model_architech.png
+│   ├── MULTI_ENDPOINT_PARALLEL_WORK.md
+│   ├── SANDBOX_V2_SECURITY_NOTES.md
+│   ├── SESSION_CONFIG_V2_PLAN.md
+│   ├── SESSION_SANDBOX_PERMISSION_MODEL.md
+│   └── VERIFICATION.md
+├── formal_verification/
+│   ├── rules/
+│   │   └── history/
+│   │       ├── deepseek.json
+│   │       ├── inbound.json
+│   │       ├── nanoGPT.json
+│   │       └── openai.json
+│   ├── src/
+│   │   └── experment_1/
+│   │       ├── BatchFraming.lean
+│   │       ├── CanonicalHistoryCodec.lean
+│   │       ├── GlobalFraming.lean
+│   │       ├── History.lean
+│   │       ├── HistoryRuleJson.lean
+│   │       ├── ProtocolHistoryRoundTrip.lean
+│   │       ├── ProtocolNeutrality.lean
+│   │       ├── Request.lean
+│   │       ├── ToolCall.lean
+│   │       ├── ToolProjection.lean
+│   │       ├── ToolResultJson.lean
+│   │       ├── ToolRuleJson.lean
+│   │       ├── UsageFormula.lean
+│   │       ├── VendorDispatch.lean
+│   │       └── Wire.lean
+│   ├── tests/
+│   │   └── experment_1/
+│   │       ├── AxiomAudit.lean
+│   │       ├── BatchProviders.lean
+│   │       ├── CompletedProviders.lean
+│   │       ├── Examples.lean
+│   │       ├── HistoryRuleFiles.lean
+│   │       ├── HistoryRuleJsonCases.lean
+│   │       ├── InboundRuleFiles.lean
+│   │       ├── ProtocolEquivalence.lean
+│   │       ├── ProtocolHistoryRoundTripCases.lean
+│   │       ├── RequestProviders.lean
+│   │       ├── run.ps1
+│   │       ├── StreamProviders.lean
+│   │       ├── ToolResultAxiomAudit.lean
+│   │       ├── ToolResultJsonCases.lean
+│   │       ├── ToolResultRuleFile.lean
+│   │       ├── ToolRuleJsonCases.lean
+│   │       ├── UsageFormulaCases.lean
+│   │       └── VendorDispatch.lean
+│   ├── .gitignore
+│   ├── lean-toolchain
+│   └── README.md
+├── host/
+│   └── cli/
+│       ├── src/
+│       │   ├── lib/
+│       │   │   ├── access-api.ts
+│       │   │   ├── context-prompt-api.ts
+│       │   │   ├── conversation-api.ts
+│       │   │   ├── credential-api.ts
+│       │   │   ├── database-api.ts
+│       │   │   ├── database-worker.ts
+│       │   │   ├── file-lock-api.ts
+│       │   │   ├── json-object.ts
+│       │   │   ├── menu-api.ts
+│       │   │   ├── model-api.ts
+│       │   │   ├── provider-snapshot-protocol.ts
+│       │   │   └── session-config-api.ts
+│       │   ├── package/
+│       │   │   ├── chat-orchestrator.ts
+│       │   │   ├── database-chat-caller.ts
+│       │   │   ├── elapsed-clock.ts
+│       │   │   ├── event-failure.ts
+│       │   │   ├── format-error.ts
+│       │   │   ├── session-runner-local.ts
+│       │   │   ├── session-runner-worker.ts
+│       │   │   └── session-runner.ts
+│       │   ├── prompt/
+│       │   │   ├── GUIDE_TOOL.md
+│       │   │   └── WORKSPACE_ACTIVE.md
+│       │   ├── logo
+│       │   ├── main.tsx
+│       │   └── runtime.ts
+│       ├── test/
+│       │   ├── cancel-native-integration.test.ts
+│       │   ├── chat-orchestrator-errors.test.ts
+│       │   ├── chat-orchestrator.test.ts
+│       │   ├── context-prompt-api.test.ts
+│       │   ├── database-chat-caller-errors.test.ts
+│       │   ├── database-chat-caller.test.ts
+│       │   ├── elapsed-clock.test.ts
+│       │   ├── event-failure.test.ts
+│       │   ├── file-lock.test.ts
+│       │   ├── format-error.test.ts
+│       │   ├── orchestrator-migration.test.ts
+│       │   ├── session-runner-access.test.ts
+│       │   └── thinking-history.test.ts
+│       ├── bun.lock
+│       ├── bunfig.toml
+│       ├── package.json
+│       ├── README.md
+│       ├── tsconfig.json
+│       └── tsconfig.production.json
+├── include/
+│   └── homegrowh_harness
+├── lib/
+│   ├── account_sandbox/
+│   │   ├── include/
+│   │   │   └── account_sandbox
+│   │   ├── src/
+│   │   │   ├── error/
+│   │   │   │   ├── error.cpp
+│   │   │   │   └── error.h
+│   │   │   ├── policy/
+│   │   │   │   └── filesystem_policy.h
+│   │   │   ├── windows/
+│   │   │   │   ├── access/
+│   │   │   │   │   ├── fixture_deny_write.cpp
+│   │   │   │   │   ├── fixture_deny_write.h
+│   │   │   │   │   ├── path.cpp
+│   │   │   │   │   ├── path.h
+│   │   │   │   │   ├── workspace_access.cpp
+│   │   │   │   │   ├── workspace_access.h
+│   │   │   │   │   ├── write_deny_access.cpp
+│   │   │   │   │   └── write_deny_access.h
+│   │   │   │   ├── capability/
+│   │   │   │   │   ├── cap_store.cpp
+│   │   │   │   │   └── cap_store.h
+│   │   │   │   ├── desktop/
+│   │   │   │   │   ├── desktop.cpp
+│   │   │   │   │   └── desktop.h
+│   │   │   │   ├── identity/
+│   │   │   │   │   ├── identity.cpp
+│   │   │   │   │   └── identity.h
+│   │   │   │   ├── policy/
+│   │   │   │   │   ├── create_semantics.h
+│   │   │   │   │   ├── native_policy.cpp
+│   │   │   │   │   ├── native_policy.h
+│   │   │   │   │   └── specification.cpp
+│   │   │   │   ├── process/
+│   │   │   │   │   ├── arguments.cpp
+│   │   │   │   │   ├── arguments.h
+│   │   │   │   │   ├── command_line.cpp
+│   │   │   │   │   ├── command_line.h
+│   │   │   │   │   ├── diagnostic.cpp
+│   │   │   │   │   ├── diagnostic.h
+│   │   │   │   │   ├── environment.cpp
+│   │   │   │   │   ├── environment.h
+│   │   │   │   │   ├── error_mode.h
+│   │   │   │   │   ├── launch.cpp
+│   │   │   │   │   ├── launch.h
+│   │   │   │   │   ├── native_launch.cpp
+│   │   │   │   │   ├── native_launch.h
+│   │   │   │   │   ├── runner_policy.cpp
+│   │   │   │   │   ├── runner_policy.h
+│   │   │   │   │   ├── startup.cpp
+│   │   │   │   │   └── startup.h
+│   │   │   │   ├── provisioning/
+│   │   │   │   │   └── provisioning.cpp
+│   │   │   │   ├── token/
+│   │   │   │   │   ├── token.cpp
+│   │   │   │   │   └── token.h
+│   │   │   │   └── resource.h
+│   │   │   ├── run.cpp
+│   │   │   ├── testing.cpp
+│   │   │   └── worker.cpp
+│   │   ├── tests/
+│   │   │   ├── account_acl_fixture_test.cpp
+│   │   │   ├── account_sid_lookup_test.cpp
+│   │   │   ├── acl_existing_exe_inheritance_probe.ps1
+│   │   │   ├── cancel_sync_io.cpp
+│   │   │   ├── cap_store_test.cpp
+│   │   │   ├── codex_token_test.cpp
+│   │   │   ├── cpis_launch_test.cpp
+│   │   │   ├── ephemeral_account_test.cpp
+│   │   │   ├── error_mode_inheritance_test.cpp
+│   │   │   ├── error_schema_test.cpp
+│   │   │   ├── filesystem_policy_test.cpp
+│   │   │   ├── full_account_controls.cpp
+│   │   │   ├── full_account_controls.h
+│   │   │   ├── full_account_runtime_test.cpp
+│   │   │   ├── native_policy_test.cpp
+│   │   │   ├── probe.cpp
+│   │   │   ├── provisioning_acl_test.cpp
+│   │   │   ├── psec_probe.cpp
+│   │   │   ├── real_drive_runtime_test.cpp
+│   │   │   ├── root_inherited_acl_test.cpp
+│   │   │   ├── root_only_acl_test.cpp
+│   │   │   ├── run_codex_elevated.ps1
+│   │   │   ├── runner_arguments_test.cpp
+│   │   │   ├── runner_diagnostic_test.cpp
+│   │   │   ├── separate_account_test.cpp
+│   │   │   ├── tests.cpp
+│   │   │   └── windows_create_semantics_test.cpp
+│   │   ├── CMakeLists.txt
+│   │   ├── CODEX_WINDOWS_REFERENCE.md
+│   │   ├── README.md
+│   │   └── VALIDATION.md
+│   ├── context_usage/
+│   │   ├── include/
+│   │   │   └── context_usage
+│   │   ├── src/
+│   │   │   └── context_usage/
+│   │   │       ├── context_usage.cpp
+│   │   │       └── context_usage.h
+│   │   └── CMakeLists.txt
+│   ├── event_port/
+│   │   ├── include/
+│   │   │   └── event_port
+│   │   ├── src/
+│   │   │   └── event_port/
+│   │   │       ├── detail/
+│   │   │       │   ├── clock.cpp
+│   │   │       │   ├── clock.h
+│   │   │       │   ├── error.h
+│   │   │       │   ├── event_access.h
+│   │   │       │   ├── registration_state.cpp
+│   │   │       │   ├── registration_state.h
+│   │   │       │   ├── registry.cpp
+│   │   │       │   ├── registry.h
+│   │   │       │   ├── sequence.cpp
+│   │   │       │   ├── sequence.h
+│   │   │       │   ├── validate.cpp
+│   │   │       │   └── validate.h
+│   │   │       ├── event_port.h
+│   │   │       ├── event.cpp
+│   │   │       ├── port.cpp
+│   │   │       └── registration.cpp
+│   │   ├── tests/
+│   │   │   ├── error_schema_test.cpp
+│   │   │   └── event_port_test.cpp
+│   │   └── CMakeLists.txt
+│   ├── file_lock/
+│   │   ├── include/
+│   │   │   └── file_lock
+│   │   ├── src/
+│   │   │   ├── linux/
+│   │   │   │   └── native_file.cpp
+│   │   │   ├── windows/
+│   │   │   │   └── native_file.cpp
+│   │   │   ├── error.h
+│   │   │   ├── file_lock.cpp
+│   │   │   └── native_file.h
+│   │   ├── tests/
+│   │   │   └── protocol_test.py
+│   │   ├── CMakeLists.txt
+│   │   └── README.md
+│   ├── filesystems/
+│   │   ├── executables/
+│   │   │   ├── edit_file.cpp
+│   │   │   └── toolcall_protocol.h
+│   │   ├── include/
+│   │   │   └── fsystem
+│   │   ├── src/
+│   │   │   ├── config/
+│   │   │   │   └── edit_config.h
+│   │   │   ├── fsystem/
+│   │   │   │   ├── edit/
+│   │   │   │   │   ├── edit_detail.h
+│   │   │   │   │   ├── edit.cpp
+│   │   │   │   │   └── edit.h
+│   │   │   │   └── watcher/
+│   │   │   │       ├── watcher.cpp
+│   │   │   │       └── watcher.h
+│   │   │   └── platform/
+│   │   │       ├── linux/
+│   │   │       │   └── fsystem/
+│   │   │       │       ├── edit/
+│   │   │       │       │   ├── detail/
+│   │   │       │       │   │   ├── edit_context.h
+│   │   │       │       │   │   ├── linux_handle.h
+│   │   │       │       │   │   ├── replace_transaction.cpp
+│   │   │       │       │   │   ├── replace_transaction.h
+│   │   │       │       │   │   ├── source_stream.cpp
+│   │   │       │       │   │   ├── source_stream.h
+│   │   │       │       │   │   ├── temp_writer.cpp
+│   │   │       │       │   │   └── temp_writer.h
+│   │   │       │       │   ├── linux_edit.cpp
+│   │   │       │       │   └── linux_edit.h
+│   │   │       │       └── watcher/
+│   │   │       │           ├── edit_watcher.cpp
+│   │   │       │           ├── edit_watcher.h
+│   │   │       │           ├── linux_watcher.cpp
+│   │   │       │           ├── linux_watcher.h
+│   │   │       │           ├── public_watcher.cpp
+│   │   │       │           └── public_watcher.h
+│   │   │       └── windows/
+│   │   │           └── fsystem/
+│   │   │               ├── edit/
+│   │   │               │   ├── detail/
+│   │   │               │   │   ├── edit_context.h
+│   │   │               │   │   ├── replace_transaction.cpp
+│   │   │               │   │   ├── replace_transaction.h
+│   │   │               │   │   ├── source_stream.cpp
+│   │   │               │   │   ├── source_stream.h
+│   │   │               │   │   ├── temp_writer.cpp
+│   │   │               │   │   ├── temp_writer.h
+│   │   │               │   │   └── windows_handle.h
+│   │   │               │   ├── window_edit.h
+│   │   │               │   └── windows_edit.cpp
+│   │   │               └── watcher/
+│   │   │                   ├── edit_watcher.cpp
+│   │   │                   ├── edit_watcher.h
+│   │   │                   ├── public_watcher.cpp
+│   │   │                   ├── public_watcher.h
+│   │   │                   ├── windows_watcher_detail.h
+│   │   │                   ├── windows_watcher_events.cpp
+│   │   │                   ├── windows_watcher_io.cpp
+│   │   │                   ├── windows_watcher_loop.cpp
+│   │   │                   ├── windows_watcher_signal.cpp
+│   │   │                   ├── windows_watcher_state.cpp
+│   │   │                   ├── windows_watcher.cpp
+│   │   │                   └── windows_watcher.h
+│   │   ├── tests/
+│   │   │   ├── cross_platform/
+│   │   │   │   └── fsystem/
+│   │   │   │       ├── edit/
+│   │   │   │       │   ├── chunk_matcher_stress.cpp
+│   │   │   │       │   └── edit_test.cpp
+│   │   │   │       └── watcher/
+│   │   │   │           └── watcher_test.cpp
+│   │   │   ├── fixture/
+│   │   │   │   ├── test.txt
+│   │   │   │   └── workflow.json
+│   │   │   ├── include/
+│   │   │   │   └── test_support.h
+│   │   │   └── platform/
+│   │   │       └── windows/
+│   │   │           └── fsystem/
+│   │   │               └── edit/
+│   │   │                   ├── bench_ram/
+│   │   │                   │   ├── gen_html.py
+│   │   │                   │   ├── main.cpp
+│   │   │                   │   └── results.html
+│   │   │                   └── Interference_rejection_rate/
+│   │   │                       ├── fork/
+│   │   │                       │   ├── edit/
+│   │   │                       │   │   ├── detail/
+│   │   │                       │   │   │   ├── edit_context.h
+│   │   │                       │   │   │   ├── replace_transaction.cpp
+│   │   │                       │   │   │   ├── replace_transaction.h
+│   │   │                       │   │   │   ├── source_stream.cpp
+│   │   │                       │   │   │   ├── source_stream.h
+│   │   │                       │   │   │   ├── temp_writer.cpp
+│   │   │                       │   │   │   ├── temp_writer.h
+│   │   │                       │   │   │   └── windows_handle.h
+│   │   │                       │   │   ├── window_edit.h
+│   │   │                       │   │   └── windows_edit.cpp
+│   │   │                       │   ├── watcher/
+│   │   │                       │   │   ├── edit_watcher.cpp
+│   │   │                       │   │   ├── edit_watcher.h
+│   │   │                       │   │   ├── windows_watcher_detail.h
+│   │   │                       │   │   ├── windows_watcher_events.cpp
+│   │   │                       │   │   ├── windows_watcher_io.cpp
+│   │   │                       │   │   ├── windows_watcher_loop.cpp
+│   │   │                       │   │   ├── windows_watcher_signal.cpp
+│   │   │                       │   │   ├── windows_watcher_state.cpp
+│   │   │                       │   │   ├── windows_watcher.cpp
+│   │   │                       │   │   └── windows_watcher.h
+│   │   │                       │   └── irr_probes.h
+│   │   │                       ├── nowatcher/
+│   │   │                       │   ├── gen_html.py
+│   │   │                       │   ├── main.cpp
+│   │   │                       │   └── result.html
+│   │   │                       ├── gen_html.py
+│   │   │                       ├── main.cpp
+│   │   │                       └── result.html
+│   │   └── CMakeLists.txt
+│   ├── ipc/
+│   │   ├── include/
+│   │   │   └── ipc
+│   │   ├── src/
+│   │   │   ├── linux/
+│   │   │   │   ├── io.cpp
+│   │   │   │   ├── io.h
+│   │   │   │   ├── ipc.cpp
+│   │   │   │   └── resource.h
+│   │   │   ├── windows/
+│   │   │   │   ├── io.cpp
+│   │   │   │   ├── io.h
+│   │   │   │   ├── ipc.cpp
+│   │   │   │   └── resource.h
+│   │   │   ├── error.cpp
+│   │   │   ├── error.h
+│   │   │   ├── framing.cpp
+│   │   │   └── framing.h
+│   │   ├── test/
+│   │   │   ├── error_test.cpp
+│   │   │   ├── ipc_test.cpp
+│   │   │   ├── protocol_test.cpp
+│   │   │   └── test_support.h
+│   │   ├── CMakeLists.txt
+│   │   └── README.md
+│   ├── ipc-client/
+│   │   ├── src/
+│   │   │   ├── transport/
+│   │   │   │   ├── connection.ts
+│   │   │   │   ├── endpoint.ts
+│   │   │   │   └── server.ts
+│   │   │   ├── client.ts
+│   │   │   ├── codec.ts
+│   │   │   ├── error.ts
+│   │   │   ├── index.ts
+│   │   │   └── ipc.ts
+│   │   ├── test/
+│   │   │   ├── connection.test.mjs
+│   │   │   ├── error.test.mjs
+│   │   │   ├── integration.test.mjs
+│   │   │   ├── server.test.mjs
+│   │   │   └── support.mjs
+│   │   ├── .gitignore
+│   │   ├── package-lock.json
+│   │   ├── package.json
+│   │   ├── README.md
+│   │   └── tsconfig.json
+│   ├── model_protocol/
+│   │   ├── include/
+│   │   │   └── model_protocol
+│   │   ├── src/
+│   │   │   ├── context_usage/
+│   │   │   │   ├── bonsai.json
+│   │   │   │   ├── deepseek.json
+│   │   │   │   ├── formula.cpp
+│   │   │   │   ├── formula.h
+│   │   │   │   ├── nanoGPT.json
+│   │   │   │   ├── openai.json
+│   │   │   │   └── README.md
+│   │   │   ├── database/
+│   │   │   │   ├── event_projection.json
+│   │   │   │   └── README.md
+│   │   │   ├── endpoint_client/
+│   │   │   │   ├── error.cpp
+│   │   │   │   ├── error.h
+│   │   │   │   ├── request_state.cpp
+│   │   │   │   ├── request_state.h
+│   │   │   │   ├── requests.cpp
+│   │   │   │   ├── sse.cpp
+│   │   │   │   └── sse.h
+│   │   │   ├── history/
+│   │   │   │   ├── convert.cpp
+│   │   │   │   ├── deepseek.json
+│   │   │   │   ├── nanoGPT.json
+│   │   │   │   ├── openai.json
+│   │   │   │   └── README.md
+│   │   │   ├── tool_results/
+│   │   │   │   ├── project.cpp
+│   │   │   │   └── README.md
+│   │   │   ├── tools_use/
+│   │   │   │   ├── deepseek.json
+│   │   │   │   ├── nanoGPT.json
+│   │   │   │   ├── openai.json
+│   │   │   │   └── url_routes.json
+│   │   │   └── vendor/
+│   │   │       ├── deepseek/
+│   │   │       │   ├── chat_completions.json
+│   │   │       │   └── responses.json
+│   │   │       ├── nanoGPT/
+│   │   │       │   ├── chat_completions.json
+│   │   │       │   └── responses.json
+│   │   │       └── openai/
+│   │   │           ├── chat_completions.json
+│   │   │           ├── config.json
+│   │   │           └── responses.json
+│   │   ├── tests/
+│   │   │   ├── context_usage_formula_test.cpp
+│   │   │   ├── history_conversion_test.cpp
+│   │   │   ├── request_test.cpp
+│   │   │   └── run_request_tests.py
+│   │   └── CMakeLists.txt
+│   ├── sandbox/
+│   │   ├── include/
+│   │   │   └── sandbox
+│   │   ├── src/
+│   │   │   ├── access/
+│   │   │   │   ├── apply_access.cpp
+│   │   │   │   ├── apply_access.h
+│   │   │   │   ├── bound_permission.h
+│   │   │   │   ├── config.cpp
+│   │   │   │   ├── filesystem_access.h
+│   │   │   │   ├── filesystem.cpp
+│   │   │   │   ├── permission_resource.h
+│   │   │   │   ├── registry.cpp
+│   │   │   │   └── registry.h
+│   │   │   ├── configs/
+│   │   │   │   ├── registry_config.h.in
+│   │   │   │   └── registry.cmake
+│   │   │   ├── error/
+│   │   │   │   ├── error_schema.h
+│   │   │   │   ├── error.cpp
+│   │   │   │   └── error.h
+│   │   │   ├── linux/
+│   │   │   │   ├── access/
+│   │   │   │   │   ├── filesystem.cpp
+│   │   │   │   │   ├── filesystem.h
+│   │   │   │   │   ├── identity.cpp
+│   │   │   │   │   ├── identity.h
+│   │   │   │   │   ├── landlock_policy.h
+│   │   │   │   │   └── landlock.cpp
+│   │   │   │   └── process/
+│   │   │   │       ├── detached.cpp
+│   │   │   │       ├── detached.h
+│   │   │   │       ├── network.cpp
+│   │   │   │       ├── network.h
+│   │   │   │       ├── process_child.cpp
+│   │   │   │       ├── process_internal.h
+│   │   │   │       ├── process_io.cpp
+│   │   │   │       ├── process.cpp
+│   │   │   │       └── process.h
+│   │   │   ├── process/
+│   │   │   │   ├── detached.cpp
+│   │   │   │   ├── io_failure.h
+│   │   │   │   ├── process_config.cpp
+│   │   │   │   ├── process_config.h
+│   │   │   │   ├── process.cpp
+│   │   │   │   └── stream_io.h
+│   │   │   └── windows/
+│   │   │       ├── access/
+│   │   │       │   ├── acl_lock.cpp
+│   │   │       │   ├── acl_lock.h
+│   │   │       │   ├── acl_object.cpp
+│   │   │       │   ├── acl_object.h
+│   │   │       │   ├── acl_policy.cpp
+│   │   │       │   ├── acl_policy.h
+│   │   │       │   ├── acl_tree.cpp
+│   │   │       │   ├── acl_tree.h
+│   │   │       │   ├── acl.cpp
+│   │   │       │   ├── acl.h
+│   │   │       │   ├── ancestor_paths.h
+│   │   │       │   ├── dacl.cpp
+│   │   │       │   ├── dacl.h
+│   │   │       │   ├── error.h
+│   │   │       │   ├── filesystem_apply.cpp
+│   │   │       │   ├── filesystem_operations.h
+│   │   │       │   ├── filesystem_release.cpp
+│   │   │       │   ├── filesystem.cpp
+│   │   │       │   ├── filesystem.h
+│   │   │       │   ├── identity.cpp
+│   │   │       │   └── identity.h
+│   │   │       └── process/
+│   │   │           ├── appcontainer.cpp
+│   │   │           ├── appcontainer.h
+│   │   │           ├── detached.cpp
+│   │   │           ├── detached.h
+│   │   │           ├── job.cpp
+│   │   │           ├── job.h
+│   │   │           ├── process_internal.h
+│   │   │           ├── process_io.cpp
+│   │   │           ├── process_launch.cpp
+│   │   │           ├── process.cpp
+│   │   │           ├── process.h
+│   │   │           └── raii.h
+│   │   ├── tests/
+│   │   │   ├── parent_only_exe_standalone/
+│   │   │   │   └── CMakeLists.txt
+│   │   │   ├── detached_linux_test.cpp
+│   │   │   ├── detached_process_test.cpp
+│   │   │   ├── directory_scope_test.cpp
+│   │   │   ├── error_schema_test.cpp
+│   │   │   ├── link_fixture.h
+│   │   │   ├── parent_only_exe_test.cpp
+│   │   │   ├── process_test.cpp
+│   │   │   ├── registry_batch_test.cpp
+│   │   │   └── registry_test.cpp
+│   │   ├── CmakeLists.txt
+│   │   └── README.md
+│   ├── secrets/
+│   │   ├── include/
+│   │   │   └── secrets
+│   │   ├── src/
+│   │   │   ├── credential/
+│   │   │   │   ├── credential.cpp
+│   │   │   │   ├── credential.h
+│   │   │   │   └── validation.h
+│   │   │   ├── error/
+│   │   │   │   └── error.h
+│   │   │   ├── memory/
+│   │   │   │   ├── secure_string.cpp
+│   │   │   │   ├── secure_string.h
+│   │   │   │   └── wipe.h
+│   │   │   └── platform/
+│   │   │       ├── linux/
+│   │   │       │   └── credential/
+│   │   │       │       ├── keyutils_api.cpp
+│   │   │       │       ├── keyutils_api.h
+│   │   │       │       ├── linux_credential.cpp
+│   │   │       │       └── linux_credential.h
+│   │   │       └── windows/
+│   │   │           └── credential/
+│   │   │               ├── windows_credential.cpp
+│   │   │               └── windows_credential.h
+│   │   ├── tests/
+│   │   │   ├── fakes/
+│   │   │   │   └── dlfcn.h
+│   │   │   ├── credential_protocol_test.py
+│   │   │   ├── credential_test.cpp
+│   │   │   └── linux_api_test.cpp
+│   │   └── CMakeLists.txt
+│   ├── shell/
+│   │   ├── include/
+│   │   │   └── shell
+│   │   ├── src/
+│   │   │   ├── linux/
+│   │   │   │   └── process.cpp
+│   │   │   ├── windows/
+│   │   │   │   └── process.cpp
+│   │   │   ├── shell.cpp
+│   │   │   └── shell.h
+│   │   ├── tests/
+│   │   │   └── native_shell_test.cpp
+│   │   └── CMakeLists.txt
+│   └── terminal/
+│       ├── executables/
+│       │   └── terminal_session.cpp
+│       ├── include/
+│       │   └── terminal
+│       ├── src/
+│       │   ├── linux/
+│       │   │   ├── channel.cpp
+│       │   │   └── pty.cpp
+│       │   ├── windows/
+│       │   │   ├── channel.cpp
+│       │   │   └── pty.cpp
+│       │   ├── channel.h
+│       │   ├── client.cpp
+│       │   ├── pty.cpp
+│       │   └── terminal_pty.h
+│       ├── tests/
+│       │   ├── linux_interaction_test.cpp
+│       │   ├── output_test.cpp
+│       │   ├── pty_fixture.cpp
+│       │   └── terminal_api_test.cpp
+│       ├── CMakeLists.txt
+│       └── README.md
+├── package/
+│   ├── plugin_loader/
+│   │   ├── src/
+│   │   │   ├── error/
+│   │   │   │   └── values.ts
+│   │   │   ├── loader/
+│   │   │   │   ├── handles.ts
+│   │   │   │   ├── invoke.ts
+│   │   │   │   ├── manifest.ts
+│   │   │   │   ├── module.ts
+│   │   │   │   ├── registry.ts
+│   │   │   │   ├── schema.ts
+│   │   │   │   └── types.ts
+│   │   │   ├── api.ts
+│   │   │   ├── error_queue.ts
+│   │   │   ├── error.ts
+│   │   │   ├── index.ts
+│   │   │   ├── loader.ts
+│   │   │   ├── plugin.schema.json
+│   │   │   ├── plugin.ts
+│   │   │   └── result.ts
+│   │   ├── tests/
+│   │   │   ├── error_helpers.mjs
+│   │   │   ├── error-api.test.mjs
+│   │   │   ├── error.test.mjs
+│   │   │   └── loader.test.mjs
+│   │   ├── package-lock.json
+│   │   ├── package.json
+│   │   ├── plugin.json
+│   │   ├── README.md
+│   │   └── tsconfig.json
+│   ├── sessions/
+│   │   ├── excutable/
+│   │   │   ├── loop/
+│   │   │   │   ├── util/
+│   │   │   │   │   ├── terminal_event_ui.cpp
+│   │   │   │   │   └── terminal_event_ui.h
+│   │   │   │   └── main.cpp
+│   │   │   └── runtime/
+│   │   │       ├── command.cpp
+│   │   │       ├── command.h
+│   │   │       ├── config_parser.cpp
+│   │   │       ├── config_parser.h
+│   │   │       ├── event_forwarder.cpp
+│   │   │       ├── event_forwarder.h
+│   │   │       ├── ipc_failure.h
+│   │   │       ├── main.cpp
+│   │   │       ├── runtime_event.cpp
+│   │   │       ├── runtime_request.cpp
+│   │   │       ├── runtime_session.cpp
+│   │   │       ├── runtime.cpp
+│   │   │       ├── runtime.h
+│   │   │       ├── wire_json.cpp
+│   │   │       └── wire_json.h
+│   │   ├── include/
+│   │   │   ├── session
+│   │   │   └── session_contract.h
+│   │   ├── src/
+│   │   │   ├── context/
+│   │   │   │   ├── context.cpp
+│   │   │   │   ├── context.h
+│   │   │   │   ├── tool_result_projection.cpp
+│   │   │   │   └── tool_result_projection.h
+│   │   │   ├── error/
+│   │   │   │   ├── error.h
+│   │   │   │   └── event_port.h
+│   │   │   ├── loop/
+│   │   │   │   ├── full_loop.cpp
+│   │   │   │   └── loop.h
+│   │   │   ├── request/
+│   │   │   │   ├── compaction.cpp
+│   │   │   │   ├── compaction.h
+│   │   │   │   ├── request.cpp
+│   │   │   │   ├── request.h
+│   │   │   │   ├── turn.cpp
+│   │   │   │   ├── turn.h
+│   │   │   │   ├── wire_request.cpp
+│   │   │   │   └── wire_request.h
+│   │   │   ├── session/
+│   │   │   │   ├── request.cpp
+│   │   │   │   ├── request.h
+│   │   │   │   ├── runtime_requirements.cpp
+│   │   │   │   ├── runtime_requirements.h
+│   │   │   │   ├── session_failure.h
+│   │   │   │   ├── session_internal.h
+│   │   │   │   ├── session_state.cpp
+│   │   │   │   ├── session_state.h
+│   │   │   │   ├── session_timeout.cpp
+│   │   │   │   ├── session_timeout.h
+│   │   │   │   ├── session.cpp
+│   │   │   │   ├── session.h
+│   │   │   │   ├── streaming_turn.cpp
+│   │   │   │   ├── streaming_turn.h
+│   │   │   │   └── streaming.cpp
+│   │   │   ├── tool/
+│   │   │   │   ├── tool_call.cpp
+│   │   │   │   ├── tool_call.h
+│   │   │   │   ├── tool_snapshot_parser.cpp
+│   │   │   │   ├── tool_snapshot_parser.h
+│   │   │   │   ├── tool_stream_parser.cpp
+│   │   │   │   ├── tool_stream_parser.h
+│   │   │   │   ├── tool_stream_rule.cpp
+│   │   │   │   ├── tool_stream_rule.h
+│   │   │   │   ├── tool_worker.cpp
+│   │   │   │   └── tool_worker.h
+│   │   │   └── util/
+│   │   │       ├── build_transcript.cpp
+│   │   │       ├── build_transcript.h
+│   │   │       ├── history.cpp
+│   │   │       └── history.h
+│   │   ├── tests/
+│   │   │   ├── cancel_test.cpp
+│   │   │   ├── compaction_request_test.cpp
+│   │   │   ├── context_usage_test.cpp
+│   │   │   ├── error_boundary_consumer_test.mjs
+│   │   │   ├── error_boundary_test.cpp
+│   │   │   ├── history_assembly_test.cpp
+│   │   │   ├── mock_gui_provider.py
+│   │   │   ├── mock_gui_session.cpp
+│   │   │   ├── native_shell_integration.cpp
+│   │   │   ├── request_protocol_v2_test.cpp
+│   │   │   ├── request_test.cpp
+│   │   │   ├── run_compaction_tests.py
+│   │   │   ├── run_request_protocol_v2_tests.py
+│   │   │   ├── runtime_requirements_test.cpp
+│   │   │   ├── secret_error_test.cpp
+│   │   │   ├── session_config_v2_test.cpp
+│   │   │   ├── stage_api_test.cpp
+│   │   │   ├── terminal_integration.cpp
+│   │   │   ├── terminal_native_integration.cpp
+│   │   │   ├── tool_call_test.cpp
+│   │   │   ├── tool_result_projection_test.cpp
+│   │   │   ├── tool_snapshot_parser_test.cpp
+│   │   │   ├── tool_stream_parser_test.cpp
+│   │   │   ├── turn_failure_test.cpp
+│   │   │   └── turn_snapshot_test.cpp
+│   │   └── CMakeLists.txt
+│   ├── tool_runtime/
+│   │   ├── include/
+│   │   │   └── tool_runtime/
+│   │   │       └── tool_runtime.h
+│   │   ├── src/
+│   │   │   └── tool_runtime/
+│   │   │       ├── error/
+│   │   │       │   ├── error.cpp
+│   │   │       │   └── error.h
+│   │   │       ├── platform/
+│   │   │       │   ├── platform.cpp
+│   │   │       │   └── platform.h
+│   │   │       ├── process/
+│   │   │       │   ├── linux/
+│   │   │       │   │   └── process.cpp
+│   │   │       │   ├── windows/
+│   │   │       │   │   └── process.cpp
+│   │   │       │   ├── process.cpp
+│   │   │       │   └── process.h
+│   │   │       ├── runtime/
+│   │   │       │   ├── execution.cpp
+│   │   │       │   ├── response.cpp
+│   │   │       │   ├── response.h
+│   │   │       │   ├── runtime.cpp
+│   │   │       │   ├── runtime.h
+│   │   │       │   ├── terminal.cpp
+│   │   │       │   ├── terminal.h
+│   │   │       │   ├── tool_rule.cpp
+│   │   │       │   └── tool_rule.h
+│   │   │       └── tool_runtime.cpp
+│   │   ├── tests/
+│   │   │   ├── process_fixture.cpp
+│   │   │   ├── protocol_tests.py
+│   │   │   └── tool_runtime_tests.cpp
+│   │   ├── CMakeLists.txt
+│   │   └── README.md
+│   └── tools/
+│       ├── src/
+│       │   ├── _runtime/
+│       │   │   ├── process_runner.ts
+│       │   │   └── tool_host.ts
+│       │   ├── _shared/
+│       │   │   ├── file_search.ts
+│       │   │   ├── native_tool.ts
+│       │   │   ├── openai_executable_tool.ts
+│       │   │   ├── openai_typescript_tool.ts
+│       │   │   ├── read_state.ts
+│       │   │   └── text_file.ts
+│       │   ├── edit_file/
+│       │   │   └── index.ts
+│       │   ├── glob/
+│       │   │   ├── index.ts
+│       │   │   └── logic.ts
+│       │   ├── grep/
+│       │   │   ├── index.ts
+│       │   │   └── logic.ts
+│       │   ├── read_file/
+│       │   │   ├── index.ts
+│       │   │   └── logic.ts
+│       │   ├── registry/
+│       │   │   └── index.ts
+│       │   ├── shell/
+│       │   │   ├── command.ts
+│       │   │   ├── index.ts
+│       │   │   ├── logic.ts
+│       │   │   └── output.ts
+│       │   ├── terminal/
+│       │   │   └── index.ts
+│       │   ├── todowrite/
+│       │   │   ├── index.ts
+│       │   │   └── logic.ts
+│       │   ├── web/
+│       │   │   ├── fetch.ts
+│       │   │   ├── http.ts
+│       │   │   ├── index.ts
+│       │   │   ├── logic.ts
+│       │   │   ├── search.ts
+│       │   │   └── types.ts
+│       │   ├── webfetch/
+│       │   │   ├── index.ts
+│       │   │   └── logic.ts
+│       │   ├── write_file/
+│       │   │   ├── index.ts
+│       │   │   └── logic.ts
+│       │   ├── index.ts
+│       │   ├── tool_definitions.json
+│       │   └── tool_definitions.ts
+│       ├── tests/
+│       │   ├── process_runtime.ts
+│       │   ├── public_api.ts
+│       │   └── shell.ts
+│       ├── package-lock.json
+│       ├── package.json
+│       └── tsconfig.json
+├── plugins/
+│   ├── codex_gateway/
+│   │   ├── src/
+│   │   │   ├── cli.mjs
+│   │   │   ├── config.mjs
+│   │   │   ├── credentials.mjs
+│   │   │   ├── gateway.mjs
+│   │   │   ├── index.mjs
+│   │   │   └── request.mjs
+│   │   ├── tests/
+│   │   │   ├── credentials.test.mjs
+│   │   │   ├── gateway.test.mjs
+│   │   │   └── model_catalog.test.mjs
+│   │   ├── package.json
+│   │   ├── plugin.json
+│   │   └── README.md
+│   ├── database/
+│   │   ├── scripts/
+│   │   │   └── migrate_merge_text_deltas.ts
+│   │   ├── src/
+│   │   │   ├── canonical_event.ts
+│   │   │   ├── index.ts
+│   │   │   ├── json_object.ts
+│   │   │   ├── message_body.ts
+│   │   │   ├── normalized_history.ts
+│   │   │   ├── persistence.ts
+│   │   │   ├── protocol_projection.ts
+│   │   │   ├── store.ts
+│   │   │   ├── types.ts
+│   │   │   └── vendor_history.ts
+│   │   ├── tests/
+│   │   │   ├── database.test.mjs
+│   │   │   ├── normalized-history.test.mjs
+│   │   │   ├── protocol_projection.test.mjs
+│   │   │   └── snapshots.test.mjs
+│   │   ├── NORMALIZED_HISTORY.md
+│   │   ├── package-lock.json
+│   │   ├── package.json
+│   │   ├── plugin.json
+│   │   └── tsconfig.json
+│   ├── session-api/
+│   │   ├── src/
+│   │   │   ├── runtime/
+│   │   │   │   ├── entry.ts
+│   │   │   │   ├── host.ts
+│   │   │   │   ├── process.ts
+│   │   │   │   └── reader.ts
+│   │   │   ├── commands.ts
+│   │   │   ├── credential.ts
+│   │   │   ├── error.ts
+│   │   │   ├── events.ts
+│   │   │   ├── history_policy.ts
+│   │   │   ├── index.ts
+│   │   │   ├── runtime.ts
+│   │   │   ├── session_current.ts
+│   │   │   ├── settings.ts
+│   │   │   └── static_config.ts
+│   │   ├── test/
+│   │   │   ├── fixtures/
+│   │   │   │   └── runtime.mjs
+│   │   │   ├── commands.test.mjs
+│   │   │   ├── events.test.mjs
+│   │   │   ├── integration.test.mjs
+│   │   │   ├── plugin.test.mjs
+│   │   │   ├── runtime.test.mjs
+│   │   │   ├── sandbox-modes-runtime.test.mjs
+│   │   │   ├── session-config-v2.test.mjs
+│   │   │   ├── session-current.test.mjs
+│   │   │   ├── settings.test.mjs
+│   │   │   ├── static-config.test.mjs
+│   │   │   ├── streaming-runtime.test.mjs
+│   │   │   └── support.mjs
+│   │   ├── package-lock.json
+│   │   ├── package.json
+│   │   ├── plugin.json
+│   │   ├── README.md
+│   │   └── tsconfig.json
+│   ├── tui/
+│   │   ├── src/
+│   │   │   ├── chat_container/
+│   │   │   │   ├── buffers.ts
+│   │   │   │   ├── composer.tsx
+│   │   │   │   ├── index.tsx
+│   │   │   │   ├── markdown.tsx
+│   │   │   │   ├── menu_data.ts
+│   │   │   │   ├── render_item.tsx
+│   │   │   │   ├── scroll_controller.ts
+│   │   │   │   ├── scroll_helpers.ts
+│   │   │   │   ├── theme.ts
+│   │   │   │   └── types.ts
+│   │   │   ├── error_banner/
+│   │   │   │   ├── clipboard.ts
+│   │   │   │   └── index.tsx
+│   │   │   ├── menu_model/
+│   │   │   │   ├── index.tsx
+│   │   │   │   ├── README.md
+│   │   │   │   └── search.ts
+│   │   │   ├── status_response/
+│   │   │   │   └── thinking.ts
+│   │   │   ├── tools/
+│   │   │   │   ├── cancel/
+│   │   │   │   │   └── index.tsx
+│   │   │   │   ├── edit/
+│   │   │   │   │   └── index.tsx
+│   │   │   │   ├── glob/
+│   │   │   │   │   └── index.tsx
+│   │   │   │   ├── grep/
+│   │   │   │   │   └── index.tsx
+│   │   │   │   ├── read/
+│   │   │   │   │   └── index.tsx
+│   │   │   │   ├── shell/
+│   │   │   │   │   ├── ansi.ts
+│   │   │   │   │   ├── index.tsx
+│   │   │   │   │   └── palette.ts
+│   │   │   │   ├── summary/
+│   │   │   │   │   └── index.tsx
+│   │   │   │   ├── terminal/
+│   │   │   │   │   ├── index.tsx
+│   │   │   │   │   └── types.ts
+│   │   │   │   ├── todo_write/
+│   │   │   │   │   └── index.tsx
+│   │   │   │   ├── web/
+│   │   │   │   │   └── index.tsx
+│   │   │   │   └── write/
+│   │   │   │       └── index.tsx
+│   │   │   ├── index.ts
+│   │   │   └── tool_renderer.tsx
+│   │   ├── test/
+│   │   │   ├── very-long-workspace-name/
+│   │   │   │   ├── all-tools/
+│   │   │   │   │   └── edit-fixture.ts
+│   │   │   │   └── packages/
+│   │   │   │       └── authentication/
+│   │   │   │           └── src/
+│   │   │   │               └── middleware/
+│   │   │   │                   └── nested/
+│   │   │   │                       └── implementation/
+│   │   │   │                           └── extremely-long-edit-context-fixture-file-name-for-testing-path-wrapping.txt
+│   │   │   ├── all.test.tsx
+│   │   │   ├── cancel-render.test.tsx
+│   │   │   ├── chat-container-input.test.tsx
+│   │   │   ├── chat-container-scroll.test.tsx
+│   │   │   ├── chat-container.test.tsx
+│   │   │   ├── context-usage.test.tsx
+│   │   │   ├── dispatch-delay.test.tsx
+│   │   │   ├── edit.test.tsx
+│   │   │   ├── error-banner-demo.tsx
+│   │   │   ├── error-banner.test.tsx
+│   │   │   ├── glob.test.tsx
+│   │   │   ├── grep.test.tsx
+│   │   │   ├── markdown.test.tsx
+│   │   │   ├── menu-model-demo.tsx
+│   │   │   ├── menu-model.test.tsx
+│   │   │   ├── read.test.tsx
+│   │   │   ├── shell-render.test.tsx
+│   │   │   ├── shell.test.tsx
+│   │   │   ├── summary-status.test.tsx
+│   │   │   ├── terminal-render.test.tsx
+│   │   │   ├── thinking-status.test.tsx
+│   │   │   ├── thinking.test.tsx
+│   │   │   ├── todo-write.test.tsx
+│   │   │   ├── web.test.tsx
+│   │   │   └── write.test.tsx
+│   │   ├── bun.lock
+│   │   ├── package.json
+│   │   └── tsconfig.json
+│   └── ui/
+│       ├── demo/
+│       │   ├── index.html
+│       │   ├── main.tsx
+│       │   ├── scroll-fixtures.ts
+│       │   ├── scroll-paging.ts
+│       │   ├── shell.css
+│       │   └── tool-fixtures.ts
+│       ├── scripts/
+│       │   ├── build.ts
+│       │   ├── dev.ts
+│       │   ├── scroll-smoke.ts
+│       │   ├── vendor-lucide.cjs
+│       │   └── visual-check.cjs
+│       ├── src/
+│       │   ├── chat_container/
+│       │   │   ├── buffers.ts
+│       │   │   ├── composer_state.ts
+│       │   │   ├── composer.css
+│       │   │   ├── composer.tsx
+│       │   │   ├── index.tsx
+│       │   │   ├── markdown.tsx
+│       │   │   ├── menu_data.ts
+│       │   │   ├── render_item.tsx
+│       │   │   ├── scroll_controller.ts
+│       │   │   ├── styles.css
+│       │   │   ├── theme.css
+│       │   │   └── types.ts
+│       │   ├── error_banner/
+│       │   │   ├── index.tsx
+│       │   │   └── styles.css
+│       │   ├── menu_model/
+│       │   │   ├── index.tsx
+│       │   │   ├── search.ts
+│       │   │   └── styles.css
+│       │   ├── navigation/
+│       │   │   ├── index.tsx
+│       │   │   ├── LeftPanel.css
+│       │   │   ├── LeftPanelConversationMenu.css
+│       │   │   └── styles.css
+│       │   ├── status_response/
+│       │   │   ├── thinking.css
+│       │   │   └── thinking.tsx
+│       │   ├── tools/
+│       │   │   ├── cancel/
+│       │   │   │   └── index.tsx
+│       │   │   ├── diff/
+│       │   │   │   ├── index.tsx
+│       │   │   │   └── styles.css
+│       │   │   ├── edit/
+│       │   │   │   ├── index.tsx
+│       │   │   │   └── styles.css
+│       │   │   ├── glob/
+│       │   │   │   └── index.tsx
+│       │   │   ├── grep/
+│       │   │   │   └── index.tsx
+│       │   │   ├── read/
+│       │   │   │   ├── index.tsx
+│       │   │   │   └── open-book.svg
+│       │   │   ├── shell/
+│       │   │   │   ├── ansi.ts
+│       │   │   │   ├── index.tsx
+│       │   │   │   └── styles.css
+│       │   │   ├── summary/
+│       │   │   │   └── index.tsx
+│       │   │   ├── terminal/
+│       │   │   │   ├── index.tsx
+│       │   │   │   └── types.ts
+│       │   │   ├── todo_write/
+│       │   │   │   └── index.tsx
+│       │   │   ├── web/
+│       │   │   │   └── index.tsx
+│       │   │   ├── write/
+│       │   │   │   ├── index.tsx
+│       │   │   │   └── styles.css
+│       │   │   ├── common.tsx
+│       │   │   ├── file_path.tsx
+│       │   │   └── styles.css
+│       │   ├── assets.d.ts
+│       │   ├── icons.tsx
+│       │   ├── index.ts
+│       │   ├── lucide_icon_nodes.ts
+│       │   └── tool_renderer.tsx
+│       ├── test/
+│       │   ├── diff-view.test.tsx
+│       │   ├── render-tool.test.tsx
+│       │   ├── scroll-paging.test.ts
+│       │   ├── shell-ansi.test.ts
+│       │   ├── tui-parity.test.ts
+│       │   └── ui-contract.test.ts
+│       ├── bun.lock
+│       ├── package.json
+│       ├── README.md
+│       └── tsconfig.json
+├── scripts/
+│   ├── architecture/
+│   │   ├── check_lib_boundaries.mjs
+│   │   └── check_ownership.mjs
+│   ├── contracts/
+│   │   ├── check_config.mjs
+│   │   └── check_manifests.mjs
+│   ├── quality/
+│   │   ├── check_secrets.mjs
+│   │   ├── clang-requirements.txt
+│   │   ├── cpp_tools.mjs
+│   │   ├── install_cpp_tools.mjs
+│   │   ├── lint_all.mjs
+│   │   ├── lint_ts.mjs
+│   │   └── lint-ts-debt.json
+│   ├── verification/
+│   │   └── test/
+│   │       ├── guardrails.test.mjs
+│   │       └── lint.test.mjs
+│   └── verify.mjs
+├── tests/
+│   ├── appcontainer_probe/
+│   │   ├── main.cpp
+│   │   └── README.md
+│   ├── sandbox_delete_probe/
+│   │   ├── main.cpp
+│   │   └── README.md
+│   ├── session_runtime_cli/
+│   │   ├── activity.test.ts
+│   │   ├── activity.ts
+│   │   ├── approval.test.ts
+│   │   ├── approval.ts
+│   │   ├── config.test.ts
+│   │   ├── config.ts
+│   │   ├── driver.test.ts
+│   │   ├── driver.ts
+│   │   ├── lifecycle.test.ts
+│   │   └── lifecycle.ts
+│   ├── stress/
+│   │   ├── campaign.test.ts
+│   │   ├── campaign.ts
+│   │   ├── mock_openai_endpoint.ts
+│   │   ├── options.test.ts
+│   │   ├── options.ts
+│   │   ├── README.md
+│   │   ├── run.cmd
+│   │   └── stress.ts
+│   ├── page.cpp
+│   ├── session_current.review_tool.json
+│   ├── session_runtime_cli.ts
+│   └── session.json
+├── .clang-format
+├── .clang-tidy
+├── .gitattributes
+├── .gitignore
+├── .npmrc
+├── .oxlintrc.json
+├── AGENTS.md
+├── CMakeLists.txt
+├── CMakePresets.json
+├── COMPACTION.md
+├── CONTRACT.md
+├── LICENSE
+├── package-lock.json
+├── package.json
+└── README.md

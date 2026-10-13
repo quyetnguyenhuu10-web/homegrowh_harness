@@ -1,4 +1,5 @@
 #include "request.h"
+#include "compaction.h"
 #include <secrets>
 #include <session>
 #include <error/error.h>
@@ -7,14 +8,16 @@
 
 namespace sessions
 {
-    provider::CompactionResult compact_history(
+    CompactionResult compact_history(
         const std::string& credential_signature,
-        provider::Provider selected_provider,
+        sessions::TransportProvider selected_provider,
         const std::string& endpoint,
         const std::string& model_id,
         std::string_view compaction_prompt,
         const nlohmann::json& history,
-        provider::EventSink summary_sink)
+        sessions::EventSink summary_sink,
+        const nlohmann::json& request_options,
+        const nlohmann::json& request_protocol)
     {
         secrets::SecureSecretResult api_key = secrets::resolve_secure(credential_signature);
         if (api_key.error)
@@ -23,14 +26,14 @@ namespace sessions
                 "compaction", "Credential could not be resolved",
                 std::move(*api_key.error)));
         }
-        auto response = provider::compact_history(
+        auto response = detail::compact_history_with_key(
             selected_provider,
             endpoint,
             model_id,
             api_key.value->view(),
             compaction_prompt,
             history,
-            summary_sink);
+            summary_sink, request_options, request_protocol);
         if (response.error)
         {
             throw ErrorException(detail::dependency_error(
@@ -40,20 +43,23 @@ namespace sessions
         return std::move(*response.value);
     }
 
-    provider::CompactionResult request(
+    CompactionResult request(
         const std::string& credential_signature,
-        provider::Provider selected_provider,
+        sessions::TransportProvider selected_provider,
         const std::string& endpoint,
         const std::string& model_id,
         std::string_view compaction_prompt,
+        std::string_view context_prompt,
         const nlohmann::json& session_current,
         const nlohmann::json& tool_definitions,
         bool compact,
         const nlohmann::json& history,
-        provider::EventSink response_sink,
-        provider::EventSink summary_sink,
-        provider::CompactionResponse* compaction_response,
-        const std::function<void(const nlohmann::json&)>& on_messages)
+        sessions::EventSink response_sink,
+        sessions::EventSink summary_sink,
+        CompactionResponse* compaction_response,
+        const std::function<void(const nlohmann::json&)>& on_messages,
+        const nlohmann::json& request_options,
+        const nlohmann::json& request_protocol)
     {
         secrets::SecureSecretResult api_key =
             secrets::resolve_secure(credential_signature);
@@ -64,7 +70,7 @@ namespace sessions
                 std::move(*api_key.error)));
         }
 
-        auto response = provider::compaction(
+        auto response = detail::request_with_key(
             selected_provider,
             endpoint,
             model_id,
@@ -77,7 +83,8 @@ namespace sessions
             compact,
             summary_sink,
             compaction_response,
-            on_messages);
+            on_messages,
+            context_prompt, request_options, request_protocol);
         if (response.error)
         {
             throw ErrorException(detail::dependency_error(

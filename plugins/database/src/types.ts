@@ -27,12 +27,13 @@ export type DatabaseLocation = {
     directory: string;
     file: string;
 };
+export type ProtocolSelection = { protocol_registry_path?: string };
 
-export type AppendInput = DatabaseLocation & {
+export type AppendInput = DatabaseLocation & ProtocolSelection & {
     event: RuntimeEvent;
 };
 
-export type AppendBatchInput = DatabaseLocation & {
+export type AppendBatchInput = DatabaseLocation & ProtocolSelection & {
     events: RuntimeEvent[];
 };
 
@@ -40,14 +41,20 @@ export type DeleteInput = DatabaseLocation & {
     row_position: UInt64;
 };
 
-export type InsertAfterInput = DatabaseLocation & {
+export type InsertAfterInput = DatabaseLocation & ProtocolSelection & {
     row_position: UInt64;
     event: RuntimeEvent;
 };
 
 export type ReadAllInput = DatabaseLocation;
-export type ReadMessageBodyInput = DatabaseLocation;
-export type GetSessionCurrentInput = DatabaseLocation;
+export type ReadMessageBodyInput = DatabaseLocation & ProtocolSelection;
+export type MaterializeNormalizedInput = DatabaseLocation & ProtocolSelection;
+export type ReadNormalizedInput = DatabaseLocation & ProtocolSelection;
+export type ReadProtocolHistoryInput = DatabaseLocation & ProtocolSelection & {
+    endpoint_url: string;
+    include_thinking_in_history?: boolean;
+};
+export type GetSessionCurrentInput = DatabaseLocation & ProtocolSelection;
 export type ReadEventPageInput = DatabaseLocation & {
     before_row_position?: UInt64;
     after_row_position?: UInt64;

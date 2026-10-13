@@ -13,6 +13,8 @@
 #include <iterator>
 #include <string>
 #include <thread>
+#include <stop_token>
+#include <atomic>
 
 #ifdef _WIN32
 #include <Windows.h>
@@ -93,6 +95,7 @@ int run_test(int argc, char* argv[])
             }
             if (mode == "sleep")
             {
+                std::cout << "sleeping\n" << std::flush;
                 std::this_thread::sleep_for(std::chrono::seconds(5));
                 return 0;
             }
@@ -384,6 +387,36 @@ int run_test(int argc, char* argv[])
                     == "operation_failed",
             "sandbox timeout pre-termination error type mismatch");
     }
+
+    sandbox::process_request cancellation = normal;
+    cancellation.stdin_data = nlohmann::json{{"mode", "sleep"}}.dump();
+    std::stop_source cancel_source;
+    cancellation.stop_token = cancel_source.get_token();
+    std::atomic<bool> child_running{false};
+    cancellation.stdout_sink = {&child_running,
+        [](void* raw, std::string_view) -> sandbox::Result<void>
+        {
+            auto& started = *static_cast<std::atomic<bool>*>(raw);
+            started.store(true);
+            started.notify_one();
+            return sandbox::Result<void>::success();
+        }};
+    std::chrono::steady_clock::time_point cancelled_at;
+    std::jthread canceller([&]
+    {
+        child_running.wait(false);
+        cancelled_at = std::chrono::steady_clock::now();
+        cancel_source.request_stop();
+    });
+    const auto cancelled = sandbox::process(cancellation);
+    child_running.store(true);
+    child_running.notify_one();
+    canceller.join();
+    require(cancelled.error && cancelled.error->type == "cancelled", "Cancel must return a structured semantic error");
+    require(cancellation.results.state.cancelled && cancellation.results.state.terminated,
+        "Cancel did not stop the owned tool process");
+    require(std::chrono::steady_clock::now() - cancelled_at < std::chrono::milliseconds(500),
+        "Cancel waited for the sleeping tool to complete");
 
     const auto unregistered = root / "unregistered";
     std::filesystem::create_directory(unregistered);

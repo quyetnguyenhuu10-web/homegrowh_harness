@@ -7,12 +7,14 @@ export type ModelOption = {
   name: string
   credential_signature: string
   context_limit: number
+  reasoning_efforts?: string[]
+  reasoning_effort?: string
 }
 
 export type ModelApi = {
   listModels(): Promise<ModelOption[]>
   activeModel(): Promise<ModelOption>
-  setActiveModel(modelId: string): Promise<void>
+  setActiveModel(modelId: string, reasoningEffort: string | null): Promise<void>
   setErrorHandler(handler: (error: unknown) => void): void
 }
 
@@ -53,8 +55,10 @@ export async function createModelApi(): Promise<ModelApi> {
     async activeModel() {
       return run(async () => value<ModelOption>(await session.call("get_active_model", RUNTIME_CONFIG)))
     },
-    async setActiveModel(modelId: string) {
-      await run(async () => value<true>(await session.call("set_active_model", RUNTIME_CONFIG, modelId)))
+    async setActiveModel(modelId: string, reasoningEffort: string | null) {
+      await run(async () => value<true>(await session.call(
+        "set_active_model", RUNTIME_CONFIG, modelId, reasoningEffort,
+      )))
     },
     setErrorHandler(handler) {
       errorHandler = handler

@@ -1,0 +1,301 @@
+#pragma once
+
+
+// Session-owned API contracts. Only Session's internal HTTP adapter depends
+// on model_protocol; this public header never pulls a transport library in.
+#include <secrets>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <stop_token>
+#include <utility>
+#include <variant>
+
+namespace sessions_v2
+{
+    using Error = secrets::Error;
+
+    template<class T> struct Result
+    {
+        std::optional<T> value;
+        std::optional<Error> error;
+        static Result success(T&& value) { return {std::move(value), std::nullopt}; }
+        static Result failure(Error&& error) { return {std::nullopt, std::move(error)}; }
+        explicit operator bool() const noexcept { return value.has_value() && !error.has_value(); }
+    };
+    template<> struct Result<void>
+    {
+        std::optional<std::monostate> value;
+        std::optional<Error> error;
+        static Result success() { return {std::monostate{}, std::nullopt}; }
+        static Result failure(Error&& error) { return {std::nullopt, std::move(error)}; }
+        explicit operator bool() const noexcept { return value.has_value() && !error.has_value(); }
+    };
+
+    struct EventSink
+    {
+        void* context = nullptr;
+        Result<void> (*on_event)(void*, std::string&&) = nullptr;
+        Result<void> (*on_finished)(void*) = nullptr;
+        std::stop_token stop_token;
+    };
+
+    // Resolved from URL protocol rules. Not a selector for HTTP transport:
+    // all Session requests go through model_protocol::endpoint_client.
+    enum class TransportProvider { openai, deepseek, bonsai };
+
+    inline Result<TransportProvider> transport_from_name(std::string_view name)
+    {
+        if (name == "openai") return Result<TransportProvider>::success(TransportProvider::openai);
+        if (name == "deepseek") return Result<TransportProvider>::success(TransportProvider::deepseek);
+        if (name == "bonsai") return Result<TransportProvider>::success(TransportProvider::bonsai);
+        return Result<TransportProvider>::failure(Error{
+            "sessions_v2", "transport_from_name", "validation_error",
+            "Unsupported transport provider", {{{"transport_provider", std::string(name)}}}, {}});
+    }
+
+    struct OpenAIUsage
+    {
+        struct PromptTokensDetails
+        {
+            std::optional<std::uint64_t> audio_tokens;
+            std::optional<std::uint64_t> cache_write_tokens;
+            std::optional<std::uint64_t> cached_tokens;
+            std::optional<std::uint64_t> image_tokens;
+            std::optional<std::uint64_t> text_tokens;
+        };
+        struct CompletionTokensDetails
+        {
+            std::optional<std::uint64_t> accepted_prediction_tokens;
+            std::optional<std::uint64_t> audio_tokens;
+            std::optional<std::uint64_t> reasoning_tokens;
+            std::optional<std::uint64_t> rejected_prediction_tokens;
+            std::optional<std::uint64_t> text_tokens;
+        };
+        std::uint64_t completion_tokens = 0;
+        std::uint64_t prompt_tokens = 0;
+        std::uint64_t total_tokens = 0;
+        std::optional<PromptTokensDetails> prompt_tokens_details;
+        std::optional<CompletionTokensDetails> completion_tokens_details;
+    };
+
+    struct DeepSeekUsage
+    {
+        struct PromptTokensDetails { std::optional<std::uint64_t> cached_tokens; };
+        struct CompletionTokensDetails { std::optional<std::uint64_t> reasoning_tokens; };
+        std::uint64_t completion_tokens = 0;
+        std::uint64_t prompt_tokens = 0;
+        std::optional<PromptTokensDetails> prompt_tokens_details;
+        std::uint64_t prompt_cache_hit_tokens = 0;
+        std::uint64_t prompt_cache_miss_tokens = 0;
+        std::uint64_t total_tokens = 0;
+        std::optional<CompletionTokensDetails> completion_tokens_details;
+    };
+
+    struct BonsaiUsage
+    {
+        std::uint64_t cache_n = 0;
+        std::uint64_t prompt_n = 0;
+        double prompt_ms = 0.0;
+        double prompt_per_token_ms = 0.0;
+        double prompt_per_second = 0.0;
+        std::uint64_t predicted_n = 0;
+        double predicted_ms = 0.0;
+        double predicted_per_token_ms = 0.0;
+        double predicted_per_second = 0.0;
+    };
+
+    enum class UsageState { unavailable };
+    using RequestUsage = std::variant<OpenAIUsage, DeepSeekUsage, BonsaiUsage, UsageState>;
+}
+
+
+#include <account_sandbox>
+#include <secrets>
+
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <nlohmann/json.hpp>
+
+
+namespace sessions_v2
+{
+    // Preserve structured failures across the existing exception-based Session API.
+    class ErrorException final : public std::exception
+    {
+    public:
+        explicit ErrorException(Error&& error) : error_(std::move(error)) {}
+        const char* what() const noexcept override { return error_.message.c_str(); }
+        const Error& error() const noexcept { return error_; }
+
+    private:
+        Error error_;
+    };
+
+    namespace detail
+    {
+        struct SessionData;
+    }
+
+    class RequestStage;
+    struct StreamingRequestStatus;
+
+    enum class SessionState
+    {
+        request = 0,
+        finished = 3,
+        closed = 4,
+        streaming = 5,
+    };
+
+    // Normalized current Session declaration. Filesystem roots and allowed
+    // network choices come from runtime_path; the selected network permission
+    // is supplied by the trusted Host after leasing repo.json.
+    struct SessionConfig
+    {
+        std::string credential_signature;
+        nlohmann::json history = nlohmann::json::array();
+        nlohmann::json session_current;
+        nlohmann::json tool_definitions = nlohmann::json::array();
+        sessions_v2::TransportProvider provider = sessions_v2::TransportProvider::openai;
+        std::string endpoint;
+        std::string model_id;
+        // Resolved at Session registration; JSON patch for provider request body.
+        // Empty object means no model-specific request options.
+        nlohmann::json request_options = nlohmann::json::object();
+        // Selected once from protocol registry by runtime; immutable per Session.
+        // Includes request, history_rules, usage_rules and tool_result_rules.
+        nlohmann::json request_protocol = nlohmann::json::object();
+        std::uint64_t context_limit = 0;
+        std::uint64_t compact_threshold = 0;
+        // Tool execution wait only: -1 = wait until result/close, >0 = milliseconds.
+        // An elapsed tool deadline becomes a tool error result, not Session failure.
+        int tool_result_timeout_ms = -1;
+        // Overall Session deadline: -1 disables the watchdog.
+        int session_timeout_ms = -1;
+        std::string compaction_prompt;
+        // Fixed model-facing context; excluded from stored transcript and compaction.
+        std::string context_prompt;
+        std::filesystem::path workspace_path;
+        std::filesystem::path runtime_path;
+        account_sandbox::network_access network = account_sandbox::network_access::none;
+        // SESSION_V2_TERMINAL_NOTE(2026-10-12): A trusted host-provided
+        // conversation identity. Equal nonempty IDs may reuse the native
+        // TerminalRegistry within one long-lived runtime process. The ID is
+        // never provided by a model/tool argument. Empty = Session-owned.
+        std::string terminal_owner_id;
+        std::stop_token close_token;
+    };
+
+    struct SessionResult
+    {
+        nlohmann::json history;
+        sessions_v2::RequestUsage usage = sessions_v2::UsageState::unavailable;
+    };
+
+    class Session final
+    {
+    public:
+        Session(const Session&) = delete;
+        Session& operator=(const Session&) = delete;
+
+        Session(Session&&) noexcept;
+        Session& operator=(Session&&) noexcept;
+        ~Session();
+
+        [[nodiscard]] SessionState state() const noexcept;
+        [[nodiscard]] bool finished() const noexcept;
+        [[nodiscard]] bool cancel_requested() const noexcept;
+
+    private:
+        explicit Session(std::unique_ptr<detail::SessionData>&& data) noexcept;
+
+        std::unique_ptr<detail::SessionData> data_;
+
+        friend Session register_session(SessionConfig&& config);
+        friend bool cancel_session(Session& session) noexcept;
+        friend SessionResult close_session(Session&& session);
+        friend RequestStage declare_request(Session& session);
+        friend std::uint64_t start_request(Session& session, RequestStage&& stage);
+        friend StreamingRequestStatus request_status(Session& session);
+        friend StreamingRequestStatus wait_request(Session& session);
+        friend void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+        friend void complete_request(Session& session, std::uint64_t turn_id);
+    };
+
+    class RequestStage final
+    {
+    public:
+        RequestStage(const RequestStage&) = delete;
+        RequestStage& operator=(const RequestStage&) = delete;
+        RequestStage(RequestStage&&) noexcept = default;
+        RequestStage& operator=(RequestStage&&) noexcept = default;
+
+        [[nodiscard]] bool compact() const noexcept;
+        [[nodiscard]] std::uint64_t context_usage() const noexcept;
+        [[nodiscard]] std::uint64_t context_limit() const noexcept;
+        [[nodiscard]] const std::string& model() const noexcept;
+        [[nodiscard]] sessions_v2::TransportProvider selected_provider() const noexcept;
+
+    private:
+        RequestStage(
+            std::uint64_t generation,
+            std::uint64_t token,
+            bool compact,
+            std::uint64_t context_usage,
+            std::uint64_t context_limit,
+            std::string model,
+            sessions_v2::TransportProvider selected_provider) noexcept;
+
+        std::uint64_t generation_ = 0;
+        std::uint64_t token_ = 0;
+        bool compact_ = false;
+        std::uint64_t context_usage_ = 0;
+        std::uint64_t context_limit_ = 0;
+        std::string model_;
+        sessions_v2::TransportProvider selected_provider_ = sessions_v2::TransportProvider::openai;
+
+        friend RequestStage declare_request(Session& session);
+        friend std::uint64_t start_request(Session& session, RequestStage&& stage);
+    };
+
+    Session register_session(SessionConfig&& config);
+    // Request cancellation without joining provider/tool threads or closing
+    // Session. Safe to call repeatedly. Returns true only for the first request.
+    // close_session remains the separate, potentially blocking cleanup API.
+    bool cancel_session(Session& session) noexcept;
+    SessionResult close_session(Session&& session);
+
+    RequestStage declare_request(Session& session);
+
+    struct StreamingRequestStatus
+    {
+        std::uint64_t turn_id = 0;
+        bool model_finished = false;
+        std::uint64_t tools_seen = 0;
+        std::uint64_t tools_completed = 0;
+        std::optional<nlohmann::json> next_tool;
+        std::uint64_t context_usage = 0;
+        std::uint64_t context_limit = 0;
+        bool checkpoint_exact = false;
+    };
+
+    std::uint64_t start_request(Session& session, RequestStage&& stage);
+    StreamingRequestStatus request_status(Session& session);
+    // Blocks until the next tool is ready, the model finishes, or the request fails.
+    StreamingRequestStatus wait_request(Session& session);
+    void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+    void complete_request(Session& session, std::uint64_t turn_id);
+
+}

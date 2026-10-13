@@ -1,0 +1,463 @@
+{
+  "title": "Responses API",
+  "url": "https://api.openai.com/v1/responses",
+  "description": "Bộ mô tả các trường cấp cao nhất cho request và response của POST /v1/responses.",
+  "required": {
+    "request": [],
+    "response": [
+      "id",
+      "created_at",
+      "object",
+      "output"
+    ]
+  },
+  "request": {
+    "access_programs": {
+      "type": "object",
+      "description": "Chương trình quyền truy cập đặc thù cho yêu cầu, ví dụ phân tầng Cyber; chỉ dùng khi tài khoản và mô hình đủ điều kiện.",
+      "alias": [
+        "access_programs"
+      ]
+    },
+    "background": {
+      "type": "boolean",
+      "description": "Cho phép xử lý yêu cầu ở chế độ nền, tách khỏi kết nối trả kết quả tức thời.",
+      "alias": [
+        "background"
+      ]
+    },
+    "context_management": {
+      "type": "array",
+      "description": "Danh sách cấu hình quản lý ngữ cảnh, hiện có chính sách compaction với ngưỡng token.",
+      "alias": [
+        "context_management"
+      ]
+    },
+    "conversation": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Định danh cuộc hội thoại được quản lý phía máy chủ để tự kết hợp lịch sử vào đầu vào; không dùng đồng thời với previous_response_id.",
+      "alias": [
+        "conversation"
+      ]
+    },
+    "include": {
+      "type": "array",
+      "description": "Danh sách loại dữ liệu bổ sung phải có trong kết quả, ví dụ nội dung suy luận đã mã hóa hoặc dữ liệu phụ của công cụ.",
+      "alias": [
+        "include"
+      ]
+    },
+    "input": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "description": "Đầu vào văn bản hoặc danh sách item đa phương thức, thông điệp và kết quả công cụ theo định dạng Responses.",
+      "alias": [
+        "input"
+      ]
+    },
+    "instructions": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "description": "Chỉ dẫn mức system hoặc developer áp dụng cho lượt này; không tự kế thừa qua previous_response_id.",
+      "alias": [
+        "instructions"
+      ]
+    },
+    "max_output_tokens": {
+      "type": "integer",
+      "description": "Giới hạn token đầu ra của lượt Responses, bao gồm token suy luận và token hiển thị.",
+      "alias": [
+        "max_output_tokens"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Siêu dữ liệu khóa–giá trị gắn vào đối tượng phản hồi để quản lý và truy vấn.",
+      "alias": [
+        "metadata"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "description": "Mã mô hình dùng để tạo response; quyền truy cập và khả năng tham số phụ thuộc mô hình.",
+      "alias": [
+        "model"
+      ]
+    },
+    "moderation": {
+      "type": "object",
+      "description": "Chính sách kiểm duyệt nội dung đầu vào và đầu ra.",
+      "alias": [
+        "moderation"
+      ]
+    },
+    "parallel_tool_calls": {
+      "type": "boolean",
+      "description": "Cho phép mô hình tạo nhiều lời gọi công cụ song song.",
+      "alias": [
+        "parallel_tool_calls"
+      ]
+    },
+    "previous_response_id": {
+      "type": "string",
+      "description": "ID của response trước đó để tiếp tục hội thoại phía máy chủ; không dùng cùng conversation.",
+      "alias": [
+        "previous_response_id"
+      ]
+    },
+    "prompt": {
+      "type": "object",
+      "description": "Tham chiếu mẫu prompt lưu trên nền tảng, có thể kèm phiên bản và biến thay thế.",
+      "alias": [
+        "prompt"
+      ]
+    },
+    "prompt_cache_key": {
+      "type": "string",
+      "description": "Khóa gom nhóm tiền tố prompt cho việc tái sử dụng cache; thay thế mục đích cache của user.",
+      "alias": [
+        "prompt_cache_key"
+      ]
+    },
+    "prompt_cache_options": {
+      "type": "object",
+      "description": "Tùy chọn cache prompt như chế độ breakpoint, thời hạn và chẩn đoán; thay thế prompt_cache_retention.",
+      "alias": [
+        "prompt_cache_options"
+      ]
+    },
+    "reasoning": {
+      "type": "object",
+      "description": "Cấu hình suy luận, bao gồm effort, summary và các lựa chọn tiếp nối mà mô hình hỗ trợ.",
+      "alias": [
+        "reasoning"
+      ]
+    },
+    "safety_identifier": {
+      "type": "string",
+      "description": "Mã định danh người dùng ứng dụng giúp phát hiện hành vi lạm dụng; thay thế chức năng nhận diện của user.",
+      "alias": [
+        "safety_identifier"
+      ]
+    },
+    "service_tier": {
+      "type": "string",
+      "description": "Chế độ ưu tiên hoặc độ trễ xử lý; giá trị được chấp nhận phụ thuộc mô hình và quyền truy cập.",
+      "alias": [
+        "service_tier"
+      ]
+    },
+    "store": {
+      "type": "boolean",
+      "description": "Chọn lưu Response trên nền tảng để có thể truy xuất hoặc tiếp nối khi tính năng hỗ trợ.",
+      "alias": [
+        "store"
+      ]
+    },
+    "stream": {
+      "type": "boolean",
+      "description": "Trả các sự kiện Responses theo SSE thay vì một đối tượng JSON hoàn chỉnh.",
+      "alias": [
+        "stream"
+      ]
+    },
+    "stream_options": {
+      "type": "object",
+      "description": "Tùy chọn phát luồng, bao gồm bật hoặc tắt trường obfuscation trên các sự kiện delta.",
+      "alias": [
+        "stream_options"
+      ]
+    },
+    "temperature": {
+      "type": "number",
+      "description": "Nhiệt độ lấy mẫu điều chỉnh tính đa dạng đầu ra; không phải mô hình nào cũng cho phép cấu hình.",
+      "alias": [
+        "temperature"
+      ]
+    },
+    "text": {
+      "type": "object",
+      "description": "Cấu hình định dạng văn bản đầu ra, gồm structured output và mức verbosity.",
+      "alias": [
+        "text"
+      ]
+    },
+    "tool_choice": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Quy tắc chọn công cụ, có thể tự động, bắt buộc, giới hạn tập công cụ hoặc chỉ định công cụ.",
+      "alias": [
+        "tool_choice"
+      ]
+    },
+    "tools": {
+      "type": "array",
+      "description": "Danh sách công cụ dành cho model, bao gồm function, custom, built-in và các loại tích hợp được hỗ trợ.",
+      "alias": [
+        "tools"
+      ]
+    },
+    "top_logprobs": {
+      "type": "integer",
+      "description": "Số lượng token có xác suất cao nhất cần trả tại từng vị trí đầu ra.",
+      "alias": [
+        "top_logprobs"
+      ]
+    },
+    "top_p": {
+      "type": "number",
+      "description": "Ngưỡng nucleus sampling xác định tập token ứng viên theo xác suất tích lũy.",
+      "alias": [
+        "top_p"
+      ]
+    }
+  },
+  "response": {
+    "id": {
+      "type": "string",
+      "description": "Định danh duy nhất của đối tượng Response.",
+      "alias": [
+        "id"
+      ]
+    },
+    "access_programs": {
+      "type": "object",
+      "description": "Thông tin chương trình quyền truy cập đặc thù thực tế áp dụng cho response, hoặc null khi không có.",
+      "alias": [
+        "access_programs"
+      ]
+    },
+    "created_at": {
+      "type": "integer",
+      "description": "Thời điểm tạo response, theo Unix timestamp tính bằng giây.",
+      "alias": [
+        "created_at"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "description": "Thông tin lỗi tạo response khi tác vụ thất bại; có thể là null nếu không có lỗi.",
+      "alias": [
+        "error"
+      ]
+    },
+    "incomplete_details": {
+      "type": "object",
+      "description": "Lý do và thông tin bổ sung khi việc sinh response bị dừng trước khi hoàn chỉnh.",
+      "alias": [
+        "incomplete_details"
+      ]
+    },
+    "instructions": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "description": "Chỉ dẫn hệ thống hoặc nhà phát triển đã áp dụng cho response; có thể là null khi không có.",
+      "alias": [
+        "instructions"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Siêu dữ liệu gắn với response.",
+      "alias": [
+        "metadata"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "description": "Mã định danh mô hình đã dùng để tạo response.",
+      "alias": [
+        "model"
+      ]
+    },
+    "object": {
+      "type": "string",
+      "description": "Kiểu đối tượng tài nguyên, có giá trị response.",
+      "alias": [
+        "object"
+      ]
+    },
+    "output": {
+      "type": "array",
+      "description": "Danh sách item do mô hình tạo, có thể gồm message, reasoning, function call và các loại công cụ khác.",
+      "alias": [
+        "output"
+      ]
+    },
+    "parallel_tool_calls": {
+      "type": "boolean",
+      "description": "Cho biết cấu hình cho phép thực hiện nhiều lời gọi công cụ song song.",
+      "alias": [
+        "parallel_tool_calls"
+      ]
+    },
+    "temperature": {
+      "type": "number",
+      "description": "Nhiệt độ lấy mẫu thực tế được cấu hình, hoặc null khi không áp dụng.",
+      "alias": [
+        "temperature"
+      ]
+    },
+    "tool_choice": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Chính sách lựa chọn công cụ đã được sử dụng.",
+      "alias": [
+        "tool_choice"
+      ]
+    },
+    "tools": {
+      "type": "array",
+      "description": "Danh sách công cụ được gắn vào lượt response.",
+      "alias": [
+        "tools"
+      ]
+    },
+    "top_p": {
+      "type": "number",
+      "description": "Ngưỡng nucleus sampling áp dụng cho việc tạo response.",
+      "alias": [
+        "top_p"
+      ]
+    },
+    "background": {
+      "type": "boolean",
+      "description": "Cho biết lượt xử lý được tạo ở chế độ nền hay không.",
+      "alias": [
+        "background"
+      ]
+    },
+    "completed_at": {
+      "type": "integer",
+      "description": "Thời điểm response hoàn tất tính bằng Unix timestamp giây; chỉ có khi phù hợp với trạng thái.",
+      "alias": [
+        "completed_at"
+      ]
+    },
+    "conversation": {
+      "type": "object",
+      "description": "Thông tin cuộc hội thoại máy chủ mà response thuộc về, khi sử dụng conversation.",
+      "alias": [
+        "conversation"
+      ]
+    },
+    "max_output_tokens": {
+      "type": "integer",
+      "description": "Giới hạn token đầu ra đã được áp dụng; có thể null nếu không đặt.",
+      "alias": [
+        "max_output_tokens"
+      ]
+    },
+    "moderation": {
+      "type": "object",
+      "description": "Kết quả kiểm duyệt đầu vào và đầu ra khi người gọi yêu cầu kiểm duyệt.",
+      "alias": [
+        "moderation"
+      ]
+    },
+    "previous_response_id": {
+      "type": "string",
+      "description": "Định danh lượt response trước được dùng làm cơ sở tiếp nối, nếu có.",
+      "alias": [
+        "previous_response_id"
+      ]
+    },
+    "prompt": {
+      "type": "object",
+      "description": "Mẫu prompt và biến đầu vào được liên kết với response, nếu dùng prompt mẫu.",
+      "alias": [
+        "prompt"
+      ]
+    },
+    "prompt_cache_diagnostics": {
+      "type": "object",
+      "description": "Kết quả chẩn đoán tái sử dụng cache prompt khi tính năng được yêu cầu.",
+      "alias": [
+        "prompt_cache_diagnostics"
+      ]
+    },
+    "prompt_cache_key": {
+      "type": "string",
+      "description": "Khóa gom nhóm cache prompt được áp dụng cho response.",
+      "alias": [
+        "prompt_cache_key"
+      ]
+    },
+    "prompt_cache_options": {
+      "type": "object",
+      "description": "Thông số cache prompt thực tế được áp dụng, bao gồm chế độ và thời hạn khi được hỗ trợ.",
+      "alias": [
+        "prompt_cache_options"
+      ]
+    },
+    "reasoning": {
+      "type": "object",
+      "description": "Cấu hình suy luận áp dụng cho response, như effort và summary.",
+      "alias": [
+        "reasoning"
+      ]
+    },
+    "safety_identifier": {
+      "type": "string",
+      "description": "Mã định danh người dùng nhằm phục vụ kiểm soát an toàn khi được cung cấp.",
+      "alias": [
+        "safety_identifier"
+      ]
+    },
+    "service_tier": {
+      "type": "string",
+      "description": "Mức dịch vụ thực tế đã dùng để xử lý yêu cầu.",
+      "alias": [
+        "service_tier"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "description": "Trạng thái xử lý của response, ví dụ completed, in_progress, failed, queued hoặc incomplete.",
+      "alias": [
+        "status"
+      ]
+    },
+    "text": {
+      "type": "object",
+      "description": "Cấu hình định dạng đầu ra văn bản của response, gồm format và verbosity.",
+      "alias": [
+        "text"
+      ]
+    },
+    "top_logprobs": {
+      "type": "integer",
+      "description": "Số token ứng viên có log xác suất được yêu cầu trả trong các phần văn bản đầu ra.",
+      "alias": [
+        "top_logprobs"
+      ]
+    },
+    "truncation": {
+      "type": "string",
+      "description": "Chiến lược cắt giảm ngữ cảnh ghi nhận trong response; trường này vẫn có thể được trả về dù tham số request cùng tên đã deprecated.",
+      "alias": [
+        "truncation"
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "description": "Thống kê token đầu vào, token đầu ra, phần token cache và token suy luận khi sẵn có.",
+      "alias": [
+        "usage"
+      ]
+    }
+  }
+}

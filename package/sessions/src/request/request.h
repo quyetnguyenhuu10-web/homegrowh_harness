@@ -5,32 +5,48 @@
 #include <string>
 #include <string_view>
 
-#include <nlohmann/json_fwd.hpp>
-#include <provider>
+#include <nlohmann/json.hpp>
+#include <session_contract.h>
 
 namespace sessions
 {
-    provider::CompactionResult compact_history(
+    struct CompactionResponse
+    {
+        sessions::RequestUsage usage = sessions::UsageState::unavailable;
+    };
+
+    struct CompactionResult
+    {
+        nlohmann::json messages;
+        sessions::RequestUsage usage = sessions::UsageState::unavailable;
+    };
+
+    CompactionResult compact_history(
         const std::string& credential_signature,
-        provider::Provider selected_provider,
+        sessions::TransportProvider selected_provider,
         const std::string& endpoint,
         const std::string& model_id,
         std::string_view compaction_prompt,
         const nlohmann::json& history,
-        provider::EventSink summary_sink = {});
+        sessions::EventSink summary_sink = {},
+        const nlohmann::json& request_options = nlohmann::json::object(),
+        const nlohmann::json& request_protocol = nlohmann::json::object());
 
-    provider::CompactionResult request(
+    CompactionResult request(
         const std::string& credential_signature,
-        provider::Provider selected_provider,
+        sessions::TransportProvider selected_provider,
         const std::string& endpoint,
         const std::string& model_id,
         std::string_view compaction_prompt,
+        std::string_view context_prompt,
         const nlohmann::json& session_current,
         const nlohmann::json& tool_definitions,
         bool compact,
         const nlohmann::json& history = {},
-        provider::EventSink response_sink = {},
-        provider::EventSink summary_sink = {},
-        provider::CompactionResponse* compaction_response = nullptr,
-        const std::function<void(const nlohmann::json&)>& on_messages = {});
+        sessions::EventSink response_sink = {},
+        sessions::EventSink summary_sink = {},
+        CompactionResponse* compaction_response = nullptr,
+        const std::function<void(const nlohmann::json&)>& on_messages = {},
+        const nlohmann::json& request_options = nlohmann::json::object(),
+        const nlohmann::json& request_protocol = nlohmann::json::object());
 }
