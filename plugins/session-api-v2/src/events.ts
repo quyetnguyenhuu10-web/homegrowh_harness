@@ -1,6 +1,5 @@
-import { isUInt64 } from "./commands.js";
-import type { UInt64 } from "./commands.js";
-import { failure, isHHError, makeError, normalizeError, success, type HHError, type Result } from "./error.js";
+import { isUInt64, type UInt64 } from "./uint64.shared_leaf.js";
+import { failure, isHHError, makeError, normalizeError, success, type HHError, type Result } from "./error.shared_leaf.js";
 
 export type EventReference = { type: string; value: string };
 

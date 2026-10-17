@@ -11,6 +11,9 @@
 #include <utility>
 
 #include "toolcall_protocol.h"
+#if defined(HOMEGROWTH_MULTICALL_ENTRY)
+#include <system_error>
+#endif
 
 using json = nlohmann::json;
 
@@ -95,7 +98,23 @@ int main(int argc, char* argv[])
         toolcall_stdin,
         "Đọc JSON tool call từ stdin"
     );
+#if defined(HOMEGROWTH_MULTICALL_ENTRY)
+    try
+    {
+        app.parse(argc, argv);
+    }
+    catch (const CLI::CallForHelp&)
+    {
+        std::cout << app.help();
+        return 0;
+    }
+    catch (const CLI::ParseError& error)
+    {
+        return fail(nullptr, "invalid_argument", error.what());
+    }
+#else
     CLI11_PARSE(app, argc, argv);
+#endif
 
     if (toolcall_path.empty() == !toolcall_stdin)
     {
@@ -194,6 +213,18 @@ int main(int argc, char* argv[])
         if (index >= edit_results.size())
         {
             all_ok = false;
+#if defined(HOMEGROWTH_MULTICALL_ENTRY)
+            results.push_back({
+                {"path", requests[index].path.string()},
+                {"ok", false},
+                {"error", {{"source", "edit_file"}, {"operation", "edit"},
+                    {"type", "missing_result"}, {"message", "Missing filesystem edit result"},
+                    {"data", json::array({{{"path", requests[index].path.string()}}})},
+                    {"causes", json::array()}}},
+                {"note", "missing_result"},
+                {"replace_attempted", false}
+            });
+#else
             results.push_back({
                 {"path", requests[index].path.string()},
                 {"ok", false},
@@ -201,6 +232,7 @@ int main(int argc, char* argv[])
                 {"note", "missing_result"},
                 {"replace_attempted", false}
             });
+#endif
             continue;
         }
 
@@ -209,6 +241,32 @@ int main(int argc, char* argv[])
             result.error == 0 && result.note == fsystem::EditNote::none;
         all_ok = all_ok && item_ok;
 
+#if defined(HOMEGROWTH_MULTICALL_ENTRY)
+        json item_error = nullptr;
+        if (!item_ok)
+        {
+            json details = {{"path", result.path.string()},
+                {"note", to_string(result.note)},
+                {"replace_attempted", result.replace_attempted}};
+            if (result.error != 0)
+            {
+                details["code"] = result.error;
+                details["category"] = "win32";
+            }
+            item_error = {{"source", "edit_file"}, {"operation", "edit"},
+                {"type", result.error != 0 ? "system_error" : "edit_rejected"},
+                {"message", result.error != 0 ? "Filesystem edit failed" : to_string(result.note)},
+                {"data", json::array({std::move(details)})},
+                {"causes", json::array()}};
+        }
+        results.push_back({
+            {"path", result.path.string()},
+            {"ok", item_ok},
+            {"error", std::move(item_error)},
+            {"note", to_string(result.note)},
+            {"replace_attempted", result.replace_attempted}
+        });
+#else
         results.push_back({
             {"path", result.path.string()},
             {"ok", item_ok},
@@ -216,6 +274,7 @@ int main(int argc, char* argv[])
             {"note", to_string(result.note)},
             {"replace_attempted", result.replace_attempted}
         });
+#endif
     }
 
     std::cout

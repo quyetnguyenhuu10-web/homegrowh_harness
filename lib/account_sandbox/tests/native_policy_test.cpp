@@ -1,7 +1,7 @@
 #include <account_sandbox>
-#include "error/error.h"
+#include "error/error.shared_leaf.h"
 #include "windows/resource.h"
-#include "windows/process/native_launch.h"
+#include "native_launch_fixture.h"
 #include <Windows.h>
 #include <Sddl.h>
 #include <Aclapi.h>

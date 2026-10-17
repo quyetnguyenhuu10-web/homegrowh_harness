@@ -10,7 +10,7 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
-#include <terminal>
+#include "output_buffer.shared_leaf.h"
 
 namespace terminal
 {
@@ -43,6 +43,6 @@ namespace terminal
 
     private:
         std::unique_ptr<impl> impl_;
-        output_store output_;
+        detail::output_buffer output_;
     };
 }

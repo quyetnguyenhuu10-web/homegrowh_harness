@@ -8,6 +8,8 @@ type ChatRenderBase = {
 export type ChatUserRenderItem = ChatRenderBase & {
   type: "user"
   content: string
+  /** Original ChatInput.id; used to reconcile a local Send with its DB row. */
+  inputId?: string
 }
 
 export type ChatThinkingRenderItem = ChatRenderBase & {

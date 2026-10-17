@@ -3,22 +3,24 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_library(event_port
-    src/event_port/event.cpp
-    src/event_port/event_port.h
-    src/event_port/port.cpp
-    src/event_port/registration.cpp
-    src/event_port/detail/clock.cpp
-    src/event_port/detail/clock.h
-    src/event_port/detail/event_access.h
-    src/event_port/detail/error.h
-    src/event_port/detail/registration_state.cpp
-    src/event_port/detail/registration_state.h
-    src/event_port/detail/registry.cpp
-    src/event_port/detail/registry.h
-    src/event_port/detail/sequence.cpp
-    src/event_port/detail/sequence.h
-    src/event_port/detail/validate.cpp
-    src/event_port/detail/validate.h
+    src/event.public.cpp
+    src/port.public.cpp
+    src/port.public.h
+    src/registration.public.cpp
+    src/error/error.h
+    src/error/schema.h
+    src/filter/matches.cpp
+    src/filter/matches.h
+    src/mailbox/mailbox.cpp
+    src/mailbox/mailbox.h
+    src/metadata/clock.cpp
+    src/metadata/clock.h
+    src/metadata/sequence.cpp
+    src/metadata/sequence.h
+    src/registry/registry.cpp
+    src/registry/registry.h
+    src/validation/validate.cpp
+    src/validation/validate.h
 )
 
 add_library(event_port::event_port ALIAS event_port)

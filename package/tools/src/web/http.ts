@@ -78,8 +78,8 @@ export async function fetchBytes(
 
     return { response, bytes };
   } catch (error) {
-    if (timedOut) throw new Error("Request timed out after " + timeoutMs + " ms");
-    if (options.signal?.aborted) throw new Error("Request aborted");
+    if (timedOut) throw new Error("Request timed out after " + timeoutMs + " ms", { cause: error });
+    if (options.signal?.aborted) throw new Error("Request aborted", { cause: error });
     throw error;
   } finally {
     clearTimeout(timer);

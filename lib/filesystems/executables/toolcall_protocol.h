@@ -179,6 +179,26 @@ namespace toolcall_protocol
         const std::string& message
     )
     {
+#if defined(HOMEGROWTH_MULTICALL_ENTRY)
+        // This branch is compiled only for the opt-in single-image entrypoint.
+        // The standalone edit_file.exe retains its existing code/message wire.
+        const std::string type = code == "invalid_json" ? "protocol_error"
+            : code == "toolcall_read_failed" ? "io_error"
+            : "validation_error";
+        return json{
+            {"version", 1},
+            {"tool", tool},
+            {"call_id", call_id},
+            {"ok", false},
+            {"results", json::array()},
+            {"error", {
+                {"source", "edit_file"}, {"operation", "parse_request"},
+                {"type", type}, {"message", message},
+                {"data", json::array({{{"code", code}}})},
+                {"causes", json::array()}
+            }}
+        };
+#else
         return json{
             {"version", 1},
             {"tool", tool},
@@ -193,5 +213,6 @@ namespace toolcall_protocol
                 }
             }
         };
+#endif
     }
 }

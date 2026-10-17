@@ -90,7 +90,7 @@ namespace sandbox::detail::process::windows
         const std::optional<Error>& observed = std::nullopt);
     void merge_failure(std::optional<Error>& destination, Error error);
 
-    std::wstring command_line(const process_request& request);
+    Result<std::wstring> command_line(const process_request& request);
     Result<unique_attribute_list> create_attribute_list(
         const appcontainer_security& security,
         const std::array<HANDLE, 3>& inherited_handles);

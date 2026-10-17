@@ -51,6 +51,20 @@ int main(int argc, char** argv)
         if (!invalid.error || invalid.error->at("type") != "validation_error"
             || invalid.error->at("operation") != "execute_shell")
             throw std::runtime_error("Independent Shell timeout unexpectedly accepted");
+#ifdef _WIN32
+        // An invalid UTF-8 command fails in the Win32 conversion leaf. The
+        // native API code must survive into the public six-field error.
+        auto invalid_utf8 = shell::execute({
+            {"command", std::string("\xff", 1)}, {"description", "Invalid UTF-8"}, {"shell", "cmd"}
+        }, workspace);
+        if (!invalid_utf8.error || invalid_utf8.error->at("type") != "system_error"
+            || invalid_utf8.error->at("operation") != "MultiByteToWideChar"
+            || !invalid_utf8.error->at("data").is_array()
+            || invalid_utf8.error->at("data").empty()
+            || !invalid_utf8.error->at("data")[0].contains("code")
+            || !invalid_utf8.error->at("causes").is_array())
+            throw std::runtime_error("Native UTF-8 failure lost Win32 code or Error schema");
+#endif
         std::cout << "native Shell executable, error and result tests passed\n";
         return 0;
     }

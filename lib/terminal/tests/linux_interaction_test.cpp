@@ -86,7 +86,7 @@ int main(int argc, char** argv)
         };
         consume_until("TERMINAL_PTY_READY");
         const auto sent = terminal::request(id,
-            {{"action", "write"}, {"command", "LINUX_INTERACTIVE"}});
+            {{"action", "write"}, {"command", "LINUX_INTERACTIVE"}, {"stopBefore", false}});
         require(sent.at("ok") == true, "terminal write failed");
         consume_until("TERMINAL_PTY_RECEIVED:LINUX_INTERACTIVE");
 

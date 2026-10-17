@@ -25,11 +25,20 @@ export function checkConfig(root = DEFAULT_ROOT) {
     if (v2.version !== 2) violations.push({ code: "INVALID_RUNTIME_V2_VERSION", detail: "runtimev2.version" });
     const permissions = v2.permissions;
     const roots = permissions?.read_execute_roots;
-    if (!permissions || Object.keys(permissions).length !== 1
+    // Session V2 has an explicit allow-list of network modes. The selected
+    // mode still comes from Host's lease, never this config table.
+    if (!permissions || Object.keys(permissions).some((key) =>
+      key !== "read_execute_roots" && key !== "network_access")
       || !Array.isArray(roots) || roots.length === 0
       || roots.some((value) => typeof value !== "string" || !value
         || (!path.win32.isAbsolute(value) && !path.posix.isAbsolute(value))))
       violations.push({ code: "INVALID_RUNTIME_V2_ROOTS", detail: "permissions.read_execute_roots" });
+    const allowedNetwork = permissions?.network_access;
+    if (allowedNetwork !== undefined && (!Array.isArray(allowedNetwork)
+      || allowedNetwork.length === 0
+      || allowedNetwork.some((value) => value !== "none" && value !== "internet_client")
+      || new Set(allowedNetwork).size !== allowedNetwork.length))
+      violations.push({ code: "INVALID_RUNTIME_V2_NETWORK", detail: "permissions.network_access" });
     // Native V2 consumes only root policy. An account/runner table would be
     // ignored by this backend, so reject it rather than accepting stale grants.
     if (Object.hasOwn(v2, "sandbox"))
@@ -82,6 +91,13 @@ export function checkConfig(root = DEFAULT_ROOT) {
           && !efforts.includes(model.reasoning_effort))) {
         violations.push({ code: "INVALID_REASONING_EFFORTS", detail: field });
       }
+    }
+    if (model.multimodal !== undefined) {
+      const modalities = model.multimodal;
+      if (!Array.isArray(modalities)
+        || modalities.some(value => value !== "image" && value !== "video" && value !== "audio")
+        || new Set(modalities).size !== modalities.length)
+        violations.push({ code: "INVALID_MODEL_MULTIMODAL", detail: field + ".multimodal" });
     }
     if (model.include_thinking_in_history !== undefined
       && typeof model.include_thinking_in_history !== "boolean")

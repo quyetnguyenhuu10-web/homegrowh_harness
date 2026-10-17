@@ -1,10 +1,11 @@
 #include <tool/process_request.h>
 #include <session/runtime_requirements.h>
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 #include <account_sandbox>
 #include <Windows.h>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 int wmain(int argc, wchar_t** argv)
 {
     namespace fs = std::filesystem;
@@ -52,12 +53,23 @@ int wmain(int argc, wchar_t** argv)
         auto broker_input = nlohmann::json{{"mode", "stream"}, {"version", 1},
             {"settings_path", runtime.runtime_path.string()}, {"tool_definitions", nlohmann::json::array({definition})}}.dump() + "\n";
         broker_input += nlohmann::json{{"command_id", 1}, {"tool_call", call}}.dump() + "\n";
-        passed = run(runtime.tool_runtime_executable, {}, std::move(broker_input)) && passed;
-        const auto broker_packet = nlohmann::json::parse(last_output);
-        if (broker_packet.at("command_id") != 1 || broker_packet.at("tool_call").at("id") != "native-pipe-probe"
-            || !nlohmann::json::parse(broker_packet.at("result").at("content").get<std::string>())
-                .at("results").at(0).at("ok").get<bool>())
-            throw std::runtime_error("Native broker did not preserve its command/result protocol");
+        auto second_call = call;
+        second_call["id"] = "native-pipe-probe-2";
+        broker_input += nlohmann::json{{"command_id", 2}, {"tool_call", second_call}}.dump() + "\n";
+        passed = run(runtime.tool_runtime_executable, runtime.tool_runtime_arguments, std::move(broker_input)) && passed;
+        std::istringstream packets(last_output);
+        std::string line;
+        for (int command_id = 1; command_id <= 2; ++command_id) {
+            if (!std::getline(packets, line)) throw std::runtime_error("Native broker stream truncated");
+            const auto broker_packet = nlohmann::json::parse(line);
+            if (broker_packet.at("command_id") != command_id
+                || broker_packet.at("tool_call").at("id") != (command_id == 1 ? "native-pipe-probe" : "native-pipe-probe-2")
+                || !nlohmann::json::parse(broker_packet.at("result").at("content").get<std::string>())
+                    .at("results").at(0).at("ok").get<bool>())
+                throw std::runtime_error("Native broker did not preserve ordered command/result JSONL protocol");
+        }
+        if (std::getline(packets, line) && !line.empty())
+            throw std::runtime_error("Native broker emitted unsolicited JSONL output");
         passed = run(L"python", {"-B", "-c",
             "import json,pathlib,sys,ctypes; from ctypes import wintypes; print(sys.version.split()[0]); print(json.dumps({'stdlib':'OK','cwd':str(pathlib.Path.cwd())})); "
             "k=ctypes.WinDLL('kernel32',use_last_error=True); k.OpenProcess.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]; k.OpenProcess.restype=wintypes.HANDLE; "

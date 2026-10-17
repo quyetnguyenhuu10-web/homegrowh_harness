@@ -45,16 +45,17 @@ namespace terminal
     class output_store final
     {
     public:
+        output_store();
+        ~output_store();
+        output_store(const output_store&) = delete;
+        output_store& operator=(const output_store&) = delete;
         void append(std::string_view bytes);
         void finish();
         [[nodiscard]] nlohmann::json read(std::uint64_t cursor, std::size_t limit) const;
 
     private:
-        static constexpr std::size_t capacity = 4 * 1024 * 1024;
-        mutable std::mutex mutex_;
-        std::string bytes_;
-        std::uint64_t base_ = 0;
-        bool finished_ = false;
+        struct state;
+        std::unique_ptr<state> state_;
     };
 
     class channel final

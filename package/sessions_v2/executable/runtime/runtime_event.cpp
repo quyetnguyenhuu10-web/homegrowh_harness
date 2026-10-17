@@ -9,6 +9,12 @@
 #include <string>
 #include <utility>
 
+#ifdef _WIN32
+#include <Windows.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace sessions_v2_runtime
 {
     namespace
@@ -41,11 +47,16 @@ namespace sessions_v2_runtime
 
     void Runtime::emit_ready() const
     {
+#ifdef _WIN32
+        const auto process_id = GetCurrentProcessId();
+#else
+        const auto process_id = getpid();
+#endif
         emit_runtime_event(
             event_port::Level::info,
             "ready",
             {},
-            nlohmann::json{{"protocol_version", 3}});
+            nlohmann::json{{"protocol_version", 3}, {"process_id", process_id}});
     }
 
     void Runtime::emit_protocol_error(

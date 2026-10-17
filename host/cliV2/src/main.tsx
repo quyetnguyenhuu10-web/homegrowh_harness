@@ -1,38 +1,29 @@
-/** @jsxImportSource @opentui/solid */
-
-import { resolve } from "node:path"
+import { spawn, type ChildProcess } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { dirname, resolve } from "node:path"
+import { normalize_error } from "../../../package/error_contract/error.mjs"
+import { readArgs } from "./cli-args.js"
 import { hostError } from "./error.js"
-import { createTerminalDisplayBuffer, TerminalWorkspace } from "../../../plugins/tui/src/terminal/index.js"
-
-import {
-  createCliRenderer,
-  createChatContainer,
-  createChatRenderBuffer,
-  createErrorBanner,
-  ErrorBanner,
-  render,
-} from "../../../plugins/tui/src/index.js"
 import { createAccessApi } from "./lib/access-api.js"
 import { createConversationApi } from "./lib/conversation-api.js"
 import { createCredentialApi } from "./lib/credential-api.js"
 import { createDatabaseApi } from "./lib/database-api.js"
 import { createModelApi } from "./lib/model-api.js"
+import {
+  startPluginHubService, createRemotePluginRegistry,
+  useRemotePluginRegistry, type RemotePluginRegistry,
+} from "./lib/plugin-hub-client.js"
 import { createChatOrchestrator } from "./package/chat-orchestrator.js"
 import { formatHostError } from "./package/format-error.js"
+import { createHostChatRenderBuffer } from "./package/host-ui-buffers.js"
 import { prepareSessionRunner } from "./package/session-runner.js"
 import { createTerminalBridge } from "./package/terminal-bridge.js"
+import { createTerminalToolStream } from "./package/terminal-tool-stream.public.js"
+import { HubChannel } from "./package/hub-channel.js"
+import { createUiHubOutbound } from "./package/ui-hub-outbound.js"
 
-type CliArgs = {
-  workspace: string
-  conversation: string
-  credentials: Array<{ signature: string; rawApiKey: Buffer }>
-}
-
-async function setupCredentials(
-  credentials: Array<{ signature: string; rawApiKey: Buffer }>,
-): Promise<void> {
-  if (credentials.length === 0) return
-
+async function setupCredentials(credentials: Array<{ signature: string; rawApiKey: Buffer }>): Promise<void> {
+  if (!credentials.length) return
   const credentialApi = await createCredentialApi()
   try {
     for (const credential of credentials) {
@@ -45,220 +36,205 @@ async function setupCredentials(
   }
 }
 
-function parseCredentials(value: string): Array<{ signature: string; rawApiKey: Buffer }> {
-  return value
-    .split(";")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
-    .map((entry) => {
-      const separator = entry.indexOf(",")
-      if (separator <= 0 || separator === entry.length - 1) {
-        throw hostError("parse_credentials", "validation_error",
-          "--credentials entries must use <apikey signature>,<api key raw>;",
-        )
-      }
-      const signature = entry.slice(0, separator).trim()
-      const rawApiKeyText = entry.slice(separator + 1).trim()
-      if (signature.length === 0 || rawApiKeyText.length === 0) {
-        throw hostError("parse_credentials", "validation_error",
-          "--credentials entries must use <apikey signature>,<api key raw>;",
-        )
-      }
-      return { signature, rawApiKey: Buffer.from(rawApiKeyText, "utf8") }
-    })
-}
-
-function readArgs(argv: string[]): CliArgs {
-  let workspace: string | undefined
-  let conversation: string | undefined
-  const credentials: Array<{ signature: string; rawApiKey: Buffer }> = []
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!
-
-    if (argument === "--workspace" || argument === "-w") {
-      const value = argv[index + 1]
-      if (!value || value.startsWith("-")) throw hostError("parse_args", "validation_error", `${argument} requires a path`)
-      workspace = resolve(value)
-      index += 1
-      continue
-    }
-    if (argument.startsWith("--workspace=")) {
-      const value = argument.slice("--workspace=".length)
-      if (!value) throw hostError("parse_args", "validation_error", "--workspace requires a path")
-      workspace = resolve(value)
-      continue
-    }
-
-    if (argument === "--conversation" || argument === "-c") {
-      const value = argv[index + 1]
-      if (!value || value.startsWith("-")) throw hostError("parse_args", "validation_error", `${argument} requires new or a conversation id`)
-      conversation = value
-      index += 1
-      continue
-    }
-    if (argument.startsWith("--conversation=")) {
-      const value = argument.slice("--conversation=".length)
-      if (!value) throw hostError("parse_args", "validation_error", "--conversation requires new or a conversation id")
-      conversation = value
-      continue
-    }
-
-    if (argument === "--credentials") {
-      const value = argv[index + 1]
-      if (!value || value.startsWith("-")) {
-        throw hostError("parse_args", "validation_error", "--credentials requires <apikey signature>,<api key raw>;")
-      }
-      credentials.push(...parseCredentials(value))
-      index += 1
-      continue
-    }
-    if (argument.startsWith("--credentials=")) {
-      const value = argument.slice("--credentials=".length)
-      if (!value) {
-        throw hostError("parse_args", "validation_error", "--credentials requires <apikey signature>,<api key raw>;")
-      }
-      credentials.push(...parseCredentials(value))
-      continue
-    }
-  }
-
-  if (!workspace || !conversation) {
-    throw hostError("parse_args", "validation_error",
-      "Usage: bun run start -- --workspace <path> --conversation <new|conversation_id>",
-    )
-  }
-
-  return { workspace, conversation, credentials }
+function launchTui(hub: HubChannel, conversationId: string): {
+  process: ChildProcess
+  exited: Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }>
+} {
+  const entry = resolve(import.meta.dir, "../../../plugins/tui/src/host_cli_runtime.tsx")
+  // The TUI owns the chat renderer and its UI buffers. The Host does not import
+  // a UI module: the only bootstrap information is the Hub locator and ID.
+  const child = spawn(process.execPath, ["--preload", "@opentui/solid/preload", entry], {
+    cwd: resolve(import.meta.dir, ".."),
+    env: {
+      ...process.env,
+      HH_TUI_HUB_ENDPOINT: hub.endpoint,
+      HH_TUI_HUB_EXECUTABLE: hub.executable,
+      HH_TUI_CONVERSATION_ID: conversationId,
+    },
+    // Preserve the child's actual error outside the alternate screen.
+    // An inherited stderr can be erased by OpenTUI before Host sees it.
+    stdio: ["inherit", "inherit", "pipe"],
+    windowsHide: false,
+  })
+  let stderr = ""
+  child.stderr?.on("data", (data: Buffer) => {
+    stderr = (stderr + data.toString("utf8")).slice(-65536)
+  })
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }>((done, reject) => {
+    child.once("error", reject)
+    // 'close' fires after the child's stderr pipe has drained. 'exit' alone
+    // could lose the last and most informative failure lines.
+    child.once("close", (code, signal) => done({ code, signal, stderr }))
+  })
+  return { process: child, exited }
 }
 
 async function boot(): Promise<void> {
+  let requestShutdown!: () => void
+  const shutdownRequested = new Promise<void>(complete => { requestShutdown = complete })
+  // On Windows Ctrl+C reaches the Host and TUI. Keep Bun alive long enough
+  // to shut down the conversation's Terminal Runtime before job_owner
+  // closes the kill-on-close Job Object.
+  const onShutdownSignal = (): void => { requestShutdown() }
+  process.on("SIGINT", onShutdownSignal)
+  process.on("SIGTERM", onShutdownSignal)
+  try {
+    await runHost(shutdownRequested)
+  } finally {
+    process.off("SIGINT", onShutdownSignal)
+    process.off("SIGTERM", onShutdownSignal)
+  }
+}
+
+async function runHost(shutdownRequested: Promise<void>): Promise<void> {
   const args = readArgs(Bun.argv.slice(2))
   await setupCredentials(args.credentials)
+  const runtimePath = resolve(import.meta.dir, "../../../configs/runtimev2.toml")
+  const settings = Bun.TOML.parse(await Bun.file(runtimePath).text()) as {
+    runtime: { session_runtime_executable: { path: string } }
+  }
+  const executable = resolve(dirname(runtimePath), settings.runtime.session_runtime_executable.path)
+  const endpoint = process.platform === "win32"
+    ? `\\\\.\\pipe\\hh-host-${randomUUID()}`
+    : `/tmp/hh-host-${randomUUID()}.sock`
+  const hub = await HubChannel.own(endpoint, executable)
+  let pluginService: Awaited<ReturnType<typeof startPluginHubService>> | undefined
+  let plugins: RemotePluginRegistry | undefined
+  let tui: ReturnType<typeof launchTui> | undefined
+  let databaseApi: Awaited<ReturnType<typeof createDatabaseApi>> | undefined
+  let terminalBridge: ReturnType<typeof createTerminalBridge> | undefined
+  let terminalToolStream: ReturnType<typeof createTerminalToolStream> | undefined
+  let orchestrator: ReturnType<typeof createChatOrchestrator> | undefined
+  let publisher: ReturnType<typeof createUiHubOutbound> | undefined
+  const cleanup = async (): Promise<void> => {
+    publisher?.stop()
+    terminalBridge?.stop()
+    orchestrator?.stopHubRouting()
+    // Native daemon kills the conversation's PTYs and removes their logs.
+    let terminalCleanupError: unknown
+    try { await terminalBridge?.shutdown() }
+    catch (error) { terminalCleanupError = error }
+    await terminalToolStream?.close()
+    if (tui && tui.process.exitCode === null) tui.process.kill()
+    try {
+      await databaseApi?.close?.()
+    } finally {
+      plugins?.close()
+      try { await pluginService?.close() } finally { hub.close() }
+    }
+    if (terminalCleanupError !== undefined) throw terminalCleanupError
+  }
+  try {
+    // PluginRegistry and plugin modules are owned by a separate process.
+    // Host only speaks the addressed RPC protocol over Message Hub.
+    pluginService = await startPluginHubService(hub)
+    plugins = await createRemotePluginRegistry(hub)
+    useRemotePluginRegistry(plugins)
+    const accessApi = createAccessApi()
+    const defaultAccess = args.conversation === "new" ? await accessApi.defaultAccess() : undefined
+    ;[databaseApi] = await Promise.all([createDatabaseApi(hub), prepareSessionRunner(hub)])
+    const conversationApi = await createConversationApi(
+      args.workspace, args.conversation, defaultAccess, databaseApi,
+    )
+    const conversationId = conversationApi.currentConversation().conversation_id
+    const modelApi = await createModelApi()
+    const [models, activeModel, accessOptions] = await Promise.all([
+      modelApi.listModels(), modelApi.activeModel(), accessApi.listAccess(),
+    ])
+    if (!models.length) throw hostError("boot", "configuration_error", "No models are configured")
 
-  const accessApi = createAccessApi()
-  const defaultAccess = args.conversation === "new"
-    ? await accessApi.defaultAccess()
-    : undefined
-  const [databaseApi] = await Promise.all([
-    createDatabaseApi(),
-    prepareSessionRunner(),
-  ])
-  const conversationApi = await createConversationApi(
-    args.workspace,
-    args.conversation,
-    defaultAccess,
-    databaseApi,
-  )
-  const modelApi = await createModelApi()
+    const storedNetwork = conversationApi.currentConversation().repository?.network_access
+    const activeAccessId = accessOptions.find(option => option.network_access === storedNetwork)?.id
+      ?? accessOptions.find(option => option.network_access === "none")?.id
+      ?? accessOptions[0]?.id
 
-  const [models, activeModel, accessOptions] = await Promise.all([
-    modelApi.listModels(),
-    modelApi.activeModel(),
-    accessApi.listAccess(),
-  ])
-  if (models.length === 0) throw hostError("boot", "configuration_error", "No models are configured")
-
-  // The selection is persisted in repo.json. ChatContainer only displays the
-  // options and pushes its selected ID into the input buffer on Send.
-  const storedNetwork = conversationApi.currentConversation().repository?.network_access
-  const repositoryAccess = accessOptions.find((option) => option.network_access === storedNetwork)?.id
-    ?? accessOptions.find((option) => option.network_access === "none")?.id
-    ?? accessOptions[0]?.id
-
-  const renderBuffer = createChatRenderBuffer()
-  const terminalDisplayBuffer = createTerminalDisplayBuffer()
-  const terminalBridge = createTerminalBridge({
-    ownerId: conversationApi.currentConversation().conversation_id,
-    workspace: args.workspace,
-    runtimePath: resolve(import.meta.dir, "../../../configs/runtimev2.toml"),
-    networkAccess: () => conversationApi.currentConversation().repository?.network_access ?? "none",
-    displayBuffer: terminalDisplayBuffer,
-    onError: error => renderBuffer.push({
-      type: "error_banner",
-      summary: "Terminal connection error",
-      raw: formatHostError(error),
-      status: "error",
-    }),
-  })
-  const orchestrator = createChatOrchestrator({
-    workspace: args.workspace,
-    conversation: conversationApi,
-    database: databaseApi,
-    modelApi,
-    models,
-    activeModelId: activeModel.model_id,
-    accessOptions,
-    renderBuffer,
-  })
-  await orchestrator.restoreLatest()
-
-  const renderer = await createCliRenderer({
-    targetFps: 30,
-    gatherStats: false,
-    exitOnCtrlC: true,
-    clearOnShutdown: true,
-    useMouse: true,
-    backgroundColor: "#0b0d10",
-    openConsoleOnError: false,
-  })
-  renderer.on("destroy", () => terminalBridge.stop())
-
-  await render(
-    () => TerminalWorkspace({
-      displayBuffer: terminalDisplayBuffer,
-      requestBuffer: terminalBridge.requestBuffer,
-      chat: createChatContainer({
-        renderBuffer,
-        inputBuffer: orchestrator.inputBuffer,
-        requestBuffer: orchestrator.requestBuffer,
-        activityBuffer: orchestrator.activityBuffer,
-        placeholder: "Nhập message...",
-        menuData: {
-          models,
-          activeModelId: activeModel.model_id,
-          accessOptions,
-          activeAccessId: repositoryAccess,
-          contextUsageBuffer: orchestrator.contextUsageBuffer,
-        },
+    // Host maintains its own projection solely for DB refresh comparisons.
+    // UI-owned buffers are created inside the child, not exposed to Host.
+    const renderBuffer = createHostChatRenderBuffer()
+    terminalToolStream = createTerminalToolStream({
+      database: databaseApi,
+      location: () => {
+        const current = conversationApi.currentConversation()
+        return { directory: current.db_path, file: current.db_file }
+      },
+      renderBuffer,
+      onError: cause => renderBuffer.push({
+        type: "error_banner", summary: "Terminal stream persistence failed",
+        raw: formatHostError(cause), status: "error",
       }),
-    }),
-    renderer,
-  )
-  terminalBridge.start()
+    })
+    terminalBridge = createTerminalBridge({
+      ownerId: conversationId,
+      workspace: args.workspace,
+      runtimePath,
+      conversationDbPath: conversationApi.currentConversation().db_path,
+      networkAccess: () => conversationApi.currentConversation().repository?.network_access ?? "none",
+      onCommandFrame: frame => terminalToolStream?.onFrame(frame),
+      onError: cause => renderBuffer.push({
+        type: "error_banner", summary: "Terminal connection error",
+        raw: formatHostError(cause), status: "error",
+      }),
+    })
+    orchestrator = createChatOrchestrator({
+      workspace: args.workspace,
+      conversation: conversationApi,
+      database: databaseApi,
+      modelApi,
+      models,
+      activeModelId: activeModel.model_id,
+      accessOptions,
+      renderBuffer,
+      hub: { hub, conversationId },
+    })
+    await orchestrator.activateHub()
+
+    publisher = createUiHubOutbound(hub, conversationId, cause => {
+      // The UI transport itself failed. Publishing its failure back into that
+      // same channel would recursively create an unbounded failure loop.
+      process.stderr.write(`TUI transport error: ${formatHostError(cause)}\n`)
+    })
+    await publisher.activate()
+    publisher.publishRender(renderBuffer)
+    publisher.publishActivity(orchestrator.activityBuffer)
+    publisher.publishContext(orchestrator.contextUsageBuffer)
+
+    tui = launchTui(hub, conversationId)
+    await Promise.race([
+      publisher.awaitUiReady(),
+      shutdownRequested,
+      tui.exited.then(exit => { throw hostError("boot_tui", "dependency_error",
+        "TUI exited before registering its Message Hub addresses",
+        [{ exit_code: exit.code, signal: exit.signal }],
+        exit.stderr ? [hostError("tui_child", "dependency_error", "TUI startup diagnostic",
+          [{ stderr: exit.stderr }], [], "tui")] : []) }),
+    ])
+    await publisher.publishInit({
+      models,
+      activeModelId: activeModel.model_id,
+      accessOptions,
+      activeAccessId,
+      placeholder: "Nhập message...",
+    })
+
+    await orchestrator.restoreLatest()
+    terminalBridge.start()
+    const exit = await Promise.race([
+      tui.exited,
+      shutdownRequested.then(() => ({ code: 0, signal: null, stderr: "" })),
+    ])
+    if (exit.code !== 0) throw hostError("tui_exit", "dependency_error",
+      "TUI process exited unexpectedly",
+      [{ exit_code: exit.code, signal: exit.signal }],
+      exit.stderr ? [hostError("tui_child", "dependency_error", "TUI process diagnostic",
+        [{ stderr: exit.stderr }], [], "tui")] : [])
+  } finally { await cleanup() }
 }
 
 try {
   await boot()
 } catch (error) {
-  // Startup has no active conversation yet. Keep diagnostics inside a terminal
-  // view instead of printing raw exceptions over an OpenTUI screen or exiting.
-  try {
-    const banner = createErrorBanner()
-    const details = error as { message?: unknown } | null
-    const summary = typeof details?.message === "string" ? details.message : "Host initialization failed"
-    const renderer = await createCliRenderer({
-      targetFps: 30,
-      exitOnCtrlC: true,
-      clearOnShutdown: true,
-      useMouse: true,
-      backgroundColor: "#0b0d10",
-      openConsoleOnError: false,
-      onDestroy: () => banner.dispose(),
-    })
-    await render(() => (
-      <box width="100%" height="100%" backgroundColor="#0b0d10"
-        flexDirection="column" padding={2}>
-        <text fg="#f0f1f2">Host CLI could not initialize.</text>
-        <text fg="#ff7f90" wrapMode="word">{summary}</text>
-        <text fg="#777d87">Review the error, correct the startup configuration, then restart. Ctrl+C to close.</text>
-        <ErrorBanner banner={banner} />
-      </box>
-    ), renderer)
-    banner.show(summary, formatHostError(error), "error")
-  } catch (displayError) {
-    // Only when the terminal renderer itself cannot initialize is terminal
-    // output unavoidable; there is no UI to disrupt at that point.
-    process.stderr.write(`${formatHostError(displayError)}\n`)
-  }
+  const failure = normalize_error(error, { source: "host_cli", operation: "boot" })
+  // No Host renderer exists by design. The TUI process owns the terminal UI.
+  process.stderr.write(`${formatHostError(failure)}\n`)
+  process.exitCode = 1
 }

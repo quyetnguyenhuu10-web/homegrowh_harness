@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { HHError } from "@hh/plugin-loader";
+import type { HHError } from "@hh/plugin";
 import { workspaceRegistryMode } from "./config.ts";
 
 test("CLI defaults to reconcile and preserves both explicit modes", () => {

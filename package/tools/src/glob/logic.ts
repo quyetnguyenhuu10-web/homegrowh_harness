@@ -4,7 +4,8 @@ import type {
   OpenAIFunctionToolCall,
   OpenAIToolResultMessage,
 } from "../_shared/openai_executable_tool.js";
-import { createGlobMatcher, walkFiles } from "../_shared/file_search.js";
+import { createGlobMatcher } from "../_shared/glob_match.js";
+import { walkFiles } from "../_shared/walk_files.js";
 import {
   requireArguments,
   requireString,

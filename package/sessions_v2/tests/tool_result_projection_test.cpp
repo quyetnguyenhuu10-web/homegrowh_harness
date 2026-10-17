@@ -1,11 +1,16 @@
 #include <context/tool_result_projection.h>
-#include <context_usage>
 #include <model_protocol>
+#include <model_protocol>
+#include <util/build_protocol_request.h>
+#include <util/build_transcript.h>
 
 #include <nlohmann/json.hpp>
 
 #include <iostream>
 #include <fstream>
+#include <chrono>
+#include <filesystem>
+#include <vector>
 #include <stdexcept>
 #include <string>
 
@@ -101,8 +106,8 @@ int main()
         require(projected.at("metadata").at("exitCode") == 0, "Tool result metadata was altered");
         require(for_model.at("tool_call_id") == original.at("tool_call_id"), "Tool correlation changed");
         require(model_payload.at("tool") == event_payload.at("tool"), "Model-facing tool identity changed");
-        require(context_usage::estimate(json::array({for_model}))
-            < context_usage::estimate(json::array({original})),
+        require(model_protocol::context_usage::estimate(json::array({for_model}))
+            < model_protocol::context_usage::estimate(json::array({original})),
             "Model usage estimate still includes display data");
 
         const json plain = {{"role", "tool"}, {"content", "not json"}};
@@ -135,6 +140,32 @@ int main()
             "Model must receive executable read output as plain text");
         require(original_executable_read == executable_read_result(),
             "Original executable read event/result was modified by projection");
+
+        // TerminalManager preserves structured metadata for the renderer, but
+        // the existing read rule must give the model real newline characters.
+        const std::string manager_text =
+            "terminalId: term-123\ncommands: 1\n\ncommandId: 000001\n"
+            "command: bun test\nstatus: completed\nfinish reason: null\n"
+            "logPath: D:/hhdatabase/repo/chat/terminal_logs/term-123/000001.log\n";
+        const json manager_value = {
+            {"terminalId", "term-123"},
+            {"commands", json::array({{{"commandId", "000001"}, {"command", "bun test"},
+                {"status", "completed"}, {"finishReason", nullptr}}})},
+            {"title", "term-123"}, {"metadata", {{"count", 1}}},
+            {"output", manager_text}
+        };
+        const json manager_envelope = {{"results", json::array({{
+            {"ok", true}, {"error", nullptr}, {"value", manager_value}
+        }})}};
+        json manager_event = {{"role", "tool"}, {"tool_call_id", "call_manager"},
+            {"content", manager_envelope.dump()}};
+        auto manager_model = manager_event;
+        sessions_v2::detail::project_tool_result_for_model(manager_model, rules);
+        require(manager_model.at("content") == manager_text,
+            "TerminalManager output must reach model as unescaped multiline text");
+        require(json::parse(manager_event.at("content").get<std::string>())
+                .at("results").at(0).at("value").at("commands").size() == 1,
+            "Original TerminalManager event must retain structured UI metadata");
 
         // Change every payload key AND its array position in data alone.
         const json renamed_rules = {
@@ -210,6 +241,40 @@ int main()
         auto sanitized = model_protocol::tool_results::project(sanitize_rules, decorated.dump());
         require(sanitized && json::parse(*sanitized.value) == json({{"nested", json::array({{{"ansiOutput", "keep"}}})}}),
             "Only configured presentation fields may be removed");
+
+        // Tool-owned content passes through the existing history DSL verbatim.
+        // Session neither inspects the tool name nor materializes image bytes.
+        std::ifstream history_config_file(
+            std::filesystem::path(HH_TOOL_RULES_DIR).parent_path() / "history" / "openai.json");
+        require(static_cast<bool>(history_config_file), "Cannot load Responses history configuration");
+        const json history_rules = json::parse(history_config_file);
+        const json responses_protocol = {
+            {"history_rules", history_rules},
+            {"request", {{"endpoint", "responses"}, {"input", "input"},
+                {"context", "instructions"}, {"tools", "responses"}}}
+        };
+        const std::string image_base64 =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/qXcAAAAASUVORK5CYII=";
+        const json image_parts = json::array({
+            {{"type", "input_text"}, {"text", "image metadata"}},
+            {{"type", "input_image"}, {"image_url", "data:image/png;base64," + image_base64}}
+        });
+        const json tool_message = {
+            {"role", "tool"}, {"tool_call_id", "call_image"}, {"content", image_parts}
+        };
+        const json image_history = json::array({tool_message});
+        const auto request = sessions_v2::detail::build_protocol_request(
+            responses_protocol, "vision-fixture", image_history, json::array(), "", json::object());
+        require(request.at("input").at(0).at("type") == "function_call_output"
+            && request.at("input").at(0).at("call_id") == "call_image"
+            && request.at("input").at(0).at("output") == image_parts,
+            "Existing DSL must route tool-owned content without transformation");
+        require(image_history == json::array({tool_message}),
+            "Session request assembly must not mutate tool history");
+        const auto compacted = sessions_v2::detail::build_transcript(image_history);
+        require(!compacted && compacted.error
+            && compacted.error->type == "unsupported_model",
+            "Text-only compaction must reject binary image contents");
 
         std::cout << "Session tool-result projection tests passed\n";
         return 0;

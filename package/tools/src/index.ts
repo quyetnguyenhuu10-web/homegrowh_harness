@@ -20,6 +20,8 @@ import {
 } from "./todowrite/index.js";
 import { executeShellToolCall, shellToolDefinition } from "./shell/index.js";
 import { executeTerminalToolCall, terminalToolDefinitions } from "./terminal/index.js";
+import { executeViewImageToolCall, viewImageToolDefinition } from "./view_image/index.js";
+export type { ImageAsset, ImageMimeType } from "./image_asset/types.js";
 import {
   executeWebToolCall,
   webToolDefinition,
@@ -58,6 +60,7 @@ function publicTool(
 }
 
 export const read = publicTool(executeReadFileToolCall, readFileToolDefinition);
+export const view_image = publicTool(executeViewImageToolCall, viewImageToolDefinition);
 export const write = publicTool(executeWriteFileToolCall, writeFileToolDefinition);
 export const edit_file = publicTool(executeEditFileToolCall, editFileToolDefinition);
 export const glob = publicTool(executeGlobToolCall, globToolDefinition);
@@ -67,8 +70,7 @@ export const todowrite = publicTool(executeTodowriteToolCall, todowriteToolDefin
 export const Shell = publicTool(executeShellToolCall, shellToolDefinition);
 export const TerminalRun = publicTool(executeTerminalToolCall, terminalToolDefinitions[0]);
 export const TerminalWrite = publicTool(executeTerminalToolCall, terminalToolDefinitions[1]);
-export const TerminalRead = publicTool(executeTerminalToolCall, terminalToolDefinitions[2]);
-export const TerminalStatus = publicTool(executeTerminalToolCall, terminalToolDefinitions[3]);
-export const TerminalList = publicTool(executeTerminalToolCall, terminalToolDefinitions[4]);
-export const TerminalKill = publicTool(executeTerminalToolCall, terminalToolDefinitions[5]);
-export const TerminalClose = publicTool(executeTerminalToolCall, terminalToolDefinitions[6]);
+export const TerminalManager = publicTool(executeTerminalToolCall, terminalToolDefinitions[2]);
+
+export const TerminalList = publicTool(executeTerminalToolCall, terminalToolDefinitions[3]);
+export const TerminalKill = publicTool(executeTerminalToolCall, terminalToolDefinitions[4]);

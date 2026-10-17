@@ -1,6 +1,6 @@
 #include "tool_stream_rule.h"
 
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 
 #include <algorithm>
 #include <cerrno>

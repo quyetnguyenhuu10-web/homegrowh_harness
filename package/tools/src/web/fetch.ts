@@ -1,34 +1,15 @@
 import * as cheerio from "cheerio";
 import TurndownService from "turndown";
 
-import { fetchBytes, requireHttpUrl } from "./http.js";
 import type {
   WebFetchFormat,
   WebFetchResponse,
   WebLink,
 } from "./types.js";
 
-export interface FetchWebOptions {
-  url: string;
-  format?: WebFetchFormat;
-  timeoutMs?: number;
-  maxBytes?: number;
-  maxChars?: number;
-  signal?: AbortSignal;
-}
-
-const USER_AGENT =
+export const FETCH_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "Chrome/154.0.0.0 Safari/537.36";
-const DEFAULT_MAX_CHARS = 120_000;
-
-function maxCharsOf(value: number | undefined): number {
-  if (value === undefined) return DEFAULT_MAX_CHARS;
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new Error("maxChars must be a positive integer");
-  }
-  return value;
-}
 
 function cleanText(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -119,24 +100,14 @@ function htmlDocumentToReadable(
   };
 }
 
-export async function fetchWeb(
-  options: FetchWebOptions,
-): Promise<WebFetchResponse> {
-  const requestedUrl = requireHttpUrl(options.url).href;
-  const format = options.format ?? "markdown";
-  const maxChars = maxCharsOf(options.maxChars);
-  const { response, bytes } = await fetchBytes(requestedUrl, {
-    timeoutMs: options.timeoutMs,
-    maxBytes: options.maxBytes,
-    signal: options.signal,
-    headers: {
-      "User-Agent": USER_AGENT,
-      Accept:
-        "text/html,application/xhtml+xml,text/plain,text/markdown;q=0.9,*/*;q=0.2",
-      "Accept-Language": "en-US,en;q=0.9",
-    },
-  });
-
+/** Pure projection of an already-fetched HTTP response; no hidden I/O or retry. */
+export function projectFetchedWeb(
+  requestedUrl: string,
+  format: WebFetchFormat,
+  maxChars: number,
+  response: Response,
+  bytes: Uint8Array,
+): WebFetchResponse {
   const finalUrl = response.url || requestedUrl;
   const contentType = response.headers.get("content-type") ?? "";
   const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";

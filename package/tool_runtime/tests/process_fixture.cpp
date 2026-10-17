@@ -9,6 +9,17 @@
 
 int main(int argc, char** argv)
 {
+    if (const char* expected = std::getenv("TOOL_RUNTIME_FIXTURE_EXPECTED_ARGS"); expected != nullptr)
+    {
+        nlohmann::json actual = nlohmann::json::array();
+        for (int index = 1; index < argc; ++index)
+            actual.push_back(argv[index]);
+        if (actual != nlohmann::json::parse(expected))
+        {
+            std::cerr << "Unexpected executable arguments: " << actual.dump() << '\n';
+            return 19;
+        }
+    }
     const std::string mode = argc > 1 ? argv[1] : "echo";
     if (mode == "no-input")
         return 0;

@@ -261,12 +261,40 @@ namespace
         return true;
     }
 
+    bool native_command_prefix_and_batch()
+    {
+        runtime_requirements requirements;
+        requirements.native_tools.emplace("Shell", executable_command{
+            "homegrowth_harness.exe", {"--", "shell_tool", "--toolcall-stdin", "--toolcall-stdin"}});
+        auto shell = call("Shell");
+        shell["function"]["arguments"] = json::array({
+            {{"command", "echo one"}}, {{"command", "echo two"}}});
+        auto shell_plan = dispatch_tool(shell, requirements);
+        CHECK(shell_plan.value && !shell_plan.error);
+        CHECK(shell_plan.value->executable == std::filesystem::path("homegrowth_harness.exe"));
+        CHECK(shell_plan.value->arguments == std::vector<std::string>({"--", "shell_tool", "--toolcall-stdin"}));
+        const auto input = json::parse(shell_plan.value->stdin_data);
+        CHECK(input.at("version") == 1 && input.at("call_id") == "test_call");
+        CHECK(input.at("tool") == "Shell");
+        CHECK(input.at("arguments").at("requests") == json::array({
+            {{"command", "echo one"}}, {{"command", "echo two"}}}));
+
+        requirements.native_tools.emplace("edit_file", executable_command{
+            "edit_file.exe", {}});
+        auto edit_plan = dispatch_tool(call("edit_file"), requirements);
+        CHECK(edit_plan.value && !edit_plan.error);
+        CHECK(edit_plan.value->arguments == std::vector<std::string>({"--toolcall-stdin"}));
+        CHECK(json::parse(edit_plan.value->stdin_data).at("call_id") == "test_call");
+        return true;
+    }
+
     bool terminal_prepare_is_pure_and_validated()
     {
         const auto workspace = std::filesystem::current_path();
-        for (const auto* name : {"TerminalRun", "TerminalWrite", "TerminalRead",
-                                  "TerminalStatus", "TerminalList", "TerminalResize", "TerminalKill"})
+        for (const auto* name : {"TerminalRun", "TerminalWrite", "TerminalManager",
+                                  "TerminalStatus", "TerminalList", "TerminalKill"})
             CHECK(is_terminal_tool(name));
+        CHECK(!is_terminal_tool("TerminalResize"));
         CHECK(!is_terminal_tool("TerminalFake"));
         auto terminal_list = terminal_arguments("TerminalList", json::object());
         CHECK(terminal_list.value && !terminal_list.error && terminal_list.value->at("action") == "list");
@@ -331,8 +359,8 @@ namespace
 
         const std::string terminal_id = "t-0123456789abcdef_p1234";
         for (const auto& [name, action] : std::vector<std::pair<std::string, std::string>>{
-            {"TerminalWrite", "write"}, {"TerminalRead", "read"},
-            {"TerminalStatus", "status"}, {"TerminalResize", "resize"},
+            {"TerminalWrite", "write"}, {"TerminalManager", "manager"},
+            {"TerminalStatus", "status"},
             {"TerminalKill", "kill"}})
         {
             auto mapped = terminal_arguments(name, {{"terminalId", terminal_id}});
@@ -344,21 +372,19 @@ namespace
         const auto mapped_write_plan = prepare_terminal_open(*mapped_write.value, workspace);
         CHECK(mapped_write_plan.value && !mapped_write_plan.error);
         CHECK(mapped_write_plan.value->at("stopBefore") == true);
-        auto read = prepare_terminal_open({
-            {"action", "read"}, {"terminalId", terminal_id}, {"cursor", 17}
+        auto manager = prepare_terminal_open({
+            {"action", "manager"}, {"terminalId", terminal_id}
         }, workspace);
-        CHECK(read.value && !read.error);
-        CHECK(read.value->at("operation") == "terminal_command");
-        CHECK(read.value->at("cursor") == 17);
-        CHECK(read.value->at("limit") == 32768);
-        auto limited_read = prepare_terminal_open({
-            {"action", "read"}, {"terminalId", terminal_id}, {"cursor", 17}, {"limit", 1024}
+        CHECK(manager.value && !manager.error);
+        CHECK(manager.value->at("operation") == "terminal_manager");
+        auto invalid_manager = prepare_terminal_open({
+            {"action", "manager"}, {"terminalId", terminal_id}, {"limit", 1024}
         }, workspace);
-        CHECK(limited_read.value && limited_read.value->at("limit") == 1024);
-        auto invalid_limit = prepare_terminal_open({
+        CHECK(invalid_manager.error && invalid_manager.error->type == "validation_error");
+        auto removed_read = prepare_terminal_open({
             {"action", "read"}, {"terminalId", terminal_id}, {"limit", 0}
         }, workspace);
-        CHECK(invalid_limit.error && invalid_limit.error->type == "validation_error");
+        CHECK(removed_read.error && removed_read.error->type == "validation_error");
         auto send = prepare_terminal_open({
             {"action", "write"}, {"terminalId", terminal_id}, {"command", "echo READY"}
         }, workspace);
@@ -542,7 +568,7 @@ int main(int argc, char** argv)
         int failed = 0;
         for (auto test : {schema_round_trip, legacy_adapter_preserves_payload, diagnostics_preserve_original_failure,
                 worker_and_native_forward_errors, independent_errors_survive_results,
-                zero_error_is_success_only_when_ok_true,
+                zero_error_is_success_only_when_ok_true, native_command_prefix_and_batch,
                 terminal_prepare_is_pure_and_validated})
         {
             if (!test())
@@ -552,7 +578,7 @@ int main(int argc, char** argv)
         if (!process_failures_are_structured(fixture)) ++failed;
         if (!process_io_and_cleanup(fixture)) ++failed;
         if (failed == 0)
-            std::cout << "9 error, adapter, and process regression groups passed\n";
+            std::cout << "10 error, adapter, and process regression groups passed\n";
         return failed == 0 ? 0 : 1;
     }
     catch (...)

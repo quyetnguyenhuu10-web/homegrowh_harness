@@ -1,9 +1,9 @@
 import type { OpenAIToolResultMessage } from "../_shared/openai_executable_tool.js";
 import type {
-  TypeScriptToolHostError,
   TypeScriptToolHostRequest,
   TypeScriptToolHostResponse,
-} from "../_shared/openai_typescript_tool.js";
+} from "../_shared/tool_host_contract.js";
+import { toolError } from "../_shared/tool_error.shared_leaf.js";
 import { mergeReadFiles, readFilesFor } from "../_shared/read_state.js";
 import type { ToolExecutionContext } from "../_shared/native_tool.js";
 
@@ -12,27 +12,8 @@ type ToolExecutor = (
   context: ToolExecutionContext,
 ) => Promise<OpenAIToolResultMessage>;
 
-function serializeError(error: unknown): TypeScriptToolHostError {
-  if (!(error instanceof Error)) {
-    return { message: String(error) };
-  }
-
-  const systemError = error as NodeJS.ErrnoException & {
-    path?: string;
-    dest?: string;
-  };
-  return {
-    message: error.message,
-    name: error.name,
-    ...(typeof systemError.code === "string" ? { code: systemError.code } : {}),
-    ...(typeof systemError.errno === "number" ? { errno: systemError.errno } : {}),
-    ...(typeof systemError.syscall === "string" ? { syscall: systemError.syscall } : {}),
-    ...(typeof systemError.path === "string" ? { path: systemError.path } : {}),
-    ...(typeof systemError.dest === "string" ? { dest: systemError.dest } : {}),
-  };
-}
-
 const executorLoaders: Record<string, () => Promise<ToolExecutor>> = {
+  view_image: async () => (await import("../view_image/logic.js")).executeViewImageToolCall,
   read: async () => (await import("../read_file/logic.js")).executeReadFileToolCall,
   write: async () => (await import("../write_file/logic.js")).executeWriteFileToolCall,
   glob: async () => (await import("../glob/logic.js")).executeGlobToolCall,
@@ -57,14 +38,22 @@ async function executeRequest(
   if (request.version !== 1) {
     return {
       ok: false,
-      error: { message: `Unsupported tool host version: ${String(request.version)}` },
+      error: {
+        source: "tool_host", operation: "execute_request", type: "protocol_error",
+        message: `Unsupported tool host version: ${String(request.version)}`,
+        data: [{ version: request.version }], causes: [],
+      },
     };
   }
   const loadExecutor = executorLoaders[request.tool];
   if (!loadExecutor) {
     return {
       ok: false,
-      error: { message: `Unsupported TypeScript tool: ${request.tool}` },
+      error: {
+        source: "tool_host", operation: "load_executor", type: "protocol_error",
+        message: `Unsupported TypeScript tool: ${request.tool}`,
+        data: [{ tool: request.tool }], causes: [],
+      },
     };
   }
 
@@ -95,7 +84,7 @@ async function executeRequest(
   } catch (error) {
     return {
       ok: false,
-      error: serializeError(error),
+      error: toolError(error, request.tool, "execute_tool"),
     };
   }
 }
@@ -109,7 +98,7 @@ async function main(): Promise<void> {
   } catch (error) {
     response = {
       ok: false,
-      error: serializeError(error),
+      error: toolError(error, "tool_host", "parse_request"),
     };
   }
   process.stdout.write(JSON.stringify(response));

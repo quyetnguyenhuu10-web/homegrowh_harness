@@ -1,4 +1,4 @@
-#include "windows/process/native_terminal_launcher.h"
+#include "windows/process/native_terminal_launcher_main.public.h"
 
 int wmain(int argc, wchar_t** argv)
 {

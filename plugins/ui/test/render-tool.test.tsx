@@ -1,14 +1,21 @@
 import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
+import { isValidElement, type ReactNode } from "react"
 import { toolFixtures } from "../demo/tool-fixtures.js"
-import { renderTool, type RenderToolName } from "../src/tool_renderer.js"
+import { renderTool, type RenderToolName } from "../src/tool_renderer.public.js"
+import { formatTerminalManagerText } from "../src/tools/terminal/render_manager.js"
+import { computerUseTool } from "../src/tools/computer_use/render_computer_use.js"
 import type { ChatRenderItem } from "../src/chat_container/types.js"
 
 const toolRows = toolFixtures.filter((item): item is Extract<ChatRenderItem, { type: "tool" }> => item.type === "tool")
 const tuiToolNames: readonly RenderToolName[] = [
   "cancel", "read", "shell", "write", "edit", "glob", "grep", "web", "todo_write",
-  "summary", "Shell", "Terminal", "TerminalRun", "TerminalWrite", "TerminalRead",
-  "TerminalStatus", "TerminalResize", "TerminalKill", "edit_file", "webfetch", "todowrite",
+  "summary", "Shell", "Terminal", "TerminalRun", "TerminalWrite", "TerminalManager",
+  "TerminalKill", "edit_file", "webfetch", "todowrite",
+  "ComputerRegisterSession", "ComputerCancelSession", "ComputerScanWindows",
+  "ComputerMovePoint", "ComputerLeftClickElement", "ComputerScreenshotWindow",
 ]
 
 test("each tool has its own API, dispatched through renderTool(name, payload)", () => {
@@ -21,12 +28,12 @@ test("each tool has its own API, dispatched through renderTool(name, payload)", 
   }
 })
 
-test("UI tool catalog includes every TUI name and all six Terminal actions", () => {
+test("UI tool catalog includes every supported name and Terminal actions", () => {
   const fixtureNames = new Set(toolRows.map((item) => item.name))
   for (const name of tuiToolNames) {
     expect(fixtureNames.has(name)).toBe(true)
   }
-  for (const action of ["run", "write", "read", "status", "resize", "kill"]) {
+  for (const action of ["run", "write", "manager", "kill"]) {
     expect(toolRows.some((item) => item.type === "tool" && item.name.startsWith("Terminal") &&
       item.payload.action === action)).toBe(true)
   }
@@ -48,7 +55,7 @@ test("all tools are part of one multi-turn conversation, not a flat tool gallery
   }, [])
   expect(turns.every((turn) => turn[0]?.type === "user" && turn.some((item) => item.type === "reply"))).toBe(true)
   expect(toolRows.some((item) => item.name === "read" && !item.payload.success)).toBe(true)
-  expect(toolRows.some((item) => item.name === "TerminalRead" && !item.payload.success)).toBe(true)
+  expect(toolRows.some((item) => item.name === "TerminalManager" && !item.payload.success)).toBe(true)
 })
 
 test("independent tool renderers retain distinct output semantics", () => {
@@ -57,24 +64,269 @@ test("independent tool renderers retain distinct output semantics", () => {
     if (!item) throw new Error("Fixture missing: " + id)
     return renderToStaticMarkup(renderTool(item.name, item.payload))
   }
-  expect(outputOf("demo-read")).toContain("Read file")
+  expect(outputOf("demo-read")).toContain('read-tool__name">Read')
+  expect(outputOf("demo-view-image")).toContain("View image")
+  expect(outputOf("demo-view-image")).toContain('alt="Demo mountain landscape"')
   expect(outputOf("demo-read")).toContain("tool_renderer.tsx")
-  expect(outputOf("demo-read")).toContain("export function renderTool")
+  expect(outputOf("demo-read")).not.toContain("export function renderTool")
   expect(outputOf("demo-write")).toContain('class="tool-title write-tool__name">Write')
   expect(outputOf("demo-write")).toContain('class="write-tool__added" aria-label="2 lines written">+2')
   expect(outputOf("demo-edit")).toContain('class="tool-title edit-tool__name">Edit')
   expect(outputOf("demo-edit")).toContain('class="edit-tool__path"')
   expect(outputOf("demo-edit")).toContain('class="edit-tool__added">+1')
   expect(outputOf("demo-edit")).toContain('class="edit-tool__removed">-1')
-  expect(outputOf("demo-terminal-run")).toContain("Start terminal")
+  expect(outputOf("demo-terminal-run")).toContain('class="tool-title shell-tool__name">Ran for 1.7s</span>')
   expect(outputOf("demo-terminal-run")).toContain("bun --version")
-  expect(outputOf("demo-terminal-write")).toContain("Ctrl+C")
-  expect(outputOf("demo-terminal-read")).toContain("Terminal output")
-  expect(outputOf("demo-terminal-read")).toContain("0 fail")
-  expect(outputOf("demo-terminal-failed")).toContain("Terminal not found")
-  expect(outputOf("demo-read-failed")).toContain("Access denied")
-  expect(outputOf("demo-todo")).toContain("Current: Port individual renderers")
+  expect(outputOf("demo-terminal-write")).toContain("bun test")
+  expect(outputOf("demo-terminal-manager")).toContain("Manager terminal")
+  expect(outputOf("demo-terminal-manager")).toContain("term-demo-01")
+  expect(outputOf("demo-terminal-failed")).toContain("Manager terminal")
+  expect(outputOf("demo-terminal-failed")).not.toContain("Terminal not found")
+  expect(outputOf("demo-read-failed")).toContain('read-tool__name">Read')
+  expect(outputOf("demo-read-failed")).not.toContain("Read failed")
+  expect(outputOf("demo-todo")).toContain("Updated the to-do list")
   expect(outputOf("demo-summary-running")).toContain("Compressing context")
+})
+
+test("Computer Use rows share the Bibata cursor icon and English action labels", () => {
+  const samples = [
+    ["ComputerRegisterSession", "Registered computer use"],
+    ["ComputerCancelSession", "Ended computer use session"],
+    ["ComputerScanWindows", "Listed active windows"],
+    ["ComputerScreenshotWindow", "Observe computer"],
+    ["ComputerGetWindow", "Inspected window"],
+    ["ComputerListElements", "Listed UI elements"],
+  ] as const
+  const display = (html: string, title: string) => {
+    expect(html).toContain(`class="tool-title">${title}</span>`)
+    expect(html).toContain('data-tool-icon="custom"')
+    expect(html).toContain('class="computer-use-cursor"')
+    expect(html).not.toContain("tool-preview")
+  }
+  for (const [name, title] of samples) {
+    const row = toolRows.find((item) => item.name === name)
+    if (row) display(renderToStaticMarkup(renderTool(row.name, row.payload)), title)
+  }
+  const actions = [
+    "Move", "LeftClick", "RightClick", "DoubleClick", "Scroll",
+    "TypeText", "PressKey", "Drag",
+  ] as const
+  const labels = [
+    "Move", "Left Click", "Right Click", "Double Click", "Scroll",
+    "Type Text", "Press Key", "Drag",
+  ] as const
+  for (const [index, action] of actions.entries()) {
+    for (const kind of ["Point", "Element"] as const) {
+      const name = `Computer${action}${kind}` as import("../src/tool_renderer.types.js").ComputerActionToolName
+      const html = renderToStaticMarkup(renderTool(name, {
+        window: "1234", target: "Demo", action: action.toLowerCase(), success: true,
+      }))
+      display(html, `Using computer with ${labels[index]}`)
+      expect(html).not.toContain("Point")
+      expect(html).not.toContain("Element")
+      expect(html).not.toContain("tool-disclosure")
+    }
+  }
+})
+
+test("Observe computer opens a real screenshot supplied through image.src", () => {
+  const css = readFileSync(join(import.meta.dir, "../src/tools/computer_use/styles.css"), "utf8")
+  expect(css).toMatch(/\.tool-row:has\(\.computer-use-cursor\) \.tool-heading\s*\{\s*flex: 0 1 auto;/)
+  expect(css).toMatch(/\.tool-row:has\(\.computer-use-cursor\) \.tool-disclosure\s*\{\s*margin-left: 0;/)
+  const observationStyle = css.match(/\.hh-chat-container \.computer-use-observation \{([^}]*)\}/)?.[1]
+  expect(observationStyle).toContain("padding: 8px 0 0")
+  expect(observationStyle).toContain("width: 100%")
+  expect(observationStyle).not.toContain("place-items: center")
+  const payload = {
+    window: "1234", success: true,
+    image: { mime: "image/png", width: 1440, height: 900, src: "./computer-observation.png" },
+  }
+  const html = renderToStaticMarkup(renderTool("ComputerScreenshotWindow", payload))
+  expect(html).toContain('class="tool-title">Observe computer</span>')
+  expect(html).toContain('aria-expanded="false"')
+  expect(html).toContain("tool-disclosure")
+  expect(html).not.toContain("<img")
+  const component = computerUseTool("ComputerScreenshotWindow", payload)
+  if (!isValidElement<{ children: ReactNode }>(component)) throw new Error("Missing observation component")
+  const expandedContent = renderToStaticMarkup(component.props.children)
+  expect(expandedContent).toContain('<img src="./computer-observation.png"')
+  expect(expandedContent).toContain('width="1440" height="900"')
+  const unsafe = computerUseTool("ComputerScreenshotWindow", {
+    ...payload, image: { ...payload.image, src: "javascript:alert(1)" },
+  })
+  if (!isValidElement<{ children: ReactNode }>(unsafe)) throw new Error("Missing observation component")
+  expect(renderToStaticMarkup(unsafe.props.children)).not.toContain("<img")
+})
+
+test("Todo displays a single update line without a preview or disclosure", () => {
+  for (const name of ["todo_write", "todowrite"] as const) {
+    const html = renderToStaticMarkup(renderTool(name, {
+      todos: [{ content: "Private task text", status: "in_progress", priority: "high" }],
+      success: true,
+    }))
+    expect(html).toContain('data-tool-icon="list-todo"')
+    expect(html).toContain('class="tool-title">Updated the to-do list</span>')
+    for (const hidden of ["Private task text", "tool-preview", "tool-expanded",
+      "tool-disclosure", "tool-outcome", "tool-todos", "tool-task-progress"]) {
+      expect(html).not.toContain(hidden)
+    }
+  }
+})
+
+test("View image expands an actual image with a chevron; no status or handle is required", () => {
+  const imageRow = toolRows.find(item => item.id === "demo-view-image")
+  if (!imageRow) throw new Error("Missing view_image fixture")
+  const html = renderToStaticMarkup(renderTool(imageRow.name, imageRow.payload))
+  expect(html).toContain('class="tool-row view-image-tool" data-expanded="true"')
+  expect(html).toContain('aria-expanded="true"')
+  expect(html).toContain('data-tool-icon="image"')
+  expect(html).toContain('class="tool-title">View image</span>')
+  expect(html).toContain("view-image-tool__chevron is-open")
+  expect(html).toContain('class="view-image-tool__image"')
+  expect(html).toContain('src="data:image/png;base64,')
+  expect(html).toContain('alt="Demo mountain landscape"')
+  for (const absent of ["asset_id", "mime_type", "size_bytes", "tool-outcome", "tool-failure",
+    "data-tool-status", "tool-preview__path"]) {
+    expect(html).not.toContain(absent)
+  }
+  const http = renderToStaticMarkup(renderTool("view_image", { src: "https://example.com/photo.png" }))
+  expect(http).toContain('src="https://example.com/photo.png"')
+  expect(http).toContain('alt="Tool image"')
+  const oldUrl = renderToStaticMarkup(renderTool("view_image", {
+    source: "https://example.com/legacy.png", sourceKind: "url", image: null, success: false,
+  }))
+  expect(oldUrl).toContain('src="https://example.com/legacy.png"')
+  const unresolved = renderToStaticMarkup(renderTool("view_image", {
+    source: "D:\\private\\photo.png", sourceKind: "path",
+    image: { asset_id: "sha256:hash", mime_type: "image/png", size_bytes: 100 }, success: true,
+  }))
+  expect(unresolved).not.toContain("Image preview unavailable")
+  expect(unresolved).not.toContain("<img")
+  expect(unresolved).not.toContain("<img")
+  expect(unresolved).not.toContain("sha256:hash")
+  const unsafe = renderToStaticMarkup(renderTool("view_image", { src: "javascript:alert(1)" }))
+  expect(unsafe).not.toContain("<img")
+})
+
+test("TerminalKill renders only Kill and its terminalId, without result metadata", () => {
+  const id = "t-0123456789abcdef_p1234"
+  const result = renderToStaticMarkup(renderTool("TerminalKill", {
+    action: "kill", arguments: { terminalId: id },
+    result: { terminalId: id, killed: true, logPath: "not-for-display" }, success: true,
+  }))
+  expect(result).toContain('data-tool-icon="square-x"')
+  expect(result).toContain('class="tool-title">Kill</span>')
+  expect(result).toContain(`class="tool-subject">${id}</span>`)
+  expect(result).not.toContain("Stop terminal")
+  expect(result).not.toContain("Stopped")
+  expect(result).not.toContain("Termination")
+  expect(result).not.toContain("not-for-display")
+  expect(result).not.toContain("tool-preview")
+  expect(result).not.toContain("tool-disclosure")
+})
+
+test("Glob and Grep keep pattern, path and match count together with no preview rows", () => {
+  const globItem = toolRows.find(item => item.id === "demo-glob")
+  const grepItem = toolRows.find(item => item.id === "demo-grep")
+  if (!globItem || !grepItem) throw new Error("Missing search tool fixtures")
+  const globHtml = renderToStaticMarkup(renderTool(globItem.name, globItem.payload))
+  const grepHtml = renderToStaticMarkup(renderTool(grepItem.name, grepItem.payload))
+  expect(globHtml).toContain('class="tool-title">Glob</span>')
+  expect(globHtml).toContain('class="tool-subject">**/*.tsx in plugins/ui/src (12 matches)</span>')
+  expect(grepHtml).toContain('class="tool-title">Grep</span>')
+  expect(grepHtml).toContain('class="tool-subject">ChatRenderBuffer in plugins/ui (4 matches)</span>')
+  for (const html of [globHtml, grepHtml]) {
+    expect(html).not.toContain("tool-preview")
+    expect(html).not.toContain("tool-outcome")
+    expect(html).not.toContain("tool-expanded")
+    expect(html).not.toContain("tool-disclosure")
+    expect(html).not.toContain("tool-code-panel")
+  }
+  expect(globHtml).not.toContain("chat_container/index.tsx")
+  expect(grepHtml).not.toContain("src/chat_container/types.ts:40")
+  const empty = renderToStaticMarkup(renderTool("glob", {
+    pattern: "*.md", path: "", success: true, result: null,
+  }))
+  expect(empty).toContain('class="tool-subject">*.md in Workspace</span>')
+  const failed = renderToStaticMarkup(renderTool("grep", {
+    pattern: "needle", path: "src", include: [], success: false, result: null, failureMessage: "Access denied",
+  }))
+  expect(failed).toContain('class="tool-subject">needle in src</span>')
+  expect(failed).not.toContain("Access denied")
+})
+
+test("Web Search shows its query and exact result count in one English heading", () => {
+  const row = toolRows.find((item) => item.id === "demo-web-search")
+  if (!row) throw new Error("Web search fixture missing")
+  const html = renderToStaticMarkup(renderTool(row.name, row.payload))
+  expect(html).toContain('class="tool-title">Searched the web for</span>')
+  expect(html).toContain('class="tool-subject">MCP specification (found 2 results)</span>')
+  expect(html).not.toContain("Search the web</span>")
+  expect(html).not.toContain('class="tool-outcome">2 results')
+  expect(html).not.toContain("tool-disclosure")
+  expect(html).not.toContain("tool-preview")
+  expect(html).not.toContain("tool-expanded")
+  expect(html).not.toContain("Model Context Protocol")
+  expect(html).not.toContain("https://modelcontextprotocol.io")
+
+  const empty = renderToStaticMarkup(renderTool("web", {
+    action: "search", target: "fallback keyword", success: true,
+    result: { action: "search", query: "", engine: "bing", engines: ["bing"], results: [] },
+  }))
+  expect(empty).toContain('class="tool-subject">fallback keyword (found 0 results)</span>')
+})
+
+test("Web Fetch shows only Read the web page and requested URL", () => {
+  const row = toolRows.find((item) => item.id === "demo-web-fetch")
+  if (!row) throw new Error("Web Fetch fixture missing")
+  const html = renderToStaticMarkup(renderTool(row.name, row.payload))
+  expect(html).toContain('class="tool-title">Read the web page</span>')
+  expect(html).toContain('class="tool-subject web-fetch-tool__link"')
+  expect(html).toContain('href="https://modelcontextprotocol.io/"')
+  expect(html).toContain('target="_blank" rel="noopener noreferrer"')
+  expect(html).toContain('>https://modelcontextprotocol.io</a>')
+  expect(html).not.toContain("<button")
+  for (const hidden of ["tool-disclosure", "tool-preview", "tool-expanded",
+    "tool-outcome", "Protocol for connecting AI systems", "MCP</span>", "59 bytes"]) {
+    expect(html).not.toContain(hidden)
+  }
+  const unsafe = renderToStaticMarkup(renderTool("webfetch", {
+    action: "fetch", target: "javascript:alert(1)", result: null, success: false,
+  }))
+  expect(unsafe).not.toContain("<a ")
+  expect(unsafe).toContain('class="tool-subject">javascript:alert(1)</span>')
+})
+
+test("Web Search and Web Fetch expose running and completed phases without replacing their heading", () => {
+  const search = {
+    action: "search" as const, target: "lifecycle regression", success: true, result: null,
+  }
+  const runningSearch = renderToStaticMarkup(renderTool("web", search, undefined, "running"))
+  expect(runningSearch).toContain("Searching the web for")
+  expect(runningSearch).toContain("lifecycle regression")
+  expect(runningSearch).toContain("tone-running")
+  expect(runningSearch).not.toContain('class="spinner"')
+  expect(runningSearch).not.toContain('title="Running"')
+  expect(runningSearch).not.toContain("Searched the web for")
+  const completedSearch = renderToStaticMarkup(renderTool("web", search, undefined, "completed"))
+  expect(completedSearch).toContain("Searched the web for")
+  expect(completedSearch).not.toContain("tone-running")
+
+  for (const name of ["web", "webfetch"] as const) {
+    const fetch = {
+      action: "fetch" as const, target: "https://example.com/page", success: true, result: null,
+    }
+    const running = renderToStaticMarkup(renderTool(name, fetch, undefined, "running"))
+    expect(running).toContain("Reading the web page")
+    expect(running).toContain("tone-running")
+    expect(running).not.toContain('class="spinner"')
+    expect(running).not.toContain('title="Running"')
+    expect(running).toContain('href="https://example.com/page"')
+    const completed = renderToStaticMarkup(renderTool(name, fetch, undefined, "completed"))
+    expect(completed).toContain("Read the web page")
+    expect(completed).not.toContain("tone-running")
+    expect(completed).not.toContain('title="Running"')
+  }
 })
 
 test("Edit follows compact path +X -Y chevron header; diff is disclosure-only", () => {
@@ -105,8 +357,11 @@ test("Write follows Edit: path +X chevron, no content until expanded", () => {
   const failed = renderToStaticMarkup(renderTool("write", {
     path: "src/locked.ts", content: "one\n", success: false, failureMessage: "Access denied",
   }))
-  expect(failed).toContain("write-tool__failed")
-  expect(failed).toContain('aria-expanded="false"')
+  expect(failed).toContain('class="tool-row write-tool"')
+  expect(failed).not.toContain("write-tool__added")
+  expect(failed).not.toContain("Access denied")
+  expect(failed).not.toContain("Failed")
+  expect(failed).not.toContain("aria-expanded")
   expect(failed).not.toContain(">one</code>")
   const empty = renderToStaticMarkup(renderTool("write", {
     path: "src/empty.ts", content: "", success: true,
@@ -114,60 +369,105 @@ test("Write follows Edit: path +X chevron, no content until expanded", () => {
   expect(empty).toContain('aria-label="0 lines written">+0')
 })
 
-test("every tool uses its own visible md_ai-style symbol, including aliases and failed/running states", () => {
+test("every tool uses its own visible md_ai-style symbol, including aliases and running states", () => {
   const expectedIcons: Record<string, string> = {
-    read: "custom",
+    read: "book-open",
     write: "file-plus-2",
     edit: "pencil",
     edit_file: "pencil",
     shell: "square-terminal",
     Shell: "square-terminal",
-    glob: "radar",
-    grep: "radar",
+    glob: "search",
+    grep: "search",
+    view_image: "image",
     web: "globe",
     webfetch: "globe",
     todo_write: "list-todo",
     todowrite: "list-todo",
     summary: "layers-3",
-    cancel: "circle-stop",
     TerminalRun: "square-terminal",
-    TerminalWrite: "keyboard",
-    TerminalRead: "scroll-text",
-    TerminalStatus: "activity",
-    TerminalResize: "maximize",
+    TerminalWrite: "square-terminal",
+    TerminalManager: "scroll-text",
     TerminalKill: "square-x",
-    Terminal: "activity",
+    Terminal: "scroll-text",
   }
   for (const item of toolRows) {
     const html = renderToStaticMarkup(renderTool(item.name, item.payload))
+    if (item.name === "cancel") {
+      expect(html).toContain('class="cancel-tool__line"')
+      expect(html).not.toContain('data-tool-icon=')
+      continue
+    }
+    if (item.name.startsWith("Computer")) {
+      expect(html).toContain('data-tool-icon="custom"')
+      expect(html).toContain('class="computer-use-cursor"')
+      continue
+    }
     expect(html).toContain(`data-tool-icon="${expectedIcons[item.name]}"`)
     expect(html).toContain("tool-indicator")
-    if (item.name === "read") {
-      expect(html).toContain("tool-read-book")
-      expect(html).toContain("open-book")
-    } else {
-      expect(html).toContain("<svg")
-    }
+    expect(html).toContain("<svg")
   }
   const error = toolRows.find((item) => item.id === "demo-terminal-failed")!
   const errorHtml = renderToStaticMarkup(renderTool(error.name, error.payload))
   expect(errorHtml).toContain('data-tool-icon="scroll-text"')
-  expect(errorHtml).toContain('title="Failed"')
+  expect(errorHtml).toContain('class="tool-row shell-tool terminal-manager"')
+  expect(errorHtml).not.toContain("Terminal not found")
   const running = toolRows.find((item) => item.id === "demo-summary-running")!
   const runningHtml = renderToStaticMarkup(renderTool(running.name, running.payload))
   expect(runningHtml).toContain('data-tool-icon="layers-3"')
   expect(runningHtml).toContain('title="Running"')
 })
 
-test("read shows the relevant output first; technical details and full code are disclosure-only", () => {
+test("Read keeps path/offset/limit on one line and ignores legacy start, without a chevron", () => {
   const tool = toolRows.find((row) => row.id === "demo-read")!
   const html = renderToStaticMarkup(renderTool(tool.name, tool.payload))
-  expect(html).toContain("tool-preview__excerpt")
-  expect(html).toContain("tool-preview__path")
-  expect(html).toContain("5 lines")
-  expect(html).toContain('aria-expanded="false"')
-  expect(html).not.toContain('class="tool-code-panel')
-  expect(html).not.toContain("offset =")
+  expect(html).toContain("read-tool__path")
+  expect(html).toContain("tool_renderer.tsx")
+  expect(html).not.toContain("start:")
+  expect(html).toContain("offset: 0")
+  expect(html).toContain("limit: 120")
+  expect(html).toContain('class="tool-heading read-tool__heading"')
+  expect(html).not.toContain("chevron")
+  expect(html).not.toContain("aria-expanded")
+  expect(html).not.toContain("export function renderTool")
+  expect(html).not.toContain("tool-expanded")
+  expect(html).not.toContain("tool-preview")
+  const supplied = renderToStaticMarkup(renderTool("read", {
+    path: "src/current.ts", start: 5, offset: 100, limit: 20,
+    status: "failed", success: false, failureMessage: "Access denied", output: "secret",
+  }))
+  expect(supplied).toContain('read-tool__name">Read')
+  expect(supplied).toContain("src/current.ts")
+  expect(supplied).not.toContain("start:")
+  expect(supplied).toContain("offset: 100")
+  expect(supplied).toContain("limit: 20")
+  expect(supplied).toContain('class="tool-heading read-tool__heading"')
+  expect(supplied).not.toContain("chevron")
+  expect(supplied).not.toContain('data-status="failed"')
+  expect(supplied).not.toContain("Read failed")
+  expect(supplied).not.toContain("Access denied")
+  expect(supplied).not.toContain("secret")
+  const onlyStart = renderToStaticMarkup(renderTool("read", { start: 0 }))
+  expect(onlyStart).not.toContain("start:")
+  expect(onlyStart).not.toContain("read-tool__range")
+  expect(onlyStart).not.toContain("offset:")
+  expect(onlyStart).not.toContain("limit:")
+  expect(onlyStart).not.toContain("(no path)")
+  const onlyOffset = renderToStaticMarkup(renderTool("read", { offset: -2 }))
+  expect(onlyOffset).toContain("offset: -2")
+  expect(onlyOffset).not.toContain("start:")
+  expect(onlyOffset).not.toContain("limit:")
+  const onlyLimit = renderToStaticMarkup(renderTool("read", { limit: 0 }))
+  expect(onlyLimit).toContain("limit: 0")
+  expect(onlyLimit).not.toContain("offset:")
+  const onlyPath = renderToStaticMarkup(renderTool("read", { path: "missing.ts" }))
+  expect(onlyPath).toContain("missing.ts")
+  expect(onlyPath).not.toContain("start:")
+  expect(onlyPath).not.toContain("offset:")
+  expect(onlyPath).not.toContain("limit:")
+  const empty = renderToStaticMarkup(renderTool("read", {}))
+  expect(empty).toContain('read-tool__name">Read')
+  expect(empty).not.toContain("Invalid Read")
 })
 
 test("each tool surfaces real result information without requiring expansion", () => {
@@ -175,32 +475,212 @@ test("each tool surfaces real result information without requiring expansion", (
     const item = toolRows.find((row) => row.id === id)!
     return renderToStaticMarkup(renderTool(item.name, item.payload))
   }
-  expect(outputOf("demo-glob")).toContain("chat_container/index.tsx")
-  expect(outputOf("demo-glob")).toContain("12 found")
-  expect(outputOf("demo-grep")).toContain("src/chat_container/types.ts:40")
-  expect(outputOf("demo-web-search")).toContain("Model Context Protocol")
-  expect(outputOf("demo-web-search")).toContain("https://modelcontextprotocol.io")
-  expect(outputOf("demo-web-fetch")).toContain("Protocol for connecting AI systems")
-  expect(outputOf("demo-shell")).toContain("Shell")
+  expect(outputOf("demo-glob")).toContain("**/*.tsx in plugins/ui/src (12 matches)")
+  expect(outputOf("demo-grep")).toContain("ChatRenderBuffer in plugins/ui (4 matches)")
+  expect(outputOf("demo-web-search")).toContain("MCP specification (found 2 results)")
+  expect(outputOf("demo-web-search")).not.toContain("tool-preview")
+  expect(outputOf("demo-web-fetch")).toContain("Read the web page")
+  expect(outputOf("demo-shell")).toContain('shell-tool__name">Ran</span>')
   expect(outputOf("demo-shell")).toContain("bun test")
   expect(outputOf("demo-shell")).toContain('aria-expanded="false"')
   expect(outputOf("demo-shell")).not.toContain("0 fail")
-  expect(outputOf("demo-terminal-status")).toContain("Exit 0")
-  expect(outputOf("demo-terminal-resize")).toContain("100 × 40")
+  expect(outputOf("demo-terminal-manager")).toContain("Manager terminal")
   expect(outputOf("demo-summary")).toContain("Context compressed")
-  expect(outputOf("demo-cancel")).toContain("Session stopped")
-  expect(outputOf("demo-cancel-failed")).toContain("Session already closed")
-  expect(outputOf("demo-read-failed")).toContain("Read failed")
+  expect(outputOf("demo-cancel")).toContain("Phiên đã dừng")
+  expect(outputOf("demo-cancel-failed")).toContain("Phiên đã dừng")
+  expect(outputOf("demo-read-failed")).toContain('read-tool__name">Read')
+  expect(outputOf("demo-read-failed")).not.toContain("Access denied")
 })
 
-test("Shell has command in the collapsed header and hides its bubble until opened", () => {
+test("Cancel is one centered text label between real lines and no disclosure", () => {
+  const running = renderToStaticMarkup(renderTool("cancel", { status: "running" }))
+  const completed = renderToStaticMarkup(renderTool("cancel", { status: "completed" }))
+  expect(running).toContain('class="tool-row cancel-tool" data-status="running"')
+  expect(running).toContain('class="cancel-tool__line" role="status" aria-live="polite"')
+  expect(running).toContain("Phiên đang dừng")
+  expect(completed).toContain('data-status="completed"')
+  expect(completed).toContain("Phiên đã dừng")
+  expect(completed).not.toContain("Phiên đang dừng")
+  for (const html of [running, completed]) {
+    expect(html).not.toContain("chevron")
+    expect(html).not.toContain("tool-preview")
+    expect(html).not.toContain("<hr")
+    expect(html).not.toContain("---------")
+  }
+  const css = readFileSync(join(import.meta.dir, "../src/tools/cancel/styles.css"), "utf8")
+  expect(css).toContain(".cancel-tool__line::before")
+  expect(css).toContain(".cancel-tool__line::after")
+  expect(css).toContain("border-top: 1px solid")
+  expect(css).toContain('.tool-sweep[data-tool-sweep="active"] .cancel-tool__text')
+  expect(css).toContain("animation: cancel-text-scan")
+  expect(css).not.toContain('.cancel-tool[data-status="completed"] .cancel-tool__text')
+})
+
+test("Shell matches Terminal command/duration header and never displays description", () => {
   const item = toolRows.find((row) => row.id === "demo-shell")!
   const html = renderToStaticMarkup(renderTool(item.name, item.payload))
   expect(html).toContain('class="tool-row shell-tool"')
-  expect(html).toContain('class="tool-title shell-tool__name">Shell</span>')
+  expect(html).toContain('class="tool-title shell-tool__name">Ran</span>')
   expect(html).toContain('class="shell-tool__detail" title="bun test">bun test</span>')
   expect(html).toContain("shell-tool__chevron")
   expect(html).not.toContain("shell-tool__bubble")
   expect(html).not.toContain("Run UI tests")
   expect(html).not.toContain("0 fail")
+  const running = renderToStaticMarkup(renderTool("Shell", {
+    command: "bun test --watch", status: "running", seconds: 4,
+  }))
+  expect(running).toContain('class="tool-title shell-tool__name">Running for 4s</span>')
+  expect(running).toContain('class="shell-tool__detail" title="bun test --watch">bun test --watch</span>')
+  expect(running).not.toContain("description")
+  const completed = renderToStaticMarkup(renderTool("shell", {
+    command: "bun test", output: "4 pass", seconds: 6, status: "completed",
+    description: "Legacy description not displayed",
+  }))
+  expect(completed).toContain('class="tool-title shell-tool__name">Ran for 6s</span>')
+  expect(completed).not.toContain("Legacy description not displayed")
+  const finished = renderToStaticMarkup(renderTool("shell", {
+    command: "bad command", status: "completed", seconds: 2,
+  }))
+  expect(finished).toContain('class="tool-title shell-tool__name">Ran for 2s</span>')
+  expect(finished).not.toContain("Run failed")
+})
+
+test("TerminalRun uses a single ellipsized Ran command row and accepts elapsed seconds", () => {
+  const fixture = toolRows.find((item) => item.id === "demo-terminal-run")!
+  const html = renderToStaticMarkup(renderTool(fixture.name, fixture.payload))
+  expect(html).toContain('class="tool-row shell-tool terminal-run-tool"')
+  expect(html).toContain('aria-expanded="false"')
+  expect(html).toContain('class="tool-title shell-tool__name">Ran for 1.7s</span>')
+  expect(html).toContain('class="shell-tool__detail"')
+  expect(html).toContain('class="shell-tool__chevron"')
+  expect(html).toContain("bun test plugins/ui/test/render-tool.test.tsx")
+  expect(html).not.toContain("Start terminal")
+  expect(html).not.toContain("running</span>")
+  expect(html).not.toContain("shell-tool__bubble")
+  expect(html).toContain("Ran for 1.7s")
+  expect(html).not.toContain("10 pass")
+
+  const withoutSeconds = renderToStaticMarkup(renderTool("TerminalRun", {
+    action: "run", arguments: { command: "pwd" }, result: { output: "workspace" }, success: true,
+  }))
+  expect(withoutSeconds).toContain('class="tool-title shell-tool__name">Ran</span>')
+  expect(withoutSeconds).not.toContain("undefined")
+  const failed = renderToStaticMarkup(renderTool("TerminalRun", {
+    action: "run", arguments: { command: "bad-command" }, result: null,
+    success: false, failureMessage: "Access denied", seconds: 0.2,
+  }))
+  expect(failed).toContain("Ran for 0.2s")
+  expect(failed).toContain('class="tool-row shell-tool terminal-run-tool"')
+  expect(failed).not.toContain("Access denied")
+})
+
+test("TerminalWrite shares TerminalRun's collapsible command and result bubble", () => {
+  const fixture = toolRows.find((item) => item.id === "demo-terminal-write")!
+  const html = renderToStaticMarkup(renderTool(fixture.name, fixture.payload))
+  expect(html).toContain('class="tool-row shell-tool terminal-run-tool"')
+  expect(html).toContain('aria-expanded="false"')
+  expect(html).toContain('data-tool-icon="square-terminal"')
+  expect(html).toContain('class="tool-title shell-tool__name">Ran for 2.4s</span>')
+  expect(html).toContain('class="shell-tool__detail" title="bun test">bun test</span>')
+  expect(html).toContain("shell-tool__chevron")
+  expect(html).not.toContain("shell-tool__bubble")
+  expect(html).not.toContain("Send to terminal")
+  expect(html).not.toContain("Ctrl+C before input")
+
+  const noResult = renderToStaticMarkup(renderTool("TerminalWrite", {
+    action: "write", arguments: { command: "echo ok", terminalId: "t1" }, result: null, success: true,
+  }))
+  expect(noResult).toContain('class="tool-title shell-tool__name">Ran</span>')
+  const failed = renderToStaticMarkup(renderTool("TerminalWrite", {
+    action: "write", arguments: { command: "bad-command" }, result: null,
+    success: false, failureMessage: "Access denied",
+  }))
+  expect(failed).toContain('class="tool-row shell-tool terminal-run-tool"')
+  expect(failed).not.toContain("Run failed")
+  expect(failed).not.toContain("Access denied")
+})
+
+test("TerminalManager uses a dedicated collapsible Shell-style row, not JSON", () => {
+  const fixture = toolRows.find(item => item.id === "demo-terminal-manager")!
+  const html = renderToStaticMarkup(renderTool(fixture.name, fixture.payload))
+  expect(html).toContain('class="tool-row shell-tool terminal-manager"')
+  expect(html).toContain('class="tool-title shell-tool__name">Manager terminal</span>')
+  expect(html).toContain('class="shell-tool__detail" title="term-demo-01">term-demo-01</span>')
+  expect(html).toContain('data-tool-icon="scroll-text"')
+  expect(html).toContain('aria-expanded="false"')
+  expect(html).toContain('shell-tool__chevron')
+  expect(html).not.toContain("shell-tool__bubble")
+  expect(html).not.toContain("000001")
+  expect(html).not.toContain('{"commandId"')
+  const content = formatTerminalManagerText([
+    { commandId: "000001", command: "npm install", status: "completed", finishReason: null,
+      logPath: "D:/logs/000001.log" },
+    { commandId: "000002", command: "npm run dev", status: "running", finishReason: null,
+      logPath: "D:/logs/000002.log" },
+    { commandId: "000003", command: "npm run build", status: "completed", finishReason: "Ctrl C",
+      logPath: "D:/logs/000003.log" },
+  ])
+  expect(content).toContain("Command 000001 · completed\nnpm install\nFinish reason: null")
+  expect(content).toContain("Command 000002 · running\nnpm run dev")
+  expect(content).toContain("Command 000003 · completed\nnpm run build\nFinish reason: Ctrl C")
+  expect(content).toContain("Log: D:/logs/000003.log")
+  expect(content).not.toContain("{")
+  expect(formatTerminalManagerText([])).toBe("No commands")
+  const failed = renderToStaticMarkup(renderTool("TerminalManager", {
+    action: "manager", arguments: { terminalId: "term-missing" },
+    result: null, success: false, failureMessage: "Terminal not found",
+  }))
+  expect(failed).toContain("Manager terminal")
+  expect(failed).not.toContain("Terminal not found")
+})
+
+test("tool-result failures never create a failure row, banner, or text in tool UI", () => {
+  const message = "Sensitive execution error"
+  const variants = [
+    renderTool("write", { path: "src/file.ts", content: "data", success: false, failureMessage: message }),
+    renderTool("edit_file", {
+      path: "src/file.ts", oldContent: "before", newContent: "after", success: false, failureMessage: message,
+    }),
+    renderTool("glob", {
+      pattern: "*.ts", path: "src", result: null, success: false, failureMessage: message,
+    }),
+    renderTool("grep", {
+      pattern: "secret", path: "src", include: [], result: null, success: false, failureMessage: message,
+    }),
+    renderTool("web", {
+      action: "search", target: "docs", result: null, success: false, failureMessage: message,
+    }),
+    renderTool("webfetch", {
+      action: "fetch", target: "https://example.com", result: null, success: false, failureMessage: message,
+    }),
+    renderTool("TerminalRun", {
+      action: "run", arguments: { command: "echo test" }, result: null, success: false,
+      failureMessage: message, seconds: 3, status: "completed",
+    }),
+    renderTool("TerminalWrite", {
+      action: "write", arguments: { command: "echo test" }, result: null, success: false, failureMessage: message,
+    }),
+    renderTool("TerminalManager", {
+      action: "manager", arguments: { terminalId: "terminal-1" }, result: null,
+      success: false, failureMessage: message,
+    }),
+    renderTool("ComputerMovePoint", {
+      action: "move", window: "1", target: "2,2", success: false,
+      failureMessage: message, error: { message },
+    }),
+    renderTool("ComputerScreenshotWindow", {
+      window: "1", image: null, success: false, failureMessage: message, error: { message },
+    }),
+    renderTool("todowrite", { todos: [], success: false, failureMessage: message }),
+  ]
+  for (const variant of variants) {
+    const html = renderToStaticMarkup(variant)
+    expect(html).not.toContain(message)
+    expect(html).not.toContain("tone-failed")
+    expect(html).not.toContain("tool-failure")
+    expect(html).not.toContain("Run failed")
+    expect(html).not.toContain("Failed")
+    expect(html).not.toContain("write-tool__added")
+    expect(html).not.toContain("edit-tool__stats")
+  }
 })

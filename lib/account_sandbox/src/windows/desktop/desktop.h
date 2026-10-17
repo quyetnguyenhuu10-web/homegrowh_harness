@@ -2,7 +2,7 @@
 #include <Windows.h>
 #include <memory>
 #include <string>
-#include "error/error.h"
+#include "error/error.shared_leaf.h"
 namespace account_sandbox::detail
 {
 inline constexpr DWORD desktop_full_access =

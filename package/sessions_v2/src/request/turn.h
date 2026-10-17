@@ -4,6 +4,7 @@
 
 #include <string>
 #include <string_view>
+#include <filesystem>
 #include <functional>
 #include <stop_token>
 
@@ -34,7 +35,9 @@ namespace sessions_v2::detail
         const std::function<void(const nlohmann::json&)>& on_messages = {},
         std::stop_token stop = {},
         const nlohmann::json& request_options = nlohmann::json::object(),
-        const nlohmann::json& request_protocol = nlohmann::json::object());
+        const nlohmann::json& request_protocol = nlohmann::json::object(),
+        const std::filesystem::path& workspace_path = {},
+        bool image_enabled = false);
 
     CompactionResult compact_turn_history(
         const std::string& credential_signature,

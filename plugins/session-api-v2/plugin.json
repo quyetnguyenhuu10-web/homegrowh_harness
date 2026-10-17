@@ -1,6 +1,6 @@
 {
   "id": "session-api-v2",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "api_version": 1,
   "execution": {
     "mode": "module",
@@ -24,6 +24,46 @@
       "session_runtime"
     ]
   ],
+  "capabilities": {
+    "provides": [
+      {
+        "capability": "session.model",
+        "apis": [
+          "list_models",
+          "set_active_model",
+          "get_active_model"
+        ]
+      },
+      {
+        "capability": "session.runtime",
+        "apis": [
+          "register_session",
+          "declare_request",
+          "close",
+          "open_runtime",
+          "send",
+          "receive",
+          "close_runtime",
+          "parse_event",
+          "stream_event",
+          "get_error",
+          "stream_error",
+          "set_credential",
+          "start_request",
+          "request_status",
+          "approve_tool",
+          "complete_request",
+          "map_static_config",
+          "build_session_config",
+          "stream_event_json",
+          "session_current_from_text",
+          "cancel_session",
+          "open_persistent_runtime",
+          "release_persistent_runtime"
+        ]
+      }
+    ]
+  },
   "apis": [
     {
       "id": 1,
@@ -132,6 +172,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 160
+                  },
+                  "conversation_db_path": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 }
               },
@@ -144,6 +188,12 @@
                 "properties": {
                   "definitions": {
                     "type": "array"
+                  },
+                  "groups": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "array"
+                    }
                   },
                   "result_timeout_ms": {
                     "anyOf": [
@@ -2418,6 +2468,12 @@
                       "definitions": {
                         "type": "array"
                       },
+                      "groups": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "array"
+                        }
+                      },
                       "result_timeout_ms": {
                         "anyOf": [
                           {
@@ -2451,42 +2507,13 @@
                     "type": "object",
                     "required": [
                       "workspace_path",
-                      "settings_path",
-                      "filesystem_access",
-                      "network_access",
-                      "workspace_registry_mode",
+                      "runtime_path",
                       "session_timeout_ms"
                     ],
                     "properties": {
                       "workspace_path": {
                         "type": "string",
                         "minLength": 1
-                      },
-                      "settings_path": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "filesystem_access": {
-                        "enum": [
-                          "none",
-                          "read_only",
-                          "read_write"
-                        ]
-                      },
-                      "network_access": {
-                        "enum": [
-                          "none",
-                          "internet_client"
-                        ]
-                      },
-                      "workspace_registry_mode": {
-                        "enum": [
-                          "refresh",
-                          "reconcile"
-                        ]
-                      },
-                      "traverse_ancestors": {
-                        "type": "boolean"
                       },
                       "session_timeout_ms": {
                         "anyOf": [
@@ -2499,8 +2526,13 @@
                             "maximum": 2147483647
                           }
                         ]
+                      },
+                      "runtime_path": {
+                        "type": "string",
+                        "minLength": 1
                       }
-                    }
+                    },
+                    "additionalProperties": false
                   }
                 }
               },
@@ -2602,7 +2634,8 @@
                     "name",
                     "credential_signature",
                     "context_limit",
-                    "reasoning_efforts"
+                    "reasoning_efforts",
+                    "multimodal"
                   ],
                   "properties": {
                     "provider": {
@@ -2635,6 +2668,18 @@
                     "context_limit": {
                       "type": "integer",
                       "minimum": 1
+                    },
+                    "multimodal": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "image",
+                          "video",
+                          "audio"
+                        ]
+                      },
+                      "uniqueItems": true
                     }
                   }
                 }
@@ -2841,7 +2886,8 @@
                   "name",
                   "credential_signature",
                   "context_limit",
-                  "reasoning_efforts"
+                  "reasoning_efforts",
+                  "multimodal"
                 ],
                 "properties": {
                   "provider": {
@@ -2874,6 +2920,18 @@
                   "context_limit": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "multimodal": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "image",
+                        "video",
+                        "audio"
+                      ]
+                    },
+                    "uniqueItems": true
                   }
                 }
               },
@@ -2951,7 +3009,8 @@
           "model_id",
           "history",
           "session_current",
-          "terminal_owner_id"
+          "terminal_owner_id",
+          "conversation_db_path"
         ],
         "properties": {
           "workspace_path": {
@@ -2976,6 +3035,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 160
+          },
+          "conversation_db_path": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -3023,6 +3086,18 @@
                       "reasoning_effort": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "multimodal": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "image",
+                            "video",
+                            "audio"
+                          ]
+                        },
+                        "uniqueItems": true
                       }
                     }
                   },
@@ -3073,6 +3148,10 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 160
+                      },
+                      "conversation_db_path": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     }
                   },
@@ -3085,6 +3164,12 @@
                     "properties": {
                       "definitions": {
                         "type": "array"
+                      },
+                      "groups": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "array"
+                        }
                       },
                       "result_timeout_ms": {
                         "anyOf": [
@@ -3143,7 +3228,8 @@
                         "type": "string",
                         "minLength": 1
                       }
-                    }
+                    },
+                    "additionalProperties": false
                   }
                 }
               },

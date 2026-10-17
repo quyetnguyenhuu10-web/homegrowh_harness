@@ -4,9 +4,11 @@ import {
     type Plugin,
     type PluginRequest,
     type Result,
-} from "@hh/plugin-loader";
-import { appendEvent, appendEventsBatch, deleteEvent, getSessionCurrent, insertEventAfter, materializeNormalizedHistory, readAllEvents, readEventPage, readMessageBody, readNormalizedHistory, readProtocolHistory } from "./store.js";
+} from "@hh/plugin";
+import { appendEvent, appendEventsBatch, saveTerminalResult, deleteEvent, getSessionCurrent, insertEventAfter, materializeNormalizedHistory, readAllEvents, readEventPage, readMessageBody, readNormalizedHistory, readProtocolHistory, readTerminalStream } from "./store.js";
 import type { AppendBatchInput, AppendInput, DeleteInput, InsertAfterInput, ReadAllInput, ReadEventPageInput } from "./types.js";
+import { appendDelivery, appendTerminalDelta } from "./store.js";
+import type { RuntimeEvent } from "./types.js";
 
 const Api = {
     append: 1,
@@ -21,6 +23,10 @@ const Api = {
     materializeNormalized: 10,
     readNormalized: 11,
     readProtocolHistory: 12,
+    saveTerminalResult: 13,
+    readTerminalStream: 14,
+    appendDelivery: 15,
+    appendTerminalDelta: 16,
 } as const;
 
 const errors: HHError[] = [];
@@ -56,6 +62,29 @@ function requiredPath(input: Record<string, unknown>, name: string): string {
 function optionalRegistry(input: Record<string, unknown>): string | undefined {
     const value = input.protocol_registry_path;
     return value === undefined ? undefined : requiredPath(input, "protocol_registry_path");
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function uint64(value: unknown): value is number | bigint {
+    return typeof value === "bigint" ? value >= 0n && value <= 18446744073709551615n
+        : typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function runtimeEvent(value: unknown): value is RuntimeEvent {
+    return record(value) && typeof value.kind === "string" && uint64(value.sequence)
+        && uint64(value.timestamp_ms) && typeof value.source === "string"
+        && typeof value.type === "string" && Number.isInteger(value.level)
+        && Array.isArray(value.references) && value.references.every((r: unknown) =>
+            record(r) && typeof r.type === "string" && typeof r.value === "string")
+        && (value.command_id === undefined || uint64(value.command_id))
+        && (value.state === undefined || typeof value.state === "string");
+}
+function numberField(input: Record<string, unknown>, name: string): number {
+    const value = input[name];
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
+        throw makeError("invoke", "validation_error", `${name} must be a positive integer`);
+    return value;
 }
 
 async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
@@ -135,6 +164,34 @@ async function invokeApi(request: PluginRequest): Promise<Result<unknown>> {
                 requiredPath(input, "directory"), requiredPath(input, "file"),
                 requiredPath(input, "endpoint_url"), optionalRegistry(input), flag,
             ));
+        }
+        case Api.saveTerminalResult: {
+            const input = parsed.value;
+            await saveTerminalResult(requiredPath(input, "directory"), requiredPath(input, "file"),
+                requiredPath(input, "terminal_id"), Number(input.command_id),
+                String(input.bytes_base64));
+            return success({ stored: true });
+        }
+        case Api.readTerminalStream: {
+            const input = parsed.value;
+            return success(await readTerminalStream(requiredPath(input, "directory"), requiredPath(input, "file"),
+                requiredPath(input, "terminal_id"), Number(input.command_id)));
+        }
+        case Api.appendDelivery: {
+            const input = parsed.value;
+            if (!runtimeEvent(input.event)) return failure(makeError("append_delivery", "validation_error", "Invalid runtime event"));
+            return success(await appendDelivery(requiredPath(input, "directory"), requiredPath(input, "file"),
+                requiredPath(input, "delivery_id"), input.event, optionalRegistry(input)));
+        }
+        case Api.appendTerminalDelta: {
+            const input = parsed.value;
+            if (typeof input.bytes_base64 !== "string" || typeof input.completed !== "boolean")
+                return failure(makeError("append_terminal_delta", "validation_error", "Invalid terminal bytes or completion flag"));
+            return success(await appendTerminalDelta(requiredPath(input, "directory"), requiredPath(input, "file"), {
+                stream_id: requiredPath(input, "stream_id"), cursor: numberField(input, "cursor"),
+                terminal_id: requiredPath(input, "terminal_id"), command_id: numberField(input, "command_id"),
+                bytes_base64: input.bytes_base64, completed: input.completed,
+            }));
         }
         default:
             return failure(makeError("invoke", "validation_error", "Database API is unsupported",

@@ -1,26 +1,39 @@
 import { useEffect, useLayoutEffect, useRef, useState, type UIEvent, type WheelEvent } from "react"
 import type { ChatPageDirection, ChatPageResponse, ChatRenderBufferChange, ChatRenderItem, ChatRequestBuffer, ChatRenderBuffer, ErrorBannerApi } from "./types.js"
+import { createMonotonicHeight } from "./monotonic_height.js"
 
 type ScrollAnchor = { id: string; offset: number; scrollTop: number }
 type ScrollIntent = { kind: "bottom" } | { kind: "anchor"; anchor: ScrollAnchor } | { kind: "offset"; scrollTop: number }
-export type ChatScrollOptions = { renderBuffer: ChatRenderBuffer; requestBuffer?: ChatRequestBuffer }
+export type ChatScrollOptions = {
+  renderBuffer: ChatRenderBuffer
+  requestBuffer?: ChatRequestBuffer
+  scrollMode?: "tui"
+  monotonicMinHeight?: boolean
+}
 
 /** Renderer scroll state; symmetric to TUI scroll_controller, with DOM geometry. */
 export function useChatScrollController(options: ChatScrollOptions, banner: ErrorBannerApi) {
   const [rows, setRows] = useState<readonly ChatRenderItem[]>(() => options.renderBuffer.snapshot())
   const [hasOlder, setHasOlder] = useState(true)
   const [hasNewer, setHasNewer] = useState(false)
+  const newer = useRef(false)
   const pending = useRef<{ older: number | null; newer: number | null }>({ older: null, newer: null })
   const pageSettled = useRef<{ older: number | null; newer: number | null }>({ older: null, newer: null })
   const nextPageId = useRef(1)
   const scroll = useRef<HTMLDivElement>(null)
   const pinnedToBottom = useRef(true)
+  const previousScrollTop = useRef(0)
+  const localSendToBottom = useRef(false)
   const intent = useRef<ScrollIntent | null>({ kind: "bottom" })
   const idByObject = useRef(new WeakMap<object, string>())
   const nextRowId = useRef(1)
+  const heightFloor = useRef<ReturnType<typeof createMonotonicHeight> | null>(null)
+  const restingAnchor = useRef<ScrollAnchor | null>(null)
 
   const renderRowId = (item: ChatRenderItem): string => {
     if (item.id) return item.id
+    if ((item.type === "reply" || item.type === "thinking") && item.tokenStream)
+      return `token-stream:${item.tokenStream.ownerId}`
     let id = idByObject.current.get(item)
     if (!id) { id = "ui-row-" + nextRowId.current++; idByObject.current.set(item, id) }
     return id
@@ -42,7 +55,10 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     const children = scroll.current?.querySelectorAll<HTMLElement>(".transcript-row[data-row-id]")
     if (!children) return 0
     let height = 0
-    for (let index = 0; index < Math.min(count, children.length); index++) height += children[index]!.getBoundingClientRect().height
+    for (let index = 0; index < Math.min(count, children.length); index++) {
+      const child = children.item(index)
+      if (child) height += child.getBoundingClientRect().height
+    }
     return height
   }
   const settle = (direction: ChatPageDirection, response?: ChatPageResponse) => {
@@ -52,9 +68,9 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     // old boundary can request the next page before anchor compensation.
     pageSettled.current[direction] = response.requestId
     if (direction === "older") setHasOlder(response.hasMore)
-    else setHasNewer(response.hasMore)
+    else { setHasNewer(response.hasMore); newer.current = response.hasMore }
     if (response.hasOlder !== undefined) setHasOlder(response.hasOlder)
-    if (response.hasNewer !== undefined) setHasNewer(response.hasNewer)
+    if (response.hasNewer !== undefined) { setHasNewer(response.hasNewer); newer.current = response.hasNewer }
   }
   useEffect(() => {
     setRows(options.renderBuffer.snapshot())
@@ -70,15 +86,21 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
       // Host/TUI paging never treats reaching the end of a loaded page as
       // reaching the end of the conversation. Preserve the visible row even
       // when the scrollbar was at the bottom of that page.
-      const keepBottom = !direction && (node ? atBottom(node) : pinnedToBottom.current)
+      const keepBottom = !direction && (localSendToBottom.current
+        || !newer.current && pinnedToBottom.current)
+      localSendToBottom.current = false
       const anchor = capture()
+      const replacesWindow = direction !== undefined || change.type === "clear"
+        || change.type === "trim_start" || change.type === "trim_end"
+        || change.type === "batch" && change.mutations.some(mutation =>
+          mutation.type === "clear" || mutation.type === "trim_start" || mutation.type === "trim_end")
+      if (replacesWindow) heightFloor.current?.reset()
       intent.current = keepBottom ? { kind: "bottom" }
         : anchor ? { kind: "anchor", anchor }
         : node ? { kind: "offset", scrollTop: Math.max(0, node.scrollTop - (direction === "newer" ? trimmedStartHeight(change) : 0)) }
         : null
       if (direction) pinnedToBottom.current = false
       if (direction) settle(direction, (change.type === "batch" || change.type === "append" || change.type === "prepend") ? change.response : undefined)
-      else if (change.type === "batch") setHasNewer(false)
       setRows(options.renderBuffer.snapshot())
     })
     return unsubscribe
@@ -87,6 +109,9 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     const node = scroll.current
     const pendingIntent = intent.current
     if (!node) return
+    // Raising the layout floor may itself grow scrollHeight. Apply it before
+    // restoring the explicit bottom/anchor intent, not after scrolling.
+    heightFloor.current?.capture()
     if (pendingIntent) {
       intent.current = null
       if (pendingIntent.kind === "bottom") node.scrollTop = node.scrollHeight
@@ -107,8 +132,50 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
         pageSettled.current[direction] = null
       }
     }
-    pinnedToBottom.current = atBottom(node) && !hasNewer
+    pinnedToBottom.current = pendingIntent?.kind === "bottom" ? !newer.current : atBottom(node) && !newer.current
+    previousScrollTop.current = node.scrollTop
+    restingAnchor.current = capture()
   }, [rows])
+  useLayoutEffect(() => {
+    if (!options.monotonicMinHeight) return undefined
+    const content = scroll.current?.querySelector<HTMLElement>(".transcript-inner")
+    if (!content) return undefined
+    const floor = createMonotonicHeight(content)
+    heightFloor.current = floor
+    floor.capture()
+    // This observer ONLY raises the layout floor. Autoscroll has its own
+    // observer and follows the TUI's pinned-bottom rule independently.
+    const observer = new ResizeObserver(() => floor.capture())
+    observer.observe(content)
+    return () => {
+      observer.disconnect()
+      floor.reset()
+      heightFloor.current = null
+    }
+  }, [options.monotonicMinHeight])
+  useEffect(() => {
+    if (options.scrollMode !== "tui") return undefined
+    const node = scroll.current
+    const content = node?.querySelector<HTMLElement>(".transcript-inner")
+    if (!node || !content) return undefined
+    // OpenTUI's onSizeChange: stickyScroll/stickyStart=bottom follows layout
+    // growth only while the explicit viewport state is pinned. This does
+    // not inspect tokens or guess whether a message is still generating.
+    const observer = new ResizeObserver(() => {
+      if (intent.current !== null) return
+      if (!hasNewer && pinnedToBottom.current) node.scrollTop = node.scrollHeight
+      else if (restingAnchor.current) {
+        const anchor = restingAnchor.current
+        const target = Array.from(node.querySelectorAll<HTMLElement>(".transcript-row[data-row-id]"))
+          .find(el => el.dataset.rowId === anchor.id)
+        if (target) node.scrollTop += target.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.offset
+      }
+      restingAnchor.current = capture()
+    })
+    observer.observe(content)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [options.scrollMode, hasNewer])
   const requestPage = (direction: ChatPageDirection) => {
     if (!options.requestBuffer || pending.current[direction] !== null) return
     if (direction === "older" && !hasOlder || direction === "newer" && !hasNewer) return
@@ -119,13 +186,19 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const node = event.currentTarget
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight
-    pinnedToBottom.current = distance <= 1 && !hasNewer
+    if (distance <= 1 && !hasNewer) pinnedToBottom.current = true
+    else if (node.scrollTop < previousScrollTop.current - 1 || hasNewer) pinnedToBottom.current = false
+    // Content/status growth can emit scroll with an unchanged scrollTop.
+    // That is layout, not an instruction to stop following the stream.
+    previousScrollTop.current = node.scrollTop
+    restingAnchor.current = capture()
     if (node.scrollTop <= 1) requestPage("older")
     if (distance <= 1) requestPage("newer")
   }
   // A wheel event at an already-reached boundary does not generate onScroll.
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
     const node = event.currentTarget
+    if (event.deltaY < 0) pinnedToBottom.current = false
     if (event.deltaY < 0 && node.scrollTop <= 1) requestPage("older")
     if (event.deltaY > 0 && atBottom(node)) requestPage("newer")
   }
@@ -147,6 +220,10 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   }
   return {
     rows, scroll, hasOlder, hasNewer, renderRowId, onScroll, onWheel, pageUp, pageDown, requestPage,
-    pinToBottom() { pinnedToBottom.current = true; intent.current = { kind: "bottom" } },
+    pinToBottom: () => {
+      pinnedToBottom.current = true
+      localSendToBottom.current = true
+      intent.current = { kind: "bottom" }
+    },
   }
 }

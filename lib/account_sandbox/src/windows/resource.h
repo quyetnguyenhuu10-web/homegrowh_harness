@@ -1,7 +1,7 @@
 #pragma once
 #include <Windows.h>
 #include <utility>
-#include "error/error.h"
+#include "error/error.shared_leaf.h"
 
 namespace account_sandbox::detail
 {

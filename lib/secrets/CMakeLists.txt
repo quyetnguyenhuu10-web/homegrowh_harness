@@ -29,15 +29,6 @@ add_executable(credential
 )
 target_compile_features(credential PRIVATE cxx_std_20)
 target_link_libraries(credential PRIVATE secrets)
-if(DEFINED HH_EXECUTABLE_DIR)
-    set_target_properties(credential PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${HH_EXECUTABLE_DIR}"
-    )
-endif()
 
 if(WIN32)
     target_sources(secrets PRIVATE

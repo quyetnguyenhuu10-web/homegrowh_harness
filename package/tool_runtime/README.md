@@ -8,6 +8,26 @@ IDs. Each result is flushed as one JSON line containing `command_id`,
 `tool_call`, and `result`. No input command means no tool execution. EOF exits
 the broker. The existing one-shot JSON input remains supported.
 
+### Native executable commands
+
+Native tool entries accept `path` and an optional `arguments` array. The array
+is passed *before* the required `--toolcall-stdin` flag, which the dispatcher
+appends exactly once even if it already occurs in the array. A legacy entry
+containing only `path` continues to work without additional arguments.
+
+```toml
+[runtime]
+edit_file_executable = { path = "D:/.../homegrowth_harness.exe", arguments = ["--", "edit_file"] }
+
+[runtime.native_tools.Shell]
+path = "D:/.../homegrowth_harness.exe"
+arguments = ["--", "shell_tool"]
+```
+
+The same command syntax is supported by `runtime.native_tools.edit_file` and
+overrides `runtime.edit_file_executable` for that tool. The JSON envelope,
+`call_id`, and response normalization are independent of the selected binary.
+
 ### Data-driven tool call extraction
 
 The runtime additionally accepts `tool_use_rule_path` and `tool_use_endpoint`
@@ -116,3 +136,29 @@ adapters, native failure payloads, concurrent pipe I/O, quoting, and resource
 cleanup. The Python suite checks the executable's complete JSON protocol through
 native and TypeScript worker fixtures; TypeScript checks require an existing Node
 installation.
+
+## Source ownership and dependency boundaries
+
+The executable entry tool_runtime.public.cpp owns the one-shot/stream protocol,
+including parsing the outer request and invoking one tool at a time. Runtime
+execution.public.cpp owns preparation, dispatch, native process execution,
+error preservation and result normalization. Its named execution.*.support_public.cpp
+files handle only dispatch/normalization branches. Each leaf .cpp includes its
+own leaf .h and may not include or call another leaf.
+
+Shared primitives are deliberately limited:
+
+- error/error.shared_leaf.*: one stable six-field error interface across
+  OS, worker and protocol boundaries; duplicating error construction in each
+  leaf could diverge from the public error contract.
+- platform/path_text.shared_leaf.*: platform-specific UTF-8 path conversion
+  for independent process, configuration and filesystem error paths. Passing
+  text preconverted through every native failure obscures original OS context;
+  copying the converter duplicates platform logic.
+- runtime/runtime_types.shared_leaf.h and process/process_types.shared_leaf.h:
+  plain transport types with no orchestration or policy.
+
+The older internal error/error.h, platform/platform.h, runtime/terminal.h and
+runtime/response.h remain compatibility declarations for existing callers.
+Implementation leaves never include those compatibility facades.
+tests/leaf_architecture_test.py checks all internal leaf include boundaries.

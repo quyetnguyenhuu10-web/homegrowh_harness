@@ -1,13 +1,13 @@
 .hh-chat-container .file-diff-bubble {
-  width: calc(100% - 26px);
-  max-width: calc(100% - 26px);
-  margin: 5px 0 6px 26px;
+  width: 100%;
+  max-width: 100%;
+  margin: 5px 0 6px;
   overflow: hidden;
   border: 1px solid #303030;
   border-radius: 9px;
   background: #141414;
   color: #d4d4d4;
-  font: 12px/20px "Cascadia Mono","Cascadia Code",Consolas,monospace;
+  font: var(--tool-text-size)/20px var(--hh-interface-font);
 }
 .hh-chat-container .file-diff-bubble__header {
   display: flex;
@@ -25,14 +25,14 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   color: #cacaca;
-  font: 12px/1.4 "Cascadia Mono",Consolas,monospace;
+  font: var(--tool-text-size)/1.4 var(--hh-interface-font);
 }
 .hh-chat-container .file-diff-bubble__stats {
   display: inline-flex;
   align-items: center;
   flex: none;
   gap: 6px;
-  font: 12px/1.4 Consolas,monospace;
+  font: var(--tool-text-size)/1.4 var(--hh-interface-font);
 }
 .hh-chat-container .file-diff-bubble__added { color: #86c7a0; }
 .hh-chat-container .file-diff-bubble__removed { color: #e18f98; }

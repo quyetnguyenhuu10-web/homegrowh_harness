@@ -1,4 +1,4 @@
-import type { HHError } from "@hh/plugin-loader";
+import type { HHError } from "@hh/plugin";
 import type { SandboxRegistryMode } from "../../plugins/session-api/src/commands.ts";
 
 export function workspaceRegistryMode(value: unknown = "reconcile"): SandboxRegistryMode {

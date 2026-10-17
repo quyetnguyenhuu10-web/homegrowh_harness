@@ -1,87 +1,46 @@
-# Tool guide
+# Available tools
 
-## Running graphical applications and GUI tests
+Initially only `LoadTool` and `UnloadTool` are declared. Load or unload a group
+with `LoadTool({"group":"standard"})` / `UnloadTool({"group":"standard"})`.
+The tool result returns status only; definitions change in the next provider request.
+The `computer_use` group is separately loadable for native Computer Use V2 operations.
 
-Use `TerminalRun` for a persistent interactive shell and its initial command:
-`TerminalRun({"command":"python app.py"})`. Commands are submitted with Enter
-automatically; do not append a newline to `command`. Save the returned
-`terminalId` and use `TerminalRead` with `cursor: 0`, then the returned cursor,
-to read subsequent output. The run acknowledgement does not wait for startup
-or completion. An input echo does not prove execution.
+- `standard`: `read`, `write`, `edit_file`, `glob`, `grep`, `web`, `Shell`,
+  `view_image` (image-capable models only), `TerminalRun`, `TerminalWrite`,
+  `TerminalManager`, `TerminalList`, `TerminalKill`, `todowrite`.
 
-`TerminalList({})` lists terminal IDs belonging to the current conversation,
-including retained exited terminals. It does not require a terminalId,
-start a new shell, or access terminals owned by other conversations.
-
-Use `TerminalWrite({"terminalId":"<returned terminalId>","command":"echo ready"})`
-for another command in that shell. Its default `stopBefore: true` sends Ctrl+C
-before the command; use `stopBefore: false` only when deliberately sending input
-to the currently running interactive program. A write acknowledgement confirms
-input submission, not execution. Each operation has its own tool name; do not
-send the legacy `action` field to these tools.
-
-The PID from `TerminalRun` / `TerminalStatus` identifies the interactive shell,
-not necessarily the GUI application launched from it. Shell status alone is
-not proof that a child application started, remains running, or exited.
-
-- Verify startup: read output and check application-specific readiness, errors,
-  or the child process when needed. Do not infer a sandbox limitation from an
-  acknowledgement, input echo, or absent output alone; preserve actual errors.
-- Execute relevant tests: run the project's supported automated and GUI tests
-  and inspect their exit status and results.
-- Inspect visuals when possible: use an available visual inspection tool for
-  the application window. If none is available, report that limitation and do
-  not claim that the interface was visually verified.
-
-## Xóa file và thư mục trong Windows AppContainer
-
-Khi dùng tool Shell trong sandbox của HH trên Windows, **không mặc định dùng
-PowerShell Remove-Item** để xóa file/thư mục. PowerShell FileSystemProvider
-có thể kiểm tra thuộc tính của gốc ổ đĩa (D:\) khi chuẩn hóa đường dẫn;
-AppContainer không được cấp quyền đọc thuộc tính gốc ổ nên Remove-Item có
-thể báo Access is denied **ngay cả khi file trong workspace có quyền DELETE**.
-Thêm -Force không khắc phục được vấn đề này.
-
-## Các lệnh thay thế trong PowerShell / pwsh
-
-**Xóa một file** (đã kiểm thử thành công trong AppContainer thực):
-
-~~~powershell
-$path = 'D:\tools\ten-file-can-xoa.exe'
-[System.IO.File]::Delete($path)
-~~~
-
-**Xóa các file được chỉ định rõ ràng** (không xóa theo wildcard nếu chưa kiểm tra danh sách):
-
-~~~powershell
-$paths = @(
-    'D:\tools\file-a.tmp',
-    'D:\tools\file-b.tmp'
-)
-foreach ($path in $paths) {
-    [System.IO.File]::Delete($path)
-}
-~~~
-
-**Xóa thư mục rỗng** bằng API .NET trực tiếp:
-
-~~~powershell
-$path = 'D:\tools\thu-muc-rong'
-[System.IO.Directory]::Delete($path)
-~~~
-
-**Xóa thư mục và toàn bộ nội dung** chỉ khi người dùng thực sự yêu cầu xóa đệ quy,
-đã kiểm tra phạm vi và không có junction/symlink/reparse point:
-
-~~~powershell
-$path = 'D:\tools\thu-muc-can-xoa'
-[System.IO.Directory]::Delete($path, $true)
-~~~
-
-Các thao tác .NET trên thư mục ở trên là lựa chọn API trực tiếp, **chưa được
-kiểm thử riêng cho xóa thư mục bằng .NET trong sandbox**. Win32
-RemoveDirectoryW đối với thư mục rỗng đã được kiểm thử thành công.
-Nếu API .NET báo lỗi, trả lại lỗi thực tế; không tự nới ACL hoặc chuyển
-thao tác ra ngoài sandbox.
-
-Nếu chạy các tiến trình sống lâu không dùng shell vì sẽ treo tool cho đến khi tiến trình đó được tắt
+Terminal output is stored in command logs under
+`<conversation_db_path>/terminal_logs/<terminalId>/<commandId>.log`.
+Every TerminalRun and TerminalWrite returns a logPath immediately. Use the
+ordinary `read` tool to inspect output, including output still being appended.
+`TerminalManager` takes terminalId only and lists commands, running/completed
+status and finish reason from the log headers. `TerminalKill` also deletes
+that terminal's log directory. Use `read` for command output.
+Each terminal keeps the filesystem and network permissions selected when
+`TerminalRun` created it, across all `TerminalWrite` calls and Sends.
+Changing access later does NOT update existing terminals. If a command needs
+the new permissions, `TerminalKill` the old terminal and create a new one
+with `TerminalRun` (read important logs before killing).
+- `computer_use`: `ComputerRegisterSession`, `ComputerCancelSession`,
+  `ComputerScanWindows`, `ComputerGetWindow`, `ComputerListElements`,
+  `ComputerScreenshotWindow`,
+  `ComputerMovePoint`, `ComputerLeftClickPoint`, `ComputerRightClickPoint`,
+  `ComputerDoubleClickPoint`, `ComputerScrollPoint`, `ComputerTypeTextPoint`,
+  `ComputerPressKeyPoint`, `ComputerDragPoint`,
+  `ComputerMoveElement`, `ComputerLeftClickElement`, `ComputerRightClickElement`,
+  `ComputerDoubleClickElement`, `ComputerScrollElement`, `ComputerTypeTextElement`,
+  `ComputerPressKeyElement`, `ComputerDragElement`.
+  Register with ComputerRegisterSession({}) before ANY scan, screenshot or action;
+  cancel with ComputerCancelSession({}) when done. All other Computer Use tools
+  return session_inactive without registration. Every action is a separate tool; never pass an `action` object.
+  All interaction tools require `window` and `point` or `element`; Scroll
+  adds `delta` (120 per wheel notch; 1200 = 10 notches, -2400 = 20 reverse-direction notches; max absolute 12000), TypeText adds `text`, PressKey adds `virtual_key`,
+  Drag adds `to`. `ComputerMove*` is movement only; TypeText clicks once
+  to focus before typing. Scan windows first; list elements for UIA refs.
+  `ComputerScreenshotWindow` returns a PNG and `cursor` metadata from the
+  same capture: `screen` is the physical desktop hotspot; `image` is the
+  hotspot relative to the screenshot's full window frame (including the title
+  bar); `relative` divides image coordinates by PNG width/height. `inside`
+  states whether the hotspot lies within the PNG, and `visible` is the OS
+  cursor visibility. Relative coordinates can be outside 0..1 when `inside`
+  is false. Screenshot coordinates for `Computer*Point` match `cursor.image`.

@@ -29,7 +29,7 @@ test("ownership rejects cross-library TypeScript imports, even when library incl
 }));
 
 test("ownership rejects upper-layer dependency and public CMake link", () => fixture(({ root, write }) => {
-  write("lib/a/src/a.ts", 'import { makeError } from "@hh/plugin-loader";\n');
+  write("lib/a/src/a.ts", 'import { makeError } from "@hh/plugin";\n');
   write("lib/a/CMakeLists.txt", "target_link_libraries(a PUBLIC b)\n");
   write("lib/b/CMakeLists.txt", "add_library(b INTERFACE)\n");
   assert.deepEqual(checkOwnership(root).violations.map((v) => v.code).sort(),
@@ -45,12 +45,12 @@ test("UI and Session production imports are forbidden; integration tests are all
 }));
 
 test("manifests enforce schema, API uniqueness, required get_error, and path containment", () => fixture(({ root, write }) => {
-  fs.mkdirSync(path.join(root, "package/plugin_loader/src"), { recursive: true });
-  fs.copyFileSync(path.join(repo, "package/plugin_loader/src/plugin.schema.json"),
-    path.join(root, "package/plugin_loader/src/plugin.schema.json"));
-  const original = JSON.parse(fs.readFileSync(path.join(repo, "package/plugin_loader/plugin.json"), "utf8"));
-  write("package/plugin_loader/src/api.ts", "export const plugin = {};\n");
-  const put = (value) => write("package/plugin_loader/plugin.json", JSON.stringify(value));
+  fs.mkdirSync(path.join(root, "package/plugin/src"), { recursive: true });
+  fs.copyFileSync(path.join(repo, "package/plugin/src/plugin.schema.json"),
+    path.join(root, "package/plugin/src/plugin.schema.json"));
+  const original = JSON.parse(fs.readFileSync(path.join(repo, "package/plugin/plugin.json"), "utf8"));
+  write("package/plugin/src/api.ts", "export const plugin = {};\n");
+  const put = (value) => write("package/plugin/plugin.json", JSON.stringify(value));
   put(original);
   assert.deepEqual(checkManifests(root).violations, []);
   put({ ...original, apis: [...original.apis, original.apis[0]] });
@@ -89,6 +89,12 @@ test("config checker catches semantic errors but treats credential signatures as
   assert.ok(checkConfig(root).violations.some((v) => v.code === "ACTIVE_MODEL_MISSING"));
   withSettings((value) => { value.model[0].compact_threshold = value.model[0].context_limit + 1; });
   assert.ok(checkConfig(root).violations.some((v) => v.code === "INVALID_COMPACTION_THRESHOLD"));
+  withSettings((value) => { value.model[0].multimodal = ["image", "vidio"]; });
+  assert.ok(checkConfig(root).violations.some((v) => v.code === "INVALID_MODEL_MULTIMODAL"));
+  withSettings((value) => { value.model[0].multimodal = ["image", "image"]; });
+  assert.ok(checkConfig(root).violations.some((v) => v.code === "INVALID_MODEL_MULTIMODAL"));
+  withSettings((value) => { value.model[0].multimodal = ["image", "video", "audio"]; });
+  assert.deepEqual(checkConfig(root).violations, []);
   write("configs/settings.toml", settings);
   const invalidRuntime = parse(runtime);
   invalidRuntime.runtime.registry_mode = "invalid";

@@ -1,0 +1,35 @@
+{
+  "name": "@hh/conversation-list",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read repository conversation metadata and first user messages",
+  "type": "module",
+  "main": "./dist/conversation_list.public.js",
+  "types": "./dist/conversation_list.public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/conversation_list.public.d.ts",
+      "import": "./dist/conversation_list.public.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "verify": "npm run typecheck && npm test"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@hh/error-contract": "file:../../../../package/error_contract"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,64 @@
+/* Match md_ai Thinking's smooth scan across the text, not the entire row. */
+.hh-chat-container .compaction-tool__line {
+  white-space: nowrap;
+}
+
+.hh-chat-container .compaction-tool__title {
+  --compaction-scan-width: 168px;
+  --compaction-scan-duration: 2.12s;
+  position: relative;
+  display: inline-block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hh-chat-container .compaction-tool__title::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: transparent;
+  opacity: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  white-space: inherit;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0px,
+    transparent 42px,
+    rgba(245, 247, 249, .2) 56px,
+    rgba(252, 253, 254, .62) 72px,
+    rgba(255, 255, 255, .94) 90px,
+    #fff 102px,
+    rgba(255, 255, 255, .94) 114px,
+    rgba(252, 253, 254, .62) 132px,
+    rgba(245, 247, 249, .2) 148px,
+    transparent 168px
+  );
+  background-size: var(--compaction-scan-width) 100%;
+  background-repeat: no-repeat;
+  background-position: calc(-1 * var(--compaction-scan-width)) 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.hh-chat-container .tool-sweep[data-tool-sweep="active"] .compaction-tool__title::after {
+  opacity: 1;
+  animation: compaction-title-scan var(--compaction-scan-duration) linear infinite;
+}
+
+@keyframes compaction-title-scan {
+  from { background-position: calc(-1 * var(--compaction-scan-width)) 0; }
+  to { background-position: calc(100% + var(--compaction-scan-width)) 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .tool-sweep[data-tool-sweep="active"] .compaction-tool__title::after {
+    opacity: 0;
+    animation: none;
+  }
+}

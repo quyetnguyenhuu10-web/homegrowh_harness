@@ -1,7 +1,9 @@
 #include "process.h"
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 #include <error/event_port.h>
 #include <chrono>
+#include <iomanip>
+#include <sstream>
 #include <limits>
 namespace sessions_v2::detail
 {
@@ -14,11 +16,17 @@ namespace sessions_v2::detail
         }
     }
     TerminalProcess::TerminalProcess(std::string&& id, account_sandbox::native_request&& request,
-        std::stop_token close_token, OutputSink live_output)
-        : request_(std::move(request)), id_(std::move(id)), live_output_(std::move(live_output))
+        std::stop_token close_token, OutputSink live_output, const std::filesystem::path& log_directory,
+        std::uint64_t command_id, std::string command)
+        : request_(std::move(request)), id_(std::move(id)), live_output_(std::move(live_output)),
+          log_directory_(log_directory), command_number_(command_id)
     {
         if (!request_.terminal) throw ErrorException(Error{"sessions_v2", "terminal_run", "validation_error",
             "Terminal requires a PTY request", {}, {}});
+        if (command.empty() || command_number_ == 0)
+            throw ErrorException(Error{"sessions_v2", "terminal_run", "validation_error",
+                "Command text and positive command ID are required", {}, {}});
+        start_command_locked(command);
         request_.stdin_source = {this, &input};
         request_.stdout_sink = {this, &output};
         request_.terminal->started = {this, &started};
@@ -34,27 +42,80 @@ namespace sessions_v2::detail
         close_callback_.reset();
         process_.request_stop(); wake_.notify_all();
         if (process_.joinable()) process_.join();
+        std::lock_guard lock(mutex_);
+        active_log_.close();
+    }
+    void TerminalProcess::finish_command_locked(std::string_view reason)
+    {
+        if (!active_log_.is_open()) return;
+        active_log_.seekp(0, std::ios::end);
+        // Both values occupy fixed-width fields; updating metadata never
+        // truncates output while ReadFile is inspecting an active command.
+        active_log_.seekp(reason_position_);
+        active_log_ << (reason == "Ctrl C" ? "Ctrl C" : "null  ");
+        active_log_.seekp(status_position_);
+        active_log_ << "completed";
+        active_log_.flush();
+        if (!active_log_) throw std::runtime_error("Unable to finalize terminal command log");
+        active_log_.close();
+        if (live_output_) live_output_(id_, command_number_, {}, true);
+    }
+    void TerminalProcess::start_command_locked(const std::string& command)
+    {
+        if (log_directory_.empty()) return;
+        std::filesystem::create_directories(log_directory_);
+        std::ostringstream name;
+        name << std::setw(6) << std::setfill('0') << command_number_ << ".log";
+        auto path = log_directory_ / name.str();
+        std::fstream opened(path, std::ios::in | std::ios::out | std::ios::binary | std::ios::trunc);
+        if (!opened) throw std::runtime_error("Unable to create terminal command log");
+        opened << "command: " << nlohmann::json(command).dump() << "\n";
+        const auto reason_at = opened.tellp() + std::streamoff(sizeof("finish reason: ") - 1);
+        opened << "finish reason: null  \n";
+        const auto status_at = opened.tellp() + std::streamoff(sizeof("status: ") - 1);
+        opened << "status: running  \n\noutput:\n";
+        opened.flush();
+        if (!opened) throw std::runtime_error("Unable to initialize terminal command log");
+        active_log_ = std::move(opened);
+        active_log_path_ = std::move(path);
+        reason_position_ = reason_at;
+        status_position_ = status_at;
+    }
+    void TerminalProcess::append_output_locked(std::string_view chunk)
+    {
+        if (!active_log_.is_open() || chunk.empty()) return;
+        active_log_.seekp(0, std::ios::end);
+        active_log_.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+        if (live_output_) live_output_(id_, command_number_, chunk, false);
+        active_log_.flush();
+        if (!active_log_) throw std::runtime_error("Unable to append terminal output log");
     }
     void TerminalProcess::run(std::stop_token stop) noexcept
     {
         try {
             request_.stop_token = stop;
             auto result = account_sandbox::run_native(request_);
-            output_.finish();
             {
                 std::lock_guard lock(mutex_);
+                publish_utf8_locked({}, true);
                 runner_exit_ = result.exit_code;
+                finish_command_locked(interrupted_ ? "Ctrl C" : "");
                 if (result.error) {
                     result.error->data.push_back({{"stderr", std::move(result.stderr_text)}});
                     error_ = convert_error<Error>(std::move(*result.error));
-                } else if (!result) error_ = Error{"sessions_v2", "terminal_run", "process_error",
-                    "Terminal process did not start", {{{"started", result.started}}}, {}};
+                } else if (!result && !result.terminated_by_request) error_ = Error{"sessions_v2", "terminal_run",
+                    result.started ? "process_exit" : "process_error",
+                    result.started ? "Terminal launcher exited nonzero without an error frame"
+                        : "Terminal process did not start",
+                    {{{"started", result.started}, {"exit_code", result.exit_code},
+                      {"stderr", std::move(result.stderr_text)}}}, {}};
                 done_ = true;
             }
             wake_.notify_all();
             checked_port(event_port::Emit{"sessions_v2", event_port::Level::info, "terminal_exited", {}, status()});
         } catch (...) {
             std::lock_guard lock(mutex_);
+            try { finish_command_locked({}); } catch (...) {}
             auto error = exception_error("terminal_run", std::current_exception());
             if (error_) error.causes.push_back(std::move(*error_));
             error_ = std::move(error); done_ = true; wake_.notify_all();
@@ -66,30 +127,17 @@ namespace sessions_v2::detail
         const auto bound = (std::min)(timeout_ms, request_.startup_timeout_ms);
         const bool ready = wake_.wait_for(lock, std::chrono::milliseconds(bound),
             [&] { return started_ || done_ || process_.get_stop_token().stop_requested(); });
-        if (error_) throw ErrorException(Error(*error_));
+        if (error_ && !started_) throw ErrorException(Error(*error_));
         if (!ready) throw ErrorException(Error{"sessions_v2", "terminal_run", "timeout",
             "Terminal startup exceeded its timeout", {{{"terminalId", id_}, {"timeout_ms", bound}}}, {}});
-        if (!started_ || done_) throw ErrorException(Error{"sessions_v2", "terminal_run", "cancelled",
-            "Terminal exited or was cancelled before startup", {{{"terminalId", id_}}}, {}});
-    }
-    void TerminalProcess::write(std::string&& command, bool stop_before)
-    {
-        while (!command.empty() && (command.back() == '\r' || command.back() == '\n')) command.pop_back();
-        if (command.empty()) throw ErrorException(Error{"sessions_v2", "terminal_write", "validation_error",
-            "Terminal command must not be empty", {{{"terminalId", id_}}}, {}});
-        if (stop_before) command.insert(0, 1, '\x03');
-        command.push_back('\r');
-        { std::lock_guard lock(mutex_);
-          if (error_) throw ErrorException(Error(*error_));
-          if (closing_ || killed_ || done_) closed(id_);
-          input_.push_back(std::move(command)); }
-        wake_.notify_all();
+        if (!started_) throw ErrorException(Error{"sessions_v2", "terminal_run", "cancelled",
+            "Command process did not start", {{{"terminalId", id_}}}, {}});
     }
     void TerminalProcess::write_raw(std::string bytes)
     {
-        if (bytes.empty() || bytes.size() > 65536)
+        if (bytes.empty())
             throw ErrorException(Error{"sessions_v2", "terminal_input", "validation_error",
-                "Raw terminal input must contain 1..65536 bytes", {{{"terminalId", id_}}}, {}});
+                "Raw terminal input must not be empty", {{{"terminalId", id_}}}, {}});
         { std::lock_guard lock(mutex_);
           if (error_) throw ErrorException(Error(*error_));
           if (closing_ || killed_ || done_) closed(id_);
@@ -105,9 +153,27 @@ namespace sessions_v2::detail
     {
         send_control({account_sandbox::terminal_control_kind::resize, size}, timeout_ms);
     }
-    void TerminalProcess::kill(std::uint32_t timeout_ms)
+    void TerminalProcess::kill(std::uint32_t timeout_ms, bool interrupted)
     {
+        {
+            std::lock_guard lock(mutex_);
+            if (done_ || killed_) return;
+            if (interrupted) interrupted_ = true;
+        }
         send_control({account_sandbox::terminal_control_kind::kill, {0, 0}}, timeout_ms);
+    }
+    void TerminalProcess::cleanup_logs()
+    {
+        std::lock_guard lock(mutex_);
+        active_log_.close();
+        if (log_directory_.empty()) return;
+        if (log_directory_.filename() != id_)
+            throw ErrorException(Error{"sessions_v2", "terminal_log_cleanup", "permission_denied",
+                "Terminal log directory does not match terminalId", {{{"terminalId", id_}}}, {}});
+        std::error_code error;
+        std::filesystem::remove_all(log_directory_, error);
+        if (error) throw std::filesystem::filesystem_error("remove_all(terminal_logs)", log_directory_, error);
+        active_log_path_.clear();
     }
     void TerminalProcess::send_control(account_sandbox::terminal_control instruction, std::uint32_t timeout_ms)
     {
@@ -115,6 +181,7 @@ namespace sessions_v2::detail
         const auto operation = killing ? "terminal_kill" : "terminal_resize";
         auto control = std::make_shared<Control>(); control->instruction = instruction;
         std::unique_lock lock(mutex_);
+        if (killing && (done_ || killed_)) return;
         if (error_) throw ErrorException(Error(*error_));
         if (closing_ || killed_ || done_) closed(id_);
         controls_.push_back(control); wake_.notify_all();
@@ -123,9 +190,31 @@ namespace sessions_v2::detail
             ? (wake_.wait(lock, ready), true) : wake_.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
         if (control->error) throw ErrorException(Error(*control->error));
         if (control->done) {
-            if (killing) killed_ = true;
+            if (killing) {
+                // The Job Object acknowledged termination, but the sandbox
+                // thread can still be draining output and publishing its final
+                // process result. Do not return a successful TerminalKill
+                // while TerminalStatus can still report running=true.
+                killed_ = true;
+                const auto finished = [&] {
+                    return done_ || process_.get_stop_token().stop_requested();
+                };
+                // Even an unlimited Session timeout must not stall Kill
+                // forever when a broken PTY relay fails to close.
+                const auto drain_timeout = (std::min)(timeout_ms, std::uint32_t{10000});
+                if (!wake_.wait_for(lock, std::chrono::milliseconds(drain_timeout), finished))
+                    throw ErrorException(Error{"sessions_v2", operation, "timeout",
+                        "PTY kill was acknowledged but process completion was not observed",
+                        {{{"terminalId", id_}, {"timeout_ms", drain_timeout},
+                          {"termination_may_have_occurred", true}}}, {}});
+                if (error_) throw ErrorException(Error(*error_));
+                if (!done_) throw ErrorException(Error{"sessions_v2", operation, "cancelled",
+                    "PTY owner stopped before confirming process exit",
+                    {{{"terminalId", id_}, {"termination_may_have_occurred", true}}}, {}});
+            }
             return;
         }
+        if (killing && done_) return;
         if (error_) throw ErrorException(Error(*error_));
         if (!received) throw ErrorException(Error{"sessions_v2", operation, "timeout",
             "PTY control acknowledgement exceeded its timeout",
@@ -138,20 +227,21 @@ namespace sessions_v2::detail
     }
     nlohmann::json TerminalProcess::locked_status() const
     {
-        return {{"terminalId", id_}, {"interactive", true}, {"pid", pid_}, {"running", started_ && !done_},
-            {"status", done_ ? (killed_ ? "killed" : error_ ? "failed" : "exited") : started_ ? "running" : "starting"},
+        // The native ConPTY started callback reports the trusted launcher
+        // PID, not the PSEC shell PID. Make that identity explicit: this
+        // number may remain in completed terminal history after the process
+        // has exited and must not be treated as a live shell process.
+        return {{"terminalId", id_}, {"interactive", true}, {"pid", pid_},
+            {"pidRole", "native_terminal_launcher"}, {"running", started_ && !done_},
+            {"status", done_ ? (error_ ? "failed" : killed_ ? "killed" : "exited")
+                : killed_ ? "terminating" : started_ ? "running" : "starting"},
             {"killed", killed_},
-            {"cursor", cursor_}, {"runnerExitCode", done_ ? nlohmann::json(runner_exit_) : nlohmann::json(nullptr)},
+            {"cursor", cursor_}, {"commandId", command_number_},
+            {"logPath", active_log_path_.empty() ? nlohmann::json(nullptr) : nlohmann::json(active_log_path_.string())},
+            {"commandStatus", active_log_.is_open() ? "running" : "completed"},
+            {"runnerExitCode", done_ ? nlohmann::json(runner_exit_) : nlohmann::json(nullptr)},
             {"exitCode", done_ && !error_ ? nlohmann::json(runner_exit_) : nlohmann::json(nullptr)},
             {"error", error_ ? nlohmann::json(*error_) : nlohmann::json(nullptr)}};
     }
     nlohmann::json TerminalProcess::status() const { std::lock_guard lock(mutex_); return locked_status(); }
-    nlohmann::json TerminalProcess::read(std::uint64_t cursor, std::size_t limit) const
-    {
-        auto value = output_.read(cursor, limit);
-        auto metadata = status();
-        const auto next = value.at("cursor");
-        value.update(metadata); value["cursor"] = next;
-        return value;
-    }
 }

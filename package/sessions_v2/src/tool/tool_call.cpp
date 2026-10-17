@@ -1,14 +1,40 @@
 #include "tool_call.h"
 #include "tool_worker.h"
+#include "computer_resident.h"
 #include "process_request.h"
 #include "terminal/broker.h"
 #include <event_port>
 #include <error/event_port.h>
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 #include <limits>
 #include <Windows.h>
 namespace sessions_v2::detail
 {
+    namespace
+    {
+        // Hardcoded, exact tool IDs. Neither tool descriptions nor model
+        // arguments can opt arbitrary tools out of filesystem PSEC.
+        bool computer_use_tool(const nlohmann::json& call)
+        {
+            if (!call.is_object() || !call.contains("function") || !call.at("function").is_object()
+                || !call.at("function").contains("name") || !call.at("function").at("name").is_string())
+                return false;
+            const auto& name = call.at("function").at("name").get_ref<const std::string&>();
+            static constexpr std::string_view allowed[] = {
+                "ComputerMovePoint", "ComputerLeftClickPoint", "ComputerRightClickPoint",
+                "ComputerDoubleClickPoint", "ComputerScrollPoint", "ComputerTypeTextPoint",
+                "ComputerPressKeyPoint", "ComputerDragPoint",
+                "ComputerMoveElement", "ComputerLeftClickElement", "ComputerRightClickElement",
+                "ComputerDoubleClickElement", "ComputerScrollElement", "ComputerTypeTextElement",
+                "ComputerPressKeyElement", "ComputerDragElement",
+                "ComputerListElements", "ComputerScreenshotWindow", "ComputerGetWindow",
+                "ComputerScanWindows", "ComputerRegisterSession", "ComputerCancelSession",
+            };
+            for (const auto allowed_name : allowed)
+                if (name == allowed_name) return true;
+            return false;
+        }
+    }
     HandledToolCall timeout_tool_result(const nlohmann::json& call, const Error& error)
     {
         const auto& id = call.at("id").get_ref<const std::string&>();
@@ -19,20 +45,54 @@ namespace sessions_v2::detail
     ToolCallHandler::ToolCallHandler(const std::filesystem::path& workspace_path,
         const RuntimeRequirements& runtime, const nlohmann::json& tool_definitions,
         std::uint32_t tool_result_timeout_ms, std::stop_token close_token,
-        const std::string& terminal_owner_id)
+        const std::string& terminal_owner_id,
+        const std::filesystem::path& conversation_db_path,
+        const std::string& conversation_id,
+        const std::string& terminal_delta_endpoint,
+        const std::string& terminal_delta_address)
         : workspace_path_(workspace_path), runtime_(runtime), tool_definitions_(tool_definitions),
           tool_result_timeout_ms_(tool_result_timeout_ms), close_token_(close_token),
           terminals_(std::make_unique<TerminalBroker>(workspace_path, runtime,
-              tool_result_timeout_ms, terminal_owner_id)) {}
+              tool_result_timeout_ms, terminal_owner_id, conversation_db_path,
+              conversation_id, terminal_delta_endpoint, terminal_delta_address)) {}
     ToolCallHandler::~ToolCallHandler() = default;
-    HandledToolCall ToolCallHandler::finish(HandledToolCall&& handled) const
+    HandledToolCall ToolCallHandler::finish(HandledToolCall&& handled)
     {
         const auto id = handled.tool_call.value("id", std::string());
         checked_port(event_port::Emit{"sessions_v2", event_port::Level::info, "tool_call", {},
             {{"call_id", id}, {"tool_call", handled.tool_call}}});
         checked_port(event_port::Emit{"sessions_v2", event_port::Level::info, "tool_result", {},
             {{"call_id", id}, {"result", handled.result_message}}});
+        emitted_results_.insert(id);
         return std::move(handled);
+    }
+    bool ToolCallHandler::has_result(const std::string& call_id) const
+    {
+        return emitted_results_.contains(call_id);
+    }
+    HandledToolCall ToolCallHandler::group_result(const nlohmann::json& call,
+        const nlohmann::json& status, const std::optional<Error>& error)
+    {
+        const auto& id = call.at("id").get_ref<const std::string&>();
+        nlohmann::json content = error
+            ? nlohmann::json{{"status", "error"}, {"error", *error}}
+            : status;
+        return finish({nlohmann::json(call),
+            {{"role", "tool"}, {"tool_call_id", id}, {"content", content.dump()}}});
+    }
+    HandledToolCall ToolCallHandler::unfinished(const nlohmann::json& call)
+    {
+        if (!call.is_object() || !call.contains("id") || !call.at("id").is_string()
+            || call.at("id").get_ref<const std::string&>().empty())
+            throw ErrorException(Error{"sessions_v2", "unfinished_tool_result", "validation_error",
+                "A real tool call ID is required for a missing result", {}, {}});
+        const auto& id = call.at("id").get_ref<const std::string&>();
+        if (has_result(id))
+            throw ErrorException(Error{"sessions_v2", "unfinished_tool_result", "state_error",
+                "Tool call already has a result", {{{"call_id", id}}}, {}});
+        Error cancellation{"tool_runtime", "unfinished_tool_result", "cancelled",
+            "Chưa có kết quả", {{{"call_id", id}}}, {}};
+        return finish(timeout_tool_result(call, cancellation));
     }
     account_sandbox::native_request ToolCallHandler::worker_request()
     {
@@ -40,16 +100,85 @@ namespace sessions_v2::detail
         auto input = nlohmann::json{{"mode", "stream"}, {"version", 1},
             {"settings_path", std::string(path.begin(), path.end())},
             {"tool_definitions", tool_definitions_}}.dump() + "\n";
-        return process_request(workspace_path_, runtime_, runtime_.tool_runtime_executable, workspace_path_, {}, std::move(input));
+        return process_request(workspace_path_, runtime_, runtime_.tool_runtime_executable,
+            workspace_path_, runtime_.tool_runtime_arguments, std::move(input));
     }
     HandledToolCall ToolCallHandler::execute(const nlohmann::json& call)
     {
-        if (worker_failure_) return finish(timeout_tool_result(call, Error{"sessions_v2", "approve_tool", "worker_unavailable",
-            "Tool runtime cannot accept another command after its timeout", {}, {Error(*worker_failure_)}}));
-        if (!worker_) worker_ = std::make_unique<ToolWorker>(worker_request(), close_token_);
+        const bool computer = computer_use_tool(call);
+        const auto& name = call.at("function").at("name").get_ref<const std::string&>();
+        const bool registration = name == "ComputerRegisterSession";
+        const bool cancellation = name == "ComputerCancelSession";
+        if (computer)
+        {
+            // The user may have pressed ESC on the visual session pill.
+            // A subsequent explicit Register may start a new process; an
+            // explicit Cancel must be idempotent even after that process exited.
+            if (computer_process_ && !computer_process_->running()
+                && (registration || cancellation))
+                computer_process_.reset();
+            if (!computer_process_ && !registration && !cancellation)
+                return finish(timeout_tool_result(call, Error{"computer_use_v2", "require_active_session",
+                    "session_inactive", "Computer Use session is inactive; register first", {}, {}}));
+            if (cancellation && !computer_process_)
+            {
+                const auto id = call.at("id").get<std::string>();
+                const nlohmann::json response{{"version", 1}, {"tool", name}, {"call_id", id},
+                    {"results", nlohmann::json::array({{{"ok", true},
+                        {"value", {{"active", false}}}, {"error", nullptr}}})}};
+                return finish({nlohmann::json(call), {{"role", "tool"},
+                    {"tool_call_id", id}, {"content", response.dump()}}});
+            }
+            try
+            {
+                if (!computer_process_)
+                {
+                    auto executable = runtime_.tool_runtime_executable;
+                    if (_wcsicmp(executable.filename().c_str(), L"homegrowth_harness.exe") != 0)
+                        executable = executable.parent_path() / L"homegrowth_harness.exe";
+                    if (!std::filesystem::is_regular_file(executable))
+                        throw ErrorException(Error{"sessions_v2", "computer_resident",
+                            "dependency_error", "Computer Use executable does not exist",
+                            {{{"path", executable.string()}}}, {}});
+                    computer_process_ = std::make_unique<ComputerResident>(executable, workspace_path_);
+                }
+                // A new per-call IPC client talks directly to the same
+                // Session-owned PID. A failed client/worker cannot poison
+                // subsequent calls with an enduring worker_unavailable flag.
+                auto packet = computer_process_->execute(call, tool_result_timeout_ms_, close_token_);
+                if (registration)
+                {
+                    bool succeeded = false;
+                    const auto& body = packet.at("result").at("content");
+                    if (body.is_string())
+                    {
+                        const auto native = nlohmann::json::parse(body.get<std::string>());
+                        succeeded = native.at("results").at(0).value("ok", false);
+                    }
+                    // Failed overlay startup must not leave a dormant resident
+                    // process alive merely because registration was attempted.
+                    if (!succeeded) computer_process_.reset();
+                }
+                if (cancellation) computer_process_.reset();
+                return finish({std::move(packet.at("tool_call")), std::move(packet.at("result"))});
+            }
+            catch (...)
+            {
+                // Registration failure must not leave a started process
+                // accidentally enabled. Cancellation always kills it.
+                if (registration || cancellation) computer_process_.reset();
+                return finish(timeout_tool_result(call,
+                    exception_error("computer_resident", std::current_exception())));
+            }
+        }
+        auto& worker = worker_;
+        auto& failure = worker_failure_;
+        if (failure) return finish(timeout_tool_result(call, Error{"sessions_v2", "approve_tool", "worker_unavailable",
+            "Tool runtime cannot accept another command after its timeout", {}, {Error(*failure)}}));
+        if (!worker) worker = std::make_unique<ToolWorker>(worker_request(), close_token_);
         try
         {
-            auto packet = worker_->execute(call, tool_result_timeout_ms_);
+            auto packet = worker->execute(call, tool_result_timeout_ms_);
             // SESSION_V2_TERMINAL_NOTE(2026-10-12):
             // tool_runtime's native Terminal interception returns a validated
             // terminal_run/terminal_command PLAN as an ok result. The public
@@ -63,7 +192,7 @@ namespace sessions_v2::detail
         {
             const auto& error = exception.error();
             if (error.source != "sessions_v2" || error.operation != "approve_tool" || error.type != "timeout") throw;
-            worker_failure_ = error;
+            failure = error;
             return finish(timeout_tool_result(call, error));
         }
     }
@@ -72,6 +201,12 @@ namespace sessions_v2::detail
         if (worker_ && !worker_failure_) worker_->finish();
         worker_.reset();
         worker_failure_.reset();
+        // ComputerResident remains alive across provider Requests and is not
+        // coupled to any ordinary ToolWorker transport.
     }
-    void ToolCallHandler::cancel_worker() noexcept { worker_.reset(); }
+    void ToolCallHandler::cancel_worker() noexcept
+    {
+        worker_.reset();
+        computer_process_.reset();
+    }
 }

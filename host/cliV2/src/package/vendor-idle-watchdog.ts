@@ -1,4 +1,4 @@
-import { normalize_error, type HHError } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 import type { SessionEvent } from "./session-runner-local.js"
 
 export const vendorIdleTimeoutMs = 5 * 60 * 1000

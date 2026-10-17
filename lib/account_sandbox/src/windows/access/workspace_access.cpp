@@ -1,26 +1,57 @@
-#include <account_sandbox>
-#include "error/error.h"
-#include "windows/resource.h"
-#include "windows/identity/identity.h"
+#include "workspace_access.h"
+#include "error/error.shared_leaf.h"
 #include <Sddl.h>
 #include <Aclapi.h>
-#include <bcrypt.h>
-#include <array>
-#include <fstream>
-#include <sstream>
-#include <iomanip>
-#include <cstring>
 #include <memory>
-#include <vector>
-#include "workspace_access.h"
+#include <utility>
 namespace account_sandbox::detail
 {
+namespace
+{
+struct workspace_handle
+{
+    HANDLE value = nullptr;
+    workspace_handle() = default;
+    explicit workspace_handle(HANDLE raw) : value(raw) {}
+    workspace_handle(const workspace_handle&) = delete;
+    workspace_handle& operator=(const workspace_handle&) = delete;
+    workspace_handle(workspace_handle&& other) noexcept : value(std::exchange(other.value, nullptr)) {}
+    workspace_handle& operator=(workspace_handle&& other) noexcept
+    {
+        if (this != &other)
+        {
+            if (value && value != INVALID_HANDLE_VALUE && !CloseHandle(value))
+                record_cleanup("CloseHandle", GetLastError());
+            value = std::exchange(other.value, nullptr);
+        }
+        return *this;
+    }
+    ~workspace_handle()
+    {
+        if (value && value != INVALID_HANDLE_VALUE && !CloseHandle(value))
+            record_cleanup("CloseHandle", GetLastError());
+    }
+    [[nodiscard]] HANDLE get() const { return value; }
+    explicit operator bool() const { return value && value != INVALID_HANDLE_VALUE; }
+};
+struct workspace_local_alloc
+{
+    void* ptr = nullptr;
+    explicit workspace_local_alloc(void* raw = nullptr) : ptr(raw) {}
+    workspace_local_alloc(const workspace_local_alloc&) = delete;
+    workspace_local_alloc& operator=(const workspace_local_alloc&) = delete;
+    ~workspace_local_alloc()
+    {
+        if (ptr && LocalFree(ptr)) record_cleanup("LocalFree", GetLastError());
+    }
+};
+}
 struct workspace_access_state
 {
     std::filesystem::path path;
-    handle directory;
-    local_alloc descriptor;
-    local_alloc label_descriptor;
+    workspace_handle directory;
+    workspace_local_alloc descriptor;
+    workspace_local_alloc label_descriptor;
     PACL old_dacl = nullptr;
     PACL old_sacl = nullptr;
     bool changed_dacl = false;
@@ -62,7 +93,7 @@ struct workspace_access_state
             bool armed = true;
             ~rollback_guard() { if (armed) owner->restore(); }
         } rollback{this};
-        directory = handle(CreateFileW(path.c_str(),
+        directory = workspace_handle(CreateFileW(path.c_str(),
             READ_CONTROL | WRITE_DAC,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             nullptr, OPEN_EXISTING,
@@ -82,8 +113,14 @@ struct workspace_access_state
             if (err) throw failure("GetNamedSecurityInfoW(workspace label)", err, path);
         }
 
-        auto user = parse_sid(user_sid);
-        auto restricted = parse_sid(restriction_sid);
+        PSID raw_user = nullptr;
+        if (!ConvertStringSidToSidW(user_sid.c_str(), &raw_user))
+            fail("ConvertStringSidToSidW");
+        workspace_local_alloc user{raw_user};
+        PSID raw_restricted = nullptr;
+        if (!ConvertStringSidToSidW(restriction_sid.c_str(), &raw_restricted))
+            fail("ConvertStringSidToSidW");
+        workspace_local_alloc restricted{raw_restricted};
         const auto has_required_ace = [&](PSID principal) {
             if (!old_dacl) return false;
             constexpr DWORD needed = FILE_GENERIC_READ | FILE_GENERIC_WRITE |
@@ -127,7 +164,7 @@ struct workspace_access_state
         PACL acl = nullptr;
         err = SetEntriesInAclW(2, entries, old_dacl, &acl);
         if (err) throw failure("SetEntriesInAclW", err, path);
-        local_alloc new_acl{acl};
+        workspace_local_alloc new_acl{acl};
         err = SetSecurityInfo(directory.get(), SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION, nullptr, nullptr, acl, nullptr);
         if (err) throw failure("SetSecurityInfo(workspace DACL)", err, path);
@@ -139,7 +176,7 @@ struct workspace_access_state
             if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 L"S:(ML;OICI;NW;;;LW)", SDDL_REVISION_1, &low_raw, nullptr))
                 fail("ConvertStringSecurityDescriptorToSecurityDescriptorW(low)");
-            local_alloc low{low_raw};
+            workspace_local_alloc low{low_raw};
             BOOL present = FALSE, defaulted = FALSE;
             PACL low_sacl = nullptr;
             if (!GetSecurityDescriptorSacl(low_raw, &present, &low_sacl, &defaulted) || !present)

@@ -26,10 +26,12 @@ function sampleTool(turn: number): ChatRenderItem {
         output: `test run #${turn}\n(pass) render buffer\n(pass) transcript scroll\n2 pass\n0 fail`,
       } }
     case 3:
-      return { id, type: "tool", name: "TerminalRead", payload: {
-        action: "read", arguments: { terminalId: "scroll-preview-terminal", cursor: turn * 100, limit: 32768 },
-        result: { terminalId: "scroll-preview-terminal", cursor: turn * 100 + 120,
-          output: `Turn ${turn}: reading terminal output\nstatus: ok\nnext cursor available`, truncated: false }, success: true,
+      return { id, type: "tool", name: "TerminalManager", payload: {
+        action: "manager", arguments: { terminalId: "scroll-preview-terminal" },
+        result: { terminalId: "scroll-preview-terminal", commands: [
+          { commandId: "000001", command: `bun test #${turn}`, status: "completed",
+            finishReason: null, logPath: `terminal_logs/scroll-preview-terminal/000001.log` },
+        ] }, success: true,
       } }
     case 4:
       return { id, type: "tool", name: "web", payload: {

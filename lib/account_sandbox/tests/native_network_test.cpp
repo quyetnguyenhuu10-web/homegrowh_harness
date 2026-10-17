@@ -6,6 +6,7 @@
 #include <Windows.h>
 #include <account_sandbox>
 #include "windows/policy/native_policy.h"
+#include "windows/policy/specification.h"
 
 #include <array>
 #include <filesystem>

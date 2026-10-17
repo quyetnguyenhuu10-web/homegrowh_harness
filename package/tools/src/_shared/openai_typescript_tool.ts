@@ -7,50 +7,34 @@ import {
   runProcess,
 } from "../_runtime/process_runner.js";
 import { mergeReadFiles, readFilesFor } from "./read_state.js";
+import { failedToolEnvelope, toolError, type HHError } from "./tool_error.shared_leaf.js";
+import { decodeToolHostResponse } from "./tool_host_response.js";
+import type {
+  TypeScriptToolHostRequest, TypeScriptToolHostResponse,
+} from "./tool_host_contract.js";
 import type {
   OpenAIFunctionToolCall,
   OpenAIToolResultMessage,
 } from "./openai_executable_tool.js";
-import { errorPayload, toolResult } from "./openai_executable_tool.js";
+import { toolResult } from "./openai_executable_tool.js";
 import type { ToolExecutionContext } from "./native_tool.js";
 
-export interface TypeScriptToolHostRequest {
-  version: 1;
-  tool: string;
-  toolCall: OpenAIFunctionToolCall;
-  context: {
-    repositoryPath: string;
-    conversationId?: string;
-    requestId?: string;
-  };
-  readFiles: string[];
-}
-
-export type TypeScriptToolHostResponse =
-  | {
-      ok: true;
-      result: OpenAIToolResultMessage;
-      readFiles: string[];
-    }
-  | {
-      ok: false;
-      error: TypeScriptToolHostError;
-    };
-
-export interface TypeScriptToolHostError {
-  message: string;
-  name?: string;
-  code?: string;
-  errno?: number;
-  syscall?: string;
-  path?: string;
-  dest?: string;
-}
+export type {
+  TypeScriptToolHostRequest, TypeScriptToolHostResponse,
+} from "./tool_host_contract.js";
 
 interface RunOpenAITypeScriptToolOptions {
   toolName: string;
   toolCall: OpenAIFunctionToolCall;
   context: ToolExecutionContext;
+}
+
+function failureResult(
+  toolCall: OpenAIFunctionToolCall,
+  toolName: string,
+  error: HHError,
+): OpenAIToolResultMessage {
+  return toolResult(toolCall.id, failedToolEnvelope(toolName, toolCall.id, error));
 }
 
 function toolHostPath(): string {
@@ -82,10 +66,9 @@ export async function runOpenAITypeScriptTool(
     readFiles: readFilesFor(context.conversationId, context.requestId),
   };
 
-  const runtimeExecutable = realpathSync.native(process.execPath);
-
   let processResult;
   try {
+    const runtimeExecutable = realpathSync.native(process.execPath);
     processResult = await runProcess({
       executable: runtimeExecutable,
       args: [toolHostPath()],
@@ -96,56 +79,42 @@ export async function runOpenAITypeScriptTool(
       timeoutMs: DEFAULT_TOOL_PROCESS_TIMEOUT_MS,
     });
   } catch (error) {
-    return toolResult(
-      toolCall.id,
-      errorPayload(
-        toolName,
-        toolCall.id,
-        "process_start_failed",
-        error instanceof Error ? error.message : String(error),
-      ),
-    );
+    return failureResult(toolCall, toolName, toolError(error, toolName, "start_process"));
   }
 
   const failure = processFailure(processResult);
   if (failure) {
-    return toolResult(
-      toolCall.id,
-      errorPayload(toolName, toolCall.id, failure.code, failure.message),
-    );
+    return failureResult(toolCall, toolName, {
+      source: toolName, operation: "run_process", type: "timeout",
+      message: failure.message,
+      data: [{ timeout_ms: DEFAULT_TOOL_PROCESS_TIMEOUT_MS }], causes: [],
+    });
   }
 
   const stdout = processResult.stdout.trim();
   if (!stdout) {
-    throw new Error(
-      `TypeScript tool host returned no JSON (exit=${String(processResult.code)}${
-        processResult.stderr.trim() ? `; stderr=${processResult.stderr.trim()}` : ""
-      })`,
-    );
+    return failureResult(toolCall, toolName, {
+      source: "tool_host", operation: "decode_response", type: "protocol_error",
+      message: "TypeScript tool host returned no JSON",
+      data: [{ exit_code: processResult.code, stderr: processResult.stderr }],
+      causes: [],
+    });
   }
 
   let response: TypeScriptToolHostResponse;
   try {
-    response = JSON.parse(stdout) as TypeScriptToolHostResponse;
+    response = decodeToolHostResponse(stdout, toolCall.id);
   } catch (error) {
-    throw new Error(
-      `TypeScript tool host returned invalid JSON: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+    return failureResult(toolCall, toolName, {
+      source: "tool_host", operation: "decode_response", type: "protocol_error",
+      message: "TypeScript tool host returned invalid JSON",
+      data: [{ stdout, stderr: processResult.stderr, exit_code: processResult.code }],
+      causes: [toolError(error, "tool_host", "JSON.parse")],
+    });
   }
 
   if (!response.ok) {
-    return toolResult(
-      toolCall.id,
-      errorPayload(
-        toolName,
-        toolCall.id,
-        "tool_execution_error",
-        response.error.message,
-        { source_error: response.error },
-      ),
-    );
+    return failureResult(toolCall, toolName, response.error);
   }
 
   mergeReadFiles(

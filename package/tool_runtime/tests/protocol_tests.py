@@ -207,19 +207,29 @@ class ProtocolTests(unittest.TestCase):
         cls.env = os.environ.copy()
 
     @classmethod
-    def write_settings(cls, path, *, node=None, edit_file=None, tool_host=None):
+    def write_settings(cls, path, *, node=None, edit_file=None, tool_host=None,
+                       edit_file_arguments=None, native_tools=None):
         node_path = node or (Path(cls.node) if cls.node else cls.path / "missing-node")
         values = {
             "node_executable": Path(node_path).as_posix(),
             "edit_file_executable": Path(edit_file or FIXTURE).as_posix(),
             "tool_host": Path(tool_host or cls.worker).as_posix(),
         }
-        path.write_text(
-            "[runtime]\n" + "".join(
-                f'{key} = {{ path = {json.dumps(value)} }}\n' for key, value in values.items()
-            ),
-            encoding="utf-8",
-        )
+        def command_entry(value, arguments=None):
+            entry = f'{{ path = {json.dumps(str(value))}'
+            if arguments is not None:
+                entry += f', arguments = {json.dumps(arguments)}'
+            return entry + ' }'
+
+        lines = ["[runtime]"]
+        for key, value in values.items():
+            arguments = edit_file_arguments if key == "edit_file_executable" else None
+            lines.append(f'{key} = {command_entry(value, arguments)}')
+        if native_tools:
+            lines.append("[runtime.native_tools]")
+            for name, command in native_tools.items():
+                lines.append(f'{json.dumps(name)} = {command_entry(command["path"], command.get("arguments"))}')
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return path
 
     @classmethod
@@ -378,6 +388,138 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(any(data.get("path") == str(missing) for data in error["data"] if isinstance(data, dict)))
         self.assertEqual(error["type"], "system_error")
         self.assertIn("code", error["data"][0])
+
+    def test_native_command_prefix_shell_edit_file_and_path_only(self):
+        tests = (
+            ("Shell", ["--", "shell_tool", "--toolcall-stdin"],
+             {"Shell": {"path": FIXTURE, "arguments": ["--", "shell_tool"]}}, None),
+            ("edit_file", ["--", "edit_file", "--toolcall-stdin"],
+             None, ["--", "edit_file"]),
+            ("edit_file", ["--toolcall-stdin"], None, None),
+            ("Shell", ["--", "shell_tool", "--toolcall-stdin"],
+             {"Shell": {"path": FIXTURE,
+                        "arguments": ["--", "shell_tool", "--toolcall-stdin", "--toolcall-stdin"]}}, None),
+        )
+        for index, (tool, expected, native_tools, edit_args) in enumerate(tests):
+            with self.subTest(tool=tool, expected=expected, index=index):
+                settings = self.write_settings(self.path / f'command-{index}.toml',
+                                               edit_file_arguments=edit_args,
+                                               native_tools=native_tools)
+                definitions = [*self.definitions]
+                if tool == "Shell":
+                    definitions.append({"type": "function", "function": {
+                        "name": "Shell", "parameters": {"type": "object"}}})
+                item = self.invoke(tool=tool, settings=settings, definitions=definitions,
+                                   overrides={"TOOL_RUNTIME_FIXTURE_EXPECTED_ARGS": json.dumps(expected)})
+                self.assertIsNone(item["error"])
+
+    def test_invalid_native_arguments_are_configuration_errors(self):
+        for name, field, native_tools, edit_arguments in (
+            ("edit", "runtime.edit_file_executable.arguments", None, 17),
+            ("edit_item", "runtime.edit_file_executable.arguments", None, ["--", 17]),
+            ("shell", "runtime.native_tools.Shell.arguments",
+             {"Shell": {"path": FIXTURE, "arguments": "-- shell_tool"}}, None),
+            ("shell_item", "runtime.native_tools.Shell.arguments",
+             {"Shell": {"path": FIXTURE, "arguments": ["--", 17]}}, None),
+        ):
+            with self.subTest(name=name):
+                settings = self.write_settings(self.path / f'invalid-{name}.toml',
+                                               native_tools=native_tools,
+                                               edit_file_arguments=edit_arguments)
+                item = self.invoke(settings=settings)
+                error = item["error"]
+                self.assertEqual(error["source"], "tool_runtime")
+                self.assertEqual(error["operation"], "load_runtime_requirements")
+                self.assertEqual(error["type"], "configuration_error")
+                self.assertEqual(error["data"][0]["field"], field)
+
+    def test_common_and_standalone_native_executables(self):
+        shared = os.environ.get("TOOL_RUNTIME_UNIFIED_EXE")
+        standalone_shell = os.environ.get("TOOL_RUNTIME_STANDALONE_SHELL")
+        standalone_edit = os.environ.get("TOOL_RUNTIME_STANDALONE_EDIT")
+        if not (shared and standalone_shell and standalone_edit):
+            self.skipTest("Set TOOL_RUNTIME_UNIFIED_EXE and both TOOL_RUNTIME_STANDALONE_* paths")
+
+        shell_definitions = [*self.definitions, {"type": "function", "function": {
+            "name": "Shell", "parameters": {"type": "object"}}}]
+        shell_arguments = {"command": "echo HH_NATIVE_COMMAND_TEST", "description": "Shell compatibility",
+                           "shell": "cmd" if os.name == "nt" else "sh"}
+        for name, executable, prefix in (
+            ("common", shared, ["--", "shell_tool"]),
+            ("standalone", standalone_shell, []),
+        ):
+            with self.subTest(tool="Shell", mode=name):
+                settings = self.write_settings(self.path / f'shell-{name}.toml', native_tools={
+                    "Shell": {"path": executable, "arguments": prefix}})
+                item = self.invoke(tool="Shell", arguments=shell_arguments, settings=settings,
+                                   definitions=shell_definitions)
+                self.assertIsNone(item["error"])
+                self.assertIn("HH_NATIVE_COMMAND_TEST", item["value"]["output"])
+
+        for name, executable, prefix in (
+            ("common", shared, ["--", "edit_file"]),
+            ("standalone", standalone_edit, []),
+        ):
+            with self.subTest(tool="edit_file", mode=name):
+                target = self.path / f'compat-edit-{name}.txt'
+                target.write_text("before", encoding="utf-8")
+                settings = self.write_settings(self.path / f'edit-{name}.toml',
+                                               edit_file=executable, edit_file_arguments=prefix)
+                item = self.invoke(settings=settings, arguments={
+                    "path": str(target), "old_content": "before", "new_content": "after"})
+                self.assertIsNone(item["error"])
+                self.assertTrue(item["value"]["results"][0]["ok"])
+                self.assertEqual(target.read_text(encoding="utf-8"), "after")
+
+                # Both modes must retain the rejection semantics, even though
+                # legacy standalone emits numeric error and shared emits HHError.
+                rejected = self.invoke(settings=settings, arguments={
+                    "path": str(target), "old_content": "not present", "new_content": "changed"})
+                self.assertEqual(target.read_text(encoding="utf-8"), "after")
+                failure = rejected["error"]
+                self.assertIsNotNone(failure)
+                self.assertEqual(failure["source"], "tool_runtime")
+                self.assertEqual(failure["type"], "dependency_error")
+                if name == "common":
+                    self.assertEqual(failure["causes"][0]["source"], "edit_file")
+                else:
+                    self.assertEqual(failure["causes"][0]["type"], "tool_error")
+
+        # JSON batch requests use a single native invocation; the edit engine
+        # must mutate both files while maintaining the original call_id.
+        targets = [self.path / f'compat-batch-{index}.txt' for index in (1, 2)]
+        for target in targets:
+            target.write_text("before", encoding="utf-8")
+        settings = self.write_settings(self.path / 'edit-common-batch.toml', edit_file=shared,
+                                       edit_file_arguments=["--", "edit_file", "--toolcall-stdin"])
+        batch_definitions = [self.definitions[0], {"type": "function", "function": {
+            "name": "edit_file", "parameters": {"type": "array", "items": {"type": "object"}}}}]
+        item = self.invoke(settings=settings, arguments=[
+            {"path": str(target), "old_content": "before", "new_content": "after"} for target in targets],
+            definitions=batch_definitions)
+        self.assertIsNone(item["error"])
+        self.assertEqual(len(item["value"]["results"]), 2)
+        self.assertTrue(all(target.read_text(encoding="utf-8") == "after" for target in targets))
+
+        # Keep the Tool Runtime process resident across two real native calls.
+        bootstrap = {"mode": "stream", "version": 1, "settings_path": str(settings),
+                     "tool_definitions": self.definitions}
+        tool_call = {"id": "stream-edit", "type": "function", "function": {"name": "edit_file",
+                     "arguments": json.dumps({"path": str(targets[0]), "old_content": "after", "new_content": "final"})}}
+        commands = "\n".join([json.dumps(bootstrap),
+                              json.dumps({"command_id": 1, "tool_call": tool_call}),
+                              json.dumps({"command_id": 2, "tool_call": tool_call})]) + "\n"
+        for runtime_command in ([str(RUNTIME)], [str(shared), "--", "tool_runtime"]):
+            with self.subTest(runtime_command=runtime_command):
+                targets[0].write_text("after", encoding="utf-8")
+                process = subprocess.run(runtime_command, input=commands, capture_output=True,
+                                         text=True, cwd=self.path, timeout=20)
+                self.assertEqual(process.returncode, 0, process.stderr)
+                packets = [json.loads(line) for line in process.stdout.splitlines()]
+                self.assertEqual([packet["command_id"] for packet in packets], [1, 2])
+                self.assertEqual([packet["result"]["tool_call_id"] for packet in packets], ["stream-edit"] * 2)
+                self.assertEqual(targets[0].read_text(encoding="utf-8"), "final")
+                self.assertIsNotNone(json.loads(packets[1]["result"]["content"])["results"][0]["error"])
 
     def test_missing_definitions_is_protocol_error(self):
         tool_call = {"id": "test-call", "type": "function", "function": {

@@ -2,6 +2,8 @@
 
 #include "../error/error_schema.h"
 
+#include <algorithm>
+
 #if defined(_WIN32)
 #include "windows/process/process.h"
 #elif defined(__linux__)
@@ -14,6 +16,11 @@ namespace sandbox
 {
     Result<void> process(process_request& request)
     {
+        for (const auto& argument : request.arguments)
+            if (argument.find('\0') != std::string::npos)
+                return Result<void>::failure(detail::make_error(
+                    "run_process", "invalid_argument",
+                    "Process argument contains NUL"));
         if (request.stop_token.stop_requested())
             return Result<void>::failure(detail::make_error("run_process", "cancelled", "Process was cancelled before startup"));
         if (request.runtime_config.error())

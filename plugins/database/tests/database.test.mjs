@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { PluginRegistry } from "@hh/plugin-loader";
+import { PluginRegistry } from "@hh/plugin";
 import { fileURLToPath } from "node:url";
 
 const manifestPath = fileURLToPath(new URL("../plugin.json", import.meta.url));

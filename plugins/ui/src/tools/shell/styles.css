@@ -25,7 +25,7 @@
 }
 .hh-chat-container .shell-tool__name {
   flex: none;
-  color: #d1d2d4;
+  color: var(--tool-heading-color);
   line-height: 1.5;
 }
 .hh-chat-container .shell-tool__detail {
@@ -35,8 +35,30 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: #b4bac3;
-  font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace;
+  color: var(--tool-heading-color);
+  font: 14px/1.5 var(--hh-interface-font);
+}
+/* Shell matches TerminalRun/Write's white hover, without changing manager/terminal styling. */
+.hh-chat-container .shell-tool:not(.terminal-run-tool):not(.terminal-manager) .shell-tool__summary:hover {
+  --tool-heading-color: #fff;
+}
+.hh-chat-container .shell-tool:not(.terminal-run-tool):not(.terminal-manager) .shell-tool__summary:hover :is(
+  .shell-tool__name, .shell-tool__detail, .tool-indicator, .shell-tool__chevron
+) {
+  color: #fff;
+}
+.hh-chat-container .tool-sweep[data-tool-sweep="active"]
+  .shell-tool:not(.terminal-run-tool):not(.terminal-manager) .shell-tool__summary:hover .shell-tool__heading {
+  background: none;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  animation: none;
+}
+.hh-chat-container .tool-sweep[data-tool-sweep="active"]
+  .shell-tool:not(.terminal-run-tool):not(.terminal-manager) .shell-tool__summary:hover .shell-tool__heading :is(
+    .shell-tool__name, .shell-tool__detail
+  ) {
+  -webkit-text-fill-color: #fff;
 }
 .hh-chat-container .shell-tool__chevron {
   display: block;
@@ -49,9 +71,9 @@
 .hh-chat-container .shell-tool__chevron.is-open { transform: rotate(90deg); }
 .hh-chat-container .shell-tool__bubble {
   position: relative;
-  width: calc(100% - 26px);
-  max-width: calc(100% - 26px);
-  margin: 5px 0 6px 26px;
+  width: 100%;
+  max-width: 100%;
+  margin: 5px 0 6px;
   overflow: hidden;
   border: 1px solid #484848;
   border-radius: 8px;
@@ -68,7 +90,7 @@
   padding: 8px 40px 8px 11px;
   color: #b8b8b8;
   background: #242424;
-  font: 12px/1.5 "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  font: var(--tool-text-size)/1.5 var(--hh-interface-font);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   scrollbar-width: thin;
@@ -89,7 +111,7 @@
   overflow: auto;
   color: #b8b8b8;
   background: #242424;
-  font: 12px/1.55 "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  font: var(--tool-text-size)/1.55 var(--hh-interface-font);
   white-space: pre;
   tab-size: 4;
   scrollbar-width: thin;

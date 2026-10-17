@@ -1,5 +1,5 @@
 import type { SessionEvent } from "./session-runner.js"
-import { is_hh_error, normalize_error, type HHError } from "@hh/plugin-loader"
+import { is_hh_error, normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 
 function object(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)

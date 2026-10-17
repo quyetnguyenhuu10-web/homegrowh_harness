@@ -1,6 +1,8 @@
-import { failure, makeError, success, type Result } from "./error.js";
+import { failure, makeError, success, type Result } from "./error.shared_leaf.js";
+import { isUInt64, type UInt64 } from "./uint64.shared_leaf.js";
+export { isUInt64 } from "./uint64.shared_leaf.js";
+export type { UInt64 } from "./uint64.shared_leaf.js";
 
-export type UInt64 = number | bigint;
 export type CommandId = UInt64;
 
 export type StreamingRequestStatus = {
@@ -15,15 +17,20 @@ export type StreamingRequestStatus = {
 };
 
 export type SessionConfigV2 = {
-    model: { id: string; url: string; credential_signature: string; reasoning_effort?: string };
+    model: {
+        id: string; url: string; credential_signature: string; reasoning_effort?: string;
+        /** Model feature declarations; only image execution is implemented for now. */
+        multimodal?: Array<"image" | "video" | "audio">;
+    };
     protocol: { registry_path: string; include_thinking_in_history?: boolean };
     conversation: {
         history: unknown[]; current: unknown; compaction_prompt: string;
         context_prompt?: string;
         // Trusted Host conversation identifier, never a model tool argument.
         terminal_owner_id?: string;
+        conversation_db_path?: string;
     };
-    tools: { definitions: unknown[]; result_timeout_ms: number };
+    tools: { definitions: unknown[]; groups?: Record<string, unknown[]>; result_timeout_ms: number };
     context: { limit_tokens: UInt64; compact_threshold_tokens: UInt64 };
     runtime: {
         workspace_path: string;
@@ -49,13 +56,6 @@ export type SessionCommand =
     | readonly [bigint, 11, { turn_id: bigint; tool_index: bigint }]
     | readonly [bigint, 12, { turn_id: bigint }]
     | readonly [bigint, 13];
-
-const maxUInt64 = (1n << 64n) - 1n;
-
-export function isUInt64(value: unknown): value is UInt64 {
-    return (typeof value === "bigint" && value >= 0n && value <= maxUInt64)
-        || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
-}
 
 export function uint64(value: UInt64, operation = "uint64", field = "value", positive = false): Result<bigint> {
     if (!isUInt64(value) || (positive && value === (typeof value === "bigint" ? 0n : 0))) {
@@ -89,6 +89,12 @@ export function registerSession(commandId: CommandId, config: SessionConfig): Re
     if (config.model.reasoning_effort !== undefined
         && (typeof config.model.reasoning_effort !== "string" || !config.model.reasoning_effort))
         return invalid("reasoning_effort", config.model.reasoning_effort, "reasoning_effort must be a nonempty string");
+    if (config.model.multimodal !== undefined
+        && (!Array.isArray(config.model.multimodal)
+        || config.model.multimodal.some(item => !["image", "video", "audio"].includes(item))
+        || new Set(config.model.multimodal).size !== config.model.multimodal.length))
+        return invalid("model.multimodal", config.model.multimodal,
+            "multimodal must be a unique list containing only image, video or audio");
     if (!config.protocol || !validPath(config.protocol.registry_path))
         return invalid("protocol.registry_path", config.protocol, "protocol.registry_path must be a path");
     if (config.protocol.include_thinking_in_history !== undefined
@@ -106,10 +112,23 @@ export function registerSession(commandId: CommandId, config: SessionConfig): Re
         || /[\x00-\x1f]/.test(config.conversation.terminal_owner_id)))
         return invalid("conversation.terminal_owner_id", config.conversation.terminal_owner_id,
             "terminal_owner_id must be a nonempty trusted conversation identifier");
+    if (config.conversation.conversation_db_path !== undefined
+        && (typeof config.conversation.conversation_db_path !== "string"
+        || !config.conversation.conversation_db_path
+        || !/^(?:[a-zA-Z]:[\\/]|\\\\)/.test(config.conversation.conversation_db_path)
+        || config.conversation.conversation_db_path.includes("\0")))
+        return invalid("conversation.conversation_db_path", config.conversation.conversation_db_path,
+            "conversation_db_path must be a trusted absolute Windows path");
     if (!config.tools || !Array.isArray(config.tools.definitions)
         || !Number.isInteger(config.tools.result_timeout_ms)
         || (config.tools.result_timeout_ms !== -1 && config.tools.result_timeout_ms <= 0))
         return invalid("tools", config.tools, "tools definitions/timeout is invalid");
+    if (config.tools.groups !== undefined
+        && (typeof config.tools.groups !== "object" || config.tools.groups === null
+        || Array.isArray(config.tools.groups)
+        || Object.entries(config.tools.groups).some(([name, definitions]) =>
+            !/^[a-z][a-z0-9_]*$/.test(name) || !Array.isArray(definitions))))
+        return invalid("tools.groups", config.tools.groups, "Tool groups must map names to definitions arrays");
     if (!config.runtime || !validPath(config.runtime.workspace_path)
         || !validPath(config.runtime.runtime_path))
         return invalid("runtime", config.runtime, "runtime configuration is invalid");
@@ -140,9 +159,10 @@ export function approveTool(id: CommandId, turnId: UInt64, toolIndex: UInt64): R
     const turn = uint64(turnId, "approve_tool", "turn_id", true);
     if (turn.error !== null) return failure(turn.error);
     const index = uint64(toolIndex, "approve_tool", "tool_index");
-    return index.error === null
-        ? success([commandId.value, 11, { turn_id: turn.value, tool_index: index.value }])
-        : failure(index.error);
+    if (index.error !== null) return failure(index.error);
+    return success([commandId.value, 11, {
+        turn_id: turn.value, tool_index: index.value,
+    }]);
 }
 
 export function completeRequest(id: CommandId, turnId: UInt64): Result<SessionCommand> {

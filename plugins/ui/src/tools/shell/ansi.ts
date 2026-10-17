@@ -51,7 +51,7 @@ const ansiColor = (n: number): Color => {
   if (n < 232) {
     const v = n - 16
     const levels = [0, 95, 135, 175, 215, 255]
-    return [levels[Math.floor(v / 36)]!, levels[Math.floor((v % 36) / 6)]!, levels[v % 6]!]
+    return [levels[Math.floor(v / 36)], levels[Math.floor((v % 36) / 6)], levels[v % 6]]
   }
   const gray = 8 + (n - 232) * 10
   return [gray, gray, gray]
@@ -105,12 +105,12 @@ function applySgr(raw: string, state: AnsiState) {
     else if (n === 38 || n === 48) {
       const mode = values[i + 1]
       let color: Color | undefined
-      if (mode === 5 && Number.isInteger(values[i + 2]) && values[i + 2]! >= 0 && values[i + 2]! <= 255) {
-        color = ansiColor(values[i + 2]!)
+      if (mode === 5 && Number.isInteger(values[i + 2]) && values[i + 2] >= 0 && values[i + 2] <= 255) {
+        color = ansiColor(values[i + 2])
         i += 2
       } else if (mode === 2 && values.slice(i + 2, i + 5).length === 3 &&
         values.slice(i + 2, i + 5).every((v) => Number.isInteger(v) && v >= 0 && v <= 255)) {
-        color = [values[i + 2]!, values[i + 3]!, values[i + 4]!]
+        color = [values[i + 2], values[i + 3], values[i + 4]]
         i += 4
       }
       if (color) {
@@ -140,10 +140,10 @@ function styleOf(state: AnsiState): CSSProperties {
 export function parseAnsiOutput(output: string): AnsiLine[] {
   if (!output) return []
   const state = defaults()
-  const lines: AnsiLine[] = [[]]
-  let current = lines[0]!
+  let current: AnsiLine = []
+  const lines: AnsiLine[] = [current]
   const append = (raw: string) => {
-    const visible = [...raw.replace(/\r\n?/g, "\n")].filter((char) => {
+    const visible = Array.from(raw.replace(/\r\n?/g, "\n")).filter((char) => {
       const n = char.charCodeAt(0)
       return char === "\n" || char === "\t" || (n >= 32 && n !== 127)
     }).join("")
@@ -156,7 +156,7 @@ export function parseAnsiOutput(output: string): AnsiLine[] {
   for (const match of output.matchAll(sequence)) {
     append(output.slice(end, match.index))
     if (match[0].startsWith("\x1b[") && match[0].endsWith("m")) applySgr(match[0], state)
-    end = match.index! + match[0].length
+    end = match.index + match[0].length
   }
   append(output.slice(end))
   if (lines.length > 1 && lines.at(-1)?.length === 0) lines.pop()

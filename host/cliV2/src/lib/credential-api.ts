@@ -1,27 +1,17 @@
 import { spawn } from "node:child_process"
 import { resolve } from "node:path"
 
-import { is_hh_error, normalize_error, type HHError } from "@hh/plugin-loader"
+import { is_hh_error, normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 
 export type CredentialApi = {
   set(credentialSignature: string, apiKey: Buffer): Promise<HHError>
 }
 
-const CREDENTIAL_EXECUTABLE = resolve(import.meta.dir, "../../../../executable/credential.exe")
+const CREDENTIAL_EXECUTABLE = resolve(import.meta.dir, "../../../../executable/homegrowth_harness.exe")
+const CREDENTIAL_ARGUMENTS = ["--", "credential"]
 
 function error(operation: string, type: string, message: string, data: unknown[] = [], causes: HHError[] = []): HHError {
   return { source: "cli_credential", operation, type, message, data, causes }
-}
-
-function isHHError(value: unknown): value is HHError {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
-  const record = value as Record<string, unknown>
-  return typeof record.source === "string"
-    && typeof record.operation === "string"
-    && typeof record.type === "string"
-    && typeof record.message === "string"
-    && Array.isArray(record.data)
-    && Array.isArray(record.causes)
 }
 
 function jsonStringBytes(value: Buffer): Buffer {
@@ -82,7 +72,7 @@ async function setCredential(
   }
 
   return new Promise<HHError>((done) => {
-    const child = spawn(executable, [], {
+    const child = spawn(executable, CREDENTIAL_ARGUMENTS, {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     })

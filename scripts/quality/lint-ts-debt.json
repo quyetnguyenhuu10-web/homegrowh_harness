@@ -11,7 +11,7 @@
     },
     "01dae034a3efe296b6ae9e29": {
       "count": 1,
-      "path": "package/plugin_loader/src/loader/schema.ts",
+      "path": "package/plugin/src/loader/schema.ts",
       "code": "typescript(no-unnecessary-type-assertion)",
       "severity": "warning",
       "message": "This assertion is unnecessary since it does not change the type of the expression.",
@@ -163,7 +163,7 @@
     },
     "106152bc4f645271e7738169": {
       "count": 1,
-      "path": "package/plugin_loader/src/plugin.ts",
+      "path": "package/plugin/src/plugin.ts",
       "code": "typescript(no-redundant-type-constituents)",
       "severity": "error",
       "message": "'unknown' overrides all other types in this union type.",
@@ -467,7 +467,7 @@
     },
     "35cd533214d7f23fc1fb0de2": {
       "count": 1,
-      "path": "package/plugin_loader/src/error.ts",
+      "path": "package/plugin/src/error.ts",
       "code": "typescript(unbound-method)",
       "severity": "error",
       "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
@@ -547,7 +547,7 @@
     },
     "4140a7dd05e4735dafc10de5": {
       "count": 1,
-      "path": "package/plugin_loader/src/error/values.ts",
+      "path": "package/plugin/src/error/values.ts",
       "code": "typescript(unbound-method)",
       "severity": "error",
       "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
@@ -843,7 +843,7 @@
     },
     "62a087abcf61f660ef371515": {
       "count": 1,
-      "path": "package/plugin_loader/src/error/values.ts",
+      "path": "package/plugin/src/error/values.ts",
       "code": "typescript(no-unnecessary-type-assertion)",
       "severity": "warning",
       "message": "This assertion is unnecessary since it does not change the type of the expression.",
@@ -995,7 +995,7 @@
     },
     "779fd5d873b4461e983b73d6": {
       "count": 1,
-      "path": "package/plugin_loader/src/error.ts",
+      "path": "package/plugin/src/error.ts",
       "code": "typescript(unbound-method)",
       "severity": "error",
       "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
@@ -1163,7 +1163,7 @@
     },
     "87372882ce4244af66af7028": {
       "count": 1,
-      "path": "package/plugin_loader/src/error.ts",
+      "path": "package/plugin/src/error.ts",
       "code": "typescript(unbound-method)",
       "severity": "error",
       "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
@@ -1299,7 +1299,7 @@
     },
     "968e9ba6475c3603e28110c9": {
       "count": 1,
-      "path": "package/plugin_loader/src/error.ts",
+      "path": "package/plugin/src/error.ts",
       "code": "typescript(unbound-method)",
       "severity": "error",
       "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",
@@ -1603,7 +1603,7 @@
     },
     "be6ec28d536b9f1d28726bc0": {
       "count": 1,
-      "path": "package/plugin_loader/src/error.ts",
+      "path": "package/plugin/src/error.ts",
       "code": "typescript(no-unsafe-assignment)",
       "severity": "warning",
       "message": "Unsafe assignment of an any value.",
@@ -1611,7 +1611,7 @@
     },
     "c1d040ecb87e92a37bed0149": {
       "count": 1,
-      "path": "package/plugin_loader/src/loader/schema.ts",
+      "path": "package/plugin/src/loader/schema.ts",
       "code": "typescript(no-unnecessary-type-assertion)",
       "severity": "warning",
       "message": "This assertion is unnecessary since it does not change the type of the expression.",
@@ -1827,7 +1827,7 @@
     },
     "d7fd3afe33b5f24f6109851d": {
       "count": 1,
-      "path": "package/plugin_loader/src/loader/module.ts",
+      "path": "package/plugin/src/loader/module.ts",
       "code": "typescript(no-unsafe-type-assertion)",
       "severity": "warning",
       "message": "Unsafe type assertion: type 'Plugin' is more narrow than the original type.",
@@ -1835,7 +1835,7 @@
     },
     "d87235f5b15ee2b08676b499": {
       "count": 1,
-      "path": "package/plugin_loader/tests/loader.test.mjs",
+      "path": "package/plugin/tests/loader.test.mjs",
       "code": "eslint(no-shadow)",
       "severity": "warning",
       "message": "'api' is already declared in the upper scope.",
@@ -1936,14 +1936,6 @@
       "severity": "error",
       "message": "Identifier 'dirname' is imported but never used.",
       "line": 2
-    },
-    "e36286755549f0d9aaff4865": {
-      "count": 1,
-      "path": "lib/ipc-client/src/client.ts",
-      "code": "typescript(no-redundant-type-constituents)",
-      "severity": "error",
-      "message": "'unknown' overrides all other types in this union type.",
-      "line": 23
     },
     "e4d386656794ba3065468e6b": {
       "count": 1,
@@ -2083,7 +2075,7 @@
     },
     "f74f88b04a0fd169c547393e": {
       "count": 1,
-      "path": "package/plugin_loader/tests/error-api.test.mjs",
+      "path": "package/plugin/tests/error-api.test.mjs",
       "code": "eslint(no-shadow)",
       "severity": "warning",
       "message": "'api' is already declared in the upper scope.",
@@ -2131,7 +2123,7 @@
     },
     "fe6fa5f24170eeac571bb316": {
       "count": 1,
-      "path": "package/plugin_loader/src/error/values.ts",
+      "path": "package/plugin/src/error/values.ts",
       "code": "typescript(unbound-method)",
       "severity": "error",
       "message": "Avoid referencing unbound methods which may cause unintentional scoping of `this`.",

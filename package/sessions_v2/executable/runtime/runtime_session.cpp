@@ -3,6 +3,7 @@
 #include "config_parser.h"
 #include "wire_json.h"
 
+#include <exception>
 #include <stdexcept>
 #include <utility>
 
@@ -52,9 +53,14 @@ namespace sessions_v2_runtime
         // Signal was requested by the IPC reader before this command entered
         // the potentially busy executor. This second call is idempotent.
         sessions_v2::cancel_session(*session_);
+        std::exception_ptr finalize_error;
+        try { (void)sessions_v2::finalize_cancelled_tool_results(*session_); }
+        catch (...) { finalize_error = std::current_exception(); }
         // Reuse the Session's existing close/RAII path. A submitted stop is
-        // not a successful close; all workers must have joined first.
+        // not a successful close; all workers must have joined first. A
+        // missing-result emission failure must not strand the native Session.
         (void)close();
+        if (finalize_error) std::rethrow_exception(finalize_error);
         return {{"cancel_requested", true}};
     }
 }

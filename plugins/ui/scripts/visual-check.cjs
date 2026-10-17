@@ -240,7 +240,7 @@ app.whenReady().then(async () => {
       const glob = text("demo-glob").includes("chat_container/index.tsx")
       const grep = text("demo-grep").includes("src/chat_container/types.ts:40")
       const web = text("demo-web-search").includes("Model Context Protocol")
-      const terminal = text("demo-terminal-read").includes("0 fail")
+      const terminal = text("demo-terminal-manager").includes("Terminal commands")
       const task = text("demo-todo").includes("Current: Port individual renderers")
       read.querySelector(".tool-header").click()
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))

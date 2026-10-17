@@ -1,4 +1,4 @@
-import { normalize_error, type HHError } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 
 export type MenuTarget = "access" | "model" | "cancel"
 

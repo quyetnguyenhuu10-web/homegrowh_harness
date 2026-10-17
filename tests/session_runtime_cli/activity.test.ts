@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { RuntimeActivity } from "./activity.ts";
-import type { HHError } from "@hh/plugin-loader";
+import type { HHError } from "@hh/plugin";
 
 test("a notification received during snapshot reading is not lost", async () => {
     const activity = new RuntimeActivity();

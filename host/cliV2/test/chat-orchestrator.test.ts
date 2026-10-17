@@ -129,7 +129,7 @@ test("orchestrator persists selected session snapshots event-driven through DB",
     model: { id: "fixture-model", url: "https://example.invalid", credential_signature: "fixture-key" },
     protocol: { registry_path: "D:/protocol.json" },
     conversation: { history: [], current: {}, context_prompt: "", compaction_prompt: "compact",
-      terminal_owner_id: "conversation-1" },
+      terminal_owner_id: "conversation-1", conversation_db_path: "D:/db/conversation-1" },
     tools: { definitions: [], result_timeout_ms: 1000 },
     context: { limit_tokens: 1000, compact_threshold_tokens: 800 },
     runtime: {
@@ -153,7 +153,7 @@ test("orchestrator persists selected session snapshots event-driven through DB",
     },
   } satisfies SessionConfigApi
 
-  const startedAt = Date.now() - 6000
+  const startedAt = Date.now() - 17000
   let releaseReasoning!: () => void
   const reasoningGate = new Promise<void>((resolve) => { releaseReasoning = resolve })
   let releaseSummary!: () => void
@@ -169,11 +169,11 @@ test("orchestrator persists selected session snapshots event-driven through DB",
         phase: "request",
         response: "reasoning",
         raw: JSON.stringify({ choices: [{ delta: { reasoning_content: "think" } }] }),
-      }), timestamp_ms: startedAt + 100 },
+      }), timestamp_ms: startedAt + 8100 },
     )
     await reasoningGate
     buffer.push(
-      { ...event(3, "provider", "reasoning_snapshot", { phase: "request", reasoning: "think" }), timestamp_ms: startedAt + 2450 },
+      { ...event(3, "provider", "reasoning_snapshot", { phase: "request", reasoning: "think" }), timestamp_ms: startedAt + 8450 },
       event(4, "provider", "data", {
         phase: "request",
         response: "tool",
@@ -207,11 +207,11 @@ test("orchestrator persists selected session snapshots event-driven through DB",
           }),
         },
       }),
-      { ...event(9, "provider", "started", { phase: "summary" }, "summary-stream"), timestamp_ms: startedAt + 3000 },
+      { ...event(9, "provider", "started", { phase: "summary" }, "summary-stream"), timestamp_ms: startedAt + 9000 },
     )
     await summaryGate
     buffer.push(
-      { ...event(10, "provider", "summary_snapshot", { phase: "summary", content: "summary" }, "summary-stream"), timestamp_ms: startedAt + 6300 },
+      { ...event(10, "provider", "summary_snapshot", { phase: "summary", content: "summary" }, "summary-stream"), timestamp_ms: startedAt + 12300 },
     )
     await summaryFinishedGate
     buffer.push(
@@ -273,14 +273,14 @@ test("orchestrator persists selected session snapshots event-driven through DB",
 
   await until(() => renderBuffer.snapshot().some((item) => item.type === "thinking"))
   expect(renderBuffer.snapshot().filter((item) => item.type === "thinking")).toMatchObject([
-    { id: "db-row-4", content: "think", seconds: 2 },
+    { id: "db-row-4", content: "think", seconds: 8 },
   ])
 
   await until(() => renderBuffer.snapshot().some((item) => item.type === "tool"
     && item.name === "summary" && item.payload.status === "running"))
   expect(events.some((item) => item.type === "summary_snapshot")).toBe(false)
   expect(renderBuffer.snapshot().filter((item) => item.type === "tool" && item.name === "summary")).toMatchObject([
-    { id: "db-row-8", payload: { status: "running", startedAtMs: startedAt + 3000 } },
+    { id: "db-row-8", payload: { status: "running", startedAtMs: startedAt + 9000 } },
   ])
 
   releaseSummary()
@@ -318,7 +318,7 @@ test("orchestrator persists selected session snapshots event-driven through DB",
     "finished",
   ])
   expect(renderBuffer.snapshot().some((item) => item.type === "thinking")).toBe(true)
-  expect(events.find((item) => item.type === "reasoning_snapshot")?.data).toMatchObject({ seconds: 2 })
+  expect(events.find((item) => item.type === "reasoning_snapshot")?.data).toMatchObject({ seconds: 8 })
   expect(renderBuffer.snapshot().some((item) => item.type === "reply")).toBe(true)
   expect(renderBuffer.snapshot().some((item) => item.type === "tool" && item.name === "glob")).toBe(true)
   expect(renderBuffer.snapshot().some((item) => item.type === "tool" && item.name === "summary")).toBe(true)
@@ -426,6 +426,79 @@ test("summary started stops the active Thinking clock before any tool, reply, or
     { id: "db-row-5", seconds: 2, content: "finished thinking" },
   ])
   expect(persisted.find((item) => item.type === "reasoning_snapshot")?.data).toMatchObject({ seconds: 2 })
+  expect(errors).toEqual([])
+})
+
+test("pre-request compaction is excluded from Thinking, but the provider wait after compaction is included", async () => {
+  const persisted: RuntimeEvent[] = []
+  let row = 0n
+  const append = async (value: RuntimeEvent) => {
+    value.row_position = ++row
+    persisted.push(value)
+    return { row_position: row }
+  }
+  const database: DatabaseApi = {
+    appendUser: async (_dir, _file, value) => append(value),
+    appendEvent: async (_dir, _file, value) => append(value),
+    readMessageBody: async () => ({ messages: [] }),
+    materializeNormalizedHistory: async () => ({ row_position: row, message_count: 0 }),
+    readNormalizedHistory: async () => ({ messages: [] }),
+    readProtocolHistory: async () => ({ input: [] }),
+    getSessionCurrent: async () => ({ provider: "openai", model_id: "fixture-model", messages: [] }),
+    page: async (_dir, _file, before, limit = 120, after) => {
+      const candidates = persisted.filter((entry) => entry.row_position !== undefined
+        && (before === undefined || entry.row_position < before)
+        && (after === undefined || entry.row_position > after))
+      return { events: before === undefined && after === undefined
+        ? candidates.slice(-limit) : candidates.slice(0, limit), has_older: false, has_newer: false }
+    },
+  }
+  const startedAt = Date.now() - 14000
+  const renderBuffer = createChatRenderBuffer()
+  const errors: unknown[] = []
+  const orchestrator = createChatOrchestrator({
+    workspace: "D:/repo",
+    conversation: {
+      currentConversation: () => ({ conversation_id: "convo", db_path: "fixture", db_file: "conversation.db",
+        repository: { path: "D:/repo", access: "read_only", filesystem_access: "read_only", network_access: "none" } }),
+      setAccess: async () => {}, acquireAccessPending: async () => {}, completePendingAccess: async () => {},
+      setErrorHandler: () => {},
+    } as unknown as ConversationApi,
+    database,
+    modelApi: { setActiveModel: async () => {} },
+    models: [{ provider: "openai", model_id: "fixture-model", name: "Fixture", credential_signature: "key", context_limit: 128000 }],
+    activeModelId: "fixture-model",
+    accessOptions: [{ id: "read_only", filesystem_access: "read_only", network_access: "none", description: "Read only" }],
+    renderBuffer,
+    sessionConfig: { build: async () => ({
+      model: { url: "https://api.openai.com/v1/responses" },
+      protocol: { include_thinking_in_history: true },
+    } as PreparedSessionConfig) },
+    runSession: async (_config, buffer) => {
+      buffer.push(
+        { ...event(1, "sessions_v2", "request_start", { turn_id: 1 }), timestamp_ms: startedAt },
+        { ...event(2, "provider", "started", { phase: "summary" }), timestamp_ms: startedAt + 200 },
+        { ...event(3, "provider", "summary_snapshot", { phase: "summary", content: "compacted" }), timestamp_ms: startedAt + 5200 },
+        { ...event(4, "provider", "finished", { phase: "summary" }), timestamp_ms: startedAt + 5500 },
+        { ...event(5, "provider", "data", { phase: "request", response: "reasoning", raw: "{}" }), timestamp_ms: startedAt + 8900 },
+        { ...event(6, "provider", "reasoning_snapshot", { phase: "request", reasoning: "late reasoning" }), timestamp_ms: startedAt + 8950 },
+        { ...event(7, "provider", "finished", { phase: "request" }), timestamp_ms: startedAt + 9000 },
+        event(8, "sessions_v2", "session_finished", { turn_id: 1 }),
+      )
+    },
+    onError: (error) => errors.push(error),
+  })
+
+  orchestrator.inputBuffer.push({ type: "send", id: "send-1", text: "compact",
+    items: { model_id: "fixture-model", access: "read_only" } })
+  await until(() => renderBuffer.snapshot().some((item) => item.type === "thinking")
+    && orchestrator.activityBuffer.value() === "")
+  expect(persisted.find((item) => item.type === "reasoning_started")?.data)
+    .toMatchObject({ started_at_ms: startedAt + 5500 })
+  expect(persisted.find((item) => item.type === "reasoning_snapshot")?.data).toMatchObject({ seconds: 3 })
+  expect(renderBuffer.snapshot().find((item) => item.type === "thinking")).toMatchObject({ seconds: 3 })
+  expect(renderBuffer.snapshot().find((item) => item.type === "tool" && item.name === "summary"))
+    .toMatchObject({ payload: { status: "completed", seconds: 5 } })
   expect(errors).toEqual([])
 })
 

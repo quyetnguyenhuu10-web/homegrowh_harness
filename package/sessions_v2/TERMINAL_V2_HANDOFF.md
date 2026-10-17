@@ -94,7 +94,7 @@ the V1 Host source untouched.
   a Session is open.
 - `npm test --prefix package/tools`, plugin V2 typecheck, and manifest
   contracts PASS.
-- A **real** TerminalRun -> close Session -> TerminalWrite/Read across the
+- A **real** TerminalRun -> close Session -> TerminalWrite/TerminalManager across the
   next Session is still a required live acceptance test. The machine did not
   have a configured `HomegrowhSandbox` account/credential during development;
   **do not silently run privileged account setup as part of tests**.

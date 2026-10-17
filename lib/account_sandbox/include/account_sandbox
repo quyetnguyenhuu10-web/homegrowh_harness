@@ -147,6 +147,10 @@ namespace account_sandbox
     {
         std::filesystem::path workspace;
         std::filesystem::path working_directory; // Defaults to workspace; does not add a write grant.
+        // Optional trusted ConPTY launcher executable. Defaults to the library's
+        // existing standalone launcher when empty. A multi-call executable may
+        // supply its own absolute path to run the launcher in another process.
+        std::filesystem::path terminal_launcher;
         // Absolute path, path relative to working_directory, or a command name
         // resolved through the caller's PATH under the sandbox account.
         std::filesystem::path executable;
@@ -188,6 +192,9 @@ namespace account_sandbox
     {
         bool started = false;
         bool separate_account = false;
+        // True only for an explicitly acknowledged PTY Job Object kill.
+        // The original nonzero native exit_code is retained for diagnostics.
+        bool terminated_by_request = false;
         std::uint32_t native_error = 0;
         std::uint32_t exit_code = 0;
         std::string message;

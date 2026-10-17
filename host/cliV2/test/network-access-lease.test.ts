@@ -55,3 +55,19 @@ test("native lease rejects repo.json mismatched access/network and restores its 
     expect(await readFile(file, "utf8")).toBe(original)
   })
 })
+
+test("orphaned pending state is recovered only after acquiring the native file lock", async () => {
+  await repoFixture("none", async (file) => {
+    const root = JSON.parse(await readFile(file, "utf8"))
+    root.repository.access = "pending"
+    await writeFile(file, `${JSON.stringify(root, null, 2)}\n`)
+    const lease = await acquireNetworkAccess(file, RUNTIME_V2)
+    expect(lease.network_access).toBe("none")
+    expect(JSON.parse(await readFile(file, "utf8")).repository.access).toBe("pending")
+    await lease.close()
+    const restored = JSON.parse(await readFile(file, "utf8"))
+    expect(restored.repository.access).toBe("none")
+    expect(restored.repository.network_access).toBe("none")
+    expect(restored.repository.filesystem_access).toBe("read_write")
+  })
+})

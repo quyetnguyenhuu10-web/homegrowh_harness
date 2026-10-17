@@ -1,0 +1,6 @@
+# Generated test-only artifacts. Cursor assets are fetched from their official release.
+assets/
+ripple_overlay/bin/
+ripple_overlay/obj/
+ripple-preview.last.log
+session-frame.last.png

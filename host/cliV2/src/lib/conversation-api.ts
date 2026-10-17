@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, dirname, resolve } from "node:path"
 
-import { normalize_error, type HHError } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 import { hostError } from "../error.js"
 import type { DatabaseApi } from "./database-api.js"
 import { lockFile, type LockedFile } from "./file-lock-api.js"
@@ -48,6 +48,7 @@ function validAccess(value: unknown): value is ConversationAccess {
     || value === "none" || value === "internet_client"
 }
 
+
 function pathKey(value: string): string {
   return resolve(value).replace(/[\\/]+$/, "").toLowerCase()
 }
@@ -79,12 +80,35 @@ function isRepository(value: unknown): value is ConversationRepository {
     && (item.network_access === "none" || item.network_access === "internet_client")
 }
 
+function normalizedRepository(value: unknown): ConversationRepository | null {
+  if (!isRepository(value)) return null
+  // Only supported access fields are carried forward from older repo.json files.
+  return { path: value.path, access: value.access,
+    filesystem_access: value.filesystem_access, network_access: value.network_access }
+}
+
+function lockedRepository(raw: string, operation: string, workspace: string): ConversationRepository & { access: ConversationAccess } {
+  const document: unknown = JSON.parse(raw)
+  const value = typeof document === "object" && document !== null && !Array.isArray(document)
+    ? (document as Record<string, unknown>).repository : null
+  const current = normalizedRepository(value)
+  if (current === null || pathKey(current.path) !== pathKey(workspace)) {
+    throw conversationError(operation, "state_error", "Conversation repository has invalid permissions or workspace", [
+      { repository: value, workspace },
+    ])
+  }
+  if (current.access === "pending") {
+    throw conversationError(operation, "state_error", "Conversation repository access is pending")
+  }
+  return { ...current, access: current.access }
+}
+
 async function readRepository(path: string): Promise<ConversationRepository | null> {
   try {
     const parsed: unknown = JSON.parse(await readFile(path, "utf8"))
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null
     const repository = (parsed as Record<string, unknown>).repository
-    return isRepository(repository) ? repository : null
+    return normalizedRepository(repository)
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code === "ENOENT") return null
     throw normalize_error(cause, { source: "cli_conversation", operation: "read_repository", data: [{ path }] })
@@ -170,23 +194,17 @@ async function createConversationState(
         if (pending) throw conversationError("set_access", "state_error", "Access registration is active")
         const locked = await openRepositoryFile(repositoryFile)
         try {
-        const existing = JSON.parse(await locked.read()).repository as ConversationRepository
-        if (existing?.access === "pending") {
-          throw conversationError("set_access", "state_error", "conversation repository access is pending", [
-            { conversation_id: conversationId, workspace },
-          ])
-        }
-        const next: ConversationRepository = {
-          path: workspace,
-          access: access.id,
-          filesystem_access: access.filesystem_access,
-          network_access: access.network_access,
-        }
-
-        await locked.write(`${JSON.stringify({ conversation_id: conversationId, repository: next }, null, 2)}\n`)
-        // User-selected permissions are persistent; a pending registration is not.
-        await locked.commit()
-        repository = next
+          const existing = lockedRepository(await locked.read(), "set_access", workspace)
+          const next: ConversationRepository = {
+            path: workspace,
+            access: access.id,
+            filesystem_access: access.filesystem_access,
+            network_access: access.network_access,
+          }
+          await locked.write(`${JSON.stringify({ conversation_id: conversationId, repository: next }, null, 2)}\n`)
+          // User-selected permissions are persistent; a pending registration is not.
+          await locked.commit()
+          repository = next
         } finally { await locked.close() }
 
         if (databaseApi !== undefined) {
@@ -209,10 +227,7 @@ async function createConversationState(
         if (pending) throw conversationError("acquire_access_pending", "state_error", "Access registration is active")
         const file = await openRepositoryFile(repositoryFile)
         try {
-          const current = JSON.parse(await file.read()).repository as ConversationRepository
-          if (!isRepository(current) || !validAccess(current.access) || pathKey(current.path) !== pathKey(workspace)) {
-            throw conversationError("acquire_access_pending", "state_error", "Repository is not available for registration", [{ repository: current }])
-          }
+          const current = lockedRepository(await file.read(), "acquire_access_pending", workspace)
           const token = crypto.randomUUID()
           pending = { file, original: { ...current }, token }
           repository = { ...current, access: "pending" }

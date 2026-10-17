@@ -3,13 +3,19 @@ import { isAbsolute, resolve } from "node:path";
 import type {
   OpenAIFunctionToolCall,
   OpenAIToolResultMessage,
-} from "./openai_executable_tool.js";
+  ExecutableCommand,
+} from "./tool_types.js";
+import { toolResult } from "./tool_result.shared_leaf.js";
 
 export interface ToolExecutionContext {
   repositoryPath: string;
   conversationId?: string;
   requestId?: string;
   signal?: AbortSignal;
+  /** Native tools may use a standalone path or an executable with argv prefix. */
+  nativeTools?: Record<string, string | ExecutableCommand>;
+  /** Legacy edit_file command; nativeTools.edit_file takes precedence when set. */
+  editFileExecutable?: string | ExecutableCommand;
 }
 
 export function requireArguments(
@@ -30,11 +36,7 @@ export function resultMessage(
   toolCall: OpenAIFunctionToolCall,
   result: unknown,
 ): OpenAIToolResultMessage {
-  return {
-    role: "tool",
-    tool_call_id: toolCall.id,
-    content: JSON.stringify(result),
-  };
+  return toolResult(toolCall.id, result);
 }
 
 export function resolveToolPath(

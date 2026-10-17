@@ -1,4 +1,4 @@
-import { failure, makeError, success, type Result } from "./error.js";
+import { failure, makeError, success, type Result } from "./error.shared_leaf.js";
 
 export type OpenAIUserMessage = {
     role: "user";

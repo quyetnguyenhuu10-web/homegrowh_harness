@@ -56,6 +56,61 @@ namespace
             nlohmann::json{{"value", value}}
         };
     }
+
+    void fanout_keeps_identity_and_filter_conjunction()
+    {
+        auto wildcard = checked_port(event_port::Register{"", {}});
+        auto matching = checked_port(event_port::Register{"fanout", request_reference("selected")});
+        auto conjunction_filters = request_reference("selected");
+        conjunction_filters.emplace_back(std::string("owner"), std::string("owner-1"));
+        auto conjunction = checked_port(event_port::Register{"fanout", std::move(conjunction_filters)});
+        auto wrong_package = checked_port(event_port::Register{"other-package", request_reference("selected")});
+        auto missing_reference = request_reference("selected");
+        missing_reference.emplace_back(std::string("owner"), std::string("another-owner"));
+        auto wrong_reference = checked_port(event_port::Register{"fanout", std::move(missing_reference)});
+
+        auto references = request_reference("selected");
+        references.emplace_back(std::string("owner"), std::string("owner-1"));
+        const auto emitted = checked_port(event_port::Emit{
+            "fanout", event_port::Level::info, "data", std::move(references), {{"value", 17}}});
+        for (auto* registration : {&wildcard, &matching, &conjunction})
+        {
+            const auto read = checked_port(event_port::Read{*registration});
+            require(read.get() == emitted.get(), "event_port: fanout copied the shared event");
+        }
+        for (auto* registration : {&wrong_package, &wrong_reference})
+        {
+            checked_port(event_port::Close{*registration});
+            const auto read = event_port::port(event_port::Read{*registration});
+            require(!read.value && read.error && read.error->type == "registration_closed",
+                "event_port: a nonmatching subscriber received an event");
+        }
+    }
+
+    void destruction_releases_blocked_producer()
+    {
+        std::future<event_port::EventPtr> producer;
+        event_port::EventPtr retained;
+        {
+            auto registration = checked_port(event_port::Register{"raii-close", {}});
+            retained = checked_port(event_port::Emit{
+                "raii-close", event_port::Level::info, "first", {}, {{"value", 23}}});
+            producer = std::async(std::launch::async, []
+            {
+                return checked_port(event_port::Emit{
+                    "raii-close", event_port::Level::info, "second", {}, nullptr});
+            });
+            require(producer.wait_for(50ms) == std::future_status::timeout,
+                "event_port: destruction fixture producer must block on the occupied slot");
+        }
+        require(producer.wait_for(1s) == std::future_status::ready,
+            "event_port: registration destruction did not release the producer");
+        require(producer.get() != nullptr, "event_port: released producer lost its event");
+        require(retained->data.at("value") == 23, "event_port: cleanup invalidated a retained event");
+        const auto after_release = checked_port(event_port::Emit{
+            "raii-close", event_port::Level::info, "after-release", {}, nullptr});
+        require(after_release != nullptr, "event_port: expired registration prevented a later Emit");
+    }
 }
 
 int main()
@@ -244,5 +299,7 @@ int main()
         occupied_after_close.get() == occupied.get(),
         "event_port: close must preserve the occupied pending event");
 
+    fanout_keeps_identity_and_filter_conjunction();
+    destruction_releases_blocked_producer();
     return EXIT_SUCCESS;
 }

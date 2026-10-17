@@ -30,18 +30,20 @@ test("composer sends the selected item values and clears input after Enter", asy
 
     ui.mockInput.pressEnter()
     await ui.renderOnce()
-    expect(sent).toEqual([{
-      type: "send", id: "chat-input-1", text: "hello",
+    expect(sent).toMatchObject([{
+      type: "send", text: "hello",
       items: { model_id: "second", access: "read_only" },
     }])
+    expect(sent[0]?.id).toMatch(/^chat-input-[0-9a-f-]{36}-1$/)
 
     await ui.mockInput.typeText("again")
     ui.mockInput.pressEnter()
     await ui.renderOnce()
-    expect(sent[1]).toEqual({
-      type: "send", id: "chat-input-2", text: "again",
+    expect(sent[1]).toMatchObject({
+      type: "send", text: "again",
       items: { model_id: "second", access: "read_only" },
     })
+    expect(sent[1]?.id).toBe(sent[0]?.id.replace(/-1$/, "-2"))
   } finally {
     ui.renderer.destroy()
   }

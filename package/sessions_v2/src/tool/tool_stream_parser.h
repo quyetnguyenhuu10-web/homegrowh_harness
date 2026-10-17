@@ -10,7 +10,6 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
-#include "tool_stream_rule.h"
 
 namespace sessions_v2::detail
 {
@@ -36,7 +35,9 @@ namespace sessions_v2::detail
         void append_tool_call(const nlohmann::json& call);
         nlohmann::json collect(bool final);
 
-        ToolStreamRule rule_;
+        // This parser owns the selected stream rule JSON. The rule-loading leaf
+        // runs only from the public parser implementation, never another leaf.
+        nlohmann::json rule_;
         std::map<std::size_t, Entry> tool_calls_;
         std::vector<nlohmann::json> malformed_calls_;
         std::size_t completed_item_index_ = 0;

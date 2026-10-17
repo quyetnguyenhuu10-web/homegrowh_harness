@@ -108,7 +108,8 @@ for (const [title, history] of [
           model: { id: modelId, url: "https://api.openai.com/v1/responses", credential_signature: "fixture/key" },
           protocol: { registry_path: "registry.json" },
           conversation: { history: nextHistory, current: nextCurrent, context_prompt: "",
-            compaction_prompt: "", terminal_owner_id: conversationId },
+            compaction_prompt: "", terminal_owner_id: conversationId,
+            conversation_db_path: `${workspace}/${conversationId}` },
           tools: { definitions: [], result_timeout_ms: -1 },
           context: { limit_tokens: 64000, compact_threshold_tokens: 50000 },
           runtime: {

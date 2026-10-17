@@ -6,14 +6,15 @@
 #include <thread>
 
 #include <event_port>
-#include <ipc>
+#include <message_hub/message_hub.h>
 
 namespace sessions_v2_runtime
 {
     class EventForwarder final
     {
     public:
-        explicit EventForwarder(ipc::connection& connection);
+        EventForwarder(message_hub::Client& connection, std::string address,
+            std::string reply_address);
 
         EventForwarder(const EventForwarder&) = delete;
         EventForwarder& operator=(const EventForwarder&) = delete;
@@ -28,7 +29,9 @@ namespace sessions_v2_runtime
         void run() noexcept;
         void set_error(std::exception_ptr error) noexcept;
 
-        ipc::connection& connection_;
+        message_hub::Client& connection_;
+        std::string address_;
+        std::string reply_address_;
         std::optional<event_port::Registration> registration_;
         std::thread thread_;
 

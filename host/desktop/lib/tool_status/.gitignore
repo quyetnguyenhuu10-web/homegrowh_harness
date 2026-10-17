@@ -1,0 +1,4 @@
+dist/
+*.olean
+*.ilean
+*.c

@@ -32,6 +32,14 @@ int main(int argc, char** argv)
         }
         const auto id = terminal::make_id("hhterm-example", 1234);
         require(id == "hhterm-example_p1234", "terminal identifier lost the PID");
+        const terminal::Error root{"terminal", "ReadFile", "system_error", "native IPC failed",
+            {{{"api", "ReadFile"}, {"code", 232}, {"category", "win32"}}}, {}};
+        const terminal::Error nested{"terminal", "receive", "dependency_error",
+            "unable to receive terminal frame", nlohmann::json::array(), {root}};
+        const auto decoded = nlohmann::json(nested).get<terminal::Error>();
+        require(decoded.causes.size() == 1 && decoded.causes[0].data.at(0).at("code") == 232
+            && nlohmann::json(decoded) == nlohmann::json(nested),
+            "terminal Error round-trip lost native cause or metadata");
         for (const auto& invalid : {"", "invalid", "hhterm-example_p0", "hhterm-example_pABC"})
         {
             bool rejected = false;

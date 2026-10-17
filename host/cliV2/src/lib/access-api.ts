@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { normalize_error, type HHError } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 
 export type NetworkAccess = "none" | "internet_client"
 export type AccessOption = {

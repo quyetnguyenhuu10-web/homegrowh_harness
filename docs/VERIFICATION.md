@@ -15,9 +15,14 @@ dependencies are installed separately when running the extended suites.
 | Command | Scope |
 | --- | --- |
 | `npm run verify` | Fast architecture, manifest, config, secret checks **plus negative tests** |
-| `npm run verify:semantic` | Fast gates + typechecks and maintained cross-layer contract tests |
-| `npm run verify:full` | Fast checks + TypeScript + Host/TUI regression suites |
+| `npm run verify:semantic` | Fast gates + current V2 typechecks, Session API V2 peer/IPC contracts, Host CLI V2 and TUI regression suites |
+| `npm run verify:full` | Semantic gates + tool runtime tests; native Session handoff is verified separately |
 | `npm run verify:native` | Runs non-stress CTest tests in the existing `build/` tree |
+| `npm --prefix host/desktop run verify:events` | Desktop tool DSL/runtime + Lean differential checks, Session/PTY ACK workers, dispatcher/SQLite replay and real UI-buffer integration |
+| `npm --prefix host/desktop test` | Desktop boundary, optimistic Send, streaming identity, native file lock and Session/DB/UI delivery tests |
+| `npm --prefix host/desktop run smoke` | Hidden real Electron + UI-owned runtime + native Message Hub + Plugin Service startup |
+| `npm --prefix host/desktop run test:e2e` | Real Electron composer/native Session against loopback SSE; same DOM rows, spinner, pinned/unpinned streaming scroll |
+| `npm --prefix host/desktop run test:terminal` | Real native PTY through shared Hub/workers to SQLite and Electron; output before/after Send, stable row/DOM, matching finish |
 | `npm test` | Unit/negative tests of the guardrail implementations |
 | `npm run check:architecture` | Dependency ownership rules only |
 | `npm run check:contracts` | Manifest/config rules only |
@@ -32,11 +37,13 @@ dependencies are installed separately when running the extended suites.
 | `npm run lint:cpp` / `npm run lint:cpp:all` | Strict Clang-Tidy analysis of changed / all compiled C++ translation units |
 | `npm run lint:format` / `npm run lint:format:all` | Strict Clang-Format check of changed / all first-party C++ sources and headers |
 
-`verify:semantic` and `verify:full` run the **entire maintained Host test
-directory**, not a manually selected list. The obsolete pre-refactor suites
-were audited and replaced or removed; `verify:full` currently passes locally
-on Windows (19/19 groups). CI runs the fast checks on Windows and Linux
-**and** a semantic matrix on Windows for every push/PR. Native tests have a
+`verify:semantic` and `verify:full` run the **entire Host CLI V2 test directory**,
+not a manually selected list. Their TypeScript checks
+use each current package's own TypeScript compiler, rather than the removed
+Host CLI V1 installation. Session API V2's deterministic peer contract test
+runs without a native executable; native handoff tests stay outside the semantic
+gate. CI runs fast checks on Windows and Linux **and** a semantic matrix on
+Windows for every push/PR. Native tests have a
 separate manual workflow while CMake dependencies and long-running sandbox
 tests are stabilized. The earlier `ipc_protocol_test` timeout no longer
 reproduces locally after rebuilding and removing a blocking test-only flush;
@@ -90,8 +97,8 @@ local Git settings automatically.
 
 ## Rule ownership
 
-- `scripts/architecture/check_lib_boundaries.mjs`: legacy C++ and TS
-  cross-library include/import guard.
+- `scripts/architecture/check_lib_boundaries.mjs`: C++ and TS
+  cross-library include/import guard (retained for the independent-lib contract).
 - `scripts/architecture/check_ownership.mjs`: parser-based TypeScript/JS
   imports and CMake direct library links. No library may depend on another
   library or a host/plugin/session module. UI may not depend on Host, Session
@@ -118,11 +125,11 @@ properties belong in **executable tests**, close to their owners:
 
 | Contract | Owning regression suite |
 | --- | --- |
-| Model selection must not change provider/credential mappings | `plugins/session-api/test/static-config.test.mjs` |
-| Session request/stream/tool lifecycle | `package/sessions/tests/`, CTest |
-| Event schema, IPC and six-field errors | `lib/event_port`, `lib/ipc`, `plugins/session-api/test/` |
+| Session API V2 IPC peer identity, malformed ready and original error propagation | `plugins/session-api-v2/tests/runtime-peer.test.mjs` |
+| Native Session request/stream/tool lifecycle | `package/sessions_v2/tests/`, CTest |
+| Event schema, addressed binary IPC and six-field errors | `lib/event_port`, `lib/message_hub`, `package/error_contract`, `plugins/session-api-v2/tests/` |
 | DB event persistence/compaction projections | `plugins/database/tests/` |
-| Host event ordering/summary/context usage | `host/cli/test/` |
+| Host event ordering/summary/context usage | `host/cliV2/test/` |
 | TUI buffering vs application/domain state | `plugins/tui/test/` |
 
 Review any contract change across C++/TS/wire/manifest as a single change.

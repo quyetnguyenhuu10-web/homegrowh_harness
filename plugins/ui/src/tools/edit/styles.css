@@ -26,19 +26,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #b4bac3;
-  font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace;
+  color: var(--tool-heading-color);
+  font: 14px/1.5 var(--hh-interface-font);
 }
 .hh-chat-container .edit-tool__stats {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
   gap: 8px;
-  font: 12px/1.5 "Cascadia Mono", Consolas, monospace;
+  font: 14px/1.5 var(--hh-interface-font);
   font-variant-numeric: tabular-nums;
 }
-.hh-chat-container .edit-tool__added { color: #91bea0; }
-.hh-chat-container .edit-tool__removed { color: #e19a9e; }
+.hh-chat-container .edit-tool__added,
+.hh-chat-container .edit-tool__removed { color: var(--tool-heading-color); }
+.hh-chat-container .edit-tool__summary:hover .edit-tool__added { color: #35ed82; }
+.hh-chat-container .edit-tool__summary:hover .edit-tool__removed { color: #ff6470; }
 .hh-chat-container .edit-tool__chevron {
   width: 14px;
   height: 14px;
@@ -47,7 +49,6 @@
   transition: transform 120ms ease;
 }
 .hh-chat-container .edit-tool__chevron.is-open { transform: rotate(90deg); }
-.hh-chat-container .edit-tool__error { color: #e19a9e; padding: 8px 12px; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   .hh-chat-container .edit-tool__chevron { transition: none; }
 }

@@ -16,8 +16,7 @@
     "test-thinking": "bun --preload @opentui/solid/preload test/thinking.test.tsx",
     "test-dispatch-delay": "bun --preload @opentui/solid/preload test/dispatch-delay.test.tsx",
     "test-chat-container": "bun --preload @opentui/solid/preload test/chat-container.test.tsx",
-    "test-terminal-panel": "bun test --preload @opentui/solid/preload src/terminal/buffers.test.ts src/terminal/panel.test.tsx",
-    "demo-terminal-panel": "bun --preload @opentui/solid/preload src/terminal/demo.tsx"
+    "test-terminal-stream": "bun test --preload @opentui/solid/preload src/terminal/buffers.test.ts"
   },
   "dependencies": {
     "@opentui/core": "0.6.2",

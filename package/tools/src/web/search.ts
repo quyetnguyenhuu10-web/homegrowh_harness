@@ -1,39 +1,18 @@
 import * as cheerio from "cheerio";
 
-import { fetchBytes, requireHttpUrl } from "./http.js";
 import type {
   WebSearchEngine,
-  WebSearchResponse,
   WebSearchResult,
 } from "./types.js";
 
 type ConcreteEngine = Exclude<WebSearchEngine, "auto">;
 
-export interface SearchWebOptions {
-  query: string;
-  engine?: WebSearchEngine;
-  maxResults?: number;
-  language?: string;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-}
-
-const DEFAULT_RESULTS = 10;
-const MAX_RESULTS = 50;
-const SEARCH_MAX_BYTES = 3 * 1024 * 1024;
-const USER_AGENT =
+export const SEARCH_MAX_BYTES = 3 * 1024 * 1024;
+export const SEARCH_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "Chrome/154.0.0.0 Safari/537.36";
 
-function limitOf(value: number | undefined): number {
-  if (value === undefined) return DEFAULT_RESULTS;
-  if (!Number.isInteger(value) || value < 1 || value > MAX_RESULTS) {
-    throw new Error("maxResults must be an integer between 1 and " + MAX_RESULTS);
-  }
-  return value;
-}
-
-function buildSearchUrl(
+export function buildSearchUrl(
   engine: ConcreteEngine,
   query: string,
   maxResults: number,
@@ -65,7 +44,9 @@ function cleanText(value: string): string {
 
 function usableUrl(value: string): string | null {
   try {
-    return requireHttpUrl(value).href;
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.href : null;
   } catch {
     return null;
   }
@@ -202,154 +183,14 @@ function parserFor(
   return parseGoogle;
 }
 
-async function searchEngine(
+/** Parse one completed engine response; HTTP and retry policy belong to Public. */
+export function parseSearchResponse(
   engine: ConcreteEngine,
-  query: string,
+  html: string,
   maxResults: number,
-  language: string,
-  timeoutMs: number | undefined,
-  signal: AbortSignal | undefined,
-): Promise<WebSearchResult[]> {
-  const url = buildSearchUrl(engine, query, maxResults, language);
-  const { bytes } = await fetchBytes(url, {
-    timeoutMs,
-    maxBytes: SEARCH_MAX_BYTES,
-    signal,
-    headers: {
-      "User-Agent": USER_AGENT,
-      Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-      "Accept-Language": language ? language + ",en;q=0.8" : "en-US,en;q=0.9",
-    },
-  });
-  const html = new TextDecoder().decode(bytes);
+): WebSearchResult[] {
   if (looksBlocked(html)) {
     throw new Error(engine + " returned an anti-bot page");
   }
   return parserFor(engine)(html, maxResults);
-}
-
-function canonicalUrl(value: string): string {
-  const url = new URL(value);
-  url.hash = "";
-  for (const key of [...url.searchParams.keys()]) {
-    if (
-      key.startsWith("utm_") ||
-      key === "gclid" ||
-      key === "fbclid" ||
-      key === "ref"
-    ) {
-      url.searchParams.delete(key);
-    }
-  }
-  if (url.pathname !== "/") url.pathname = url.pathname.replace(/\/+$/, "");
-  return url.href;
-}
-
-function mergeResults(
-  groups: WebSearchResult[][],
-  maxResults: number,
-): WebSearchResult[] {
-  const output: WebSearchResult[] = [];
-  const urls = new Set<string>();
-  const titles = new Set<string>();
-  const longest = Math.max(0, ...groups.map((group) => group.length));
-
-  for (let index = 0; index < longest && output.length < maxResults; index += 1) {
-    for (const group of groups) {
-      const item = group[index];
-      if (!item) continue;
-      const urlKey = canonicalUrl(item.url);
-      const titleKey = item.title.toLowerCase().replace(/\W+/g, " ").trim();
-      if (urls.has(urlKey) || titles.has(titleKey)) continue;
-      urls.add(urlKey);
-      titles.add(titleKey);
-      output.push(item);
-      if (output.length >= maxResults) break;
-    }
-  }
-  return output;
-}
-
-export async function searchWeb(
-  options: SearchWebOptions,
-): Promise<WebSearchResponse> {
-  const query = options.query.trim();
-  if (!query) throw new Error("query is required");
-
-  const engine = options.engine ?? "auto";
-  const maxResults = limitOf(options.maxResults);
-  const language = options.language?.trim() ?? "";
-
-  if (engine !== "auto") {
-    const results = await searchEngine(
-      engine,
-      query,
-      maxResults,
-      language,
-      options.timeoutMs,
-      options.signal,
-    );
-    return { query, engine, engines: [engine], results };
-  }
-
-  const firstEngines: ConcreteEngine[] = ["duckduckgo", "bing"];
-  const first = await Promise.allSettled(
-    firstEngines.map((name) =>
-      searchEngine(
-        name,
-        query,
-        maxResults,
-        language,
-        options.timeoutMs,
-        options.signal,
-      ),
-    ),
-  );
-
-  const groups: WebSearchResult[][] = [];
-  const engines: ConcreteEngine[] = [];
-  const errors: string[] = [];
-
-  first.forEach((result, index) => {
-    const name = firstEngines[index]!;
-    if (result.status === "fulfilled" && result.value.length > 0) {
-      groups.push(result.value);
-      engines.push(name);
-    } else if (result.status === "rejected") {
-      errors.push(name + ": " + String(result.reason));
-    }
-  });
-
-  let results = mergeResults(groups, maxResults);
-  if (results.length < maxResults) {
-    try {
-      const google = await searchEngine(
-        "google",
-        query,
-        maxResults,
-        language,
-        options.timeoutMs,
-        options.signal,
-      );
-      if (google.length > 0) {
-        groups.push(google);
-        engines.push("google");
-        results = mergeResults(groups, maxResults);
-      }
-    } catch (error) {
-      errors.push(
-        "google: " + (error instanceof Error ? error.message : String(error)),
-      );
-    }
-  }
-
-  if (results.length === 0) {
-    throw new Error(
-      errors.length > 0
-        ? "All search engines failed: " + errors.join("; ")
-        : "Search returned no results",
-    );
-  }
-
-  return { query, engine: "auto", engines, results };
 }

@@ -1,33 +1,133 @@
 #include "stdio_bridge.h"
-#include "stdio_io.h"
-#include "windows/identity/identity.h"
+#include "error/error.shared_leaf.h"
 #include <Sddl.h>
 #include <array>
+#include <functional>
 #include <limits>
 
 namespace account_sandbox::detail
 {
-    stdio_bridge::stdio_bridge(const native_request& request, const std::wstring& host, const std::wstring& user)
+    namespace
+    {
+        struct bridge_local_free final
+        {
+            void operator()(void* value) const noexcept
+            {
+                if (value && LocalFree(value)) record_cleanup("LocalFree", GetLastError());
+            }
+        };
+        // Stdio's overlapped transfer and cancel lifecycle is owned by this
+        // bridge; no stream worker needs another leaf's implementation.
+        struct bridge_stop final
+        {
+            bridge_handle event{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+            std::optional<std::stop_callback<std::function<void()>>> callback;
+            explicit bridge_stop(std::stop_token token)
+            {
+                if (!event) fail("CreateEventW(stdio stop)");
+                callback.emplace(token, std::function<void()>([this] {
+                    if (!SetEvent(event.get())) record_cleanup("SetEvent(stdio stop)", GetLastError());
+                }));
+            }
+        };
+
+        DWORD bridge_transfer(HANDLE pipe, void* data, DWORD length, bool write, HANDLE stop_event)
+        {
+            bridge_handle ready(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+            if (!ready) fail("CreateEventW(stdio transfer)");
+            OVERLAPPED operation{}; operation.hEvent = ready.get();
+            DWORD transferred = 0;
+            const BOOL completed = write ? WriteFile(pipe, data, length, &transferred, &operation)
+                                         : ReadFile(pipe, data, length, &transferred, &operation);
+            if (completed) return transferred;
+            const auto code = GetLastError();
+            if (!write && (code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF)) return 0;
+            if (code != ERROR_IO_PENDING) throw failure(write ? "WriteFile(stdio)" : "ReadFile(stdio)", code);
+            const HANDLE events[]{ready.get(), stop_event};
+            const auto waited = WaitForMultipleObjects(2, events, FALSE, INFINITE);
+            if (waited != WAIT_OBJECT_0)
+            {
+                const DWORD wait_error = waited == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
+                if (!CancelIoEx(pipe, &operation))
+                {
+                    const auto cancel_error = GetLastError();
+                    if (cancel_error != ERROR_NOT_FOUND) record_cleanup("CancelIoEx(stdio)", cancel_error);
+                }
+                if (!GetOverlappedResult(pipe, &operation, &transferred, TRUE))
+                {
+                    const auto result_error = GetLastError();
+                    if (result_error != ERROR_OPERATION_ABORTED && result_error != ERROR_BROKEN_PIPE)
+                        throw failure("GetOverlappedResult(cancelled stdio)", result_error);
+                }
+                if (wait_error) throw failure("WaitForMultipleObjects(stdio)", wait_error);
+                throw ErrorException({"account_sandbox", "stdio", "cancelled", "Stdio operation cancelled",
+                    {{{"api", write ? "WriteFile" : "ReadFile"}, {"wait_result", waited}}}, {}});
+            }
+            if (!GetOverlappedResult(pipe, &operation, &transferred, FALSE))
+            {
+                const auto result_error = GetLastError();
+                if (!write && (result_error == ERROR_BROKEN_PIPE || result_error == ERROR_HANDLE_EOF)) return 0;
+                throw failure("GetOverlappedResult(stdio)", result_error);
+            }
+            return transferred;
+        }
+
+        void bridge_connect(HANDLE pipe, HANDLE process, DWORD process_id, DWORD timeout, HANDLE stop_event)
+        {
+            bridge_handle ready(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+            if (!ready) fail("CreateEventW(stdio connect)");
+            OVERLAPPED operation{}; operation.hEvent = ready.get();
+            if (!ConnectNamedPipe(pipe, &operation))
+            {
+                const auto code = GetLastError();
+                if (code != ERROR_PIPE_CONNECTED)
+                {
+                    if (code != ERROR_IO_PENDING) throw failure("ConnectNamedPipe(stdio)", code);
+                    const HANDLE events[]{ready.get(), process, stop_event};
+                    const auto waited = WaitForMultipleObjects(3, events, FALSE, timeout);
+                    if (waited != WAIT_OBJECT_0)
+                    {
+                        const auto wait_error = waited == WAIT_FAILED ? GetLastError() : waited;
+                        if (!CancelIoEx(pipe, &operation) && GetLastError() != ERROR_NOT_FOUND)
+                            record_cleanup("CancelIoEx(stdio connect)", GetLastError());
+                        DWORD count = 0;
+                        if (!GetOverlappedResult(pipe, &operation, &count, TRUE) && GetLastError() != ERROR_OPERATION_ABORTED)
+                            record_cleanup("GetOverlappedResult(stdio connect cancellation)", GetLastError());
+                        throw ErrorException(native_error("WaitForMultipleObjects(stdio connect)", wait_error,
+                            waited == WAIT_FAILED ? "win32" : "wait_status"));
+                    }
+                    DWORD count = 0;
+                    if (!GetOverlappedResult(pipe, &operation, &count, FALSE)) fail("GetOverlappedResult(stdio connect)");
+                }
+            }
+            ULONG client = 0;
+            if (!GetNamedPipeClientProcessId(pipe, &client)) fail("GetNamedPipeClientProcessId");
+            if (client != process_id) throw ErrorException({"account_sandbox", "connect_stdio", "identity_error",
+                "Stdio client is not the trusted runner", {{{"expected_pid", process_id}, {"client_pid", client}}}, {}});
+        }
+    }
+
+    stdio_bridge::stdio_bridge(const native_request& request, const std::wstring& host,
+        const std::wstring& user, const std::wstring& id)
         : request_(request), failed(CreateEventW(nullptr, TRUE, FALSE, nullptr))
     {
         if (!failed) fail("CreateEventW(stdio failure)");
-        const auto id = new_restriction_sid();
         const auto sddl = L"D:P(A;;GA;;;SY)(A;;GA;;;" + host + L")(A;;GRGW;;;" + user + L")";
         PSECURITY_DESCRIPTOR raw = nullptr;
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &raw, nullptr))
             fail("ConvertStringSecurityDescriptorToSecurityDescriptorW(stdio)");
-        local_alloc descriptor{raw};
+        std::unique_ptr<void, bridge_local_free> descriptor(raw);
         SECURITY_ATTRIBUTES security{sizeof(security), raw, FALSE};
         for (unsigned i = 0; i < (request_.terminal ? 4u : 3u); ++i)
         {
-            ready_[i] = handle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-            done_[i] = handle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+            ready_[i] = bridge_handle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+            done_[i] = bridge_handle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
             if (!ready_[i] || !done_[i]) fail("CreateEventW(stdio pump)");
             names[i] = L"\\\\.\\pipe\\HhSandbox." + id + L"." + std::to_wstring(i);
-            pipes_[i] = handle(CreateNamedPipeW(names[i].c_str(),
+            pipes_[i] = bridge_handle(CreateNamedPipeW(names[i].c_str(),
                 (i == 0 ? PIPE_ACCESS_OUTBOUND : i == 3 ? PIPE_ACCESS_DUPLEX : PIPE_ACCESS_INBOUND) | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
                 PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, 65536, 0, &security));
-            if (!pipes_[i]) fail("CreateNamedPipeW(stdio)");
+            if (!pipes_[i] || pipes_[i].get() == INVALID_HANDLE_VALUE) fail("CreateNamedPipeW(stdio)");
         }
     }
     stdio_bridge::~stdio_bridge()
@@ -42,16 +142,16 @@ namespace account_sandbox::detail
     }
     void stdio_bridge::start(HANDLE process, DWORD pid)
     {
-        io_stop stop(request_.stop_token);
+        bridge_stop stop(request_.stop_token);
         for (unsigned i = 0; i < (request_.terminal ? 4u : 3u); ++i)
         {
-            connect_pipe(pipes_[i].get(), process, pid, request_.startup_timeout_ms, stop.event.get());
+            bridge_connect(pipes_[i].get(), process, pid, request_.startup_timeout_ms, stop.event.get());
             pumps_[i] = std::jthread([this, i](std::stop_token token) {
                 HANDLE owned = nullptr;
                 if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(),
                     &owned, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
                     const failure error("DuplicateHandle(stdio thread)", GetLastError()); add_error(error);
-                } else thread_handles_[i] = handle(owned);
+                } else thread_handles_[i] = bridge_handle(owned);
                 if (!SetEvent(ready_[i].get())) record_cleanup("SetEvent(stdio ready)", GetLastError());
                 if (owned) { if (i == 0) write_input(token); else if (i == 3) control_terminal(token); else read_output(i, token); }
                 if (!SetEvent(done_[i].get())) record_cleanup("SetEvent(stdio done)", GetLastError());
@@ -67,14 +167,14 @@ namespace account_sandbox::detail
     {
         try
         {
-            io_stop stop(token);
+            bridge_stop stop(token);
             const auto write = [&](const std::string& text) {
                 std::size_t position = 0;
                 while (position < text.size() && !token.stop_requested())
                 {
                     const auto size = static_cast<DWORD>((std::min)(text.size() - position,
                         static_cast<std::size_t>((std::numeric_limits<DWORD>::max)())));
-                    const auto count = pipe_transfer(pipes_[0].get(), const_cast<char*>(text.data() + position), size, true, stop.event.get());
+                    const auto count = bridge_transfer(pipes_[0].get(), const_cast<char*>(text.data() + position), size, true, stop.event.get());
                     if (!count) invalid("Stdio write made no progress");
                     position += count;
                 }
@@ -104,17 +204,17 @@ namespace account_sandbox::detail
         catch (const std::exception& error) { add_error(error); }
         // Closing the server reports EOF. DisconnectNamedPipe reports
         // ERROR_PIPE_NOT_CONNECTED, which libuv exposes as a read EPIPE.
-        pipes_[0] = handle{};
+        pipes_[0] = bridge_handle{};
     }
     void stdio_bridge::read_output(unsigned index, std::stop_token token) noexcept
     {
         try
         {
-            io_stop stop(token);
+            bridge_stop stop(token);
             std::array<char, 8192> buffer{};
             while (!token.stop_requested())
             {
-                const auto size = pipe_transfer(pipes_[index].get(), buffer.data(), static_cast<DWORD>(buffer.size()), false, stop.event.get());
+                const auto size = bridge_transfer(pipes_[index].get(), buffer.data(), static_cast<DWORD>(buffer.size()), false, stop.event.get());
                 if (!size) break;
                 const std::string_view chunk(buffer.data(), size);
                 const auto& sink = index == 1 ? request_.stdout_sink : request_.stderr_sink;
@@ -129,6 +229,51 @@ namespace account_sandbox::detail
         }
         catch (const ErrorException& error) { if (!token.stop_requested() || error.error().type != "cancelled") add_error(error); }
         catch (const std::exception& error) { add_error(error); }
+    }
+    void stdio_bridge::control_terminal(std::stop_token token) noexcept
+    {
+        try {
+            bridge_stop stopped(token);
+            const auto transfer = [&](void* data, DWORD bytes, bool write) {
+                auto* cursor = static_cast<char*>(data);
+                while (bytes) {
+                    const auto count = bridge_transfer(pipes_[3].get(), cursor, bytes, write, stopped.event.get());
+                    if (!count) invalid("PTY control pipe closed during a frame");
+                    cursor += count; bytes -= count;
+                }
+            };
+            DWORD pid = 0;
+            transfer(&pid, sizeof(pid), false);
+            const auto& terminal = *request_.terminal;
+            if (terminal.started.write) {
+                auto notified = terminal.started.write(terminal.started.context, pid);
+                if (notified.error) throw ErrorException(std::move(*notified.error));
+                if (!notified) invalid("PTY startup callback returned no value or error");
+            }
+            while (!token.stop_requested() && terminal.control_source.read) {
+                auto instruction = terminal.control_source.read(terminal.control_source.context, token);
+                if (instruction.error) throw ErrorException(std::move(*instruction.error));
+                if (!instruction.value) invalid("PTY control callback returned no value or error");
+                if (!*instruction.value) break;
+                const auto& control = **instruction.value;
+                std::array<std::uint32_t, 3> frame{static_cast<std::uint32_t>(control.kind),
+                    control.size.columns, control.size.rows};
+                transfer(frame.data(), sizeof(frame), true);
+                std::uint32_t hr = 0;
+                transfer(&hr, sizeof(hr), false);
+                auto status = static_cast<LONG>(hr) < 0
+                    ? Result<void>::failure(native_error(control.kind == terminal_control_kind::kill
+                        ? "TerminateJobObject" : "ResizePseudoConsole", hr, "hresult"))
+                    : Result<void>::success();
+                if (terminal.control_sink.write) {
+                    auto delivered = terminal.control_sink.write(terminal.control_sink.context, std::move(status));
+                    if (delivered.error) throw ErrorException(std::move(*delivered.error));
+                    if (!delivered) invalid("PTY control sink returned no value or error");
+                } else if (status.error) throw ErrorException(std::move(*status.error));
+            }
+        } catch (const ErrorException& error) {
+            if (!token.stop_requested() || error.error().type != "cancelled") add_error(error);
+        } catch (const std::exception& error) { add_error(error); }
     }
     void stdio_bridge::stop_input()
     {

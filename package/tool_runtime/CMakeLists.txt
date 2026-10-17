@@ -18,28 +18,54 @@ set(TOOL_RUNTIME_PACKAGE_DEFAULT OFF)
 option(TOOL_RUNTIME_PACKAGE_WORKERS "Build and package external tool workers" ${TOOL_RUNTIME_PACKAGE_DEFAULT})
 
 add_library(tool_runtime_core STATIC
-    src/tool_runtime/error/error.cpp
-    src/tool_runtime/error/error.h
-    src/tool_runtime/platform/platform.cpp
-    src/tool_runtime/platform/platform.h
-    src/tool_runtime/process/process.cpp
+    src/tool_runtime/error/error.shared_leaf.cpp
+    src/tool_runtime/error/error.shared_leaf.h
+    src/tool_runtime/platform/current_workspace.cpp
+    src/tool_runtime/platform/current_workspace.h
+    src/tool_runtime/platform/path_text.shared_leaf.cpp
+    src/tool_runtime/platform/path_text.shared_leaf.h
+    src/tool_runtime/platform/read_json_file.cpp
+    src/tool_runtime/platform/read_json_file.h
     src/tool_runtime/process/process.h
-    src/tool_runtime/runtime/execution.cpp
-    src/tool_runtime/runtime/response.cpp
-    src/tool_runtime/runtime/response.h
-    src/tool_runtime/runtime/terminal.cpp
-    src/tool_runtime/runtime/terminal.h
-    src/tool_runtime/runtime/runtime.cpp
+    src/tool_runtime/process/process.public.cpp
+    src/tool_runtime/process/process_types.shared_leaf.h
+    src/tool_runtime/process/run_platform.h
+    src/tool_runtime/process/validate_process.cpp
+    src/tool_runtime/process/validate_process.h
+    src/tool_runtime/runtime/dispatch_native.cpp
+    src/tool_runtime/runtime/dispatch_native.h
+    src/tool_runtime/runtime/execution.dispatch.support_public.cpp
+    src/tool_runtime/runtime/dispatch_typescript.cpp
+    src/tool_runtime/runtime/dispatch_typescript.h
+    src/tool_runtime/runtime/execution.public.cpp
+    src/tool_runtime/runtime/extract_tool_call.cpp
+    src/tool_runtime/runtime/extract_tool_call.h
+    src/tool_runtime/runtime/is_typescript_tool.cpp
+    src/tool_runtime/runtime/is_typescript_tool.h
+    src/tool_runtime/runtime/load_runtime_requirements.cpp
+    src/tool_runtime/runtime/load_runtime_requirements.h
+    src/tool_runtime/runtime/load_tool_rule.public.cpp
+    src/tool_runtime/runtime/normalize_result.cpp
+    src/tool_runtime/runtime/normalize_result.h
+    src/tool_runtime/runtime/execution.normalize.support_public.cpp
+    src/tool_runtime/runtime/parse_tool_call.cpp
+    src/tool_runtime/runtime/parse_tool_call.h
+    src/tool_runtime/runtime/prepare_call.cpp
+    src/tool_runtime/runtime/prepare_call.h
+    src/tool_runtime/runtime/read_state.cpp
+    src/tool_runtime/runtime/read_state.h
     src/tool_runtime/runtime/runtime.h
-    src/tool_runtime/runtime/tool_rule.cpp
-    src/tool_runtime/runtime/tool_rule.h
+    src/tool_runtime/runtime/runtime_types.shared_leaf.h
+    src/tool_runtime/runtime/terminal_arguments.cpp
+    src/tool_runtime/runtime/terminal_arguments.h
+    src/tool_runtime/runtime/terminal_open.cpp
+    src/tool_runtime/runtime/terminal_open.h
     include/tool_runtime/tool_runtime.h
 )
 if(WIN32)
-    target_sources(tool_runtime_core PRIVATE src/tool_runtime/process/windows/process.cpp
-        src/tool_runtime/process/windows/streams.cpp)
+    target_sources(tool_runtime_core PRIVATE src/tool_runtime/process/windows/run_platform.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(tool_runtime_core PRIVATE src/tool_runtime/process/linux/process.cpp)
+    target_sources(tool_runtime_core PRIVATE src/tool_runtime/process/linux/run_platform.cpp)
 else()
     message(FATAL_ERROR "Unsupported operating system")
 endif()
@@ -50,18 +76,9 @@ if(MSVC)
     target_compile_options(tool_runtime_core PRIVATE /utf-8)
 endif()
 
-add_executable(tool_runtime src/tool_runtime/tool_runtime.cpp)
+add_executable(tool_runtime src/tool_runtime/tool_runtime.public.cpp)
 target_include_directories(tool_runtime PRIVATE src/tool_runtime)
 target_link_libraries(tool_runtime PRIVATE tool_runtime_core)
-if(DEFINED HH_EXECUTABLE_DIR)
-    set_target_properties(tool_runtime PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${HH_EXECUTABLE_DIR}"
-    )
-endif()
 
 if(TOOL_RUNTIME_PACKAGE_WORKERS)
     if(NOT TARGET edit_file)
@@ -88,13 +105,26 @@ if(TOOL_RUNTIME_PACKAGE_WORKERS)
             VERBATIM)
     endif()
     add_dependencies(tool_runtime edit_file)
+    # The worker JavaScript is still consumed from the production artifact
+    # directory; only standalone native .exe files move into root Debug/.
+    if(DEFINED HH_EXECUTABLE_DIR)
+        set(TOOL_RUNTIME_WORKER_PACKAGE_DIR "${HH_EXECUTABLE_DIR}/tool_runtime_tools")
+    else()
+        set(TOOL_RUNTIME_WORKER_PACKAGE_DIR "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools")
+    endif()
     add_custom_target(tool_runtime_package
         DEPENDS tool_runtime tool_runtime_typescript_tools edit_file
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools"
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${TOOLS_PACKAGE_DIR}/dist" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools"
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${TOOLS_PACKAGE_DIR}/node_modules" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools/node_modules"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/package.json" "$<TARGET_FILE_DIR:tool_runtime>/tool_runtime_tools/package.json"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:edit_file>" "$<TARGET_FILE_DIR:tool_runtime>/$<TARGET_FILE_NAME:edit_file>"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${TOOLS_PACKAGE_DIR}/dist" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}"
+        # JSON groups are the only authoring source of model-facing schemas.
+        # Copy explicitly: TypeScript no longer imports the bootstrap JSON, so
+        # an incremental copy_directory can otherwise leave stale definitions.
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/src/tool_groups"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_definitions.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/src/tool_definitions.json"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_groups/standard.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/src/tool_groups/standard.json"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_groups/computer_use.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/src/tool_groups/computer_use.json"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${TOOLS_PACKAGE_DIR}/node_modules" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/node_modules"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/package.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/package.json"
         COMMENT "Packaging tool runtime workers"
         VERBATIM
     )
@@ -116,6 +146,8 @@ if(TOOL_RUNTIME_BUILD_TESTS)
     set_tests_properties(tool_runtime_errors PROPERTIES TIMEOUT 60)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME tool_runtime_leaf_architecture
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/leaf_architecture_test.py")
         add_test(NAME tool_runtime_protocol
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/protocol_tests.py"
                 "$<TARGET_FILE:tool_runtime>" "$<TARGET_FILE:tool_runtime_process_fixture>")

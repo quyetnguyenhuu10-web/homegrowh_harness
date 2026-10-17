@@ -52,16 +52,20 @@ jobs:
         run: |
           npm ci --prefix package/plugin_loader --ignore-scripts --no-audit
           npm run build --prefix package/plugin_loader
-      - name: Build Session API
+      - name: Build Session API V2
         run: |
-          npm ci --prefix plugins/session-api --ignore-scripts --no-audit
-          npm run build --prefix plugins/session-api
-      - name: Install database, TUI and Host
+          npm ci --prefix plugins/session-api-v2 --ignore-scripts --no-audit
+          npm run build --prefix plugins/session-api-v2
+      - name: Install database and checker dependencies
         run: |
           npm ci --prefix plugins/database --ignore-scripts --no-audit
-          npm ci --prefix plugins/tui --ignore-scripts --no-audit
-          npm ci --prefix host/cli --ignore-scripts --no-audit
           npm ci --ignore-scripts --no-audit
+      - name: Install TUI
+        working-directory: plugins/tui
+        run: bun install --frozen-lockfile
+      - name: Install Host CLI V2
+        working-directory: host/cliV2
+        run: bun install --frozen-lockfile
       - name: Run maintained cross-layer contracts
         run: npm run verify:semantic
 

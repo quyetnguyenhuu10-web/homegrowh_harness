@@ -6,7 +6,7 @@
   overflow: hidden;
   background: #202020;
   color: #ececec;
-  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font-family: var(--hh-interface-font);
 }
 .md-ai-demo .md-demo-main {
   display: flex;
@@ -44,30 +44,10 @@
   flex: 1;
   min-width: 0;
   color: #f3f3f3;
-  font: 600 15px/20px "Segoe WPC", "Segoe UI", sans-serif;
+  font: 600 15px/20px var(--hh-interface-font);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.md-ai-demo .md-demo-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-.md-ai-demo .md-demo-header-btn {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  color: #a9a9a9;
-  background: transparent;
-}
-.md-ai-demo .md-demo-header-btn:hover {
-  color: #f5f5f5;
-  background: rgba(255,255,255,.075);
 }
 .md-ai-demo .md-demo-chat {
   display: flex;
@@ -75,39 +55,4 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-}
-.md-ai-demo .md-demo-right {
-  flex: 0 0 320px;
-  width: 320px;
-  min-width: 0;
-  border-left: 1px solid rgba(255,255,255,.14);
-  background: #1a1a1a;
-  color: #bebebe;
-  font-size: 13px;
-}
-.md-ai-demo .md-demo-right header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 48px;
-  gap: 8px;
-  padding: 0 14px;
-  border-bottom: 1px solid rgba(255,255,255,.14);
-}
-.md-ai-demo .md-demo-right strong {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-weight: 500;
-}
-.md-ai-demo .md-demo-right button {
-  display: grid;
-  place-items: center;
-  padding: 5px;
-  border-radius: 5px;
-  color: #bebebe;
-}
-.md-ai-demo .md-demo-right > div { padding: 16px; color: #989898; }
-@media(max-width:1100px) {
-  .md-ai-demo .md-demo-right { flex-basis: 250px; width: 250px; }
 }

@@ -4,7 +4,7 @@ import { EventEmitter, once } from "node:events";
 import { PassThrough } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { RuntimeActivity } from "./activity.ts";
-import type { HHError } from "@hh/plugin-loader";
+import type { HHError } from "@hh/plugin";
 import { ToolApprovalGate } from "./approval.ts";
 import { driveSession, type RequestStatus, type SessionCommand } from "./driver.ts";
 

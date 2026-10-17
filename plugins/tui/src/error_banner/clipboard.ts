@@ -26,7 +26,7 @@ export async function copyWindowsClipboard(raw: string): Promise<boolean> {
       await process.exited
       return false
     }
-    process.stdin.write(new TextEncoder().encode(raw))
+    await process.stdin.write(new TextEncoder().encode(raw))
     await process.stdin.end()
     return (await process.exited) === 0
   } catch {

@@ -66,7 +66,7 @@ namespace sessions_v2
             send(response_sink, R"({"type":"response.output_text.delta","delta":"answer"})");
             send(response_sink, R"({"type":"response.output_item.done","item":{"type":"function_call","call_id":"call_2","name":"read","arguments":"{}"}})");
             finish(response_sink);
-            return CompactionResult{json::array(), sessions_v2::UsageState::unavailable};
+            return CompactionResult{json::array(), json{{"state", "unavailable"}}};
         }
         if (!compact)
         {
@@ -75,7 +75,7 @@ namespace sessions_v2
             send(response_sink, R"({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"filePath\":\""}}]}}]})");
             send(response_sink, R"({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"a.ts\"}"}}]}}]})");
             finish(response_sink);
-            return CompactionResult{json::array(), sessions_v2::UsageState::unavailable};
+            return CompactionResult{json::array(), json{{"state", "unavailable"}}};
         }
 
         send(summary_sink, R"({"choices":[{"index":0,"delta":{"content":"sum "}}]})");
@@ -88,7 +88,7 @@ namespace sessions_v2
         send(response_sink, R"({"choices":[{"index":0,"delta":{"content":"done"}}]})");
         finish(response_sink);
 
-        return CompactionResult{json::array(), sessions_v2::UsageState::unavailable};
+        return CompactionResult{json::array(), json{{"state", "unavailable"}}};
     }
 }
 

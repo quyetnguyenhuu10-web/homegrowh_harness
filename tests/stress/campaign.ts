@@ -1,4 +1,4 @@
-import { normalize_error, type HHError } from "@hh/plugin-loader";
+import { normalize_error, type HHError } from "@hh/plugin";
 
 export async function runSessionLanes<T>(
     items: readonly T[],

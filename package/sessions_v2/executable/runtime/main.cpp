@@ -1,9 +1,9 @@
 #include "command.h"
 #include "event_forwarder.h"
-#include "ipc_failure.h"
+#include "hub_error.h"
 #include "runtime.h"
 
-#include <ipc>
+#include <message_hub/message_hub.h>
 
 #include <exception>
 #include <condition_variable>
@@ -99,7 +99,7 @@ namespace
     {
         std::cerr
             << "usage:\n"
-            << "  " << executable << " <ipc-name>\n";
+            << "  " << executable << " <message-hub-endpoint>\n";
     }
 
     void print_failure(std::exception_ptr error) noexcept
@@ -111,7 +111,7 @@ namespace
         {
             std::rethrow_exception(error);
         }
-        catch (const sessions_v2_runtime::IpcFailure& failure)
+        catch (const sessions_v2::ErrorException& failure)
         {
             std::cerr << nlohmann::json(failure.error()).dump(4) << '\n';
         }
@@ -137,7 +137,7 @@ int main(int argc, char** argv)
     {
         const std::exception_ptr error = std::make_exception_ptr(
             std::invalid_argument(
-                "usage: session_runtime <ipc-name>"));
+                "usage: session_runtime <message-hub-endpoint>"));
         runtime.emit_runtime_failure(
             "arguments",
             error,
@@ -148,21 +148,33 @@ int main(int argc, char** argv)
 
     try
     {
-        ipc::connection_result connected = ipc::connect(argv[1]);
-        if (connected.error)
+        const std::string endpoint = argv[1];
+        const auto prefix = endpoint.find("hh-session-runtime-");
+        if (prefix == std::string::npos)
+            throw std::invalid_argument("Session Message Hub endpoint has no runtime identity");
+        const std::string identity = endpoint.substr(prefix + sizeof("hh-session-runtime-") - 1);
+        const std::string commands_address = "session." + identity + ".commands";
+        const std::string events_address = "session." + identity + ".events";
+        auto connected = message_hub::Client::connect(endpoint);
+        if (!connected.ok())
         {
             const std::exception_ptr error = std::make_exception_ptr(
-                sessions_v2_runtime::IpcFailure(std::move(*connected.error)));
+                sessions_v2::ErrorException(sessions_v2_runtime::hub_error(*connected.error)));
             runtime.emit_runtime_failure(
-                "ipc_connect",
+                "hub_connect",
                 error,
                 runtime_exit_code);
             print_failure(error);
             return runtime_exit_code;
         }
 
-        ipc::connection connection = std::move(connected.value);
-        sessions_v2_runtime::EventForwarder forwarder(connection);
+        auto connection = std::move(*connected.value);
+        auto registration = connection->register_address(commands_address);
+        if (!registration.ok())
+            throw sessions_v2::ErrorException(sessions_v2_runtime::hub_error(*registration.error));
+        const std::string command_handle = std::move(*registration.value);
+        sessions_v2_runtime::EventForwarder forwarder(*connection, events_address,
+            commands_address);
         CommandExecutor commands(runtime);
 
         forwarder.start();
@@ -186,20 +198,40 @@ int main(int argc, char** argv)
                 return runtime_exit_code;
             }
 
-            ipc::read_result read = ipc::read(connection);
-            if (read.error)
+            auto read = connection->receive(command_handle);
+            if (!read.ok())
             {
                 const std::exception_ptr error = std::make_exception_ptr(
-                    sessions_v2_runtime::IpcFailure(std::move(*read.error)));
+                    sessions_v2::ErrorException(sessions_v2_runtime::hub_error(*read.error)));
                 runtime.emit_runtime_failure(
-                    "ipc_read",
+                    "hub_read",
                     error,
                     runtime_exit_code);
                 forwarder.stop();
                 print_failure(error);
                 return runtime_exit_code;
             }
-            if (read.closed)
+            if (read.value->kind == message_hub::MessageKind::receipt)
+            {
+                // These receipts correlate EventForwarder's outgoing message_id;
+                // they must never be decoded as Session commands.
+                const auto& status = read.value->status;
+                if (status == "accepted" || status == "delivered")
+                    continue;
+                const auto type = status == "failed" || status == "unconfirmed"
+                    ? "dependency_error" : "protocol_error";
+                const std::exception_ptr error = std::make_exception_ptr(
+                    sessions_v2::ErrorException(sessions_v2::Error{
+                        "session_runtime", "hub_event_delivery", type,
+                        "EventPort event delivery through Message Hub was not confirmed",
+                        {{{"message_id", read.value->message_id}, {"status", status},
+                          {"address", events_address}}}, {}}));
+                runtime.emit_runtime_failure("hub_event_delivery", error, runtime_exit_code);
+                forwarder.stop();
+                print_failure(error);
+                return runtime_exit_code;
+            }
+            if (read.value->payload.empty())
             {
                 runtime.request_close();
                 commands.close_input();
@@ -209,7 +241,7 @@ int main(int argc, char** argv)
             try
             {
                 sessions_v2_runtime::Command command =
-                    sessions_v2_runtime::decode_command(read.data);
+                    sessions_v2_runtime::decode_command(read.value->payload);
                 const bool cancelling =
                     command.opcode == sessions_v2_runtime::CommandOpcode::cancel_session;
                 if (cancelling) runtime.request_cancel(command);
@@ -219,8 +251,8 @@ int main(int argc, char** argv)
                         "session runtime command executor is closed");
                 }
                 // SESSION_V2_TERMINAL_NOTE(2026-10-12): Session.close no
-                // longer means runtime shutdown. Only IPC disconnect ends
-                // this process, releasing native TerminalRegistry ownership.
+                // longer means runtime shutdown. Only an explicit transport
+                // shutdown ends this process and releases its Session resources.
             }
             catch (...)
             {

@@ -101,7 +101,13 @@ namespace sandbox::detail::process::windows
         startup.lpAttributeList = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(
             attributes.get());
 
-        std::wstring mutable_command = command_line(request);
+        auto constructed_command = command_line(request);
+        if (constructed_command.error)
+        {
+            result.state.final_error = std::move(*constructed_command.error);
+            return result;
+        }
+        std::wstring mutable_command = std::move(*constructed_command.value);
         std::vector<wchar_t> command_buffer(
             mutable_command.begin(),
             mutable_command.end());

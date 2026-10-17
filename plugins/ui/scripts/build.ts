@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, resolve } from "node:path"
 const root = resolve(import.meta.dir, "..")
 const outdir = resolve(root, "dist")
@@ -21,4 +21,5 @@ let html = await readFile(resolve(root, "demo/index.html"), "utf8")
 html = html.replace("./main.tsx", "./" + basename(js.path))
 if (css) html = html.replace("</head>", `<link rel="stylesheet" href="./${basename(css.path)}"></head>`)
 await writeFile(resolve(outdir, "index.html"), html)
+await copyFile(resolve(root, "demo/computer-observation.png"), resolve(outdir, "computer-observation.png"))
 console.log("Standalone renderer built:", outdir)

@@ -1,4 +1,4 @@
-import type { MutableChatRenderBuffer, ChatRenderBufferMutation } from "../../../../plugins/tui/src/index.js"
+import type { MutableChatRenderBuffer, ChatRenderBufferMutation } from "./ui-contract.js"
 
 /** Host-owned clock for visible in-progress compaction. Thinking is displayed
  * only after the reasoning_snapshot with its persisted elapsed seconds. */

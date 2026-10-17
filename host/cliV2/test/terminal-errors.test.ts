@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { is_hh_error, type HHError } from "@hh/plugin-loader"
+import { is_hh_error, type HHError } from "@hh/plugin"
 import {
   isMissingTerminalRuntime, normalizeTerminalError, terminalBridgeError,
 } from "../src/package/terminal-errors.js"

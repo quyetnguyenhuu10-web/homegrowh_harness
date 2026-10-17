@@ -1,4 +1,4 @@
-import type { HHError } from "@hh/plugin-loader";
+import type { HHError } from "@hh/plugin";
 import type { RuntimeActivity } from "./activity.ts";
 
 export type SessionState = "request" | "streaming" | "finished" | "closed";

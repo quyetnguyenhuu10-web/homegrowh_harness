@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { type HHError } from "@hh/plugin-loader";
+import { type HHError } from "@hh/plugin";
 
 import { runWithStreams } from "./lifecycle.ts";
 
@@ -76,7 +76,7 @@ test("CLI preserves a tool failure when its event stream rejects first", () => {
         import assert from "node:assert/strict";
         import fs from "node:fs/promises";
         import { syncBuiltinESMExports } from "node:module";
-        import { PluginRegistry } from "@hh/plugin-loader";
+        import { PluginRegistry } from "@hh/plugin";
         const original = ${JSON.stringify(original)};
         const config = {
             runtime_config_path: "fixture-runtime.toml",

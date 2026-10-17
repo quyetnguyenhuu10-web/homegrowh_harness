@@ -6,13 +6,14 @@ Independent low-level terminal library. `package/sessions` composes the public
 ```text
 lib/terminal/
   include/terminal              public facade (one request/response)
-  src/client.cpp                facade implementation
-  src/channel.h                 private framed IPC
-  src/terminal_pty.h            private PTY resource
-  src/pty.cpp                   output buffer and formatting
-  src/windows/                  native Windows IPC / ConPTY
-  src/linux/                    native Linux IPC / PTY
-  executables/terminal_session.cpp
+  src/client.public.cpp         request/identifier orchestration
+  src/terminal_identity.h/.cpp  identifier leaf (encode/decode)
+  src/output_store.public.cpp   public output-store facade
+  src/output_buffer.shared_leaf.h/.cpp  bounded bytes, cursors, UTF-8 and ANSI
+  src/terminal_pty.h            worker-private PTY contract
+  src/windows/                  Windows channel/service Public and native leaves, ConPTY
+  src/linux/                    Linux channel Public and native PTY
+  executables/terminal_session.public.cpp
   CMakeLists.txt
 ```
 
@@ -21,6 +22,15 @@ to `lib/filesystems/executables/edit_file.cpp`. The executable and its private
 IPC/PTY implementation have no dependency on Session, sandbox, tool runtime or
 Host. Session coordinates permissions and the detached launch via the public
 `sandbox` capability, and communicates with the worker through `<terminal>`.
+
+The worker owns its PTY and the PTY reader owns incoming byte capture. The
+output buffer is deliberately a Shared Leaf, because both the Public
+output-store wrapper and that PTY reader must use identical cursor, UTF-8,
+truncation and synchronization semantics. Moving byte capture to an opaque
+callback would obscure reader ownership; duplicating that logic would diverge.
+The native error Shared Leaf similarly preserves Win32 failure metadata for
+independent service leaves without a leaf-to-leaf dependency. Shared
+primitives are not workflow managers and do not depend on other shared leaves.
 
 There is **no implicit terminal result timeout, retry, or reconnect policy**.
 Session's configured `tool_result_timeout_ms` is the sole tool-result deadline;
@@ -55,8 +65,8 @@ history. No global history suppression or user-profile ACL change is made.
 
 ## Model-facing tool names
 
-The agent advertises six independent function tools: `TerminalRun`,
-`TerminalWrite`, `TerminalRead`, `TerminalStatus`, `TerminalResize`, and
+The agent advertises independent function tools including `TerminalRun`,
+`TerminalWrite`, `TerminalManager`, `TerminalStatus`, and
 `TerminalKill`. Each schema contains only the parameters for that operation,
 with no model-provided `action` field. `TerminalWrite` alone supports
 `stopBefore` (runtime default `true`); these function definitions explicitly

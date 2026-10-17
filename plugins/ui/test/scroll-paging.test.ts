@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { createChatRenderBuffer } from "../src/chat_container/buffers.js"
+import { createToolHandle } from "../src/chat_container/tool_handle.js"
 import { SCROLL_ROW_COUNT, SCROLL_TURNS, scrollFixtures } from "../demo/scroll-fixtures.js"
 import { createScrollDemoPaging, SCROLL_MAX_RENDER_ITEMS, SCROLL_PAGE_SIZE } from "../demo/scroll-paging.js"
 
@@ -60,4 +61,31 @@ test("demo paging matches Host CLI: 120-row pages, at most 240 rows, bidirection
   pager.reset()
   expect(buffer.snapshot()).toHaveLength(SCROLL_PAGE_SIZE)
   expect(buffer.snapshot().at(-1)?.id).toBe("scroll-1000-reply")
+})
+
+test("scroll demo cancel handle finishes the same retained row even after paging", async () => {
+  const buffer = createChatRenderBuffer(scrollFixtures.slice(-SCROLL_PAGE_SIZE))
+  const pager = createScrollDemoPaging(scrollFixtures, buffer)
+  const handle = createToolHandle(pager.toolBuffer, {
+    id: "cancel:scroll-demo", type: "tool", name: "cancel", payload: { status: "running" },
+  }, 1000)
+  expect(buffer.snapshot().at(-1)).toMatchObject({
+    id: handle.id, payload: { status: "running" },
+  })
+  expect(handle.finish({}, 2000)).toBe(true)
+  expect(buffer.snapshot().filter(row => row.id === handle.id)).toHaveLength(1)
+  expect(buffer.snapshot().at(-1)).toMatchObject({
+    id: handle.id, payload: { status: "completed" },
+  })
+  pager.reset()
+  expect(buffer.snapshot().filter(row => row.id === handle.id)).toHaveLength(1)
+  expect(buffer.snapshot().at(-1)).toMatchObject({
+    id: handle.id, payload: { status: "completed" },
+  })
+  pager.requestBuffer.push({ type: "page", requestId: 1, direction: "older" })
+  await pager.whenIdle()
+  pager.requestBuffer.push({ type: "page", requestId: 2, direction: "newer" })
+  await pager.whenIdle()
+  expect(buffer.snapshot().filter(row => row.id === handle.id)).toHaveLength(1)
+  expect(buffer.snapshot().at(-1)).toMatchObject({ id: handle.id, payload: { status: "completed" } })
 })

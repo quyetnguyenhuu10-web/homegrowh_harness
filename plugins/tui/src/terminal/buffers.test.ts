@@ -9,8 +9,9 @@ test("TerminalRequestBuffer is separate from chat Send, preserving binary keyboa
   buffer.push({ type: "input", terminalId: "term-1", bytes: Uint8Array.of(0x03, 0x0d), source: "input" })
   buffer.push({ type: "resize", terminalId: "term-1", columns: 100, rows: 25 })
   expect(requests.map(request => request.type)).toEqual(["attach", "input", "resize"])
-  expect((requests[1] as Extract<TerminalRequest, { type: "input" }>).bytes)
-    .toEqual(Uint8Array.of(3, 13))
+  expect(requests).toContainEqual({
+    type: "input", terminalId: "term-1", bytes: Uint8Array.of(3, 13), source: "input",
+  })
   expect(requests.every(request => !("text" in request) && request.type !== ("send" as string))).toBe(true)
 })
 

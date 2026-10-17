@@ -53,7 +53,7 @@ function call(command: string, id: string = "shell-test", shell?: string): OpenA
   } } };
 }
 
-const success = JSON.parse((await executeShellToolCall(call("echo shell-ok"), { repositoryPath: workdir })).content) as {
+const success = JSON.parse((await executeShellToolCall(call("echo shell-ok"), { repositoryPath: workdir })).content as string) as {
   output: string;
   metadata: { exitCode: number; shell: string; workdir: string; timedOut: boolean };
 };
@@ -70,7 +70,7 @@ const colorResult = JSON.parse((await executeShellToolCall(call("emit ANSI", "an
   () => ({ name: process.platform === "win32" ? "pwsh" : "sh",
     executable: process.execPath,
     args: ["-e", "process.stdout.write('\\x1b[31mRED\\x1b[0m\\n')"],
-  }))).content) as {
+  }))).content as string) as {
   output: string;
   ansiOutput: string;
   metadata: { terminalOutput: string; output: string };
@@ -85,7 +85,7 @@ assert.equal(colorResult.metadata.output, colorResult.output);
 const selected = getShellCommand("echo selected", "auto").name;
 const selectedResult = JSON.parse((await executeShellToolCall(
   call("echo selected-ok", "explicit", selected), { repositoryPath: workdir },
-)).content) as { metadata: { shell: string; requestedShell: string }; output: string };
+)).content as string) as { metadata: { shell: string; requestedShell: string }; output: string };
 assert.equal(selectedResult.metadata.shell, selected);
 assert.equal(selectedResult.metadata.requestedShell, selected);
 assert.match(selectedResult.output, /selected-ok/);
@@ -110,21 +110,21 @@ const unsupported = await executeShellToolCall(
 );
 assert.equal(unsupported.role, "tool");
 assert.equal(unsupported.tool_call_id, "unsupported");
-assertSelectionError(unsupported.content, "unsupported_platform", "validation_error");
+assertSelectionError(unsupported.content as string, "unsupported_platform", "validation_error");
 
 const invalid = await executeShellToolCall(call("echo ignored", "invalid", "unknown-shell"), { repositoryPath: workdir });
 assert.equal(invalid.tool_call_id, "invalid");
-assert.equal((JSON.parse(invalid.content) as { error: { type: string } }).error.type, "validation_error");
+assert.equal((JSON.parse(invalid.content as string) as { error: { type: string } }).error.type, "validation_error");
 
 const uninstalled = await executeShellToolCall(
   call("echo should-not-run", "uninstalled", "pwsh"), { repositoryPath: workdir },
   (command, requestedShell) => getShellCommand(command, requestedShell, "win32", {}, lookup([])),
 );
 assert.equal(uninstalled.tool_call_id, "uninstalled");
-assertSelectionError(uninstalled.content, "not_found", "dependency_error");
+assertSelectionError(uninstalled.content as string, "not_found", "dependency_error");
 
 const failureCommand = process.platform === "win32" ? "exit 17" : "exit 17";
-const failure = JSON.parse((await executeShellToolCall(call(failureCommand, "nonzero"), { repositoryPath: workdir })).content) as {
+const failure = JSON.parse((await executeShellToolCall(call(failureCommand, "nonzero"), { repositoryPath: workdir })).content as string) as {
   metadata: { exitCode: number };
 };
 assert.equal(failure.metadata.exitCode, 17, "A failed command must not be retried in another shell");
@@ -146,7 +146,7 @@ const response = await new Promise<string>((done, fail) => {
 const parsed = JSON.parse(response) as { ok: boolean; result: { role: string; content: string } };
 assert.equal(parsed.ok, true);
 assert.equal(parsed.result.role, "tool");
-assert.match((JSON.parse(parsed.result.content) as { output: string }).output, /worker-ok/);
+assert.match((JSON.parse(parsed.result.content as string) as { output: string }).output, /worker-ok/);
 
 const unavailableResponse = await new Promise<string>((done, fail) => {
   const child = spawn(process.execPath, [script], {

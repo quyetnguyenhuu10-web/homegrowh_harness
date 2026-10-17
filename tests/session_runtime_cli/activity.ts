@@ -1,4 +1,4 @@
-import { normalize_error, type HHError } from "@hh/plugin-loader";
+import { normalize_error, type HHError } from "@hh/plugin";
 
 type Waiter = { resolve: () => void; reject: (error: HHError) => void };
 

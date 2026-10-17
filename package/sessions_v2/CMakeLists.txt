@@ -1,5 +1,5 @@
 foreach(required_target IN ITEMS
-    context_usage event_port secrets account_sandbox ipc model_protocol)
+    event_port secrets account_sandbox model_protocol)
     if(NOT TARGET "${required_target}")
         message(FATAL_ERROR
             "sessions_v2 requires ${required_target}; configure from the root CMakeLists.txt")
@@ -7,45 +7,66 @@ foreach(required_target IN ITEMS
 endforeach()
 
 add_library(sessions_v2
-    src/context/context.cpp
+    src/context/checked_add.cpp
+    src/context/fixed_context_estimate.cpp
+    src/context/exact_context_usage.cpp
+    src/context/should_compact.public.cpp
     src/context/context.h
-    src/context/tool_result_projection.cpp
+    src/context/tool_result_projection.public.cpp
+    src/context/project_tool_result_for_model.cpp
     src/context/tool_result_projection.h
-    src/request/request.cpp
+    src/request/request.public.cpp
     src/request/request.h
-    src/request/compaction.cpp
-    src/request/compaction.h
+    src/request/request.compaction.support_public.cpp
+    src/request/request.compaction.support_public.h
     src/request/turn.cpp
     src/request/turn.h
     src/request/wire_request.cpp
     src/request/wire_request.h
-    src/error/error.h
+    src/error/error.shared_leaf.h
     src/error/event_port.h
     src/session/request.cpp
     src/session/request.h
+    src/session/declare_request.public.cpp
     src/session/session_state.cpp
     src/session/session_state.h
     src/session/session_failure.h
     src/session/session_timeout.cpp
     src/session/session_timeout.h
     src/session/session.cpp
+    src/session/session_state.public.cpp
+    src/session/register_session.public.cpp
+    src/session/cancel_session.public.cpp
+    src/session/finalize_cancelled_tool_results.public.cpp
+    src/session/close_session.public.cpp
     src/session/runtime_requirements.cpp
     src/session/runtime_requirements.h
     src/session/session.h
     src/session/session_internal.h
-    src/session/streaming.cpp
+    src/session/start_request.public.cpp
+    src/session/request_status.public.cpp
+    src/session/wait_request.public.cpp
+    src/session/approve_tool.public.cpp
+    src/session/complete_request.public.cpp
     src/session/streaming_turn.cpp
     src/session/streaming_turn.h
     src/tool/process_request.cpp
+    src/tool/computer_resident.cpp
+    src/tool/unrestricted_runtime.cpp
     src/tool/terminal/process.cpp
     src/tool/terminal/io.cpp
     src/tool/terminal/registry.cpp
+    src/tool/terminal/scan_command_logs.cpp
     src/tool/terminal/broker.cpp
     src/tool/tool_call.cpp
     src/tool/tool_call.h
-    src/tool/tool_worker.cpp
+    src/tool/tool_groups.cpp
+    src/tool/tool_groups.h
+    src/tool/tool_worker.public.cpp
+    src/tool/tool_worker.packet.cpp
+    src/tool/tool_worker.packet.h
     src/tool/tool_worker.h
-    src/tool/tool_stream_parser.cpp
+    src/tool/tool_stream_parser.public.cpp
     src/tool/tool_stream_parser.h
     src/tool/tool_stream_rule.cpp
     src/tool/tool_stream_rule.h
@@ -53,7 +74,11 @@ add_library(sessions_v2
     src/tool/tool_snapshot_parser.h
     src/util/build_transcript.cpp
     src/util/build_transcript.h
-    src/util/history.cpp
+    src/util/append_messages.cpp
+    src/util/reset_current_messages.cpp
+    src/util/append_tool_call.cpp
+    src/util/append_tool_result.cpp
+    src/util/build_protocol_request.cpp
     src/util/history.h
 )
 add_library(sessions_v2::sessions_v2 ALIAS sessions_v2)
@@ -67,7 +92,7 @@ target_compile_definitions(sessions_v2 PRIVATE
     HH_TOOL_RULES_DIR="${CMAKE_SOURCE_DIR}/lib/model_protocol/src/tools_use")
 target_link_libraries(sessions_v2
     PUBLIC nlohmann_json::nlohmann_json event_port account_sandbox secrets
-    PRIVATE context_usage model_protocol tomlplusplus::tomlplusplus terminal ipc
+    PRIVATE model_protocol tomlplusplus::tomlplusplus terminal message_hub::message_hub
 )
 if(WIN32)
     target_compile_definitions(sessions_v2 PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -85,40 +110,74 @@ add_executable(session_runtime_v2
     executable/runtime/runtime_session.cpp
     executable/runtime/wire_json.cpp)
 target_include_directories(session_runtime_v2 PRIVATE src)
-target_link_libraries(session_runtime_v2 PRIVATE sessions_v2 ipc)
+target_link_libraries(session_runtime_v2 PRIVATE sessions_v2 message_hub::message_hub)
 add_dependencies(session_runtime_v2 tool_runtime account_sandbox_native_terminal_deploy)
-# SESSION_V2_TERMINAL_NOTE(2026-10-12): The trusted plugin loads this exact
-# artifact from runtimev2.toml; do not leave the executable only under build/.
-if(DEFINED HH_EXECUTABLE_DIR)
-    set_target_properties(session_runtime_v2 PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${HH_EXECUTABLE_DIR}")
-endif()
+# The runtimev2.toml selects homegrowth_harness.exe; this standalone target
+# is retained only for compatibility/tests and follows the root Debug/ rule.
 
 # Unlike session_runtime_v2, terminal_runtime_v2 owns its ConPTY workers across
 # Session close AND Host disconnect. Never attach its lifetime to a Session.
 add_executable(terminal_runtime_v2
     executable/terminal_runtime/main.cpp
-    executable/terminal_runtime/live_stream.cpp)
+    executable/terminal_runtime/live_stream.cpp
+    executable/terminal_runtime/delta_forwarder.cpp)
 target_include_directories(terminal_runtime_v2 PRIVATE src)
-target_link_libraries(terminal_runtime_v2 PRIVATE sessions_v2 ipc terminal)
+target_link_libraries(terminal_runtime_v2 PRIVATE sessions_v2 message_hub::message_hub terminal)
 add_dependencies(terminal_runtime_v2 account_sandbox_native_terminal_deploy)
-if(DEFINED HH_EXECUTABLE_DIR)
-    set_target_properties(terminal_runtime_v2 PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${HH_EXECUTABLE_DIR}")
-endif()
 add_dependencies(session_runtime_v2 terminal_runtime_v2)
 
 option(SESSIONS_V2_BUILD_TESTS "Build Session V2 owner tests" OFF)
 if(SESSIONS_V2_BUILD_TESTS)
     enable_testing()
+    add_executable(sessions_v2_unrestricted_worker_fixture tests/unrestricted_worker_fixture.cpp)
+    target_link_libraries(sessions_v2_unrestricted_worker_fixture PRIVATE nlohmann_json::nlohmann_json Advapi32)
+    add_executable(sessions_v2_unrestricted_tool_test tests/unrestricted_tool_test.cpp)
+    target_include_directories(sessions_v2_unrestricted_tool_test PRIVATE src)
+    target_link_libraries(sessions_v2_unrestricted_tool_test PRIVATE sessions_v2)
+    target_compile_definitions(sessions_v2_unrestricted_tool_test PRIVATE
+        HH_UNRESTRICTED_FIXTURE="$<TARGET_FILE:sessions_v2_unrestricted_worker_fixture>")
+    add_dependencies(sessions_v2_unrestricted_tool_test sessions_v2_unrestricted_worker_fixture)
+    add_test(NAME sessions_v2_unrestricted_tool COMMAND "$<TARGET_FILE:sessions_v2_unrestricted_tool_test>")
+    set_tests_properties(sessions_v2_unrestricted_tool PROPERTIES TIMEOUT 25 LABELS "native;computer_use;unrestricted")
+    add_executable(sessions_v2_tool_groups_test tests/tool_groups_test.cpp)
+    target_include_directories(sessions_v2_tool_groups_test PRIVATE src)
+    target_link_libraries(sessions_v2_tool_groups_test PRIVATE sessions_v2)
+    target_compile_definitions(sessions_v2_tool_groups_test PRIVATE
+        HH_BOOTSTRAP_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_definitions.json"
+        HH_STANDARD_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_groups/standard.json"
+        HH_COMPUTER_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_groups/computer_use.json")
+    add_test(NAME sessions_v2_tool_groups COMMAND sessions_v2_tool_groups_test)
+    add_executable(sessions_v2_tool_group_session_test tests/tool_group_session_test.cpp)
+    target_include_directories(sessions_v2_tool_group_session_test PRIVATE src)
+    target_link_libraries(sessions_v2_tool_group_session_test PRIVATE sessions_v2 model_protocol)
+    target_compile_definitions(sessions_v2_tool_group_session_test PRIVATE
+        HH_BOOTSTRAP_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_definitions.json"
+        HH_STANDARD_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_groups/standard.json"
+        HH_NATIVE_RUNTIME_CONFIG="${CMAKE_SOURCE_DIR}/configs/runtimev2.toml")
+    add_test(NAME sessions_v2_tool_group_session COMMAND sessions_v2_tool_group_session_test)
+    add_executable(sessions_v2_tool_pairing_compaction_test tests/tool_pairing_compaction_test.cpp)
+    target_include_directories(sessions_v2_tool_pairing_compaction_test PRIVATE src)
+    target_link_libraries(sessions_v2_tool_pairing_compaction_test PRIVATE sessions_v2 model_protocol)
+    target_compile_definitions(sessions_v2_tool_pairing_compaction_test PRIVATE
+        HH_BOOTSTRAP_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_definitions.json"
+        HH_STANDARD_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_groups/standard.json"
+        HH_NATIVE_RUNTIME_CONFIG="${CMAKE_SOURCE_DIR}/configs/runtimev2.toml")
+    add_test(NAME sessions_v2_tool_pairing_compaction
+        COMMAND sessions_v2_tool_pairing_compaction_test)
+    add_executable(sessions_v2_tool_history_preflight_test tests/tool_history_preflight_test.cpp)
+    target_include_directories(sessions_v2_tool_history_preflight_test PRIVATE src)
+    target_link_libraries(sessions_v2_tool_history_preflight_test PRIVATE sessions_v2 model_protocol)
+    target_compile_definitions(sessions_v2_tool_history_preflight_test PRIVATE
+        HH_TOOL_RULES_DIR="${CMAKE_SOURCE_DIR}/lib/model_protocol/src/tools_use")
+    add_test(NAME sessions_v2_tool_history_preflight
+        COMMAND sessions_v2_tool_history_preflight_test)
+    add_test(NAME sessions_v2_refactored_leaf_boundaries
+        COMMAND ${CMAKE_COMMAND} -P
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/refactored_leaf_boundaries.cmake)
     foreach(name IN ITEMS tool_stream_parser tool_snapshot_parser turn_snapshot tool_result_projection history_assembly runtime_requirements tool_worker session_timeout terminal)
         add_executable(sessions_v2_${name}_test tests/${name}_test.cpp)
         target_include_directories(sessions_v2_${name}_test PRIVATE src)
-        target_link_libraries(sessions_v2_${name}_test PRIVATE sessions_v2 model_protocol context_usage)
+        target_link_libraries(sessions_v2_${name}_test PRIVATE sessions_v2 model_protocol)
         if(name STREQUAL "terminal")
             # SESSION_V2_TERMINAL_NOTE(2026-10-12): this owner test includes
             # private TerminalProcess headers, so it needs terminal's private
@@ -131,9 +190,48 @@ if(SESSIONS_V2_BUILD_TESTS)
             HH_TOOL_RESULT_RULES="${CMAKE_SOURCE_DIR}/configs/tool_results.json")
         add_test(NAME sessions_v2_${name} COMMAND sessions_v2_${name}_test)
     endforeach()
+    add_executable(sessions_v2_cancel_missing_result_test tests/cancel_missing_result_test.cpp)
+    target_include_directories(sessions_v2_cancel_missing_result_test PRIVATE src)
+    target_link_libraries(sessions_v2_cancel_missing_result_test PRIVATE sessions_v2 model_protocol)
+    target_compile_definitions(sessions_v2_cancel_missing_result_test PRIVATE
+        HH_TOOL_RULES_DIR="${CMAKE_SOURCE_DIR}/lib/model_protocol/src/tools_use"
+        HH_TOOL_RESULT_RULES="${CMAKE_SOURCE_DIR}/configs/tool_results.json")
+    add_test(NAME sessions_v2_cancel_missing_result COMMAND sessions_v2_cancel_missing_result_test)
+    add_executable(sessions_v2_cancel_session_integration_test
+        tests/cancel_session_integration_test.cpp)
+    target_include_directories(sessions_v2_cancel_session_integration_test PRIVATE src)
+    target_link_libraries(sessions_v2_cancel_session_integration_test PRIVATE sessions_v2)
+    target_compile_definitions(sessions_v2_cancel_session_integration_test PRIVATE
+        HH_NATIVE_RUNTIME_CONFIG="${CMAKE_SOURCE_DIR}/configs/runtimev2.toml")
+    add_test(NAME sessions_v2_cancel_session_integration
+        COMMAND sessions_v2_cancel_session_integration_test)
+    set_tests_properties(sessions_v2_cancel_session_integration PROPERTIES TIMEOUT 20)
 endif()
 
 if(SESSIONS_V2_BUILD_TESTS)
+    add_executable(sessions_v2_terminal_kill_status_integration
+        tests/terminal_kill_status_integration.cpp)
+    target_include_directories(sessions_v2_terminal_kill_status_integration PRIVATE src)
+    target_link_libraries(sessions_v2_terminal_kill_status_integration PRIVATE sessions_v2 terminal)
+    target_compile_definitions(sessions_v2_terminal_kill_status_integration PRIVATE
+        HH_KILL_RUNTIME_CONFIG="${CMAKE_SOURCE_DIR}/configs/runtimev2.toml"
+        HH_KILL_LAUNCHER_EXE="$<TARGET_FILE:account_sandbox_native_terminal_launcher>")
+    add_dependencies(sessions_v2_terminal_kill_status_integration account_sandbox_native_terminal_launcher)
+    add_test(NAME sessions_v2_terminal_kill_status
+        COMMAND "$<TARGET_FILE:sessions_v2_terminal_kill_status_integration>")
+    set_tests_properties(sessions_v2_terminal_kill_status PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 45 LABELS "native;psec;terminal")
+
+    add_executable(sessions_v2_terminal_stream_buffer_integration
+        tests/terminal_stream_buffer_integration.cpp
+        executable/terminal_runtime/live_stream.cpp)
+    target_link_libraries(sessions_v2_terminal_stream_buffer_integration PRIVATE
+        message_hub::message_hub nlohmann_json::nlohmann_json)
+    add_test(NAME sessions_v2_terminal_stream_buffer
+        COMMAND "$<TARGET_FILE:sessions_v2_terminal_stream_buffer_integration>")
+    set_tests_properties(sessions_v2_terminal_stream_buffer PROPERTIES
+        TIMEOUT 20 LABELS "native;terminal;message_hub")
+
     # Native integration needs no Windows accounts, elevation or ACL setup.
     add_executable(sessions_v2_native_integration
         tests/native_integration.cpp
@@ -141,22 +239,25 @@ if(SESSIONS_V2_BUILD_TESTS)
     target_include_directories(sessions_v2_native_integration PRIVATE src executable/runtime)
     target_compile_definitions(sessions_v2_native_integration PRIVATE
         NOMINMAX
-        HH_TOOL_RUNTIME_FILE="$<TARGET_FILE:tool_runtime>"
-        HH_SHELL_FILE="$<TARGET_FILE:shell_tool>"
-        HH_EDIT_FILE="$<TARGET_FILE:edit_file>"
+        HH_TOOL_RUNTIME_FILE="$<TARGET_FILE:homegrowth_harness_cli>"
+        HH_SHELL_FILE="$<TARGET_FILE:homegrowth_harness_cli>"
+        HH_EDIT_FILE="$<TARGET_FILE:homegrowth_harness_cli>"
+        HH_TERMINAL_LAUNCHER_FIXTURE="$<TARGET_FILE:account_sandbox_native_terminal_launcher>"
         HH_NODE_FILE="${CMAKE_SOURCE_DIR}/executable/node/node.exe"
         HH_TOOL_HOST="${CMAKE_SOURCE_DIR}/executable/tool_runtime_tools/src/_runtime/tool_host.js"
-        HH_TOOL_DEFINITIONS="${CMAKE_SOURCE_DIR}/package/tools/src/tool_definitions.json"
+        HH_TOOL_DEFINITIONS="${CMAKE_SOURCE_DIR}/package/tools/src/tool_groups/standard.json"
         HH_PROTOCOL_REGISTRY="${CMAKE_SOURCE_DIR}/configs/model_protocol.json")
     target_link_libraries(sessions_v2_native_integration PRIVATE sessions_v2 terminal)
-    add_dependencies(sessions_v2_native_integration tool_runtime_package shell_tool edit_file
-        account_sandbox_native_terminal_launcher)
-    # This standalone test executable runs from build/, whereas production
-    # session_runtime_v2.exe runs beside the deployed trusted launcher.
-    add_custom_command(TARGET sessions_v2_native_integration POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:account_sandbox_native_terminal_launcher>"
-            "$<TARGET_FILE_DIR:sessions_v2_native_integration>/hh_native_terminal_launcher_v1.exe")
+    add_dependencies(sessions_v2_native_integration tool_runtime_package
+        homegrowth_harness_cli)
+    # The fixture selects the aggregate's private --native-terminal entrypoint,
+    # so it no longer needs a separately copied legacy ConPTY launcher.
+    add_test(NAME sessions_v2_native_multicall
+        COMMAND "$<TARGET_FILE:sessions_v2_native_integration>")
+    set_tests_properties(sessions_v2_native_multicall PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        TIMEOUT 180
+        LABELS "native;multicall;psec")
 endif()
 
 if(SESSIONS_V2_BUILD_TESTS)
@@ -166,12 +267,6 @@ if(SESSIONS_V2_BUILD_TESTS)
 
     add_executable(sessions_v2_terminal_resident_probe tests/terminal_resident_probe.cpp)
     target_include_directories(sessions_v2_terminal_resident_probe PRIVATE src)
-    target_link_libraries(sessions_v2_terminal_resident_probe PRIVATE sessions_v2 ipc terminal)
+    target_link_libraries(sessions_v2_terminal_resident_probe PRIVATE sessions_v2 message_hub::message_hub terminal)
     add_dependencies(sessions_v2_terminal_resident_probe terminal_runtime_v2)
-    if(DEFINED HH_EXECUTABLE_DIR)
-        set_target_properties(sessions_v2_terminal_resident_probe PROPERTIES
-            RUNTIME_OUTPUT_DIRECTORY "${HH_EXECUTABLE_DIR}"
-            RUNTIME_OUTPUT_DIRECTORY_RELEASE "${HH_EXECUTABLE_DIR}"
-            RUNTIME_OUTPUT_DIRECTORY_DEBUG "${HH_EXECUTABLE_DIR}")
-    endif()
 endif()

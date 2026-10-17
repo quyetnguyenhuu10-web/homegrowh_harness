@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { type HHError, type PluginHandle, PluginRegistry, normalize_error } from "@hh/plugin-loader";
+import { type HHError, type PluginHandle, PluginRegistry, normalize_error } from "@hh/plugin";
 
 import { startMockOpenAIEndpoint, type MockEndpointHandle, type StressExpectation } from "./mock_openai_endpoint.ts";
 import { parseOptions, type Options } from "./options.ts";

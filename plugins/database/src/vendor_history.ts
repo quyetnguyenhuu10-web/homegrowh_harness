@@ -164,27 +164,48 @@ export function historyRuleForUrl(endpointUrl: string, registryPath?: string): u
  * it accepts both flat Responses items and Chat Completions messages. */
 export function assertLinkedFunctionOutputs(items: readonly unknown[]): void {
     const known = new Set<string>();
+    const pending = new Set<string>();
     for (const [index, raw] of items.entries()) {
         const item = record(raw, `outgoing history[${index}]`);
         if (item.type === "function_call") {
-            known.add(text(item.call_id, "function_call.call_id"));
+            const id = text(item.call_id, "function_call.call_id");
+            if (known.has(id))
+                throw new Error(`Duplicate function_call identity in outgoing history: ${id}`);
+            known.add(id);
+            pending.add(id);
         } else if (item.type === "function_call_output") {
             const id = text(item.call_id, "function_call_output.call_id");
             if (!known.has(id))
                 throw new Error(`Orphan function_call_output references unknown call_id: ${id}`);
+            if (!pending.delete(id))
+                throw new Error(`Duplicate function_call_output for call_id: ${id}`);
         }
         if (Array.isArray(item.tool_calls)) {
             for (const call of item.tool_calls) {
                 const c = record(call, "chat tool call");
-                known.add(text(c.id, "chat tool call.id"));
+                const id = text(c.id, "chat tool call.id");
+                if (known.has(id))
+                    throw new Error(`Duplicate chat tool call identity in outgoing history: ${id}`);
+                known.add(id);
+                pending.add(id);
             }
         }
         if (item.role === "tool") {
             const id = text(item.tool_call_id, "chat tool.tool_call_id");
             if (!known.has(id))
                 throw new Error(`Orphan tool result references unknown tool_call_id: ${id}`);
+            if (!pending.delete(id))
+                throw new Error(`Duplicate chat tool result for tool_call_id: ${id}`);
         }
     }
+    // Native full-history replay has no previous_response_id. An unanswered
+    // function call persisted by a cancelled/failed Send must never be sent
+    // as though it had a corresponding output: the provider rejects that
+    // transcript later with "No tool output found for function call ...".
+    // Only validate at the outgoing protocol boundary, not when reading raw
+    // or normalized in-flight diagnostics.
+    if (pending.size)
+        throw new Error(`Missing tool output for function call: ${[...pending].join(", ")}`);
 }
 
 export function decodeCanonicalForEndpoint(

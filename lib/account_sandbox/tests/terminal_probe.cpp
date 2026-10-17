@@ -13,7 +13,7 @@ struct input_state
     std::string commands;
     std::optional<account_sandbox::Error> resize_error;
 };
-int main()
+int main(int argc, char** argv)
 {
     namespace fs = std::filesystem;
     const auto parent = fs::current_path();
@@ -35,6 +35,9 @@ int main()
         request.arguments = {L"/D", L"/Q"};
         request.read_only_paths = {parent.root_path(), request.executable.root_path()};
         request.timeout_ms = MAXDWORD;
+        // Opt-in verification of the multi-call --native-terminal entrypoint.
+        // Without an argument the standalone launcher path is unchanged.
+        if (argc == 2) request.terminal_launcher = fs::absolute(fs::u8path(argv[1]));
         request.terminal.emplace();
         request.stdin_source = {&state, [](void* raw, std::stop_token token) {
             auto& s = *static_cast<input_state*>(raw);
@@ -65,7 +68,9 @@ int main()
             { std::lock_guard lock(s.mutex); s.resized = true; s.resize_error = std::move(result.error); } s.wake.notify_all();
             return account_sandbox::Result<void>::success();
         }};
-        const auto result = account_sandbox::testing::native_terminal_probe(request);
+        const auto result = argc == 2
+            ? account_sandbox::run_native(request)
+            : account_sandbox::testing::native_terminal_probe(request);
         const bool ok = bool(result) && state.pid && state.resized && !state.resize_error
             && result.stdout_text.find("PSEC_PTY_OK") != std::string::npos && fs::exists(work / "inside.txt") && !fs::exists(outside);
         std::cout << "NATIVE_PSEC_CONPTY=" << (ok ? "PASS" : "FAIL") << '\n';

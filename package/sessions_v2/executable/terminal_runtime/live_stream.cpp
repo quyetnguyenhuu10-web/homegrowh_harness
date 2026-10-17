@@ -1,91 +1,210 @@
 #include "live_stream.h"
+#include <algorithm>
 #include <chrono>
-#include <vector>
+#include <thread>
 
-namespace sessions_v2_terminal
-{
-    namespace
-    {
-        constexpr std::size_t max_queued_bytes = 2 * 1024 * 1024;
-        bool write(ipc::connection& connection, const nlohmann::json& value)
-        {
-            return !ipc::write(connection, nlohmann::json::to_cbor(value)).error.has_value();
+namespace sessions_v2_terminal {
+namespace {
+// Transport packet size only; no limit is imposed on total command output.
+constexpr std::size_t wire_chunk_bytes = 8 * 1024 * 1024;
+bool send(message_hub::Client& client, const std::string& address, const nlohmann::json& event) {
+    const auto packet = nlohmann::json::to_cbor(event);
+    return client.send(address, packet).ok();
+}
+}
+void LiveStream::publish(const std::string& terminal_id, std::uint64_t command_id,
+    std::string_view bytes, bool completed) noexcept {
+    try {
+        if (bytes.empty() && !completed) return;
+        std::vector<nlohmann::json> frames;
+        for (std::size_t position = 0; position < bytes.size();) {
+            const auto count = std::min(wire_chunk_bytes, bytes.size() - position);
+            const auto* begin = reinterpret_cast<const std::uint8_t*>(bytes.data() + position);
+            const bool final = completed && position + count == bytes.size();
+            frames.push_back({{"kind", final ? "completed" : "output"},
+                {"terminalId", terminal_id}, {"commandId", command_id},
+                {"bytes", nlohmann::json::binary(
+                    std::vector<std::uint8_t>(begin, begin + count))}});
+            position += count;
         }
-    }
-    void LiveStream::publish(const std::string& terminal_id, std::string_view bytes) noexcept
-    {
-        try {
-            std::shared_ptr<Subscriber> sub;
-            { std::lock_guard lock(mutex_); sub = active_; }
-            if (!sub || bytes.empty()) return;
-            std::lock_guard lock(sub->mutex);
-            if (sub->obsolete || sub->overflow) return;
-            if (bytes.size() > max_queued_bytes || sub->pending_bytes + bytes.size() > max_queued_bytes) {
-                // Never silently lose a byte and leave the VT parser in a
-                // corrupted state. Require the client to reconnect fresh.
-                sub->overflow = true;
-            } else {
-                const auto* first = reinterpret_cast<const std::uint8_t*>(bytes.data());
-                std::vector<std::uint8_t> copy(first, first + bytes.size());
-                sub->pending.push_back({{"kind", "output"}, {"terminalId", terminal_id},
-                    {"bytes", nlohmann::json::binary(std::move(copy))}});
-                sub->pending_bytes += bytes.size();
+        if (frames.empty()) frames.push_back({{"kind", "completed"},
+            {"terminalId", terminal_id}, {"commandId", command_id},
+            {"bytes", nlohmann::json::binary(std::vector<std::uint8_t>{})}});
+        {
+            std::lock_guard owner(mutex_);
+            auto& command = commands_[{terminal_id, command_id}];
+            command.tail.append(bytes);
+            if (completed) command.completed = true;
+            if (command.subscriber) {
+                const auto& sub = command.subscriber;
+                std::lock_guard receiver(sub->mutex);
+                if (!sub->obsolete) {
+                    for (const auto& frame : frames) sub->pending.push_back(frame);
+                    sub->available.notify_one();
+                }
             }
+            if (!active_) {
+                for (auto& frame : frames) waiting_.push_back(std::move(frame));
+                return;
+            }
+            const auto& sub = active_;
+            std::lock_guard receiver(sub->mutex);
+            if (sub->obsolete) return;
+            for (auto& frame : frames) sub->pending.push_back(std::move(frame));
             sub->available.notify_one();
-        } catch (...) {
-            // Output delivery must NEVER fail the model-owned ConPTY.
         }
-    }
-    void LiveStream::serve(ipc::connection connection, const std::string& owner_id)
+    } catch (...) { /* Display failure must never stop ConPTY. */ }
+}
+void LiveStream::subscribe_command(std::shared_ptr<message_hub::Client> sender,
+    const std::string& terminal_id, std::uint64_t command_id, const std::string& address) {
+    auto sub = std::make_shared<Subscriber>();
+    sub->address = address;
+    std::string snapshot;
+    bool initial_completed = false;
     {
-        auto received = ipc::read(connection);
-        if (received.error || received.closed) return;
-        try {
-            const auto request = nlohmann::json::from_cbor(received.data);
-            if (request.at("version") != 1 || request.at("operation") != "subscribe"
-                || request.at("owner_id") != owner_id) return;
-        } catch (...) { return; }
-        auto sub = std::make_shared<Subscriber>();
-        {
-            std::lock_guard lock(mutex_);
-            if (active_) {
-                std::lock_guard previous(active_->mutex);
-                active_->obsolete = true;
-                active_->available.notify_one();
-            }
-            active_ = sub;
+        // Snapshot and subscriber registration are one atomic handoff:
+        // neither early output nor a completion can slip between them.
+        std::lock_guard lock(mutex_);
+        auto& command = commands_[{terminal_id, command_id}];
+        if (command.subscriber) {
+            std::lock_guard previous(command.subscriber->mutex);
+            command.subscriber->obsolete = true;
+            command.subscriber->available.notify_one();
         }
-        if (!write(connection, {{"kind", "connected"}})) return;
+        snapshot = command.tail;
+        initial_completed = command.completed;
+        command.subscriber = sub;
+    }
+    auto owner = shared_from_this();
+    std::lock_guard thread_lock(mutex_);
+    workers_.emplace_back([owner, sub, sender = std::move(sender),
+                 snapshot = std::move(snapshot), initial_completed, terminal_id, command_id] {
+        if (!send(*sender, sub->address, {{"kind", "connected"}})) return;
+        const auto first_count = std::min(wire_chunk_bytes, snapshot.size());
+        const auto* first = reinterpret_cast<const std::uint8_t*>(snapshot.data());
+        if (!send(*sender, sub->address, {{"kind", "snapshot"},
+                {"terminalId", terminal_id}, {"commandId", command_id},
+                {"completed", initial_completed && first_count == snapshot.size()},
+                {"bytes", nlohmann::json::binary(
+                    std::vector<std::uint8_t>(first, first + first_count))}})) return;
+        for (std::size_t position = first_count; position < snapshot.size();) {
+            const auto count = std::min(wire_chunk_bytes, snapshot.size() - position);
+            const auto* begin = first + position;
+            if (!send(*sender, sub->address, {{"kind", "output"},
+                    {"terminalId", terminal_id}, {"commandId", command_id},
+                    {"bytes", nlohmann::json::binary(
+                        std::vector<std::uint8_t>(begin, begin + count))}})) return;
+            position += count;
+        }
+        if (initial_completed) {
+            if (first_count != snapshot.size()) (void)send(*sender, sub->address,
+                {{"kind", "completed"}, {"terminalId", terminal_id},
+                 {"commandId", command_id},
+                 {"bytes", nlohmann::json::binary(std::vector<std::uint8_t>{})}});
+            return;
+        }
         for (;;) {
             nlohmann::json event;
             {
                 std::unique_lock lock(sub->mutex);
                 sub->available.wait_for(lock, std::chrono::seconds(1), [&] {
-                    return sub->obsolete || sub->overflow || !sub->pending.empty();
+                    return sub->obsolete || sub->closing || !sub->pending.empty();
                 });
                 if (sub->obsolete) break;
-                if (sub->overflow) {
-                    event = {{"kind", "overflow"}};
-                    sub->obsolete = true;
-                } else if (!sub->pending.empty()) {
+                if (sub->closing && sub->pending.empty()) break;
+                if (!sub->pending.empty()) {
                     event = std::move(sub->pending.front());
                     sub->pending.pop_front();
-                    sub->pending_bytes -= event.at("bytes").get_binary().size();
                 } else event = {{"kind", "heartbeat"}};
             }
-            if (!write(connection, event)) break;
-            if (event.at("kind") == "overflow") break;
+            if (!send(*sender, sub->address, event)
+                || event.at("kind") == "completed") break;
         }
-        std::lock_guard lock(mutex_);
-        if (active_ == sub) active_.reset();
-    }
-    void LiveStream::close() noexcept
+        std::lock_guard lock(owner->mutex_);
+        const auto found = owner->commands_.find({terminal_id, command_id});
+        if (found != owner->commands_.end() && found->second.subscriber == sub)
+            found->second.subscriber.reset();
+    });
+}
+void LiveStream::subscribe(std::shared_ptr<message_hub::Client> sender, const std::string& address) {
+    auto sub = std::make_shared<Subscriber>();
+    sub->address = address;
     {
         std::lock_guard lock(mutex_);
-        if (!active_) return;
-        std::lock_guard sub_lock(active_->mutex);
-        active_->obsolete = true;
-        active_->available.notify_one();
-        active_.reset();
+        if (active_) {
+            std::lock_guard previous(active_->mutex);
+            active_->obsolete = true;
+            active_->available.notify_one();
+        }
+        {
+            std::lock_guard receiver(sub->mutex);
+            sub->pending.swap(waiting_);
+        }
+        active_ = sub;
     }
+    auto owner = shared_from_this();
+    std::lock_guard thread_lock(mutex_);
+    workers_.emplace_back([owner, sub, sender = std::move(sender)] {
+        if (!send(*sender, sub->address, {{"kind", "connected"}})) {
+            std::lock_guard lock(owner->mutex_);
+            if (owner->active_ == sub) owner->active_.reset();
+            return;
+        }
+        for (;;) {
+            nlohmann::json event;
+            {
+                std::unique_lock lock(sub->mutex);
+                sub->available.wait_for(lock, std::chrono::seconds(1), [&] {
+                    return sub->obsolete || sub->closing || !sub->pending.empty();
+                });
+                if (sub->obsolete) break;
+                if (sub->closing && sub->pending.empty()) break;
+                if (!sub->pending.empty()) {
+                    event = std::move(sub->pending.front());
+                    sub->pending.pop_front();
+            } else event = {{"kind", "heartbeat"}};
+            }
+            if (!send(*sender, sub->address, event)) break;
+        }
+        std::lock_guard lock(owner->mutex_);
+        if (owner->active_ == sub) owner->active_.reset();
+    });
+}
+void LiveStream::close() noexcept {
+    std::vector<std::thread> workers;
+    // Keep subscriber objects alive after releasing their mutex. Resetting
+    // the last shared_ptr inside its own lock destroyed a BUSY std::mutex.
+    std::vector<std::shared_ptr<Subscriber>> closing;
+    {
+        std::lock_guard lock(mutex_);
+        waiting_.clear();
+        for (auto& [id, command] : commands_) {
+            if (!command.subscriber) continue;
+            auto sub = command.subscriber;
+            closing.push_back(sub);
+            {
+                std::lock_guard sub_lock(sub->mutex);
+                // Drain every completed PTY frame to its command address
+                // before the daemon releases its Hub server. "obsolete"
+                // is reserved for replaced subscribers, not owner shutdown.
+                sub->closing = true;
+                sub->available.notify_one();
+            }
+            command.subscriber.reset();
+        }
+        commands_.clear();
+        if (active_) {
+            auto sub = active_;
+            closing.push_back(sub);
+            {
+                std::lock_guard sub_lock(sub->mutex);
+                sub->closing = true;
+                sub->available.notify_one();
+            }
+            active_.reset();
+        }
+        workers.swap(workers_);
+    }
+    for (auto& worker : workers) if (worker.joinable()) worker.join();
+}
 }

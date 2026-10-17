@@ -1,51 +1,75 @@
 #include <tool/terminal/registry.h>
-#include <error/error.h>
-#include <ipc>
+#include <error/error.shared_leaf.h>
+#include <message_hub/message_hub.h>
 #include <algorithm>
 #include <iostream>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <thread>
+#include <atomic>
+#include <Windows.h>
 #include "live_stream.h"
+#include "delta_forwarder.h"
 
-// Resident process: the one and only owner of PTY handles, sandbox workers
-// and model-readable output buffers for a conversation. Session disconnect
-// ends only an IPC client, not this process or any terminal.
+// Resident process: owner of PTY handles, sandbox workers and per-command
+// logs for a conversation. Session disconnect only ends an IPC client;
+// terminal_shutdown closes workers and removes logs before Host Job teardown.
 int main(int argc, char** argv)
 {
     using namespace sessions_v2;
     using namespace sessions_v2::detail;
     using json = nlohmann::json;
     if (argc != 2) return 2;
+    if (GetEnvironmentVariableW(L"HH_CLI_JOB_BOUND", nullptr, 0) != 0) {
+        BOOL in_job = FALSE;
+        if (!IsProcessInJob(GetCurrentProcess(), nullptr, &in_job) || !in_job) {
+            std::cerr << "Terminal Runtime is not inside the required Host Job Object\n";
+            return 9;
+        }
+    }
     const std::string endpoint = argv[1];
-    auto listener = ipc::listen(endpoint);
-    if (listener.error) return 3; // An existing daemon must never be replaced.
-    auto events = ipc::listen(endpoint + "-events");
-    if (events.error) return 5;
+    const auto pipe = R"(\\.\pipe\)" + endpoint;
+    message_hub::Config config;
+    config.endpoint = pipe;
+    config.workers = 3;
+    message_hub::Server server(config);
+    if (!server.start().ok()) return 3;
+    auto receiver_result = message_hub::Client::connect(pipe);
+    if (!receiver_result.ok()) return 4;
+    auto receiver = std::move(*receiver_result.value);
     auto hub = std::make_shared<sessions_v2_terminal::LiveStream>();
     const auto stream_owner = endpoint.substr(std::string("hh-terminal-v2-").size());
-    std::thread([hub, stream_owner, server = std::move(events.value)]() mutable {
-        for (;;) {
-            auto accepted = ipc::accept(server);
-            if (accepted.error) return;
-            std::thread([hub, stream_owner, connection = std::move(accepted.value)]() mutable {
-                hub->serve(std::move(connection), stream_owner);
-            }).detach();
-        }
-    }).detach();
+    const auto commands = "terminal." + stream_owner + ".commands";
+    const auto command_handle = receiver->register_address(commands);
+    if (!command_handle.ok()) return 5;
+    // A separate client owns outbound streams and command replies. It stays
+    // alive after the Host disconnects, just like the ConPTY registry.
+    auto sender_result = message_hub::Client::connect(pipe);
+    if (!sender_result.ok()) return 6;
+    auto sender = std::shared_ptr<message_hub::Client>(std::move(*sender_result.value));
+    const auto delivery_address = "terminal." + stream_owner + ".daemon.delivery";
+    const auto delivery_handle = sender->register_address(delivery_address);
+    if (!delivery_handle.ok()) return 8;
     std::optional<TerminalRegistry> registry;
+    std::shared_ptr<sessions_v2_terminal::DeltaForwarder> desktop_deltas;
+    std::string desktop_endpoint, desktop_address;
     std::string owner;
     for (;;) {
-        auto accepted = ipc::accept(listener.value);
-        if (accepted.error) return 4;
-        auto& connection = accepted.value;
-        auto received = ipc::read(connection);
-        if (received.closed || received.error) continue;
+        auto received = receiver->receive(*command_handle.value);
+        if (!received.ok()) return 7;
+        if (received.value->kind != message_hub::MessageKind::data) continue;
         json result;
         bool shutting_down = false;
+        std::string reply_address;
+        std::string request_id;
         try {
-            const auto request = json::from_cbor(received.data);
+            const auto request = json::from_cbor(received.value->payload);
+            reply_address = request.at("reply_address").get<std::string>();
+            request_id = request.at("request_id").get<std::string>();
+            if (reply_address.empty() || request_id.empty())
+                throw ErrorException(Error{"terminal_runtime", "request", "validation_error",
+                    "Terminal reply address and request ID are required", {}, {}});
             if (request.at("version").get<int>() != 1)
                 throw ErrorException(Error{"terminal_runtime", "request", "protocol_error",
                     "Unsupported terminal protocol", {}, {}});
@@ -53,7 +77,55 @@ int main(int argc, char** argv)
             if (endpoint != "hh-terminal-v2-" + claimed_owner || claimed_owner.empty())
                 throw ErrorException(Error{"terminal_runtime", "owner", "permission_denied",
                     "Terminal IPC endpoint does not belong to this conversation", {}, {}});
-            const auto workspace = std::filesystem::u8path(request.at("workspace").get<std::string>());
+            if (request.value("operation", std::string{}) == "subscribe") {
+                const auto stream_address = request.at("stream_address").get<std::string>();
+                if (stream_address.empty() || stream_address.rfind("terminal." + stream_owner + ".stream.", 0) != 0)
+                    throw ErrorException(Error{"terminal_runtime", "subscribe", "permission_denied",
+                        "Invalid terminal stream address", {}, {}});
+                result = {{"ok", true}, {"value", {{"subscribed", true}}}, {"error", nullptr}};
+                result["request_id"] = request_id;
+                const auto packet = json::to_cbor(result);
+                if (sender->send(reply_address, packet).ok()) hub->subscribe(sender, stream_address);
+                continue;
+            }
+            if (request.value("operation", std::string{}) == "subscribe_command") {
+                const auto terminal_id = request.at("terminalId").get<std::string>();
+                const auto command_id = request.at("commandId").get<std::uint64_t>();
+                const auto stream_address = request.at("stream_address").get<std::string>();
+                // Bind terminalId+commandId to this registered address in
+                // subscribe_command. Repeating both native IDs in the
+                // address exceeds the Message Hub's 128-byte limit.
+                const auto required = "terminal." + stream_owner + ".c.";
+                if (terminal_id.rfind("term-", 0) != 0 || !command_id
+                    || stream_address.rfind(required, 0) != 0
+                    || stream_address.size() > 128
+                    || stream_address.size() <= required.size())
+                    throw ErrorException(Error{"terminal_runtime", "subscribe_command",
+                        "permission_denied", "Invalid command-scoped stream address", {}, {}});
+                result = {{"ok", true}, {"value", {{"subscribed", true}}}, {"error", nullptr}};
+                result["request_id"] = request_id;
+                if (sender->send(reply_address, json::to_cbor(result)).ok())
+                    hub->subscribe_command(sender, terminal_id, command_id, stream_address);
+                continue;
+            }
+            // Session::create already canonicalizes workspace; a Host can
+            // open the same directory through a symlink or lexical alias.
+            const auto workspace = std::filesystem::canonical(
+                std::filesystem::u8path(request.at("workspace").get<std::string>()));
+            const auto conversation_db_path = std::filesystem::u8path(
+                request.at("conversation_db_path").get<std::string>());
+            const auto conversation_id = request.value("conversation_id", std::string{});
+            const auto delta_endpoint = request.value("terminal_delta_endpoint", std::string{});
+            const auto delta_address = request.value("terminal_delta_address", std::string{});
+            if ((!conversation_id.empty() && conversation_id != claimed_owner)
+                || (delta_endpoint.empty() != delta_address.empty())
+                || (!delta_address.empty() && (conversation_id.empty() || delta_address.size() > 128)))
+                throw ErrorException(Error{"terminal_runtime", "delta_route", "permission_denied",
+                    "Invalid conversation identity or Desktop delta route", {}, {}});
+            if (conversation_db_path.empty() || !conversation_db_path.is_absolute()
+                || conversation_db_path.filename() != std::filesystem::path(claimed_owner))
+                throw ErrorException(Error{"terminal_runtime", "conversation_db_path", "permission_denied",
+                    "Terminal log directory must belong to this conversation", {}, {}});
             const auto runtime_path = std::filesystem::u8path(request.at("runtime_path").get<std::string>());
             const auto timeout = request.at("timeout_ms").get<std::uint32_t>();
             auto runtime = load_runtime_requirements(runtime_path);
@@ -66,25 +138,64 @@ int main(int argc, char** argv)
                 == runtime.allowed_network_access.end())
                 throw ErrorException(Error{"terminal_runtime", "network", "permission_denied",
                     "Network policy is not allowed by runtimev2.toml", {}, {}});
-            if (registry) {
-                if (owner != claimed_owner || !registry->matches(workspace, runtime, timeout))
-                    throw ErrorException(Error{"terminal_runtime", "owner", "permission_denied",
-                        "Terminal owner, workspace or filesystem policy changed", {}, {}});
-            } else {
-                registry.emplace(workspace, runtime, timeout,
-                    [hub](const std::string& id, std::string_view bytes) {
-                        hub->publish(id, bytes);
-                    });
-                owner = claimed_owner;
-            }
             const auto& plan = request.at("plan");
-            if (plan.at("operation") == "terminal_shutdown") {
+            const auto operation = plan.at("operation").get<std::string>();
+            if (registry) {
+                const auto mismatches = registry->policy_mismatches(workspace, runtime);
+                if (owner != claimed_owner || !mismatches.empty()
+                    || !registry->owns_conversation_path(conversation_db_path)
+                    || desktop_endpoint != delta_endpoint || desktop_address != delta_address) {
+                    nlohmann::json data = nlohmann::json::array();
+                    if (owner != claimed_owner) data.push_back({{"field", "terminal_owner_id"}});
+                    if (!registry->owns_conversation_path(conversation_db_path))
+                        data.push_back({{"field", "conversation_db_path"}});
+                    if (desktop_endpoint != delta_endpoint || desktop_address != delta_address)
+                        data.push_back({{"field", "terminal_delta_address"}});
+                    for (const auto& field : mismatches) data.push_back({{"field", field}});
+                    throw ErrorException(Error{"terminal_runtime", "owner", "permission_denied",
+                        "Terminal owner, workspace or filesystem policy changed", std::move(data), {}});
+                }
+            } else if (operation == "terminal_run") {
+                // Only a tool that creates a terminal can establish the
+                // registry's lifetime/timeout. The Host's early TerminalList
+                // must NOT claim the registry with a UI-specific timeout.
+                if (!delta_address.empty())
+                    desktop_deltas = std::make_shared<sessions_v2_terminal::DeltaForwarder>(
+                        delta_endpoint, delta_address, conversation_id);
+                desktop_endpoint = delta_endpoint;
+                desktop_address = delta_address;
+                registry.emplace(workspace, runtime, timeout,
+                    [hub, desktop_deltas](const std::string& id, std::uint64_t command_id,
+                        std::string_view bytes, bool completed) {
+                        hub->publish(id, command_id, bytes, completed);
+                        if (desktop_deltas) desktop_deltas->publish(id, command_id, bytes, completed);
+                    }, conversation_db_path);
+                owner = claimed_owner;
+            } else if (operation != "terminal_list" && operation != "terminal_shutdown") {
+                throw ErrorException(Error{"terminal_runtime", "terminal_command", "validation_error",
+                    "No terminal is owned by this conversation runtime", {}, {}});
+            }
+            if (operation == "terminal_shutdown") {
                 // Explicit owner teardown, never inferred from EOF/Session
-                // close. Gracefully join sandbox workers and release leases.
+                // close. Kill each PTY and delete its command logs BEFORE
+                // Job Object teardown can terminate this resident runtime.
+                std::optional<Error> cleanup_error;
+                try { if (registry) registry->shutdown(); }
+                catch (...) { cleanup_error = exception_error("terminal_shutdown", std::current_exception()); }
                 registry.reset();
+                if (desktop_deltas) {
+                    try { desktop_deltas->close(); }
+                    catch (...) { if (!cleanup_error) cleanup_error = exception_error("terminal_delta_close", std::current_exception()); }
+                    desktop_deltas.reset();
+                }
                 hub->close();
-                result = {{"ok", true}, {"value", {{"stopped", true}}}, {"error", nullptr}};
+                if (cleanup_error)
+                    result = {{"ok", false}, {"value", nullptr}, {"error", *cleanup_error}};
+                else
+                    result = {{"ok", true}, {"value", {{"stopped", true}}}, {"error", nullptr}};
                 shutting_down = true;
+            } else if (operation == "terminal_list" && !registry) {
+                result = {{"ok", true}, {"value", {{"terminals", json::array()}}}, {"error", nullptr}};
             } else {
                 result = {{"ok", true}, {"value", registry->execute(plan, {}, network)},
                     {"error", nullptr}};
@@ -93,8 +204,23 @@ int main(int argc, char** argv)
             result = {{"ok", false}, {"value", nullptr},
                 {"error", exception_error("terminal_runtime", std::current_exception())}};
         }
-        const auto sent = ipc::write(connection, json::to_cbor(result));
-        (void)sent; // An abandoned client must not end the owning runtime.
+        result["request_id"] = request_id;
+        const auto packet = json::to_cbor(result);
+        const auto sent = reply_address.empty() ? message_hub::Result<std::string>{}
+            : sender->send(reply_address, packet,
+                shutting_down ? std::optional<std::string>{delivery_address} : std::nullopt);
+        // On explicit shutdown the final reply must reach the requesting Host
+        // before the server releases its queued messages and exits.
+        if (shutting_down && sent.ok()) {
+            for (;;) {
+                auto receipt = sender->receive(*delivery_handle.value, 6000);
+                if (!receipt.ok()) break;
+                if (receipt.value->message_id != *sent.value) continue;
+                if (receipt.value->status == "delivered" || receipt.value->status == "failed"
+                    || receipt.value->status == "unconfirmed") break;
+            }
+        }
+        // An abandoned client must not end the owning runtime during regular requests.
         if (shutting_down) return 0;
     }
 }

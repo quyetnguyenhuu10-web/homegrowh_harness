@@ -27,6 +27,7 @@ import {
   todowriteToolDefinition,
 } from "../todowrite/index.js";
 import { executeShellToolCall, shellToolDefinition } from "../shell/index.js";
+import { executeViewImageToolCall, viewImageToolDefinition } from "../view_image/index.js";
 import { executeTerminalToolCall, terminalToolDefinitions } from "../terminal/index.js";
 import type {
   OpenAIFunctionToolCall,
@@ -34,6 +35,7 @@ import type {
   OpenAIToolResultMessage,
 } from "../_shared/openai_executable_tool.js";
 import type { ToolExecutionContext } from "../_shared/native_tool.js";
+import type { HHError } from "../_shared/tool_error.shared_leaf.js";
 
 export interface ToolPlugin {
   definition: OpenAIFunctionToolDefinition;
@@ -46,17 +48,26 @@ export interface ToolPlugin {
 function unsupportedToolResult(
   toolCall: OpenAIFunctionToolCall,
 ): OpenAIToolResultMessage {
+  const error: HHError = {
+    source: "tools",
+    operation: "execute",
+    type: "unsupported_tool",
+    message: `Tool không được đăng ký: ${toolCall.function.name}`,
+    data: [{ tool: toolCall.function.name, tool_call_id: toolCall.id }],
+    causes: [],
+  };
   return {
     role: "tool",
     tool_call_id: toolCall.id,
     content: JSON.stringify({
       ok: false,
-      error: {
-        code: "unsupported_tool",
-        message: `Tool không được đăng ký: ${toolCall.function.name}`,
-      },
+      error,
     }),
   };
+}
+
+function registryError(operation: string, type: string, message: string, data: unknown[] = []): HHError {
+  return { source: "tools", operation, type, message, data, causes: [] };
 }
 
 /**
@@ -70,15 +81,15 @@ export class ToolRegistry {
 
   register(plugin: ToolPlugin): () => void {
     if (plugin.definition.type !== "function") {
-      throw new Error("Tool registry hiện chỉ hỗ trợ function tool.");
+      throw registryError("register", "validation_error", "Tool registry hiện chỉ hỗ trợ function tool.");
     }
 
     const name = plugin.definition.function.name.trim();
     if (!name) {
-      throw new Error("Tool phải có function.name không rỗng.");
+      throw registryError("register", "validation_error", "Tool phải có function.name không rỗng.");
     }
     if (this.tools.has(name)) {
-      throw new Error(`Tool đã được đăng ký: ${name}`);
+      throw registryError("register", "duplicate_registration", `Tool đã được đăng ký: ${name}`, [{ tool: name }]);
     }
 
     const registered: ToolPlugin = {
@@ -117,6 +128,8 @@ export class ToolRegistry {
 
 export function createDefaultToolRegistry(): ToolRegistry {
   const registry = new ToolRegistry();
+
+  registry.register({ definition: viewImageToolDefinition, execute: executeViewImageToolCall });
 
   registry.register({
     definition: readFileToolDefinition,

@@ -7,7 +7,7 @@ import {
     type HHError,
     PluginRegistry,
     normalize_error,
-} from "@hh/plugin-loader";
+} from "@hh/plugin";
 
 import { runWithStreams } from "./session_runtime_cli/lifecycle.ts";
 import { ToolApprovalGate } from "./session_runtime_cli/approval.ts";

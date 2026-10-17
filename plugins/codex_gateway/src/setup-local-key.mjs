@@ -8,11 +8,11 @@ import { DEFAULT_DATA_DIR } from "./config.mjs";
 import { readLocalApiKey, writeLocalApiKey } from "./local_key.mjs";
 
 const SIGNATURE = "codex-gateway/local";
-const CREDENTIAL_EXE = resolve(fileURLToPath(new URL("../../../executable/credential.exe", import.meta.url)));
+const CREDENTIAL_EXE = resolve(fileURLToPath(new URL("../../../executable/homegrowth_harness.exe", import.meta.url)));
 
 async function storeHarnessCredential(apiKey) {
   return new Promise((resolveDone, reject) => {
-    const child = spawn(CREDENTIAL_EXE, [], {
+    const child = spawn(CREDENTIAL_EXE, ["--", "credential"], {
       stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
     });
     let stdout = "";

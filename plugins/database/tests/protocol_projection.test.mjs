@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PluginRegistry } from "@hh/plugin-loader";
+import { PluginRegistry } from "@hh/plugin";
 
 import {
     appendEvent, appendEventsBatch, getSessionCurrent, readAllEvents, readMessageBody,

@@ -1,5 +1,5 @@
 #include "sse.h"
-#include "error.h"
+#include "endpoint_error.shared_leaf.h"
 
 #include <cpr/cpr.h>
 

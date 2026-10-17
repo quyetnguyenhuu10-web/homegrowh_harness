@@ -7,10 +7,9 @@ import type {
 } from "../_shared/openai_executable_tool.js";
 import {
   createGlobMatcher,
-  readTextFileIfText,
-  walkFiles,
-  type WalkedFile,
-} from "../_shared/file_search.js";
+} from "../_shared/glob_match.js";
+import { readTextFileIfText } from "../_shared/read_text_if_text.js";
+import { walkFiles, type WalkedFile } from "../_shared/walk_files.js";
 import {
   requireArguments,
   requireString,

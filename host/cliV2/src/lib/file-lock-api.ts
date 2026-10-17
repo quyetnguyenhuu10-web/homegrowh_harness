@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
 import { resolve } from "node:path"
 
-import { normalize_error, type HHError } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 
 export type LockedFile = {
   read(): Promise<string>
@@ -14,8 +14,9 @@ export type LockedFile = {
 
 const FILE_LOCK_EXECUTABLE = resolve(
   import.meta.dir,
-  `../../../../executable/file_lock${process.platform === "win32" ? ".exe" : ""}`,
+  `../../../../executable/homegrowth_harness${process.platform === "win32" ? ".exe" : ""}`,
 )
+const FILE_LOCK_ARGUMENTS = ["--", "file_lock"]
 
 function transportError(operation: string, type: string, message: string, data: unknown[] = [], causes: HHError[] = []): HHError {
   return { source: "cli_file_lock", operation, type, message, data, causes }
@@ -45,7 +46,7 @@ export function isFileLockContention(error: unknown): boolean {
 
 /** The native process owns one kernel file handle for the full lifetime of this object. */
 export async function lockFile(path: string): Promise<LockedFile> {
-  const child = spawn(FILE_LOCK_EXECUTABLE, [], {
+  const child = spawn(FILE_LOCK_EXECUTABLE, FILE_LOCK_ARGUMENTS, {
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
   })
@@ -66,6 +67,16 @@ export async function lockFile(path: string): Promise<LockedFile> {
   const processFailure = (operation: string, cause: unknown) =>
     normalize_error(cause, { source: "cli_file_lock", operation, data: [{ path }] })
 
+  const nativeExitCauses = (): HHError[] => {
+    try {
+      const packet: unknown = JSON.parse(stderr)
+      if (isHHError(packet)) return [packet]
+      if (typeof packet === "object" && packet !== null && "error" in packet
+        && isHHError(packet.error)) return [packet.error]
+    } catch { /* Non-JSON diagnostics are retained in process_exit data. */ }
+    return []
+  }
+
   child.on("error", (cause) => fail(processFailure("spawn", cause)))
   child.stdin.on("error", (cause) => fail(processFailure("write_input", cause)))
   child.stdout.on("error", (cause) => fail(processFailure("read_output", cause)))
@@ -78,7 +89,7 @@ export async function lockFile(path: string): Promise<LockedFile> {
     if (!closing || code !== 0 || signal !== null || waiter !== null) {
       fail(transportError("process_exit", "process_error", "Native file lock process exited", [
         { path, code, signal, stderr },
-      ]))
+      ], nativeExitCauses()))
     }
     done()
   }))

@@ -22,7 +22,7 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,.16) transparent;
   overscroll-behavior: contain;
-  font-family: "Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  font-family: var(--hh-interface-font);
 }
 .hh-chat-container .model-dropup__options { display: block; }
 .hh-chat-container .model-dropup__option {
@@ -74,7 +74,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #ececec;
-  font-size: 13px;
+  font-size: var(--chat-font-size);
   line-height: 1.3;
   font-weight: 560;
 }
@@ -84,7 +84,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #9b9b9b;
-  font-size: 11.5px;
+  font-size: var(--chat-font-size);
   line-height: 1.3;
 }
 .hh-chat-container .iicon-model-dropup-check {
@@ -105,11 +105,11 @@
   border-radius: 7px;
   color: #aaa;
   background: #222;
-  font-size: 12px;
+  font-size: var(--chat-font-size);
 }
 .hh-chat-container .model-dropup__query span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .hh-chat-container .model-dropup__query button { display: grid; place-items: center; color: #aaa; }
-.hh-chat-container .model-dropup__empty { padding: 12px 10px; margin: 0; color: #999; font-size: 12px; }
+.hh-chat-container .model-dropup__empty { padding: 12px 10px; margin: 0; color: #999; font-size: var(--chat-font-size); }
 .hh-chat-container .model-dropup__reasoning { border-top: 1px solid rgba(255,255,255,.09); margin-top: 4px; }
 .hh-chat-container .model-dropup__reasoning .composer-reasoning-editor { border-top: 0; }
 @media (prefers-reduced-motion: reduce) {

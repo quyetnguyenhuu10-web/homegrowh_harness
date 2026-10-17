@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises"
 import { basename, resolve } from "node:path"
-import { PluginRegistry, type HHError, type PluginHandle } from "@hh/plugin-loader"
+import type { HHError } from "../../../../package/error_contract/error.mjs"
 import { hostError } from "../error.js"
 import { buildContextPrompt } from "./context-prompt-api.js"
+import { configuredRemotePluginRegistry, type RemotePluginRegistry, type RemotePluginHandle } from "./plugin-hub-client.js"
 
 // Session V2 owns model/protocol/tool schema resolution. CLI only supplies
 // trusted conversation identity and the fixed host-side context prompt.
@@ -21,8 +22,9 @@ export type PreparedSessionConfig = {
     compaction_prompt: string
     context_prompt?: string
     terminal_owner_id: string
+    conversation_db_path: string
   }
-  tools: { definitions: unknown[]; result_timeout_ms: number }
+  tools: { definitions: unknown[]; groups?: Record<string, unknown[]>; result_timeout_ms: number }
   context: { limit_tokens: number; compact_threshold_tokens: number }
   runtime: { workspace_path: string; runtime_path: string; session_timeout_ms: number;
     network_access?: "none" | "internet_client" }
@@ -36,23 +38,22 @@ export type SessionConfigApi = {
   ): Promise<PreparedSessionConfig>
 }
 
-const MANIFEST = resolve(import.meta.dir, "../../../../plugins/session-api-v2/plugin.json")
+const SESSION_CAPABILITY = "session.runtime"
 const RUNTIME_V2 = resolve(import.meta.dir, "../../../../configs/runtimev2.toml")
 const STORAGE_CONFIG = resolve(import.meta.dir, "../../../../configs/conversation.toml")
 const WORKSPACE_PROMPT = resolve(import.meta.dir, "../prompt/WORKSPACE_ACTIVE.md")
 const GUIDE_PROMPT = resolve(import.meta.dir, "../prompt/GUIDE_TOOL.md")
 
-let pluginPromise: Promise<PluginHandle> | null = null
-async function plugin(): Promise<PluginHandle> {
-  pluginPromise ??= (async () => {
-    const result = await new PluginRegistry().load(MANIFEST)
-    if (result.error) throw result.error
-    return result.value
-  })()
-  return pluginPromise
-}
-
-export function createSessionConfigApi(): SessionConfigApi {
+export function createSessionConfigApi(registry?: RemotePluginRegistry): SessionConfigApi {
+  let pluginPromise: Promise<RemotePluginHandle> | null = null
+  async function plugin(): Promise<RemotePluginHandle> {
+    pluginPromise ??= (async () => {
+      const result = await (registry ?? configuredRemotePluginRegistry()).resolve(SESSION_CAPABILITY)
+      if (result.error) throw result.error
+      return result.value
+    })()
+    return pluginPromise
+  }
   return {
     async build(workspace, conversationId, modelId, history, sessionCurrent) {
       if (!conversationId || conversationId.length > 160 || /[\x00-\x1f]/.test(conversationId))
@@ -64,23 +65,28 @@ export function createSessionConfigApi(): SessionConfigApi {
       if (!dbRoot) throw hostError("build_session_config", "configuration_error", "Conversation database root is not configured", [{ path: STORAGE_CONFIG }])
       const repoJsonPath = resolve(dbRoot, basename(resolve(workspace)), conversationId, "repo.json")
       const handle = await plugin()
-      const response = await handle.call(
-        "build_session_config", workspace, RUNTIME_V2, modelId,
-        history, sessionCurrent, conversationId,
-      )
+      const response = await handle.invoke("build_session_config", {
+        workspace_path: workspace,
+        runtime_config_path: RUNTIME_V2,
+        model_id: modelId,
+        history,
+        session_current: sessionCurrent,
+        terminal_owner_id: conversationId,
+        conversation_db_path: resolve(dbRoot, basename(resolve(workspace)), conversationId),
+      })
       if (response.error) throw response.error
-      const parsed = response.value as { value: Omit<PreparedSessionConfig, "repo_json_path"> | null; error: HHError | null }
-      if (parsed.error) throw parsed.error
-      if (!parsed.value) throw hostError("build_session_config", "protocol_error", "Session V2 returned no config")
+      const parsed = response.value as Omit<PreparedSessionConfig, "repo_json_path"> | null
+      if (!parsed) throw hostError("build_session_config", "protocol_error", "Session V2 returned no config")
       const [workspaceActiveTemplate, guideToolPrompt] = await Promise.all([
         readFile(WORKSPACE_PROMPT, "utf8"), readFile(GUIDE_PROMPT, "utf8"),
       ])
       return {
-        ...parsed.value,
+        ...parsed,
         repo_json_path: repoJsonPath,
         conversation: {
-          ...parsed.value.conversation,
+          ...parsed.conversation,
           terminal_owner_id: conversationId,
+          conversation_db_path: resolve(dbRoot, basename(resolve(workspace)), conversationId),
           context_prompt: buildContextPrompt({
             workspacePath: workspace,
             workspaceActiveTemplate,

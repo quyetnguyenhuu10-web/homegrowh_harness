@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import { stripVTControlCharacters } from "node:util";
 
 import type { OpenAIFunctionToolCall, OpenAIToolResultMessage } from "../_shared/openai_executable_tool.js";
@@ -6,6 +5,7 @@ import { readPositiveInteger, requireArguments, requireString, resolveToolPath, 
 import { runProcess } from "../_runtime/process_runner.js";
 import { getShellCommand, isShellChoice, ShellResolutionError, SHELL_CHOICES, type ShellChoice, type ShellCommand } from "./command.js";
 import { tailWithMetadata } from "./output.js";
+import { requireShellDirectory } from "./workdir.js";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 30 * 1024;
@@ -34,9 +34,7 @@ export async function executeShellToolCall(
       },
     });
   }
-  if (!(await stat(workdir)).isDirectory()) {
-    throw new Error(`workdir must be an existing directory: ${workdir}`);
-  }
+  await requireShellDirectory(workdir);
 
   let shell;
   try {

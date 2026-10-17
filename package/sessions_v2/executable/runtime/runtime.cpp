@@ -69,7 +69,7 @@ namespace sessions_v2_runtime
                         std::move(result),
                         "closed");
                     // SESSION_V2_TERMINAL_NOTE(2026-10-12): close only the
-                    // Session. The IPC-connected runtime remains alive so a
+                    // Session. The Message Hub-connected runtime remains alive so a
                     // future register_session with the same owner ID may
                     // recover its TerminalRegistry. Transport EOF (or the
                     // trusted Host's close_runtime) terminates the owner.

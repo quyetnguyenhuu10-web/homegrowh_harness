@@ -30,10 +30,3 @@ export type TerminalDisplayBuffer = {
 export type MutableTerminalDisplayBuffer = TerminalDisplayBuffer & {
   push(event: TerminalDisplayEvent): void
 }
-
-export type TerminalPanelOptions = {
-  requestBuffer: TerminalRequestBuffer
-  displayBuffer: TerminalDisplayBuffer
-  /** Expanded by default. Panel layout state is local to this UI. */
-  initiallyExpanded?: boolean
-}

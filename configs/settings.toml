@@ -1,5 +1,5 @@
-tool_definitions_path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/tool_definitions.json"
-active_model = "inception/mercury-2.5-preview"
+tool_definitions_path = "D:/homegrowh_harness/package/tools/src/tool_groups/standard.json"
+active_model = "codex/gpt-6.1-sol"
 
 [[model]]
 active_endpoint = "https://api.openai.com/v1/responses"
@@ -16,6 +16,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-sol"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -30,6 +31,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-6.1-sol"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -43,6 +45,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-6-astra"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -56,6 +59,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-6-astra[1m]"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -69,6 +73,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-6-sol"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -82,6 +87,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-6-sol[1m]"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -95,6 +101,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-6-luna"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -108,6 +115,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-6-luna[1m]"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -121,6 +129,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-sol[1m]"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -134,6 +143,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-sol-review"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -147,6 +157,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-terra"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -160,6 +171,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-terra[1m]"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -173,6 +185,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-terra-review"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -186,6 +199,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-luna"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -199,6 +213,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-luna[1m]"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -212,6 +227,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-luna-review"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high", "xhigh"]
@@ -225,6 +241,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.5"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high"]
@@ -238,6 +255,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.5-review"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high"]
@@ -251,6 +269,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-daybreak-blue-latest"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high"]
@@ -264,6 +283,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-reserve"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high"]
@@ -277,6 +297,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/codex-auto-review"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high"]
@@ -335,6 +356,7 @@ compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 [[model]]
 active_endpoint = "https://nano-gpt.com/api/v1/responses"
 model_id = "inception/mercury-2.5-preview"
+multimodal = [] # Mercury 2.5 Preview is text-only; use ["image"] for a verified vision model.
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high"]

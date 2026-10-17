@@ -1,4 +1,4 @@
-import { is_hh_error, normalize_error, type HHError } from "@hh/plugin-loader"
+import { is_hh_error, normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 
 export function terminalBridgeError(
   operation: string,

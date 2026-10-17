@@ -3,17 +3,25 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_library(model_protocol
-    src/context_usage/formula.cpp
-    src/context_usage/formula.h
-    src/endpoint_client/error.cpp
-    src/endpoint_client/error.h
-    src/endpoint_client/requests.cpp
-    src/endpoint_client/request_state.cpp
-    src/endpoint_client/request_state.h
+    src/context_usage/estimate.public.cpp
+    src/context_usage/model_visible_context.cpp
+    src/context_usage/model_visible_context.h
+    src/context_usage/serialized_estimate.cpp
+    src/context_usage/serialized_estimate.h
+    src/context_usage/usage.public.cpp
+    src/context_usage/usage_calculation.cpp
+    src/context_usage/usage_calculation.h
+    src/endpoint_client/endpoint_error.shared_leaf.cpp
+    src/endpoint_client/endpoint_error.shared_leaf.h
+    src/endpoint_client/request.public.cpp
     src/endpoint_client/sse.cpp
     src/endpoint_client/sse.h
-    src/history/convert.cpp
-    src/tool_results/project.cpp
+    src/history/history.public.cpp
+    src/history/history_rules.cpp
+    src/history/history_rules.h
+    src/tool_results/tool_results.public.cpp
+    src/tool_results/tool_rules.cpp
+    src/tool_results/tool_rules.h
 )
 add_library(model_protocol::model_protocol ALIAS model_protocol)
 
@@ -27,6 +35,9 @@ target_link_libraries(model_protocol PUBLIC
 option(MODEL_PROTOCOL_BUILD_TESTS "Build model protocol tests" ${HH_BUILD_TESTS})
 if(MODEL_PROTOCOL_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(model_protocol_estimate_test tests/estimate_test.cpp)
+    target_link_libraries(model_protocol_estimate_test PRIVATE model_protocol)
+    add_test(NAME model_protocol_estimate COMMAND model_protocol_estimate_test)
     add_executable(model_protocol_request_test tests/request_test.cpp)
     target_link_libraries(model_protocol_request_test PRIVATE model_protocol)
     add_test(NAME model_protocol_request
@@ -49,4 +60,9 @@ if(MODEL_PROTOCOL_BUILD_TESTS)
         HH_HISTORY_PROOF_JSON_DIR="${CMAKE_SOURCE_DIR}/formal_verification/rules/history")
     add_test(NAME model_protocol_history COMMAND model_protocol_history_test)
     set_tests_properties(model_protocol_history PROPERTIES TIMEOUT 25)
+
+    add_executable(model_protocol_tool_results_test tests/tool_results_test.cpp)
+    target_link_libraries(model_protocol_tool_results_test PRIVATE model_protocol)
+    add_test(NAME model_protocol_tool_results COMMAND model_protocol_tool_results_test)
+    set_tests_properties(model_protocol_tool_results PROPERTIES TIMEOUT 25)
 endif()

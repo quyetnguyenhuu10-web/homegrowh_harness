@@ -1,5 +1,5 @@
 #include "process_request.h"
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 #include <Windows.h>
 #include <limits>
 namespace sessions_v2::detail
@@ -37,6 +37,7 @@ namespace sessions_v2::detail
         request.workspace = workspace;
         request.working_directory = cwd;
         request.executable = executable;
+        request.terminal_launcher = runtime.terminal_launcher_executable;
         request.read_only_paths = runtime.read_execute_roots;
         request.network = runtime.network;
         request.deny_write_paths.push_back(runtime.runtime_path);

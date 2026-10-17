@@ -1,5 +1,5 @@
 #include "event_forwarder.h"
-#include "ipc_failure.h"
+#include "hub_error.h"
 #include <error/event_port.h>
 
 #include <chrono>
@@ -20,9 +20,9 @@ namespace sessions_v2_runtime
             {
                 std::rethrow_exception(error);
             }
-            catch (const IpcFailure& failure)
+            catch (const sessions_v2::ErrorException& failure)
             {
-                return sessions_v2::detail::convert_error<sessions_v2::Error>(ipc::Error(failure.error()));
+                return failure.error();
             }
             catch (const std::exception& exception)
             {
@@ -64,8 +64,9 @@ namespace sessions_v2_runtime
         }
     }
 
-    EventForwarder::EventForwarder(ipc::connection& connection)
-        : connection_(connection)
+    EventForwarder::EventForwarder(message_hub::Client& connection, std::string address,
+        std::string reply_address)
+        : connection_(connection), address_(std::move(address)), reply_address_(std::move(reply_address))
     {
     }
 
@@ -145,12 +146,12 @@ namespace sessions_v2_runtime
 
                 const std::vector<std::uint8_t> bytes =
                     encode_event(*event);
-                ipc::write_result written = ipc::write(
-                    connection_,
-                    std::span<const std::uint8_t>(bytes));
-                if (written.error)
+                // ACK receipts return to the native client's already registered
+                // command address. Business completion still belongs to EventPort.
+                auto written = connection_.send(address_, bytes, reply_address_);
+                if (!written.ok())
                 {
-                    throw IpcFailure(std::move(*written.error));
+                    throw sessions_v2::ErrorException(hub_error(*written.error));
                 }
             }
         }

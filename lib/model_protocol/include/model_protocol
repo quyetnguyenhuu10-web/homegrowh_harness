@@ -91,6 +91,11 @@ namespace model_protocol
 
     namespace context_usage
     {
+        // Estimate model-visible serialized context before provider usage exists.
+        // This heuristic is intentionally independent of the usage-rule DSL:
+        // evaluate() remains authoritative for provider-reported usage.
+        std::uint64_t estimate(const nlohmann::json& body);
+
         // Apply provider/endpoint-specific usage selectors and arithmetic
         // described entirely by JSON. No provider names or field names are
         // hardcoded in the interpreter. Missing optional fields are omitted;

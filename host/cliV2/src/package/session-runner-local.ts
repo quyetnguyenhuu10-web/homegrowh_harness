@@ -1,6 +1,7 @@
-import { resolve } from "node:path"
-import { PluginRegistry, normalize_error, type HHError, type PluginHandle } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 import type { PreparedSessionConfig } from "../lib/session-config-api.js"
+import { createRemotePluginRegistry, type RemotePluginRegistry, type RemotePluginHandle } from "../lib/plugin-hub-client.js"
+import type { HubChannel } from "./hub-channel.js"
 import { createVendorIdleWatchdog, type VendorIdleWatchdog } from "./vendor-idle-watchdog.js"
 import { acquireNetworkAccess } from "./session-access-lease.js"
 
@@ -29,11 +30,26 @@ type RequestStatus = {
   checkpoint_exact: boolean
 }
 
-const MANIFEST = resolve(import.meta.dir, "../../../../plugins/session-api-v2/plugin.json")
-let pluginPromise: Promise<PluginHandle> | null = null
-async function sessionPlugin(): Promise<PluginHandle> {
+const SESSION_CAPABILITY = "session.runtime"
+let pluginPromise: Promise<RemotePluginHandle> | null = null
+let registryPromise: Promise<RemotePluginRegistry> | null = null
+/** Session orchestration never loads plugins; the plugin service is its owner. */
+export function configureSessionRunnerPluginHub(hub: HubChannel): void {
+  if (pluginPromise !== null) throw {
+    source: "host_session_worker", operation: "configure_plugin_hub",
+    type: "state_error", message: "Cannot change plugin Hub during an active Session",
+    data: [], causes: [],
+  } satisfies HHError
+  registryPromise = createRemotePluginRegistry(hub)
+}
+async function sessionPlugin(): Promise<RemotePluginHandle> {
   pluginPromise ??= (async () => {
-    const loaded = await new PluginRegistry().load(MANIFEST)
+    if (registryPromise === null) throw {
+      source: "host_session_worker", operation: "session_plugin",
+      type: "configuration_error", message: "Session Plugin Hub is not configured",
+      data: [], causes: [],
+    } satisfies HHError
+    const loaded = await (await registryPromise).resolve(SESSION_CAPABILITY)
     if (loaded.error) throw loaded.error
     return loaded.value
   })()
@@ -44,11 +60,9 @@ export async function prepareSessionRunnerLocal(): Promise<void> { await session
 function error(operation: string, type: string, message: string): HHError {
   return { source: "cli_v2", operation, type, message, data: [], causes: [] }
 }
-async function value<T>(result: Awaited<ReturnType<PluginHandle["call"]>>): Promise<T> {
+async function value<T>(result: Awaited<ReturnType<RemotePluginHandle["invoke"]>>): Promise<T> {
   if (result.error) throw result.error
-  const packet = result.value as { value: T | null; error: HHError | null }
-  if (packet.error) throw packet.error
-  return packet.value as T
+  return result.value as T
 }
 function same(a: UInt64, b: UInt64): boolean { return BigInt(a) === BigInt(b) }
 function controlEvent(event: SessionEvent): boolean {
@@ -75,12 +89,15 @@ async function runLeasedSession(
   buffer: SessionEventBuffer,
   networkAccess: "none" | "internet_client",
   exposeControl?: (control: SessionRunControl) => void,
+  reportFailure?: (cause: unknown) => void,
 ): Promise<void> {
   const session = await sessionPlugin()
   const owner = config.conversation.terminal_owner_id
   const runtimePath = config.runtime.runtime_path
   const opened = await value<{ runtime_id: bigint; next_command_id: bigint }>(
-    await session.call("open_persistent_runtime", runtimePath, owner),
+    await session.invoke("open_persistent_runtime", {
+      settings_path: runtimePath, terminal_owner_id: owner,
+    }),
   )
   const runtimeId = opened.runtime_id
   let commandId = BigInt(opened.next_command_id)
@@ -112,21 +129,25 @@ async function runLeasedSession(
       else wake = finish
     })
   }
-  const command = async (name: string, ...args: unknown[]): Promise<CommandResult> => {
+  const command = async (name: string, input: Record<string, unknown> = {}): Promise<CommandResult> => {
     if (cancelRequested && name !== "close")
       throw error(name, "cancelled", "Session command blocked during Cancel")
     const id = commandId++
     if (name === "close") terminalCommandId = id
-    return value<CommandResult>(await session.call(name, runtimeId, id, ...args))
+    return value<CommandResult>(await session.invoke(name, {
+      runtime_id: runtimeId, command_id: id, ...input,
+    }))
   }
 
   const consumeRuntimeEvents = async () => {
     try {
       for (;;) {
-        const raw = await value<unknown | null>(await session.call("stream_event", runtimeId))
+        const raw = await value<unknown | null>(await session.invoke("stream_event", {
+          runtime_id: runtimeId,
+        }))
         if (raw === null) throw error("stream_event", "protocol_error",
           "Resident Session V2 runtime closed before the Session's terminal event")
-        const event = await value<SessionEvent>(await session.call("parse_event", raw))
+        const event = await value<SessionEvent>(await session.invoke("parse_event", { raw }))
         if (event.source === "session_runtime" && event.type === "ready") continue
         vendorWatchdog?.observe(event)
         buffer.push(event)
@@ -163,7 +184,9 @@ async function runLeasedSession(
       cancelRequested = true
       cancelId = commandId++
       cancelSubmission = (async () => {
-        await value(await session.call("cancel_session", runtimeId, cancelId))
+        await value(await session.invoke("cancel_session", {
+          runtime_id: runtimeId, command_id: cancelId,
+        }))
         signal()
       })()
       return cancelSubmission
@@ -197,12 +220,19 @@ async function runLeasedSession(
     })
   })
   let failed: unknown = null
+  const cleanupFailures: HHError[] = []
+  const rememberCleanup = (cause: unknown) => {
+    if (failed === null) failed = cause
+    else if (cause !== failed) cleanupFailures.push(normalize_error(cause, {
+      source: "cli_v2", operation: "cleanup_session",
+    }))
+  }
   try {
     const { repo_json_path: _repoJsonPath, ...nativeConfig } = config
-    await command("register_session", {
+    await command("register_session", { config: {
       ...nativeConfig,
       runtime: { ...nativeConfig.runtime, network_access: networkAccess },
-    })
+    } })
     registered = true
     pump = consumeRuntimeEvents()
     exposeControl?.(control)
@@ -217,11 +247,13 @@ async function runLeasedSession(
         if (await cancelled()) break
         if (status.next_tool?.ready) {
           version = activityVersion
-          status = (await command("approve_tool", status.turn_id, status.next_tool.tool_index)).result as RequestStatus
+          status = (await command("approve_tool", {
+            turn_id: status.turn_id, tool_index: status.next_tool.tool_index,
+          })).result as RequestStatus
           continue
         }
         if (status.model_finished && same(status.tools_completed, status.tools_seen)) {
-          const completed = await command("complete_request", status.turn_id)
+          const completed = await command("complete_request", { turn_id: status.turn_id })
           if (completed.state === "finished") {
             runFinished = true
             break
@@ -237,9 +269,22 @@ async function runLeasedSession(
       if (sessionClosed || runFinished) break
     }
   } catch (cause) {
+    // Do not wait for runtime/IPC cleanup before reporting the primary
+    // registration/request failure. Cleanup may itself block on a broken pipe.
+    const normalized = normalize_error(cause, { source: "cli_v2", operation: "run_session" })
+    if (!cancelRequested || normalized.type !== "cancelled") reportFailure?.(cause)
     try {
       if (!await cancelled()) failed = cause
-    } catch (cancelError) { failed = cancelError }
+    } catch (cancelError) {
+      failed = {
+        source: "cli_v2", operation: "cancel_after_failure", type: "dependency_error",
+        message: "Cancellation check failed after the Session failure", data: [],
+        causes: [
+          normalize_error(cause, { source: "cli_v2", operation: "run_session" }),
+          normalize_error(cancelError, { source: "cli_v2", operation: "cancel_session" }),
+        ],
+      } satisfies HHError
+    }
   } finally {
     vendorWatchdog.close()
     if (registered && !sessionClosed) {
@@ -247,22 +292,22 @@ async function runLeasedSession(
         await command("close")
         sessionClosed = true
       } catch (closeError) {
-        failed ??= closeError
+        rememberCleanup(closeError)
       }
     }
     if (pump !== null && sessionClosed) await pump
-    if (pumpError !== null) failed ??= pumpError
+    if (pumpError !== null) rememberCleanup(pumpError)
     if (sessionClosed && failed === null) {
       try {
-        await value(await session.call("release_persistent_runtime", runtimeId))
-      } catch (releaseError) { failed = releaseError }
+        await value(await session.invoke("release_persistent_runtime", { runtime_id: runtimeId }))
+      } catch (releaseError) { rememberCleanup(releaseError) }
     }
     if (failed !== null || !sessionClosed) {
       // A broken Session/transport may not be reused. Terminate its owner
       // explicitly instead of releasing an inconsistent registry lease.
       try {
-        await value(await session.call("close_runtime", runtimeId))
-      } catch (closeError) { failed ??= closeError }
+        await value(await session.invoke("close_runtime", { runtime_id: runtimeId }))
+      } catch (closeError) { rememberCleanup(closeError) }
       if (pump !== null) await pump
     }
   }
@@ -271,25 +316,46 @@ async function runLeasedSession(
     if (failed !== null) causes.push(normalize_error(failed, { source: "host_cli", operation: "cancel_vendor_timeout" }))
     if (pumpError !== null && pumpError !== failed)
       causes.push(normalize_error(pumpError, { source: "host_cli", operation: "cancel_vendor_timeout" }))
+    causes.push(...cleanupFailures)
     throw causes.length === 0 ? vendorTimeout.error : { ...vendorTimeout.error, causes } satisfies HHError
   }
-  if (failed !== null) throw failed
+  if (failed !== null) {
+    if (cleanupFailures.length > 0) throw {
+      source: "cli_v2", operation: "run_session", type: "dependency_error",
+      message: "Session failed and cleanup reported additional errors",
+      data: [], causes: [
+        normalize_error(failed, { source: "cli_v2", operation: "run_session" }),
+        ...cleanupFailures,
+      ],
+    } satisfies HHError
+    throw failed
+  }
 }
 
 export async function runSessionModelLocal(
   config: PreparedSessionConfig,
   buffer: SessionEventBuffer,
   exposeControl?: (control: SessionRunControl) => void,
+  onFailure?: (cause: unknown) => void,
 ): Promise<void> {
   // Host has persisted the ChatInput selection into repo.json before Send.
   // Take the same native file lock as V1 and freeze the selected value for
   // this Session. The lock remains owned until Session close/cancel.
-  const lease = await acquireNetworkAccess(config.repo_json_path, config.runtime.runtime_path)
+  let reported = false
+  const report = (cause: unknown) => {
+    if (reported) return
+    reported = true
+    onFailure?.(cause)
+  }
+  let lease: Awaited<ReturnType<typeof acquireNetworkAccess>>
+  try { lease = await acquireNetworkAccess(config.repo_json_path, config.runtime.runtime_path) }
+  catch (cause) { report(cause); throw cause }
   let failed: unknown = null
-  try { await runLeasedSession(config, buffer, lease.network_access, exposeControl) }
-  catch (cause) { failed = cause }
+  try { await runLeasedSession(config, buffer, lease.network_access, exposeControl, report) }
+  catch (cause) { failed = cause; report(cause) }
   try { await lease.close() }
   catch (cleanup) {
+    if (failed === null) report(cleanup)
     const toError = (cause: unknown): HHError =>
       normalize_error(cause, { source: "cli_v2", operation: "release_access" })
     const primary: HHError[] = failed === null ? [] : [toError(failed)]

@@ -1,0 +1,5 @@
+{
+  "name": "@hh/desktop-protocol", "version": "1.0.0", "private": true, "type": "module",
+  "exports": { ".": "./src/protocol.public.ts" },
+  "dependencies": { "@hh/error-contract": "file:../error_contract" }
+}

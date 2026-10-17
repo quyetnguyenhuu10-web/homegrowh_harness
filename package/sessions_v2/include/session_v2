@@ -12,6 +12,7 @@
 #include <stop_token>
 #include <utility>
 #include <variant>
+#include <nlohmann/json.hpp>
 
 namespace sessions_v2
 {
@@ -56,59 +57,9 @@ namespace sessions_v2
             "Unsupported transport provider", {{{"transport_provider", std::string(name)}}}, {}});
     }
 
-    struct OpenAIUsage
-    {
-        struct PromptTokensDetails
-        {
-            std::optional<std::uint64_t> audio_tokens;
-            std::optional<std::uint64_t> cache_write_tokens;
-            std::optional<std::uint64_t> cached_tokens;
-            std::optional<std::uint64_t> image_tokens;
-            std::optional<std::uint64_t> text_tokens;
-        };
-        struct CompletionTokensDetails
-        {
-            std::optional<std::uint64_t> accepted_prediction_tokens;
-            std::optional<std::uint64_t> audio_tokens;
-            std::optional<std::uint64_t> reasoning_tokens;
-            std::optional<std::uint64_t> rejected_prediction_tokens;
-            std::optional<std::uint64_t> text_tokens;
-        };
-        std::uint64_t completion_tokens = 0;
-        std::uint64_t prompt_tokens = 0;
-        std::uint64_t total_tokens = 0;
-        std::optional<PromptTokensDetails> prompt_tokens_details;
-        std::optional<CompletionTokensDetails> completion_tokens_details;
-    };
-
-    struct DeepSeekUsage
-    {
-        struct PromptTokensDetails { std::optional<std::uint64_t> cached_tokens; };
-        struct CompletionTokensDetails { std::optional<std::uint64_t> reasoning_tokens; };
-        std::uint64_t completion_tokens = 0;
-        std::uint64_t prompt_tokens = 0;
-        std::optional<PromptTokensDetails> prompt_tokens_details;
-        std::uint64_t prompt_cache_hit_tokens = 0;
-        std::uint64_t prompt_cache_miss_tokens = 0;
-        std::uint64_t total_tokens = 0;
-        std::optional<CompletionTokensDetails> completion_tokens_details;
-    };
-
-    struct BonsaiUsage
-    {
-        std::uint64_t cache_n = 0;
-        std::uint64_t prompt_n = 0;
-        double prompt_ms = 0.0;
-        double prompt_per_token_ms = 0.0;
-        double prompt_per_second = 0.0;
-        std::uint64_t predicted_n = 0;
-        double predicted_ms = 0.0;
-        double predicted_per_token_ms = 0.0;
-        double predicted_per_second = 0.0;
-    };
-
-    enum class UsageState { unavailable };
-    using RequestUsage = std::variant<OpenAIUsage, DeepSeekUsage, BonsaiUsage, UsageState>;
+    // Provider-neutral usage calculated by model_protocol's configured DSL.
+    // A missing provider report is represented by {"state":"unavailable"}.
+    using RequestUsage = nlohmann::json;
 }
 
 
@@ -168,9 +119,14 @@ namespace sessions_v2
         nlohmann::json history = nlohmann::json::array();
         nlohmann::json session_current;
         nlohmann::json tool_definitions = nlohmann::json::array();
+        // Trusted registry: group name -> definitions. Only loaded groups reach provider.
+        nlohmann::json tool_groups = nlohmann::json::object();
         sessions_v2::TransportProvider provider = sessions_v2::TransportProvider::openai;
         std::string endpoint;
         std::string model_id;
+        // Supported input modalities declared by the selected model.
+        // "image" is implemented; "video" and "audio" are reserved.
+        nlohmann::json model_multimodal = nlohmann::json::array();
         // Resolved at Session registration; JSON patch for provider request body.
         // Empty object means no model-specific request options.
         nlohmann::json request_options = nlohmann::json::object();
@@ -195,13 +151,18 @@ namespace sessions_v2
         // TerminalRegistry within one long-lived runtime process. The ID is
         // never provided by a model/tool argument. Empty = Session-owned.
         std::string terminal_owner_id;
+        std::filesystem::path conversation_db_path;
+        // Trusted Desktop route. Empty endpoint/address disables PTY delta forwarding.
+        std::string conversation_id;
+        std::string terminal_delta_endpoint;
+        std::string terminal_delta_address;
         std::stop_token close_token;
     };
 
     struct SessionResult
     {
         nlohmann::json history;
-        sessions_v2::RequestUsage usage = sessions_v2::UsageState::unavailable;
+        sessions_v2::RequestUsage usage = {{"state", "unavailable"}};
     };
 
     class Session final
@@ -225,6 +186,7 @@ namespace sessions_v2
 
         friend Session register_session(SessionConfig&& config);
         friend bool cancel_session(Session& session) noexcept;
+        friend std::uint64_t finalize_cancelled_tool_results(Session& session);
         friend SessionResult close_session(Session&& session);
         friend RequestStage declare_request(Session& session);
         friend std::uint64_t start_request(Session& session, RequestStage&& stage);
@@ -275,6 +237,11 @@ namespace sessions_v2
     // Session. Safe to call repeatedly. Returns true only for the first request.
     // close_session remains the separate, potentially blocking cleanup API.
     bool cancel_session(Session& session) noexcept;
+    // After requesting cancel and stopping active execution, synthesize only
+    // results missing from known provider tool IDs via ToolCallHandler.
+    // Emits the standard sessions_v2 tool_call/tool_result events; the
+    // database and model history DSL remain unchanged. Returns count added.
+    std::uint64_t finalize_cancelled_tool_results(Session& session);
     SessionResult close_session(Session&& session);
 
     RequestStage declare_request(Session& session);

@@ -14,9 +14,28 @@ def request(proc, **kwargs):
     result = json.loads(line)
     assert set(result) == {"value", "error"}, result
     if result["error"] is not None:
-        assert set(result["error"]) == {"source", "operation", "type", "message", "data", "causes"}
-        assert result["error"]["source"] == "file_lock"
+        check_error(result["error"])
     return result
+
+
+def check_error(error):
+    assert set(error) == {"source", "operation", "type", "message", "data", "causes"}
+    assert error["source"] == "file_lock"
+    assert isinstance(error["data"], list)
+    assert isinstance(error["causes"], list)
+    for cause in error["causes"]:
+        check_error(cause)
+
+
+def check_native_error(error, path):
+    assert error["type"] == "system_error", error
+    assert error["causes"] == [], error
+    assert len(error["data"]) == 1, error
+    data = error["data"][0]
+    assert data["path"] == str(path), data
+    assert isinstance(data["api"], str) and data["api"], data
+    assert isinstance(data["code"], int), data
+    assert data["category"] in ("generic", "system"), data
 
 
 def main(binary):
@@ -33,12 +52,15 @@ def main(binary):
         second = child()
         try:
             assert request(first, operation="read")["error"]["type"] == "state_error"
+            assert request(first, operation="open", path="")["error"]["type"] == "validation_error"
+            missing = path.parent / "missing.json"
+            check_native_error(request(first, operation="open", path=str(missing))["error"], missing)
             assert request(first, operation="open", path=str(path))["value"] is True
             assert request(first, operation="open", path=str(path))["error"]["type"] == "state_error"
             assert request(first, operation="read")["value"] == original
             # External readers are allowed despite the native writer lock.
             assert path.read_text(encoding="utf-8") == original
-            assert request(second, operation="open", path=str(path))["error"]["type"] == "system_error"
+            check_native_error(request(second, operation="open", path=str(path))["error"], path)
             assert request(first, operation="write")["error"]["type"] == "protocol_error"
             assert request(first, operation="write", text='{"access":"pending"}')["error"] is None
             assert request(first, operation="read")["value"] == '{"access":"pending"}'
@@ -82,6 +104,9 @@ def main(binary):
             try:
                 assert request(fifth, operation="open", path=str(path))["error"] is None
                 assert request(fifth, operation="write", text="reverted")["error"] is None
+                assert request(fifth, operation="restore")["error"] is None
+                assert request(fifth, operation="read")["value"] == "persistent"
+                assert request(fifth, operation="write", text="")["error"] is None
                 assert request(fifth, operation="restore")["error"] is None
                 assert request(fifth, operation="read")["value"] == "persistent"
                 assert request(fifth, operation="close")["error"] is None

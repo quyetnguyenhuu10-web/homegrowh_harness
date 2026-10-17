@@ -1,20 +1,39 @@
-#include <account_sandbox>
-#include "error/error.h"
-#include "windows/resource.h"
-#include "windows/identity/identity.h"
+#include "arguments.h"
+#include "error/error.shared_leaf.h"
 #include <Sddl.h>
-#include <Aclapi.h>
 #include <bcrypt.h>
 #include <array>
-#include <fstream>
 #include <sstream>
 #include <iomanip>
 #include <cstring>
 #include <memory>
-#include <vector>
-#include "arguments.h"
 namespace account_sandbox::detail
 {
+namespace
+{
+    // The argument payload owns its temporary file and DACL descriptor.
+    // Keep their cleanup in this leaf so no internal resource helper is needed.
+    struct close_argument_handle
+    {
+        void operator()(void* value) const noexcept
+        {
+            if (value && value != INVALID_HANDLE_VALUE && !CloseHandle(value))
+                record_cleanup("CloseHandle(runner argument payload)", GetLastError());
+        }
+    };
+    using argument_handle = std::unique_ptr<void, close_argument_handle>;
+
+    struct free_argument_descriptor
+    {
+        void operator()(void* value) const noexcept
+        {
+            if (value && LocalFree(value))
+                record_cleanup("LocalFree(runner argument descriptor)", GetLastError());
+        }
+    };
+    using argument_descriptor = std::unique_ptr<void, free_argument_descriptor>;
+}
+
 constexpr char runner_payload_magic[8]{'H', 'H', 'A', 'R', 'G', 'V', '0', '1'};
 constexpr std::uint32_t max_runner_arguments = 4096;
 constexpr std::uint64_t max_runner_payload_bytes = 16ULL * 1024 * 1024;
@@ -60,7 +79,7 @@ struct runner_argument_file_state
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr))
             fail("ConvertStringSecurityDescriptorToSecurityDescriptorW(runner arguments)");
-        local_alloc owned_descriptor{descriptor};
+        argument_descriptor owned_descriptor(descriptor);
         SECURITY_ATTRIBUTES security{sizeof(security), descriptor, FALSE};
 
         std::array<unsigned char, 16> random{};
@@ -72,10 +91,11 @@ struct runner_argument_file_state
         for (auto byte : random) name << std::setw(2) << static_cast<unsigned>(byte);
         name << L".bin";
         path = workspace / name.str();
-        handle output(CreateFileW(path.c_str(), GENERIC_WRITE,
+        argument_handle output(CreateFileW(path.c_str(), GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_DELETE, &security, CREATE_NEW,
             FILE_ATTRIBUTE_TEMPORARY, nullptr));
-        if (!output) fail("CreateFileW(runner argument payload)");
+        if (!output || output.get() == INVALID_HANDLE_VALUE)
+            fail("CreateFileW(runner argument payload)");
         created = true;
         try
         {
@@ -96,7 +116,7 @@ struct runner_argument_file_state
         }
         catch (...)
         {
-            output = handle{};
+            output.reset();
             if (!DeleteFileW(path.c_str())) record_cleanup("DeleteFileW(partial runner arguments)", GetLastError());
             created = false;
             throw;
@@ -118,9 +138,10 @@ std::vector<std::wstring> read_runner_arguments(
         !payload_path.filename().wstring().starts_with(L".hh_runner_argv_") ||
         payload_path.extension() != L".bin")
         invalid("Invalid runner argument payload path");
-    handle source(CreateFileW(payload_path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+    argument_handle source(CreateFileW(payload_path.c_str(), GENERIC_READ, FILE_SHARE_READ,
         nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-    if (!source) fail("CreateFileW(read runner arguments)", payload_path);
+    if (!source || source.get() == INVALID_HANDLE_VALUE)
+        fail("CreateFileW(read runner arguments)", payload_path);
     BY_HANDLE_FILE_INFORMATION metadata{};
     if (!GetFileInformationByHandle(source.get(), &metadata))
         fail("GetFileInformationByHandle(runner arguments)", payload_path);

@@ -26,15 +26,38 @@ The conversation region (transcript, user/assistant messages, thinking, tool row
 
 The visual adaptation is isolated in `src/chat_container/theme.css`. It deliberately does **not** port md_ai's row store, thread virtualization, scroll controllers, actions, IPC, or composer state management. The HH UI retains its own buffers, paging protocol, input emission, menu selection, and tool payload semantics.
 
-The demo also uses repository-conversation navigation, not a flat "recent conversations" list. Original source CSS lives alongside its component in `src/navigation/LeftPanel.css` and `src/navigation/LeftPanelConversationMenu.css`; `src/navigation/styles.css` contains the integration tokens. `ConversationNavigation` consumes supplied data and callbacks, without md_ai storage or actions.
+The demo also uses repository-conversation navigation, not a flat "recent conversations" list. Original source CSS lives alongside its component in `src/navigation/LeftPanel.css` and `src/navigation/LeftPanelConversationMenu.css`; `src/navigation/styles.css` contains the integration tokens. `ConversationNavigation` renders caller-supplied `items` in caller order, with no filesystem or IPC dependencies.
+
+`createConversationNavigationState(initialConversationId?, initialRepositoryPath?)` is the **UI-owned selection controller**, shared between `ConversationNavigation` and `ChatContainer`. Pass `ChatContainer.navigation = { items, state, requestBuffer }`. Each item is either `{kind:"conversation", id, title, running?}` or `{kind:"repository", path, name, conversations:[...]}`. Navigation sends typed requests through `requestBuffer.push`: `add_repo`, `new_conversation` (with `repositoryPath` or null), `create_conversation` (when a newly observed repository has no conversations), and `select_conversation` (with ID and repository path). Empty-repo create is deduplicated across React remounts; on a rejected asynchronous create, the caller can invoke `state.clearPendingCreation(path)` to retry. The caller persists changes and supplies updated items; after creating a conversation, call `state.open(newId, repositoryPath)` to select the acknowledged ID. The UI never fabricates an ID or writes a DB. The composer blocks Send when none is selected and every Send under navigation includes `conversationId` from the **current** state at dispatch time. `ChatContainer` only composes the independent navigation and binds this ID; it does not implement repository/request policy.
 
 Edit and Write share the presentation-only `tools/diff` viewer. **Edit is a replacement, not a comparison**: every line of `oldContent` is rendered red with `-`, followed directly by every line of `newContent` rendered green with `+`, even if lines happen to be identical. There are no computed matches, context sections, or separate hunks, and no external comparison-library dependency. The expanded header shows the filename, while hovering reveals the full path. The copy button copies all new lines prefixed with `+` followed by all old lines prefixed with `-` as requested. `ChatContainer.workspacePath` is an optional presentation-only base path for absolute-path tooltips; it never reads files.
 
-The modules mirror `plugins/tui/src`: `chat_container` owns buffers and message UI; `menu_model` owns selection; `error_banner` owns transient notices; `tool_renderer.tsx` dispatches to `tools/{read,write,edit,shell,terminal,glob,grep,web,todo_write,summary,cancel}`. Each tool has its own pure presentation adapter, without filesystem/tool execution. The standalone demo offers **Demo hội thoại · đầy đủ tool**, interleaving user, thinking, tool, and assistant messages with all tool names, aliases, failures, compaction and cancel. **Demo scroll · 4.000 rows** is selected initially: 1,000 turns of differently sized user, thinking, tool, and assistant rows. Paging follows `host/cli/src/package/database-chat-caller.ts`: a 120-row latest window, up to 240 visible rows, request IDs and directional older/newer flags, cursor-based windowing, serialized page requests and incremental latest refresh. The React scroll controller preserves the visible row across prepend/trim, matching TUI scroll anchoring rather than snapping to the newly loaded page end. Fixtures represent already-projected DB rows, not raw DB events.
+The modules mirror `plugins/tui/src`: `chat_container` owns buffers and message UI; `menu_model` owns selection; `error_banner` owns transient notices; `tool_renderer.public.tsx` dispatches to the independent `tools/*/render_*.tsx` implementations. Each tool has its own pure presentation adapter, without filesystem/tool execution. The standalone demo offers **Demo hội thoại · đầy đủ tool**, interleaving user, thinking, tool, and assistant messages with all tool names, aliases, failures, compaction and cancel. **Demo scroll · 4.000 rows** is selected initially: 1,000 turns of differently sized user, thinking, tool, and assistant rows. Paging follows `host/cli/src/package/database-chat-caller.ts`: a 120-row latest window, up to 240 visible rows, request IDs and directional older/newer flags, cursor-based windowing, serialized page requests and incremental latest refresh. The React scroll controller preserves the visible row across prepend/trim, matching TUI scroll anchoring rather than snapping to the newly loaded page end. Fixtures represent already-projected DB rows, not raw DB events.
 
 The Electron-only visual smoke test `scripts/visual-check.cjs` captures `dist/visual-check.png` with an isolated test profile. It does not build or launch the source md_ai app.
 
 It exposes `ChatContainer` / `createChatContainer` / `chatContainer`, observable buffers, a dedicated composer, error banner, and `renderTool(name, payload)` with the same name/payload types and argument dispatch as TUI. Each tool owns its own JSX presentation; there is no intermediate `toolView` model or shared generic renderer. UI state is renderer-local; input and paging only emit through caller-provided `inputBuffer` and `requestBuffer`.
+
+## Engineering boundaries
+
+- `src/tool_renderer.public.tsx` owns tool dispatch; `src/tool_renderer.types.ts`
+  holds the independent, data-only tool payload contract. No renderer imports
+  the chat container to obtain its tool types.
+- The Public React entrypoints are `chat_container/{container,composer}.public.tsx`,
+  `menu_model/menu.public.tsx`, `error_banner/banner.public.tsx` and
+  `navigation/navigation.public.tsx`. The `src/index.ts` entry still exports
+  the same consumer-facing API.
+- Individual tools are independently implemented as
+  `tools/<domain>/render_<domain>.tsx`. They do not call one another or a
+  Public orchestrator. Cross-tool presentation widgets are deliberately
+  identified as `presentation.shared_leaf.tsx`,
+  `file_path.shared_leaf.tsx` and `diff/diff_view.shared_leaf.tsx`.
+  The diff widget is shared by Edit and Write to preserve identical replacement
+  semantics, copy behavior and appearance. Each shared primitive has no imports
+  from other shared primitives or Public implementations.
+- UI state stays in the React tree, browser clipboard, and caller-injected
+  buffers. The plugin has no IPC, filesystem, Session or process owner.
+  `test/architecture-boundaries.test.ts` guards these boundaries.
 
 ## Demo
 
@@ -54,6 +77,8 @@ To inspect the static bundle, open `plugins/ui/dist/index.html` in a browser or 
 ## Contract
 
 The composition root accepts `renderBuffer`, `inputBuffer`, optional `requestBuffer`, `activityBuffer`, `errorBanner`, and either `menuData` or `composerItems` exactly in the spirit of the TUI. The render buffer understands `append`, `prepend`, `update`, trimming, batching, and transient error banners. The composer supports model search, dependent reasoning efforts, access and context usage. The tool viewer covers TUI tool names and aliases, including Terminal, Shell, Cancel and Compaction.
+
+`TerminalRun` and `TerminalWrite` render their expanded output with xterm.js (a browser VT emulator), not an ANSI-to-HTML transcript. The caller sends cumulative PTY snapshots through `payload.stream = { ansiBase64, completed }` and updates the **same row ID** in `renderBuffer`; the mounted emulator appends only unseen bytes and replays the latest snapshot if Host truncates/replaces its bounded history. When the row is collapsed, its terminal view is disposed; expanding restores it from the most recent snapshot. Optional `ChatContainer.terminalRequestBuffer` emits `{type: "input", terminalId, bytes, source: "input"}` and `{type: "resize", terminalId, columns, rows}` to the caller. The UI never starts a PTY, opens IPC, reads terminal logs or owns the native process. The **Demo handle** conversation simulates live ANSI updates without starting a process.
 
 This is **a separate UI implementation**, not a new transport or application shell. No existing repository packages are modified or imported.
 

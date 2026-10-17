@@ -13,14 +13,14 @@ import {
   type ToolExecutionContext,
 } from "../_shared/native_tool.js";
 import { markFileRead } from "../_shared/read_state.js";
+import { isBinaryFile } from "../_shared/binary_file.shared_leaf.js";
 import {
   DEFAULT_READ_LIMIT,
   MAX_BYTES,
-  isBinaryFile,
   readDirectoryNames,
   readLines,
   readSample,
-} from "../_shared/text_file.js";
+} from "../_shared/read_file_data.js";
 
 export const READ_FILE_TOOL_NAME = "read";
 

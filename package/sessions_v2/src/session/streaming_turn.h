@@ -5,6 +5,7 @@
 #include <tool/tool_call.h>
 #include <condition_variable>
 #include <functional>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -27,6 +28,8 @@ namespace sessions_v2::detail
         nlohmann::json tool_definitions;
         nlohmann::json history;
         bool compact;
+        std::filesystem::path workspace_path;
+        bool image_enabled = false;
     };
 
     class StreamingTurn final
@@ -47,6 +50,9 @@ namespace sessions_v2::detail
         TurnResult take_result();
         nlohmann::json results();
         nlohmann::json canonical_calls();
+        // Snapshot provider-confirmed IDs that have no accepted tool result.
+        // Safe after stopping the model thread; excludes synthetic snapshot IDs.
+        nlohmann::json unresolved_calls();
         void cancel() noexcept;
     private:
         struct Entry final

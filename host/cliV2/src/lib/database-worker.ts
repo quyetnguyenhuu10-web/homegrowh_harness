@@ -1,14 +1,19 @@
 import { resolve } from "node:path"
+import { serialize, deserialize } from "node:v8"
+import { HubChannel } from "../../../../lib/message_hub/ts/hub-channel.js"
 
-import { PluginRegistry, normalize_error, type HHError, type PluginHandle } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
+import { createRemotePluginRegistry, type RemotePluginHandle, type RemotePluginRegistry } from "./plugin-hub-client.js"
 import { hostError } from "../error.js"
 import type { RuntimeEvent } from "../runtime.js"
 
-const DATABASE_MANIFEST = resolve(import.meta.dir, "../../../../plugins/database/plugin.json")
+const DATABASE_CAPABILITY = "database.events"
 const PROTOCOL_REGISTRY = resolve(import.meta.dir, "../../../../configs/model_protocol.json")
 
 type DatabaseWorkerMethod =
   | "append_event"
+  | "save_terminal_result"
+  | "read_terminal_stream"
   | "append_user"
   | "page"
   | "read_message_body"
@@ -35,34 +40,65 @@ function fail(error: HHError): never {
   throw error
 }
 
-async function value<T>(result: Awaited<ReturnType<PluginHandle["call"]>>): Promise<T> {
+async function value<T>(result: Awaited<ReturnType<RemotePluginHandle["invoke"]>>): Promise<T> {
   if (result.error !== null) return fail(result.error)
-  const pluginResult = result.value as { value: T | null; error: HHError | null }
-  if (pluginResult.error !== null) return fail(pluginResult.error)
-  return pluginResult.value as T
+  return result.value as T
 }
 
-const registry = new PluginRegistry()
-const loaded = await registry.load(DATABASE_MANIFEST)
-const database = loaded.error === null ? loaded.value : null
-const startupError = loaded.error
+const hubEndpoint = process.env.HH_DB_HUB_ENDPOINT
+const hubExecutable = process.env.HH_DB_HUB_EXECUTABLE
+const requestsAddress = process.env.HH_DB_REQUESTS_ADDRESS
+const responsesAddress = process.env.HH_DB_RESPONSES_ADDRESS
+if (!hubEndpoint || !hubExecutable || !requestsAddress || !responsesAddress)
+  throw hostError("database_worker", "configuration_error", "Missing Message Hub worker addressing")
+const hub = await HubChannel.connect(hubEndpoint, hubExecutable)
+const receiver = await hub.register(requestsAddress)
+// The independent Plugin Registry service owns plugin modules and their
+// lifecycle. This worker owns only Database's API mapping and response IDs.
+// Reuse the same Message Hub connection; no plugin executes inside Host.
+let database: RemotePluginHandle | null = null
+let startupError: HHError | null = null
+let registry: RemotePluginRegistry | null = null
+try {
+  registry = await createRemotePluginRegistry(hub)
+  const loaded = await registry.resolve(DATABASE_CAPABILITY)
+  if (loaded.error !== null) startupError = loaded.error
+  else database = loaded.value
+} catch (error) {
+  startupError = normalize_error(error, {
+    source: "host_database_worker", operation: "remote_plugin_load",
+  })
+}
 
-self.postMessage(
+await hub.send(responsesAddress, serialize(
   database === null
     ? ({ type: "ready", ok: false, error: startupError } satisfies DatabaseWorkerReady)
     : ({ type: "ready", ok: true } satisfies DatabaseWorkerReady),
-)
+), requestsAddress)
 
 async function invoke(request: DatabaseWorkerRequest): Promise<unknown> {
-  if (database === null) throw startupError
+  if (database === null) throw startupError ?? hostError(
+    "remote_plugin_load", "dependency_error", "Database plugin was not loaded")
 
   switch (request.method) {
+    case "save_terminal_result": {
+      const [directory, file, terminalId, commandId, bytesBase64] = request.args as
+        [string, string, string, number, string]
+      return value(await database.invoke("save_terminal_result", {
+        directory, file, terminal_id: terminalId, command_id: commandId,
+        bytes_base64: bytesBase64,
+      }))
+    }
+    case "read_terminal_stream": {
+      const [directory, file, terminalId, commandId] = request.args as [string, string, string, number]
+      return value(await database.invoke("read_terminal_stream", {
+        directory, file, terminal_id: terminalId, command_id: commandId,
+      }))
+    }
     case "append_event":
     case "append_user": {
       const [directory, file, event] = request.args as [string, string, RuntimeEvent]
-      const api = database.apis.find((entry) => entry.name === "append")
-      if (api === undefined) throw hostError("append", "configuration_error", "Database append API was not found")
-      return value<{ row_position: bigint }>(await api.invoke({
+      return value<{ row_position: bigint }>(await database.invoke("append", {
         directory, file, event, protocol_registry_path: PROTOCOL_REGISTRY,
       }))
     }
@@ -74,42 +110,31 @@ async function invoke(request: DatabaseWorkerRequest): Promise<unknown> {
         number,
         bigint | undefined,
       ]
-      const api = database.apis.find((candidate) => candidate.name === "read_event_page")
-      if (api === undefined) throw hostError("read_event_page", "configuration_error", "Database read_event_page API was not found")
-      const result = await api.invoke({
+      return value(await database.invoke("read_event_page", {
         directory,
         file,
         limit,
         ...(before === undefined ? {} : { before_row_position: before }),
         ...(after === undefined ? {} : { after_row_position: after }),
-      })
-      if (result.error !== null) throw result.error
-      const pluginResult = result.value as { value: unknown; error: HHError | null }
-      if (pluginResult.error !== null) throw pluginResult.error
-      return pluginResult.value
+      }))
     }
     case "read_message_body": {
       const [directory, file] = request.args as [string, string]
-      const api = database.apis.find((entry) => entry.name === "read_message_body")
-      if (api === undefined) throw hostError("read_message_body", "configuration_error", "Database read_message_body API was not found")
-      const result = await api.invoke({ directory, file, protocol_registry_path: PROTOCOL_REGISTRY })
-      return value(result)
+      return value(await database.invoke("read_message_body", {
+        directory, file, protocol_registry_path: PROTOCOL_REGISTRY,
+      }))
     }
     case "materialize_normalized_history":
     case "read_normalized_history": {
       const [directory, file] = request.args
-      const api = database.apis.find((entry) => entry.name === request.method)
-      if (api === undefined) throw hostError(request.method, "configuration_error", `Database ${request.method} API was not found`)
-      return value(await api.invoke({
+      return value(await database.invoke(request.method, {
         directory, file,
         protocol_registry_path: PROTOCOL_REGISTRY,
       }))
     }
     case "read_protocol_history": {
       const [directory, file, endpointUrl, includeThinking] = request.args
-      const api = database.apis.find((entry) => entry.name === "read_protocol_history")
-      if (api === undefined) throw hostError("read_protocol_history", "configuration_error", "Database read_protocol_history API was not found")
-      return value(await api.invoke({
+      return value(await database.invoke("read_protocol_history", {
         directory, file, endpoint_url: endpointUrl,
         protocol_registry_path: PROTOCOL_REGISTRY,
         include_thinking_in_history: includeThinking,
@@ -117,22 +142,37 @@ async function invoke(request: DatabaseWorkerRequest): Promise<unknown> {
     }
     case "get_session_current": {
       const [directory, file] = request.args as [string, string]
-      const api = database.apis.find((entry) => entry.name === "get_session_current")
-      if (api === undefined) throw hostError("get_session_current", "configuration_error", "Database get_session_current API was not found")
-      const result = await api.invoke({ directory, file, protocol_registry_path: PROTOCOL_REGISTRY })
-      return value(result)
+      return value(await database.invoke("get_session_current", {
+        directory, file, protocol_registry_path: PROTOCOL_REGISTRY,
+      }))
     }
   }
 }
 
-self.onmessage = (event: MessageEvent<DatabaseWorkerRequest>) => {
-  void (async () => {
-    let response: DatabaseWorkerResponse
-    try {
-      response = { id: event.data.id, ok: true, value: await invoke(event.data) }
-    } catch (error) {
-      response = { id: event.data.id, ok: false, error: normalize_error(error, { source: "host_database_worker", operation: event.data.method }) }
+// One address-bound receive loop; business API and parallel DB calls are unchanged.
+void (async () => {
+  for (;;) {
+    const packet = await hub.receive(receiver)
+    if (packet.kind === "receipt") {
+      if (packet.status === "accepted" || packet.status === "delivered") continue
+      throw hostError("database_delivery", "dependency_error", "Host database reply was not delivered",
+        [{ message_id: packet.message_id, status: packet.status }])
     }
-    self.postMessage(response)
-  })()
-}
+    const request = deserialize(Buffer.from(packet.payload)) as DatabaseWorkerRequest
+    // Preserve the previous Worker semantics: requests may execute concurrently,
+    // with their responses correlated by id rather than by completion order.
+    void (async () => {
+      let response: DatabaseWorkerResponse
+      try {
+        response = { id: request.id, ok: true, value: await invoke(request) }
+      } catch (error) {
+        response = { id: request.id, ok: false, error: normalize_error(error, { source: "host_database_worker", operation: request.method }) }
+      }
+      await hub.send(responsesAddress, serialize(response), requestsAddress)
+    })().catch(error => {
+      throw normalize_error(error, { source: "host_database_worker", operation: "send_response" })
+    })
+  }
+})().catch(error => {
+  throw normalize_error(error, { source: "host_database_worker", operation: "receive" })
+})

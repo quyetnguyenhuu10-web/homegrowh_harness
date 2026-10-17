@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { appendEvent, materializeNormalizedHistory, readNormalizedHistory,
-    readProtocolHistory, insertEventAfter, getSessionCurrent } from "../dist/store.js";
+    readProtocolHistory, readMessageBody, insertEventAfter, getSessionCurrent } from "../dist/store.js";
 import { assertLinkedFunctionOutputs, convertCanonicalHistory, historyRuleForUrl } from "../dist/vendor_history.js";
 import { isCanonicalEvent } from "../dist/canonical_event.js";
 import { messageBodyFromEvents } from "../dist/message_body.js";
@@ -26,6 +26,79 @@ async function fixture(t) {
     t.after(() => rm(directory, { recursive: true, force: true }));
     return { directory, file: "conversation.db" };
 }
+
+test("Session V2 raw tool events restore every output through the existing DSL", async t => {
+    const { directory, file } = await fixture(t);
+    const calls = [
+        { id: "call_read", name: "read" },
+        { id: "call_image", name: "view_image" },
+    ];
+    await appendEvent(directory, file, event(1, "host_cli", "user_message",
+        { content: "inspect", model_id: "model", provider: "openai" }));
+    let sequence = 1;
+    for (const [index, call] of calls.entries()) {
+        const toolCall = {
+            id: call.id, type: "function",
+            function: { name: call.name, arguments: "{}" },
+        };
+        await appendEvent(directory, file, event(++sequence, "provider", "protocol_snapshot", {
+            type: "response.output_item.done", output_index: index,
+            item: { type: "function_call", call_id: call.id, name: call.name, arguments: "{}" },
+        }, "request-" + index));
+        await appendEvent(directory, file, event(++sequence, "sessions_v2", "tool_snapshot", {
+            tool_index: index, ready: true, turn_id: 1, tool_call: toolCall,
+        }));
+        await appendEvent(directory, file, event(++sequence, "sessions_v2", "tool_result", {
+            call_id: call.id,
+            result: { role: "tool", tool_call_id: call.id, content: "result " + call.name },
+        }));
+    }
+    await appendEvent(directory, file, event(++sequence, "host_cli", "user_message",
+        { content: "continue", model_id: "model", provider: "openai" }));
+
+    const restored = await readMessageBody(directory, file);
+    assert.deepEqual(restored.messages.filter(m => m.role === "tool")
+        .map(m => [m.tool_call_id, m.content]), [
+            ["call_read", "result read"], ["call_image", "result view_image"],
+        ]);
+    await materializeNormalizedHistory(directory, file);
+    const normalized = await readNormalizedHistory(directory, file);
+    assert.deepEqual(normalized.messages.filter(m => m.role === "tool")
+        .map(m => m.tool_call_id), ["call_read", "call_image"]);
+    const wire = await readProtocolHistory(directory, file, "http://127.0.0.1:20128/v1/responses");
+    const outgoing = wire.input.filter(m =>
+        m.type === "function_call" || m.type === "function_call_output");
+    assert.deepEqual(outgoing.map(m => [m.type, m.call_id]), [
+        ["function_call", "call_read"], ["function_call_output", "call_read"],
+        ["function_call", "call_image"], ["function_call_output", "call_image"],
+    ]);
+});
+
+test("view_image tool_result persists its inline bytes in one ordinary row and restores them", async t => {
+    const { directory, file } = await fixture(t);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64");
+    const image = { kind: "image_asset", asset_id: "sha256:fixture", sha256: "fixture",
+        mime_type: "image/png", size_bytes: png.length };
+    const parts = [
+        { type: "input_text", text: JSON.stringify(image) },
+        { type: "input_image", image_url: "data:image/png;base64," + png.toString("base64") },
+    ];
+    const tool = { role: "tool", tool_call_id: "view-1", content: parts };
+    await appendEvent(directory, file, event(1, "sessions_v2", "tool_result", { call_id: "view-1", result: tool }));
+    const db = new DatabaseSync(join(directory, file));
+    try {
+        const rows = db.prepare("SELECT type, data_json FROM events").all();
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].type, "tool_result");
+        assert.deepEqual(JSON.parse(rows[0].data_json).result, tool);
+    } finally { db.close(); }
+    await materializeNormalizedHistory(directory, file);
+    const restored = await readNormalizedHistory(directory, file);
+    assert.equal(restored.messages.length, 1);
+    assert.deepEqual(restored.messages[0], tool);
+    const recovered = restored.messages[0].content[1].image_url.split(",")[1];
+    assert.equal(Buffer.from(recovered, "base64").equals(png), true);
+});
 
 test("persisted canonical fragments validate their semantic discriminator and optional fields", () => {
     const valid = { version: 1, origin: "session", action: "content", value: "a\nb",

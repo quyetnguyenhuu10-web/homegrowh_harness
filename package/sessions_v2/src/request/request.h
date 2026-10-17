@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -12,13 +13,13 @@ namespace sessions_v2
 {
     struct CompactionResponse
     {
-        sessions_v2::RequestUsage usage = sessions_v2::UsageState::unavailable;
+        sessions_v2::RequestUsage usage = {{"state", "unavailable"}};
     };
 
     struct CompactionResult
     {
         nlohmann::json messages;
-        sessions_v2::RequestUsage usage = sessions_v2::UsageState::unavailable;
+        sessions_v2::RequestUsage usage = {{"state", "unavailable"}};
     };
 
     CompactionResult compact_history(
@@ -48,5 +49,7 @@ namespace sessions_v2
         CompactionResponse* compaction_response = nullptr,
         const std::function<void(const nlohmann::json&)>& on_messages = {},
         const nlohmann::json& request_options = nlohmann::json::object(),
-        const nlohmann::json& request_protocol = nlohmann::json::object());
+        const nlohmann::json& request_protocol = nlohmann::json::object(),
+        const std::filesystem::path& workspace_path = {},
+        bool image_enabled = false);
 }

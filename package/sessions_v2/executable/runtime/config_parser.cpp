@@ -1,5 +1,5 @@
 #include "config_parser.h"
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 
 
 
@@ -283,6 +283,22 @@ namespace sessions_v2_runtime
             config.credential_signature = required_string(model, "credential_signature");
             config.endpoint = required_string(model, "url");
             config.model_id = required_string(model, "id");
+            if (model.contains("multimodal"))
+            {
+                const auto& modalities = model.at("multimodal");
+                if (!modalities.is_array())
+                    throw std::invalid_argument("model.multimodal must be an array");
+                for (const auto& modality : modalities)
+                {
+                    if (!modality.is_string()
+                        || (modality != "image" && modality != "video" && modality != "audio"))
+                        throw std::invalid_argument("model.multimodal contains an unknown modality");
+                    if (std::find(config.model_multimodal.begin(),
+                            config.model_multimodal.end(), modality) != config.model_multimodal.end())
+                        throw std::invalid_argument("model.multimodal must not contain duplicates");
+                    config.model_multimodal.push_back(modality);
+                }
+            }
             config.history = required_array(conversation, "history");
             config.session_current = required_field(conversation, "current");
             config.compaction_prompt = required_string(conversation, "compaction_prompt", true);
@@ -296,7 +312,29 @@ namespace sessions_v2_runtime
                     config.terminal_owner_id.find('\n') != std::string::npos)
                     throw std::invalid_argument("Invalid terminal_owner_id");
             }
+            if (conversation.contains("conversation_db_path")) {
+                config.conversation_db_path = std::filesystem::u8path(
+                    required_string(conversation, "conversation_db_path"));
+                if (!config.conversation_db_path.is_absolute())
+                    throw std::invalid_argument("conversation_db_path must be absolute");
+            }
+            if (conversation.contains("conversation_id"))
+                config.conversation_id = required_string(conversation, "conversation_id");
+            if (conversation.contains("terminal_delta_endpoint"))
+                config.terminal_delta_endpoint = required_string(conversation, "terminal_delta_endpoint");
+            if (conversation.contains("terminal_delta_address"))
+                config.terminal_delta_address = required_string(conversation, "terminal_delta_address");
+            if (config.terminal_delta_endpoint.empty() != config.terminal_delta_address.empty()
+                || (!config.terminal_delta_address.empty() &&
+                    (config.conversation_id.empty() || config.conversation_id != config.terminal_owner_id
+                     || config.terminal_delta_address.size() > 128)))
+                throw std::invalid_argument("Invalid trusted terminal delta route or conversation identity");
             config.tool_definitions = required_array(tools, "definitions");
+            if (tools.contains("groups")) {
+                if (!tools.at("groups").is_object())
+                    throw std::invalid_argument("tools.groups must be an object");
+                config.tool_groups = tools.at("groups");
+            }
             config.tool_result_timeout_ms = required_int(tools, "result_timeout_ms");
             config.context_limit = required_uint64(context, "limit_tokens");
             config.compact_threshold = required_uint64(context, "compact_threshold_tokens");

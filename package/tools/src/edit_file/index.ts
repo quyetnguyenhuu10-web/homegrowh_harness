@@ -9,10 +9,10 @@ import type { ToolExecutionContext } from "../_shared/native_tool.js";
 
 export const EDIT_FILE_TOOL_NAME = "edit_file";
 
-/** Stable runtime artifact. Resolution walks upward to the repository root. */
+/** Default native runtime image. Explicit path-only commands still work. */
 export const EDIT_FILE_EXECUTABLE =
   process.platform === "win32"
-    ? "executable/edit_file.exe"
+    ? "executable/homegrowth_harness.exe"
     : "executable/edit_file";
 
 export const editFileToolDefinition = toolDefinition(EDIT_FILE_TOOL_NAME);
@@ -24,6 +24,10 @@ export function executeEditFileToolCall(
   return runOpenAIExecutableTool({
     toolName: EDIT_FILE_TOOL_NAME,
     executableRelativePath: EDIT_FILE_EXECUTABLE,
+    executableCommand: context.nativeTools?.[EDIT_FILE_TOOL_NAME] ?? context.editFileExecutable
+      ?? (process.platform === "win32"
+        ? { path: EDIT_FILE_EXECUTABLE, arguments: ["--", "edit_file"] }
+        : undefined),
     moduleUrl: import.meta.url,
     toolCall,
     context,

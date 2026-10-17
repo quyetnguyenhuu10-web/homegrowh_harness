@@ -1,42 +1,30 @@
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
 import {
   DEFAULT_TOOL_PROCESS_TIMEOUT_MS,
   processFailure,
   runProcess,
 } from "../_runtime/process_runner.js";
+import { executableInvocation, executableWorkingDirectory } from "./executable_invocation.js";
+import { parseExecutableOutput } from "./executable_output.js";
 import type { ToolExecutionContext } from "./native_tool.js";
+import type {
+  ExecutableCommand, OpenAIFunctionToolCall,
+  OpenAIToolResultMessage,
+} from "./tool_types.js";
+import { toolResult } from "./tool_result.shared_leaf.js";
 
-export interface OpenAIFunctionToolCall {
-  id: string;
-  type: "function";
-  function: {
-    name: string;
-    /** JSON struct trực tiếp: một object hoặc một mảng object. */
-    arguments: Record<string, unknown> | Array<Record<string, unknown>>;
-  };
-}
-
-export interface OpenAIToolResultMessage {
-  role: "tool";
-  tool_call_id: string;
-  content: string;
-}
-
-export interface OpenAIFunctionToolDefinition {
-  type: "function";
-  function: {
-    name: string;
-    description: string;
-    parameters: Record<string, unknown>;
-  };
-}
+export type {
+  ExecutableCommand, OpenAIFunctionToolCall,
+  OpenAIFunctionToolDefinition, OpenAIToolResultMessage,
+} from "./tool_types.js";
+export { toolResult } from "./tool_result.shared_leaf.js";
 
 interface RunExecutableToolOptions {
   toolName: string;
   executableRelativePath: string;
+  /** Explicit command from runtime configuration; absent means standalone executable. */
+  executableCommand?: string | ExecutableCommand;
   moduleUrl: string;
   toolCall: OpenAIFunctionToolCall;
   context: ToolExecutionContext;
@@ -57,57 +45,6 @@ export function errorPayload(
     results: [],
     error: { code, message, ...details },
   };
-}
-
-export function toolResult(
-  toolCallId: string,
-  payload: unknown,
-): OpenAIToolResultMessage {
-  return {
-    role: "tool",
-    tool_call_id: toolCallId,
-    content: JSON.stringify(payload),
-  };
-}
-
-function executableWorkingDirectory(
-  moduleUrl: string,
-  toolName: string,
-  executableRelativePath: string,
-): string {
-  const moduleDir = dirname(fileURLToPath(moduleUrl));
-  if (existsSync(resolve(moduleDir, executableRelativePath))) {
-    return moduleDir;
-  }
-
-  for (const start of [process.cwd(), moduleDir]) {
-    let current = resolve(start);
-    for (let depth = 0; depth < 10; depth += 1) {
-      if (existsSync(resolve(current, executableRelativePath))) {
-        return current;
-      }
-
-      const toolDir = join(current, "tools", toolName);
-      if (existsSync(resolve(toolDir, executableRelativePath))) {
-        return toolDir;
-      }
-      const parent = dirname(current);
-      if (parent === current) break;
-      current = parent;
-    }
-  }
-
-  throw new Error(
-    `Không tìm thấy executable tương đối ${executableRelativePath} cho ${toolName}.`,
-  );
-}
-
-function parseExecutableOutput(stdout: string): unknown {
-  const text = stdout.trim();
-  if (!text) {
-    throw new Error("Executable không trả JSON trên stdout.");
-  }
-  return JSON.parse(text) as unknown;
 }
 
 /**
@@ -176,12 +113,27 @@ export async function runOpenAIExecutableTool(
     );
   }
 
+  let command: ReturnType<typeof executableInvocation>;
+  try {
+    command = executableInvocation(executableRelativePath, options.executableCommand);
+  } catch (error) {
+    return toolResult(
+      toolCall.id,
+      errorPayload(
+        toolName,
+        toolCall.id,
+        "invalid_executable_configuration",
+        error instanceof Error ? error.message : String(error),
+      ),
+    );
+  }
+
   let moduleDir: string;
   try {
     moduleDir = executableWorkingDirectory(
       options.moduleUrl,
       toolName,
-      executableRelativePath,
+      command.path,
     );
   } catch (error) {
     return toolResult(
@@ -200,13 +152,13 @@ export async function runOpenAIExecutableTool(
     call_id: toolCall.id,
     arguments: { requests },
   });
-  const executablePath = resolve(moduleDir, executableRelativePath);
+  const executablePath = resolve(moduleDir, command.path);
 
   let processResult;
   try {
     processResult = await runProcess({
       executable: executablePath,
-      args: ["--toolcall-stdin"],
+      args: command.arguments,
       cwd: options.context.repositoryPath,
       stdin: envelope,
       timeoutMs: DEFAULT_TOOL_PROCESS_TIMEOUT_MS,

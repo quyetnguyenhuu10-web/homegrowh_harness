@@ -12,7 +12,7 @@ namespace account_sandbox::detail
     }
     DWORD pipe_transfer(HANDLE pipe, void* data, DWORD length, bool write, HANDLE stop_event)
     {
-        handle ready(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        stdio_event ready(CreateEventW(nullptr, TRUE, FALSE, nullptr));
         if (!ready) fail("CreateEventW(stdio transfer)");
         OVERLAPPED operation{}; operation.hEvent = ready.get();
         DWORD transferred = 0;
@@ -52,7 +52,7 @@ namespace account_sandbox::detail
     }
     bool connect_pipe(HANDLE pipe, HANDLE process, DWORD process_id, DWORD timeout, HANDLE stop_event)
     {
-        handle ready(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        stdio_event ready(CreateEventW(nullptr, TRUE, FALSE, nullptr));
         if (!ready) fail("CreateEventW(stdio connect)");
         OVERLAPPED operation{}; operation.hEvent = ready.get();
         if (!ConnectNamedPipe(pipe, &operation))

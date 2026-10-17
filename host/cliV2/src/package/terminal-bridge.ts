@@ -1,39 +1,115 @@
-import { connect, type IpcConnection } from "@hh/ipc-client"
-import type { HHError } from "@hh/plugin-loader"
+import { readFile } from "node:fs/promises"
+import { dirname, resolve } from "node:path"
+import { Decoder, Encoder } from "cbor-x"
+import type { HHError } from "../../../../package/error_contract/error.mjs"
+import { HubChannel, type HubMessage } from "./hub-channel.js"
 import {
   is_hh_error, isMissingTerminalRuntime, normalizeTerminalError, terminalBridgeError,
 } from "./terminal-errors.js"
 import type {
   MutableTerminalDisplayBuffer, TerminalInfo, TerminalRequestBuffer,
-} from "../../../../plugins/tui/src/terminal/types.js"
-import { createTerminalRequestBuffer } from "../../../../plugins/tui/src/terminal/buffers.js"
+} from "./ui-contract.js"
+import { createHostTerminalRequestBuffer } from "./host-ui-buffers.js"
 
 export type TerminalBridge = {
   requestBuffer: TerminalRequestBuffer
   start(): void
   stop(): void
+  shutdown(): Promise<void>
 }
 
 type Packet = Record<string, unknown>
 const object = (value: unknown): value is Packet =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+const delay = (ms: number) => new Promise<void>(complete => setTimeout(complete, ms))
+const cborEncoder = new Encoder({ useRecords: false, structuredClone: false, pack: false })
+const cborDecoder = new Decoder({ useRecords: false, mapsAsObjects: true })
+const encodePacket = (value: unknown): Uint8Array => cborEncoder.encode(value)
+const decodePacket = (value: Uint8Array): unknown => cborDecoder.decode(value)
+const terminalEndpoint = (ownerId: string) => process.platform === "win32"
+  ? `\\\\.\\pipe\\hh-terminal-v2-${ownerId}`
+  : `/tmp/hh-terminal-v2-${ownerId}.sock`
+const binaryPath = async (runtimePath: string): Promise<string> => {
+  let text: string
+  try {
+    text = await readFile(runtimePath, "utf8")
+  } catch (error) {
+    // Probe absence before validating a configuration that may only exist
+    // after TerminalRun. A missing daemon means no native stream is active.
+    if (object(error) && error.code === "ENOENT")
+      return resolve(import.meta.dir, "../../../../executable/homegrowth_harness.exe")
+    throw error
+  }
+  const parsed = Bun.TOML.parse(text) as { runtime?: Record<string, unknown> }
+  const executable = parsed.runtime?.session_runtime_executable
+  if (!object(executable) || typeof executable.path !== "string") throw terminalBridgeError(
+    "terminal_executable", "configuration_error", "Session executable for Hub client is missing",
+    [{ runtimePath }])
+  return resolve(dirname(runtimePath), executable.path)
+}
+const checkDelivery = (packet: HubMessage, operation: string): boolean => {
+  if (packet.kind !== "receipt") return false
+  if (packet.status === "accepted" || packet.status === "delivered") return true
+  throw terminalBridgeError(operation, "dependency_error", "Message Hub delivery not confirmed",
+    [{ message_id: packet.message_id, delivery_status: packet.status }])
+}
 
-/** Host-only IPC bridge. No Session API, Send buffer, UI output history or DB. */
+/** Mirror Session V2's runtimev2.toml timeout contract. -1 is UINT32_MAX,
+ * not an arbitrary 10-second UI default. The terminal owner policy is
+ * validated in native code; the Host only forwards this operational limit.
+ */
+async function configuredTimeoutMs(runtimePath: string): Promise<number> {
+  const parsed = Bun.TOML.parse(await readFile(runtimePath, "utf8"))
+  const runtime = (parsed as Record<string, unknown>).runtime
+  const value = object(runtime) ? runtime.tool_result_timeout_ms : undefined
+  if (typeof value !== "number" || !Number.isInteger(value)
+    || (value !== -1 && (value <= 0 || value > 0xffffffff))) {
+    throw terminalBridgeError("runtime_timeout", "configuration_error",
+      "Invalid runtime.tool_result_timeout_ms", [
+        { path: runtimePath, field: "runtime.tool_result_timeout_ms", value },
+      ])
+  }
+  return value === -1 ? 0xffffffff : value
+}
+
+/** Host-only Message Hub bridge. No Session API, Send buffer, UI output history or DB. */
 export function createTerminalBridge(options: {
   ownerId: string
   workspace: string
   runtimePath: string
+  conversationDbPath: string
   networkAccess: () => "none" | "internet_client"
-  displayBuffer: MutableTerminalDisplayBuffer
+  /** Optional native-stream observer, not a TUI panel subscription. */
+  onOutput?: (terminalId: string, bytes: Uint8Array) => void
+  /** Command-scoped native stream frames for durable read-only tool bubbles. */
+  onCommandFrame?: (frame: { terminalId: string; commandId: number;
+    bytes: Uint8Array; completed: boolean }) => void
+  /** Legacy, non-TUI observers can still attach to the native stream. */
+  displayBuffer?: MutableTerminalDisplayBuffer
   onError: (error: HHError) => void
 }): TerminalBridge {
-  const endpoint = `hh-terminal-v2-${options.ownerId}`
+  const endpoint = terminalEndpoint(options.ownerId)
+  const commandAddress = `terminal.${options.ownerId}.commands`
   let alive = false
-  let streaming: IpcConnection | null = null
+  let streaming: HubChannel | null = null
   let selected: string | null = null
   let commandQueue: Promise<void> = Promise.resolve()
+  // Native input is never sent before the live output address has acknowledged
+  // subscription. Otherwise fast input can produce bytes before
+  // a subscriber exists, which are intentionally not replayed by LiveStream.
+  let streamConnected = false
+  const streamWaiters = new Set<() => void>()
+  const wakeStreamWaiters = (): void => {
+    for (const wake of streamWaiters) wake()
+    streamWaiters.clear()
+  }
+  const awaitStream = async (): Promise<void> => {
+    for (;;) {
+      if (!alive || streamConnected) break
+      await new Promise<void>(complete => { streamWaiters.add(complete) })
+    }
+  }
   let lastStatus = ""
   let runtimeSeen = false
   let lastError = ""
@@ -50,17 +126,31 @@ export function createTerminalBridge(options: {
 
   const sendPlan = async (plan: Packet): Promise<unknown> => {
     try {
-      const connection = await connect(endpoint)
+      const connection = await HubChannel.connect(endpoint, await binaryPath(options.runtimePath))
       try {
-        await connection.send({
+        const replyAddress = `terminal.${options.ownerId}.reply.${crypto.randomUUID()}`
+        const handle = await connection.register(replyAddress)
+        const requestId = crypto.randomUUID()
+        const timeoutMs = await configuredTimeoutMs(options.runtimePath)
+        await connection.send(commandAddress, encodePacket({
           version: 1, owner_id: options.ownerId,
           workspace: options.workspace, runtime_path: options.runtimePath,
-          timeout_ms: 10000, network: options.networkAccess(), plan,
-        })
-        const reply = await connection.receive()
-        if (!object(reply) || typeof reply.ok !== "boolean") {
+          conversation_db_path: options.conversationDbPath,
+          timeout_ms: timeoutMs, network: options.networkAccess(), plan,
+          reply_address: replyAddress, request_id: requestId,
+        }), replyAddress)
+        let reply: unknown
+        for (;;) {
+          const received = await connection.receive(handle)
+          if (checkDelivery(received, "terminal_command")) continue
+          reply = decodePacket(received.payload)
+          break
+        }
+        if (!object(reply) || typeof reply.ok !== "boolean" || reply.request_id !== requestId) {
           throw terminalBridgeError("receive_command", "protocol_error",
-            "Terminal runtime returned an invalid response", [{ endpoint, operation: plan.operation }])
+            "Terminal runtime returned an invalid or uncorrelated response",
+            [{ endpoint, operation: plan.operation, expected_request_id: requestId,
+              actual_request_id: object(reply) ? reply.request_id : null }])
         }
         if (!reply.ok) {
           if (is_hh_error(reply.error)) throw reply.error
@@ -69,7 +159,7 @@ export function createTerminalBridge(options: {
         }
         return reply.value
       } finally {
-        connection.closeTransport()
+        connection.close()
       }
     } catch (cause) {
       throw normalizeTerminalError(cause, "terminal_command", endpoint)
@@ -98,13 +188,12 @@ export function createTerminalBridge(options: {
       lastError = ""
       metadata.clear()
       for (const term of terminals) metadata.add(term.terminalId)
-      options.displayBuffer.push({ type: "replace", terminals })
+      options.displayBuffer?.push({ type: "replace", terminals })
     }
   }
 
-  // One ordered queue for raw keyboard bytes. Never dispatch terminal input
-  // through the ChatContainer Send/request processing path.
-  const requests = createTerminalRequestBuffer(request => {
+  // One ordered queue for native raw input, independent of ChatContainer Send.
+  const requests = createHostTerminalRequestBuffer(request => {
     if (request.type === "attach") { selected = request.terminalId; return }
     if (request.type === "detach") {
       if (selected === request.terminalId) selected = null
@@ -120,59 +209,96 @@ export function createTerminalBridge(options: {
           terminalId: request.terminalId, columns: request.columns, rows: request.rows }
     commandQueue = commandQueue.then(async () => {
       if (!alive || !metadata.has(request.terminalId)) return
+      await awaitStream()
+      if (!alive || !metadata.has(request.terminalId)) return
       await sendPlan(operation)
+      return undefined
     }).catch(cause => report(normalizeTerminalError(cause, "terminal_input", endpoint)))
   })
 
   const streamLoop = async (): Promise<void> => {
-    while (alive) {
+    for (;;) {
+      if (!alive) break
       try {
-        const connection = await connect(endpoint + "-events")
+        const connection = await HubChannel.connect(endpoint, await binaryPath(options.runtimePath))
         streaming = connection
-        await connection.send({
+        const unique = crypto.randomUUID()
+        const streamAddress = `terminal.${options.ownerId}.stream.${unique}`
+        const replyAddress = `terminal.${options.ownerId}.reply.${unique}`
+        const streamHandle = await connection.register(streamAddress)
+        const replyHandle = await connection.register(replyAddress)
+        const requestId = crypto.randomUUID()
+        await connection.send(commandAddress, encodePacket({
           version: 1, operation: "subscribe", owner_id: options.ownerId,
-        })
+          stream_address: streamAddress, reply_address: replyAddress, request_id: requestId,
+        }), replyAddress)
+        for (;;) {
+          const received = await connection.receive(replyHandle)
+          if (checkDelivery(received, "terminal_subscribe")) continue
+          const acknowledgement = decodePacket(received.payload)
+          if (!object(acknowledgement) || acknowledgement.ok !== true
+            || acknowledgement.request_id !== requestId) {
+            const error = object(acknowledgement) ? acknowledgement.error : null
+            if (is_hh_error(error)) throw error
+            throw terminalBridgeError("terminal_subscribe", "protocol_error",
+              "Invalid terminal subscription acknowledgement", [{ endpoint }])
+          }
+          break
+        }
         for (;;) {
           if (!alive) break
-          const packet = await connection.receive()
-          if (packet === null) break
+          const received = await connection.receive(streamHandle)
+          if (checkDelivery(received, "terminal_stream")) continue
+          const packet = decodePacket(received.payload)
           if (!object(packet)) throw terminalBridgeError("terminal_stream", "protocol_error",
-            "Invalid terminal stream frame", [{ endpoint: endpoint + "-events" }])
-          if (packet.kind === "connected") lastError = ""
-          if (packet.kind === "output" && typeof packet.terminalId === "string"
-            && packet.terminalId === selected && packet.bytes instanceof Uint8Array) {
-            options.displayBuffer.push({
+            "Invalid terminal stream frame", [{ endpoint }])
+          if (packet.kind === "connected") {
+            lastError = ""
+            streamConnected = true
+            wakeStreamWaiters()
+          }
+          if ((packet.kind === "output" || packet.kind === "completed")
+            && typeof packet.terminalId === "string" && typeof packet.commandId === "number"
+            && Number.isSafeInteger(packet.commandId) && packet.commandId > 0
+            && packet.bytes instanceof Uint8Array) {
+            options.onCommandFrame?.({ terminalId: packet.terminalId,
+              commandId: packet.commandId, bytes: packet.bytes, completed: packet.kind === "completed" })
+            // Native streaming remains supported without a mounted TUI panel.
+            if (packet.kind === "output") options.onOutput?.(packet.terminalId, packet.bytes)
+            if (packet.kind === "output" && packet.terminalId === selected) options.displayBuffer?.push({
               type: "output", terminalId: packet.terminalId, bytes: packet.bytes,
             })
           } else if (packet.kind === "overflow") {
             throw terminalBridgeError("terminal_stream", "stream_overflow",
               "Terminal live stream overflowed; reconnecting with a new stream",
-              [{ endpoint: endpoint + "-events" }])
+              [{ endpoint }])
           }
         }
       } catch (cause) {
-        const error = normalizeTerminalError(cause, "terminal_stream", endpoint + "-events")
+        const error = normalizeTerminalError(cause, "terminal_stream", endpoint)
         if (alive && runtimeSeen && !isMissingTerminalRuntime(error)) report(error)
       } finally {
-        streaming?.closeTransport()
+        streaming?.close()
         streaming = null
+        streamConnected = false
       }
       if (alive) await delay(900)
     }
   }
   const metadataLoop = async (): Promise<void> => {
-    while (alive) {
+    for (;;) {
+      if (!alive) break
       try { await refresh() }
       catch (cause) {
         const error = normalizeTerminalError(cause, "terminal_list", endpoint)
         if (isMissingTerminalRuntime(error)) {
-          // No daemon yet, or it was explicitly shut down. Neither state
-          // should leave a stale, apparently running terminal in the UI.
+          // No daemon yet, or it was explicitly shut down. Clear any optional
+          // native stream observer's stale metadata.
           if (runtimeSeen) {
             runtimeSeen = false
             lastStatus = ""
             metadata.clear()
-            options.displayBuffer.push({ type: "replace", terminals: [] })
+            options.displayBuffer?.push({ type: "replace", terminals: [] })
           }
         } else report(error)
       }
@@ -183,14 +309,43 @@ export function createTerminalBridge(options: {
     requestBuffer: requests,
     start() {
       if (alive) return
+      streamConnected = false
       alive = true
       void streamLoop()
       void metadataLoop()
     },
     stop() {
       alive = false
-      streaming?.closeTransport()
+      streamConnected = false
+      wakeStreamWaiters()
+      streaming?.close()
       streaming = null
+    },
+    async shutdown() {
+      // This is the Host's terminal owner teardown, not the end of a
+      // model Send. Stop queuing UI input before requesting native cleanup.
+      const operation = sendPlan({ operation: "terminal_shutdown" })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        const value = await Promise.race([
+          operation,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(terminalBridgeError(
+              "terminal_shutdown", "timeout", "Terminal cleanup acknowledgement timed out",
+              [{ endpoint }])), 60000)
+          }),
+        ])
+        if (!object(value) || value.stopped !== true)
+          throw terminalBridgeError("terminal_shutdown", "protocol_error",
+            "Terminal runtime did not confirm cleanup", [{ endpoint }])
+      } catch (cause) {
+        const error = normalizeTerminalError(cause, "terminal_shutdown", endpoint)
+        // TerminalRun may never have been called; no daemon and no log
+        // directory to tear down is a successful no-op.
+        if (!isMissingTerminalRuntime(error)) throw error
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
     },
   }
 }

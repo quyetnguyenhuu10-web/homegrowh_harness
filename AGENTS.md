@@ -1,22 +1,31 @@
-0. Trước khi sửa code, bắt buộc đọc [`CONTRACT.md`](CONTRACT.md). Session ownership, error symmetry và plugin protocol trong đó là contract kiến trúc; implementation không được tự định nghĩa semantic khác.
-1. Khi dùng các API OS luôn thêm if else,try catch hoặc mệnh đề phù hợp để lưu lỗi theo schema \homegrowh_harness\docs\ERROR_SCHEMA.md khônng được throw trần.
-2. Áp dụng RAII cho các tài nguyên nguyên quan trọng như HANDLE và các loại quan trọng.
-3. Các thư viện cấp thấp đặt trong `lib/`; `package/` dành cho Session. Cây thư viện tổ chức như sau:
-lib/
-    ipc/
-        src/
-            linux/
-            windows/
-        include/
-            ipc
-        test/
-        CmakeLists.txt
-- file trong include chỉ được là 1 file umbrella, các header detail để cùng với C++ tương ứng của nó.
-- Bên trong implementation chi tiết chia các domain của library thành các file/folder trách nhiệm
-- logic chung để ở src/
-4. Không dùng các câu suy diễn lỗi, chỗ nào cần lỗi, lấy lỗi gốc và lưu vào struct
-5. Dùng các kiểu dữ liệu biểu diễn semantics. Ví dụ: std::move cho các nơi cần chuyển quyền sở hữu. tránh dùng byvalue trần(để không bị copy không cần thiết)
-6. Các libary generic tuyệt đối, không tồn tại bất cứ hardcode nào.
-7. UI không được tồn tại trạng thái về dữ liệu, UI được dùng các api logic để thao tác lên các dữ liệu trong config. nhưng nó không được chứa thông tin dữ liệu.
-8. Nghiêm cấm dùng kill process cưỡng bức, nếu dùng hỏi user trước. còn lại phải return chuẩn schema error
-9. Trước khi hoàn thành thay đổi, chạy `npm run verify:quick` từ repo root; khi sửa TS/Session/Host/plugin, chạy thêm `npm run verify:semantic` và owner tests phù hợp. Không được vô hiệu checker để tạo PASS. Tham khảo `docs/VERIFICATION.md`. Mọi lỗi từ test cũ phải báo rõ, không được giả vờ pass.
+# Instructions for AI Coding Agents — Homegrowh Harness
+
+Đây là **chỉ dẫn thao tác cho AI**, không phải tài liệu giải thích toàn bộ triết lý. Đọc [`CONTRACT.md`](CONTRACT.md) và [`docs/ENGINEERING_RULES.md`](docs/ENGINEERING_RULES.md) **trước khi sửa code**. Khi có xung đột, contract semantic hiện hành trong `CONTRACT.md` và public headers/schemas liên quan là nguồn chuẩn; không âm thầm thay đổi contract.
+
+## Luật bắt buộc
+
+1. **Ranh giới quan trọng hơn tối ưu cục bộ.** Ưu tiên thay đổi nhỏ, khoanh vùng, dễ debug. Không tự refactor diện rộng ngoài phạm vi được giao.
+2. **Public API điều phối trực tiếp leaf operations.** Public operation thể hiện thứ tự, điều kiện và nhánh lỗi. Trong một lib C++, mỗi leaf là cặp `name.h`/`name.cpp` độc lập với các leaf khác: `name.cpp` chỉ include `name.h` của chính nó trong số các leaf headers; `name.h` và `name.cpp` **không được include/call hoặc phụ thuộc bất kỳ leaf khác**, trực tiếp lẫn gián tiếp. **Không có ngoại lệ include nội bộ mặc định cho error:** nếu nhiều leaf cần dùng chung error header thì header đó phải mang danh tính `*.shared_leaf.h` (ví dụ `error.shared_leaf.h`), tuân thủ đầy đủ luật Shared Leaf; `error.h`/`error/error.h` không được dùng chung ngầm. Standard C++, OS và third-party headers hợp lệ vẫn được phép. Helper/RAII private đặt trong cùng cặp leaf; không dùng forward declaration/callback hoặc include trung gian để lách leaf isolation. **Chỉ tầng Public implementation (`*.public.cpp` và `*.support_public.cpp`) include các leaf headers và điều phối chúng.** Public umbrella header không expose leaf.
+2a. **`shared_leaf` là lựa chọn cuối, không phải mặc định.** Nếu nhiều leaf cần cùng một helper/logic (kể cả helper tạo lỗi), **trước tiên** kiểm tra và thiết kế lại ranh giới trách nhiệm; ưu tiên tạo một leaf thao tác độc lập để Public/Support Public điều phối và truyền kết quả, hoặc gộp/chia lại trách nhiệm, hoặc giữ helper private cho đúng một leaf. Không mặc định nhân bản code để né dependency. **Chỉ khi đã giải thích được vì sao các cách trên không phù hợp**, mới được tạo `<tên>.shared_leaf.h`/`<tên>.shared_leaf.cpp` (ví dụ `handle.shared_leaf.h/.cpp` hoặc `error.shared_leaf.h` khi nhiều leaf cùng dùng) làm primitive nội bộ dùng chung. Leaf có thể include header này, nhưng **shared_leaf không được include/call leaf, Public, Support Public hay shared_leaf khác**; không chứa orchestration, workflow, retry/fallback hoặc policy. Không đổi nhãn leaf thành shared_leaf để hợp thức hóa phụ thuộc. Giữ nguyên public error contract và schema 6 field, không đổi semantic chỉ vì đổi danh tính file. Xem mục *Ngoại lệ cuối cùng* trong `docs/ENGINEERING_RULES.md`.
+3. **Public nhiều/rời rạc thì tự chia, tự trị ngay trong Public.** Đặt tên implementation public operation là **`<tên>.public.cpp`** (ví dụ `run.public.cpp`); mỗi nhóm phân chia bắt buộc có tên **`<tên-public>.<tên-nhóm>.support_public.cpp`** (ví dụ `run.validate.support_public.cpp`, `run.prepare.support_public.cpp`), thêm header `<tên-public>.<tên-nhóm>.support_public.h` khi cần. `<tên-public>` phải trùng tên gốc của file `.public.cpp` sở hữu nó; `<tên-nhóm>` phải mô tả trách nhiệm riêng, không được bỏ trống. **Cấm tên mơ hồ `run.support_public.cpp`.** File support **vẫn ở tầng Public, không phải leaf hoặc public API mới**; nhóm tự điều phối các leaf và lỗi/lifecycle của phần việc được giao. Chỉ `<tên-public>.public.cpp` sở hữu nhóm được gọi nhóm support đó; **không có Public API → Public API, support → support hoặc leaf → leaf**. Không đẩy orchestration xuống leaf, không tạo manager trung gian nhiều tầng. Shared resource/state phải có owner rõ. Giữ public contract trong umbrella header; nếu cần header nội bộ `<tên>.public.h` thì không dùng nó thay public contract. Không đổi tên file cũ hàng loạt ngoài phạm vi yêu cầu.
+4. **Không đẩy Session orchestration xuống lib.** Lib là deterministic primitive, fail-fast, không retry/fallback/repair/reconnect/scheduling ngầm. `package/sessions` hoặc `package/sessions_v2` compose public API của các lib theo contract; lib không phụ thuộc lib khác, không biết Session/Host.
+5. **Không xuyên boundary.** Session chỉ dùng public facade của lib, không include `src/`, detail hoặc platform backend. Host/plugin/UI không tái tạo session flow riêng bằng cách đi tắt qua lib. Plugin tuân theo `plugin.json` và plugin loader protocol.
+6. **Mọi lỗi phải giữ nguyên gốc.** Dùng schema 6 field `source, operation, type, message, data[], causes[]` trong [`docs/ERROR_SCHEMA.md`](docs/ERROR_SCHEMA.md). Leaf thu thập ngay lỗi OS/API (native code, category, API, path, payload). Tầng trên forward nguyên lỗi nếu không thêm semantic; chỉ wrap để thêm context và luôn giữ lỗi gốc đầy đủ trong `causes[]`. Không throw/error trần làm mất contract, không suy diễn lại root cause, không biến lỗi thành success.
+7. **Giao tiếp có danh tính và owner.** Với sự kiện/message/resource đi qua boundary độc lập, xác định source/destination, correlation ID khi cần, owner của buffer/handle, trạng thái bàn giao, cancel/cleanup và lỗi. Buffer/callback/direct call trong scope có owner rõ là hợp lệ; không tự cấm chúng. IPC theo đúng contract khi boundary yêu cầu IPC; xem `docs/MESSAGE_HUB.md`.
+8. **Resource và dữ liệu có owner rõ.** Dùng RAII cho HANDLE/resource quan trọng; quản lý đóng/hủy theo lifecycle thực, tránh orphan. Dùng kiểu dữ liệu thể hiện semantic; truyền ownership/`std::move` khi phù hợp, không copy vô ý.
+9. **Structure:** thư viện cấp thấp ở `lib/`, Session ở `package/`. Với lib C++ dùng `include/<lib>/` cho public umbrella header nhỏ; detail `name.h` đặt cạnh `name.cpp` trong `src/`; platform code tách `src/windows/` và `src/linux/` nếu cần. Tầng Public `*.public.cpp`/`*.support_public.cpp` include các leaf `.h` cần thiết; các leaf chỉ include header của chính cặp và `*.shared_leaf.h` đủ điều kiện ngoại lệ cuối (kể cả `error.shared_leaf.h` nếu dùng chung error), cùng dependency thư viện chuẩn/OS/third-party cần thiết. Giữ generic lib không hardcode workflow hay môi trường của caller.
+10. **UI không sở hữu domain truth.** UI/TUI được giữ presentation/interaction state cần thiết, nhưng domain state, dữ liệu cấu hình và xử lý nghiệp vụ thuộc API/owner phù hợp.
+11. **Không thay đổi quyền hoặc lifecycle trái yêu cầu.** Process termination, sandbox enforcement và cleanup phải tuân thủ owner, contract và scope nhiệm vụ; không kill tùy tiện process ngoài phạm vi. Không tự thêm fallback khi enforcement thất bại.
+12. **Không thay đổi public protocol vô tình.** Nếu contract buộc phải thay, đồng bộ C++/TS/wire/manifest/schema/version và contract tests trước implementation; nếu chỉ refactor implementation, giữ nguyên hành vi và public semantic.
+
+**Tên file không nhất thiết phải trùng tên hàm/API public.** Hãy đặt theo trách nhiệm/nhóm chức năng. Một file `<tên>.public.cpp` có thể triển khai nhiều API public có cùng trách nhiệm. Trong `<tên-public>.<tên-nhóm>.support_public.cpp`, phần `<tên-public>` phải khớp **tên file** `<tên-public>.public.cpp`, không phải tên một hàm API.
+
+## Quy trình trước/sau khi sửa
+
+1. Đọc phần `CONTRACT.md` liên quan, `docs/ENGINEERING_RULES.md`, `docs/ERROR_SCHEMA.md` và public API thực tế trước khi viết.
+2. Xác định owner, input/output/error contract, đường đi Public API → leaf và dependency graph. Với lib C++, kiểm tra **không có cạnh include/call từ leaf này sang leaf khác**, kể cả gián tiếp; mọi cạnh Public API → leaf phải hiện rõ ở implementation Public API. Nếu phát hiện hai leaf cần chung helper hoặc trùng logic nghiệp vụ, **thiết kế lại ranh giới trước khi code**, không dùng duplication làm cách né dependency. Chỉ cân nhắc `*.shared_leaf.*` sau cùng, nêu rõ lý do và xác nhận không có dependency shared_leaf → leaf/Public/support/shared_leaf. **Rà cả error header: từ hai leaf cùng include thì bắt buộc có suffix `.shared_leaf.h`, không miễn cho `error.h`.** Nếu chia nhiều nhóm Public, kiểm tra **mỗi nhóm tự trị, không gọi nhóm Public khác để điều phối**. Nêu rõ phần nào ở ngoài scope.
+3. Sửa trong đúng owner; thêm hoặc điều chỉnh tests chứng minh luồng chính, nguyên nhân lỗi, boundary và cleanup. Không viết wrapper/manager mới chỉ để chuyển tiếp lời gọi.
+4. Chạy `npm run verify:quick` tại repo root. Khi sửa TS/Session/Host/plugin chạy thêm `npm run verify:semantic` và owner tests phù hợp; theo `docs/VERIFICATION.md`. Không sửa/disable checker, baseline hay test chỉ để PASS.
+5. Báo lại ngắn gọn: file đã sửa, contract có đổi hay không, test đã chạy và kết quả, lỗi/blocker còn lại. Không tuyên bố PASS nếu chưa kiểm tra.
+
+**Quy tắc review:** Với mỗi thay đổi, phải giải thích được *Public API nào điều phối, leaf nào làm việc, owner của state/resource/event là ai, lỗi gốc được bảo toàn thế nào, và phần nào có thể được cải thiện độc lập*.

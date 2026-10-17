@@ -8,40 +8,88 @@ if(NOT WIN32)
 endif()
 
 add_library(account_sandbox STATIC
-    src/run.cpp
-    src/native_run.cpp
-    src/worker.cpp
-    src/testing.cpp
-    src/windows/process/terminal_probe.cpp
+    src/run.public.cpp
+    src/run_native.public.cpp
+    src/worker_main.public.cpp
+    src/native_filesystem_probe.public.cpp
+    src/roundtrip_runner_arguments.public.cpp
+    src/lookup_local_account_sid.public.cpp
+    src/local_token_probe.public.cpp
+    src/windows/process/native_terminal_probe.public.cpp
     src/windows/access/fixture_deny_write.cpp
     src/windows/access/workspace_access.cpp
     src/windows/access/write_deny_access.cpp
-    src/windows/capability/cap_store.cpp
+    src/windows/capability/run.capability.support_public.cpp
     src/windows/desktop/desktop.cpp
-    src/windows/identity/identity.cpp
-    src/windows/network/network.cpp
+    src/windows/identity/parse_sid.cpp
+    src/windows/identity/sid_text.cpp
+    src/windows/identity/token_information.cpp
+    src/windows/identity/token_user_sid.cpp
+    src/windows/identity/current_token.cpp
+    src/windows/identity/enabled_admin.cpp
+    src/windows/identity/lookup_account_sid.cpp
+    src/windows/identity/new_restriction_sid.cpp
+    src/windows/network/network_policy.public.cpp
+    src/windows/network/network_policy.close.public.cpp
+    src/windows/network/acquire_network_policy.public.cpp
+    src/windows/network/filter.cpp
     src/windows/process/arguments.cpp
     src/windows/process/command_line.cpp
+    src/windows/process/validate_account_run_request.cpp
+    src/windows/process/validate_native_run_request.cpp
+    src/windows/process/clear_runner_diagnostic.cpp
+    src/windows/process/read_runner_environment.cpp
+    src/windows/process/create_account_runner_process.cpp
+    src/windows/process/wait_account_runner.cpp
+    src/windows/process/account_runner_exit_code.cpp
+    src/windows/process/validate_worker_arguments.cpp
+    src/windows/process/open_worker_executable_access.cpp
+    src/windows/process/set_worker_private_desktop.cpp
     src/windows/process/diagnostic.cpp
-    src/windows/process/launch.cpp
-    src/windows/provisioning/provisioning.cpp
+    src/windows/process/local_token_probe.spawn.support_public.cpp
+    src/windows/provisioning/valid_local_name.cpp
+    src/windows/provisioning/account_exists_operation.cpp
+    src/windows/provisioning/verify_local_user.cpp
+    src/windows/provisioning/require_elevated_operation.cpp
+    src/windows/provisioning/generate_password_operation.cpp
+    src/windows/provisioning/add_local_account.cpp
+    src/windows/provisioning/set_local_account_password.cpp
+    src/windows/provisioning/ensure_sandbox_users_group_operation.cpp
+    src/windows/provisioning/ensure_sandbox_user_membership_operation.cpp
+    src/windows/provisioning/lookup_group_sid_operation.cpp
+    src/windows/provisioning/ensure_read_execute_root_operation.cpp
+    src/windows/provisioning/require_elevated.public.cpp
+    src/windows/provisioning/account_exists.public.cpp
+    src/windows/provisioning/generate_password.public.cpp
+    src/windows/provisioning/ensure_local_account.public.cpp
+    src/windows/provisioning/reset_local_account_password.public.cpp
+    src/windows/provisioning/ensure_sandbox_users_group.public.cpp
+    src/windows/provisioning/ensure_sandbox_user_membership.public.cpp
+    src/windows/provisioning/lookup_group_sid.public.cpp
+    src/windows/provisioning/ensure_read_execute_root.public.cpp
     src/windows/token/token.cpp
-    src/error/error.cpp
+    src/error/error.shared_leaf.cpp
     src/windows/policy/specification.cpp
     src/windows/policy/native_policy.cpp
     src/windows/process/startup.cpp
-    src/windows/process/native_launch.cpp
-    src/windows/process/native_terminal_launcher.cpp
+    src/windows/process/create_psec_process.cpp
+    src/windows/process/wait_psec_process.cpp
+    src/windows/process/psec_process_exit_code.cpp
+    src/windows/process/native_terminal_launcher_main.public.cpp
+    src/windows/process/run_native.terminal.support_public.cpp
+    src/windows/process/worker_main.terminal.support_public.cpp
+    src/windows/process/native_terminal_probe.terminal.support_public.cpp
+    src/windows/process/native_terminal_frame.cpp
+    src/windows/process/native_terminal_text.cpp
     src/windows/process/runner_policy.cpp
     src/windows/process/environment.cpp
     src/windows/process/executable.cpp
     src/windows/access/path.cpp
+    src/windows/access/contains_path.cpp
     src/windows/process/stdio_io.cpp
     src/windows/process/stdio_bridge.cpp
     src/windows/process/child_stdio.cpp
     src/windows/process/pseudo_console.cpp
-    src/windows/process/console_streams.cpp
-    src/windows/process/terminal_control.cpp
 )
 add_library(account_sandbox::account_sandbox ALIAS account_sandbox)
 target_include_directories(account_sandbox PUBLIC include PRIVATE src)
@@ -59,16 +107,10 @@ add_executable(account_sandbox_native_terminal_launcher executable/native_termin
 target_include_directories(account_sandbox_native_terminal_launcher PRIVATE src)
 target_link_libraries(account_sandbox_native_terminal_launcher PRIVATE account_sandbox)
 set_target_properties(account_sandbox_native_terminal_launcher PROPERTIES
-    OUTPUT_NAME "hh_native_terminal_launcher_v1"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native_launcher"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_BINARY_DIR}/native_launcher")
+    OUTPUT_NAME "hh_native_terminal_launcher_v1")
 if(DEFINED HH_EXECUTABLE_DIR)
     add_custom_target(account_sandbox_native_terminal_deploy
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:account_sandbox_native_terminal_launcher>"
-            "${HH_EXECUTABLE_DIR}/hh_native_terminal_launcher_v1.exe"
-        DEPENDS account_sandbox_native_terminal_launcher
-        VERBATIM)
+        DEPENDS account_sandbox_native_terminal_launcher)
 endif()
 # Keep the runner's on-disk name aligned with its protected bootstrap
 # protocol. Windows may keep an earlier runner image mapped after its owner
@@ -76,30 +118,16 @@ endif()
 # instances against a locked, incompatible executable.
 set_target_properties(account_sandbox_runner PROPERTIES
     OUTPUT_NAME "account_sandbox_runner_v4")
-if(DEFINED HH_EXECUTABLE_DIR)
-    set_target_properties(account_sandbox_runner PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${HH_EXECUTABLE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${HH_EXECUTABLE_DIR}")
-endif()
 add_executable(account_sandbox_terminal_probe tests/terminal_probe.cpp)
 target_link_libraries(account_sandbox_terminal_probe PRIVATE account_sandbox)
 add_executable(account_sandbox_gui_terminal_probe tests/native_gui_terminal_probe.cpp)
 target_include_directories(account_sandbox_gui_terminal_probe PRIVATE src)
 target_link_libraries(account_sandbox_gui_terminal_probe PRIVATE account_sandbox User32)
 add_dependencies(account_sandbox_gui_terminal_probe account_sandbox_native_terminal_launcher)
-add_custom_command(TARGET account_sandbox_gui_terminal_probe POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "$<TARGET_FILE:account_sandbox_native_terminal_launcher>"
-        "$<TARGET_FILE_DIR:account_sandbox_gui_terminal_probe>/hh_native_terminal_launcher_v1.exe")
 add_executable(account_sandbox_terminal_kill_test tests/terminal_kill_test.cpp)
 target_link_libraries(account_sandbox_terminal_kill_test PRIVATE account_sandbox)
 foreach(terminal_test IN ITEMS account_sandbox_terminal_probe account_sandbox_terminal_kill_test)
     add_dependencies(${terminal_test} account_sandbox_native_terminal_launcher)
-    add_custom_command(TARGET ${terminal_test} POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:account_sandbox_native_terminal_launcher>"
-            "$<TARGET_FILE_DIR:${terminal_test}>/hh_native_terminal_launcher_v1.exe")
 endforeach()
 add_executable(account_sandbox_probe tests/probe.cpp)
 set_property(TARGET account_sandbox_probe PROPERTY
@@ -155,6 +183,8 @@ target_include_directories(account_sandbox_native_network_test PRIVATE src)
 target_link_libraries(account_sandbox_native_network_test PRIVATE account_sandbox Ws2_32)
 
 enable_testing()
+add_test(NAME account_sandbox_flat_leaf_includes
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/flat_leaf_includes.cmake)
 add_test(NAME account_sandbox_terminal_kill COMMAND account_sandbox_terminal_kill_test)
 set_tests_properties(account_sandbox_terminal_kill PROPERTIES TIMEOUT 25)
 add_executable(account_sandbox_error_schema_test tests/error_schema_test.cpp)
@@ -162,7 +192,7 @@ target_include_directories(account_sandbox_error_schema_test PRIVATE src)
 target_link_libraries(account_sandbox_error_schema_test PRIVATE account_sandbox)
 add_test(NAME account_sandbox_error_schema COMMAND account_sandbox_error_schema_test)
 set_tests_properties(account_sandbox_error_schema PROPERTIES TIMEOUT 10)
-add_executable(account_sandbox_native_policy_test tests/native_policy_test.cpp)
+add_executable(account_sandbox_native_policy_test tests/native_policy_test.cpp tests/native_launch_fixture.cpp)
 target_include_directories(account_sandbox_native_policy_test PRIVATE src)
 target_link_libraries(account_sandbox_native_policy_test PRIVATE account_sandbox)
 add_test(NAME account_sandbox_native_filesystem COMMAND account_sandbox_native_policy_test)

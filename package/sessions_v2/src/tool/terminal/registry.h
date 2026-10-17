@@ -4,27 +4,52 @@
 #include <memory>
 #include <stop_token>
 #include <functional>
+#include <vector>
 namespace sessions_v2::detail
 {
     class TerminalRegistry final
     {
+        struct TerminalOwner {
+            std::filesystem::path executable, working_directory;
+            std::vector<std::string> arguments;
+            std::string shell;
+            account_sandbox::terminal_size size;
+            account_sandbox::network_access network = account_sandbox::network_access::none;
+            std::map<std::uint64_t, std::unique_ptr<TerminalProcess>> commands;
+            std::uint64_t latest = 0;
+            bool killed = false, closed = false;
+        };
         // SESSION_V2_TERMINAL_NOTE(2026-10-12): Ownership can now outlive
         // SessionData. Both policy and workspace MUST be stored by value, not
         // borrowed from a closing Session. PSEC/ACL leases remain owned by
         // each running TerminalProcess while this registry remains alive.
         const std::filesystem::path workspace_;
+        const std::filesystem::path conversation_db_path_;
         const RuntimeRequirements runtime_;
         const std::uint32_t timeout_ms_;
         std::stop_source owner_close_;
-        std::map<std::string, std::unique_ptr<TerminalProcess>> terminals_;
-        std::function<void(const std::string&, std::string_view)> live_output_;
+        std::map<std::string, TerminalOwner> terminals_;
+        std::function<void(const std::string&, std::uint64_t, std::string_view, bool)> live_output_;
         nlohmann::json run(const nlohmann::json& plan, account_sandbox::network_access network);
         nlohmann::json list() const;
+        nlohmann::json manager(const std::string& terminal_id) const;
+        nlohmann::json spawn_command(const std::string& terminal_id, TerminalOwner& owner,
+            const std::string& command);
+        nlohmann::json terminal_status(const std::string& terminal_id, const TerminalOwner& owner) const;
     public:
         TerminalRegistry(const std::filesystem::path&, const RuntimeRequirements&, std::uint32_t,
-            std::function<void(const std::string&, std::string_view)> live_output = {});
+            std::function<void(const std::string&, std::uint64_t, std::string_view, bool)> live_output = {},
+            const std::filesystem::path& conversation_db_path = {});
         ~TerminalRegistry();
-        bool matches(const std::filesystem::path&, const RuntimeRequirements&, std::uint32_t) const;
+        // Timeout is a per-request execution limit, never a sandbox policy.
+        // Report only mismatched security/identity fields to the HHError caller.
+        std::vector<std::string> policy_mismatches(
+            const std::filesystem::path&, const RuntimeRequirements&) const;
+        bool owns_conversation_path(const std::filesystem::path& value) const
+        { return conversation_db_path_ == value; }
+        // Owner shutdown: stop all PTYs and remove their logs before the
+        // parent Host Job Object is allowed to close.
+        void shutdown();
         nlohmann::json execute(const nlohmann::json& plan, std::stop_token request_stop = {},
             account_sandbox::network_access network = account_sandbox::network_access::none);
         void finish(nlohmann::json& packet, std::stop_token request_stop = {},
@@ -37,5 +62,6 @@ namespace sessions_v2::detail
     // owning store, not an immortal detached process, controls its lifetime.
     std::shared_ptr<TerminalRegistry> acquire_terminal_registry(
         const std::string& owner_id, const std::filesystem::path&,
-        const RuntimeRequirements&, std::uint32_t);
+            const RuntimeRequirements&, std::uint32_t,
+            const std::filesystem::path& conversation_db_path = {});
 }

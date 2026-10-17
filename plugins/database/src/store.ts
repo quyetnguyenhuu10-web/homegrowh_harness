@@ -1,4 +1,4 @@
-import { requireDurableEvent } from "./persistence.js";
+import { isStreamingDelta, requireDurableEvent } from "./persistence.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { messageBodyFromEvents, sessionCurrentFromData, userMessageFromData } from "./message_body.js";
@@ -6,7 +6,9 @@ import { loadDatabaseProjection, projectEvent, type ProtocolRules, type LogicalE
 import { decodeCanonicalForEndpoint } from "./vendor_history.js";
 import { canonicalizeEvent, isCanonicalEvent, type CanonicalEvent } from "./canonical_event.js";
 import { historyFromNormalizedEvents } from "./normalized_history.js";
+import { reconcileStaleToolResults } from "./stale_tool_results.js";
 import type { RuntimeEvent, UInt64 } from "./types.js";
+import { normalize_error } from "@hh/plugin";
 
 const SQLITE_INT64_MAX = 9223372036854775807n;
 
@@ -16,12 +18,13 @@ type Statement = {
     all: (...values: unknown[]) => Array<Record<string, unknown>>;
     setReadBigInts?: (enabled: boolean) => void;
     safeIntegers?: (enabled: boolean) => unknown;
+    finalize?: () => void;
 };
 
 type Database = {
     exec: (sql: string) => unknown;
     prepare: (sql: string) => Statement;
-    close: () => void;
+    close: (finalizeStatements?: boolean) => void;
 };
 
 function databasePath(directory: string, file: string): string {
@@ -78,6 +81,36 @@ async function openDatabase(directory: string, file: string): Promise<Database> 
         throw new Error(`${moduleName} does not expose a compatible SQLite database constructor`);
     }
     const database = new Constructor(filePath);
+    // Bun's default close(false) leaves prepare() statements holding the file
+    // handle until GC. This operation owns all of its statements and must release
+    // them before returning, just like node:sqlite's synchronous close.
+    if (isBun) {
+        const close = database.close.bind(database);
+        const prepare = database.prepare.bind(database);
+        const statements: Statement[] = [];
+        database.prepare = sql => {
+            const statement = prepare(sql);
+            // node:sqlite reports an absent row as undefined; Bun uses null.
+            // Normalize only the absent-row representation, never SQL columns.
+            const get = statement.get.bind(statement);
+            statement.get = (...values) => get(...values) ?? undefined;
+            statements.push(statement);
+            return statement;
+        };
+        database.close = () => {
+            const failures: unknown[] = [];
+            for (const statement of statements) {
+                try { statement.finalize?.(); } catch (cause) { failures.push(cause); }
+            }
+            statements.length = 0;
+            try { close(true); } catch (cause) { failures.push(cause); }
+            if (failures.length) throw {
+                source: "database", operation: "close", type: "system_error",
+                message: "Could not release SQLite resources", data: [],
+                causes: failures.map(cause => normalize_error(cause, { source: "database", operation: "close" })),
+            };
+        };
+    }
     database.exec(`
         CREATE TABLE IF NOT EXISTS events (
             row_position INTEGER PRIMARY KEY,
@@ -98,6 +131,34 @@ async function openDatabase(directory: string, file: string): Promise<Database> 
             exit_code INTEGER
         )
     `);
+    // PTY bytes are not model conversation events. Preserve raw ANSI in a
+    // separate command-scoped store; paging/compaction never consume it.
+    database.exec(`
+        CREATE TABLE IF NOT EXISTS terminal_command_streams (
+            terminal_id TEXT NOT NULL,
+            command_id INTEGER NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (terminal_id, command_id)
+        );
+        CREATE TABLE IF NOT EXISTS terminal_stream_chunks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            terminal_id TEXT NOT NULL,
+            command_id INTEGER NOT NULL,
+            bytes BLOB NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS terminal_stream_by_command
+            ON terminal_stream_chunks (terminal_id, command_id, id);
+        CREATE TABLE IF NOT EXISTS event_delivery_receipts (
+            delivery_id TEXT PRIMARY KEY,
+            payload_json TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS terminal_delivery_receipts (
+            stream_id TEXT NOT NULL,
+            cursor INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            PRIMARY KEY (stream_id, cursor)
+        );
+    `);
     // Existing conversation databases predate the independent error field.
     const columns = database.prepare("PRAGMA table_info(events)").all();
     if (!columns.some((column) => column.name === "error_json")) {
@@ -109,6 +170,67 @@ async function openDatabase(directory: string, file: string): Promise<Database> 
         database.exec("ALTER TABLE events ADD COLUMN normalized_json TEXT");
     }
     return database;
+}
+
+/** Persist the final colored terminal result only after the process has exited.
+ * Intermediate PTY frames belong exclusively to Host/TUI memory.
+ */
+export async function saveTerminalResult(
+    directory: string, file: string, terminalId: string,
+    commandId: number, bytesBase64: string,
+): Promise<void> {
+    if (!terminalId || !Number.isSafeInteger(commandId) || commandId <= 0
+        || typeof bytesBase64 !== "string")
+        throw new TypeError("Invalid terminal stream identity or chunk");
+    const bytes = Buffer.from(bytesBase64, "base64");
+    if (bytes.toString("base64") !== bytesBase64 || bytes.length > 512 * 1024)
+        throw new RangeError("Invalid or oversized terminal stream chunk");
+    const database = await openDatabase(directory, file);
+    try {
+        transaction(database, () => {
+            const previous = database.prepare(`SELECT completed FROM terminal_command_streams
+                WHERE terminal_id = ? AND command_id = ?`).get(terminalId, commandId);
+            if (previous?.completed === 1) throw new Error("Terminal command stream already completed");
+            if (previous === undefined) database.prepare(`INSERT INTO terminal_command_streams
+                (terminal_id, command_id, completed) VALUES (?, ?, 0)`).run(terminalId, commandId);
+            // A pre-migration DB can contain old partial chunks; supersede
+            // them atomically with exactly one completed snapshot.
+            database.prepare(`DELETE FROM terminal_stream_chunks
+                WHERE terminal_id = ? AND command_id = ?`).run(terminalId, commandId);
+            if (bytes.length > 0) database.prepare(`INSERT INTO terminal_stream_chunks
+                (terminal_id, command_id, bytes) VALUES (?, ?, ?)`)
+                .run(terminalId, commandId, bytes);
+            database.prepare(`UPDATE terminal_command_streams SET completed = 1
+                WHERE terminal_id = ? AND command_id = ?`).run(terminalId, commandId);
+        });
+    } finally { database.close(); }
+}
+
+/** Latest display window; all original chunks remain in DB. */
+export async function readTerminalStream(
+    directory: string, file: string, terminalId: string, commandId: number,
+): Promise<{ ansiBase64: string; completed: boolean }> {
+    if (!terminalId || !Number.isSafeInteger(commandId) || commandId <= 0)
+        throw new TypeError("Invalid terminal stream identity");
+    const database = await openDatabase(directory, file);
+    try {
+        const state = database.prepare(`SELECT completed FROM terminal_command_streams
+            WHERE terminal_id = ? AND command_id = ?`).get(terminalId, commandId);
+        const rows = database.prepare(`SELECT bytes FROM terminal_stream_chunks
+            WHERE terminal_id = ? AND command_id = ? ORDER BY id DESC LIMIT 2048`)
+            .all(terminalId, commandId);
+        const tail: Buffer[] = [];
+        let size = 0;
+        for (const row of rows) {
+            if (!(row.bytes instanceof Uint8Array))
+                deliveryFailure("read_terminal_stream", "protocol_error", "SQLite returned a non-BLOB terminal chunk");
+            const bytes = Buffer.from(row.bytes);
+            if (size + bytes.length > 512 * 1024) break;
+            tail.unshift(bytes);
+            size += bytes.length;
+        }
+        return { ansiBase64: Buffer.concat(tail).toString("base64"), completed: state?.completed === 1 };
+    } finally { database.close(); }
 }
 
 function insertEvent(
@@ -193,6 +315,91 @@ export async function appendEvent(
     } finally {
         database.close();
     }
+}
+
+function deliveryFailure(operation: string, type: string, message: string): never {
+    throw { source: "database", operation, type, message, data: [], causes: [] };
+}
+
+/** Idempotent ingress, including explicit filtering of non-durable provider deltas.
+ * Receipt and canonical event insert share one SQLite transaction.
+ */
+export async function appendDelivery(
+    directory: string, file: string, deliveryId: string, event: RuntimeEvent, registryPath?: string,
+): Promise<{ duplicate: boolean; stored: boolean }> {
+    if (typeof deliveryId !== "string" || !deliveryId || deliveryId.length > 512)
+        deliveryFailure("append_delivery", "validation_error", "Invalid delivery identity");
+    const protocol = loadDatabaseProjection(registryPath);
+    const encoded = jsonText(event);
+    const database = await openDatabase(directory, file);
+    try {
+        return transaction(database, () => {
+            const previous = database.prepare("SELECT payload_json FROM event_delivery_receipts WHERE delivery_id = ?").get(deliveryId);
+            if (previous !== undefined) {
+                if (previous.payload_json !== encoded)
+                    deliveryFailure("append_delivery", "state_error", "Delivery identity reused with different event data");
+                return { duplicate: true, stored: !isStreamingDelta(event, protocol) };
+            }
+            const stored = !isStreamingDelta(event, protocol);
+            if (stored) {
+                const row = maxPosition(database) + 1n;
+                if (row > SQLITE_INT64_MAX) deliveryFailure("append_delivery", "state_error", "Event position overflow");
+                insertEvent(database, row, event, protocol);
+            }
+            database.prepare("INSERT INTO event_delivery_receipts (delivery_id, payload_json) VALUES (?, ?)")
+                .run(deliveryId, encoded);
+            return { duplicate: false, stored };
+        });
+    } finally { database.close(); }
+}
+
+/** Every accepted PTY frame is durable independently of UI selection or row loading.
+ * Cursor continuity proves the final frame cannot seal a stream with a missing delta.
+ */
+export async function appendTerminalDelta(
+    directory: string, file: string, input: {
+        stream_id: string; cursor: number; terminal_id: string; command_id: number;
+        bytes_base64: string; completed: boolean;
+    },
+): Promise<{ duplicate: boolean }> {
+    const operation = "append_terminal_delta";
+    if (typeof input.stream_id !== "string" || !input.stream_id || input.stream_id.length > 160
+        || !Number.isSafeInteger(input.cursor) || input.cursor < 1
+        || typeof input.terminal_id !== "string" || !input.terminal_id
+        || !Number.isSafeInteger(input.command_id) || input.command_id < 1
+        || typeof input.bytes_base64 !== "string" || typeof input.completed !== "boolean")
+        deliveryFailure(operation, "validation_error", "Invalid PTY delivery identity");
+    const bytes = Buffer.from(input.bytes_base64, "base64");
+    if (bytes.toString("base64") !== input.bytes_base64 || bytes.length > 512 * 1024
+        || input.completed && bytes.length !== 0)
+        deliveryFailure(operation, "validation_error", "Invalid PTY bytes or final frame");
+    const encoded = jsonText(input);
+    const database = await openDatabase(directory, file);
+    try {
+        return transaction(database, () => {
+            const previous = database.prepare(`SELECT payload_json FROM terminal_delivery_receipts
+                WHERE stream_id = ? AND cursor = ?`).get(input.stream_id, input.cursor);
+            if (previous !== undefined) {
+                if (previous.payload_json !== encoded) deliveryFailure(operation, "state_error", "PTY cursor reused with different data");
+                return { duplicate: true };
+            }
+            const last = database.prepare("SELECT MAX(cursor) AS cursor FROM terminal_delivery_receipts WHERE stream_id = ?").get(input.stream_id);
+            if (Number(last?.cursor ?? 0) + 1 !== input.cursor)
+                deliveryFailure(operation, "state_error", "PTY delivery cursor has a gap");
+            const state = database.prepare(`SELECT completed FROM terminal_command_streams
+                WHERE terminal_id = ? AND command_id = ?`).get(input.terminal_id, input.command_id);
+            if (state?.completed === 1) deliveryFailure(operation, "state_error", "PTY command already completed");
+            if (state === undefined) database.prepare(`INSERT INTO terminal_command_streams
+                (terminal_id, command_id, completed) VALUES (?, ?, 0)`).run(input.terminal_id, input.command_id);
+            if (bytes.length) database.prepare(`INSERT INTO terminal_stream_chunks
+                (terminal_id, command_id, bytes) VALUES (?, ?, ?)`).run(input.terminal_id, input.command_id, bytes);
+            if (input.completed) database.prepare(`UPDATE terminal_command_streams SET completed = 1
+                WHERE terminal_id = ? AND command_id = ?`).run(input.terminal_id, input.command_id);
+            database.prepare(`INSERT INTO terminal_delivery_receipts (stream_id, cursor, payload_json)
+                VALUES (?, ?, ?)`).run(input.stream_id, input.cursor, encoded);
+            return { duplicate: false };
+        });
+    } finally { database.close(); }
 }
 
 export async function appendEventsBatch(
@@ -329,16 +536,24 @@ function sessionCurrentRow(database: Database, protocol: ProtocolRules): Session
     const readable = (paths: readonly (readonly (string | number)[])[]) =>
         "(" + paths.map(() => "json_type(u.data_json, ?) = 'text'").join(" OR ") + ")";
     const phases = (["reasoning", "content", "tool_call"] as const).map(action => {
-        const source = matchLiteral(protocol, action, ["source"]);
         const type = matchLiteral(protocol, action, ["type"]);
+        const sourcePredicate = protocol.events[action].match.find(rule =>
+            rule.path.length === 1 && rule.path[0] === "source");
+        const source = sourcePredicate === undefined ? undefined : matchLiteral(protocol, action, ["source"]);
         const condition = protocol.events[action].match.find(rule =>
             rule.path.length > 1 && rule.path[0] === "data");
-        const clause = condition
-            ? "(a.source = ? AND a.type = ? AND json_extract(a.data_json, ?) = ?)"
-            : "(a.source = ? AND a.type = ?)";
+        const filters = [
+            ...(source === undefined ? [] : ["a.source = ?"]),
+            "a.type = ?",
+            ...(condition ? ["json_extract(a.data_json, ?) = ?"] : []),
+        ];
         return {
-            clause,
-            params: condition ? [source, type, dataPath(condition.path), condition.equals] : [source, type],
+            clause: "(" + filters.join(" AND ") + ")",
+            params: [
+                ...(source === undefined ? [] : [source]),
+                type,
+                ...(condition ? [dataPath(condition.path), condition.equals] : []),
+            ],
         };
     });
     // Native completed items can answer a user even when no extra Session
@@ -399,7 +614,8 @@ export async function readMessageBody(
     try {
         const current = sessionCurrentRow(database, rules);
         if (current === undefined) return null;
-        return messageBodyFromEvents(rowsToEvents(eventRowsBefore(database, current.row_position)), rules);
+        const body = messageBodyFromEvents(rowsToEvents(eventRowsBefore(database, current.row_position)), rules);
+        return { messages: reconcileStaleToolResults(body.messages) };
     } finally {
         database.close();
     }
@@ -412,7 +628,7 @@ function pairedEventRows(database: Database): Array<Record<string, unknown>> {
 }
 
 function historyFromPairedRows(
-    rows: Array<Record<string, unknown>>, rules: ProtocolRules,
+    rows: Array<Record<string, unknown>>, rules: ProtocolRules, previousSendOnly = false,
 ): { messages: Array<Record<string, unknown>> } {
     const events = rowsToEvents(rows);
     const fragments: Array<CanonicalEvent | null> = rows.map(row => {
@@ -425,7 +641,10 @@ function historyFromPairedRows(
         }
         return value;
     });
-    return historyFromNormalizedEvents(events, fragments, rules);
+    const history = historyFromNormalizedEvents(events, fragments, rules);
+    return previousSendOnly
+        ? { messages: reconcileStaleToolResults(history.messages) }
+        : history;
 }
 
 /** Backfill/recompute each event row's independent normalized_json from its
@@ -453,7 +672,7 @@ export async function materializeNormalizedHistory(
             const current = sessionCurrentRow(database, rules);
             const historyRows = current === undefined ? rows
                 : rows.filter(row => BigInt(String(row.row_position)) < current.row_position);
-            const projection = historyFromPairedRows(historyRows, rules);
+            const projection = historyFromPairedRows(historyRows, rules, current !== undefined);
             return { row_position: position, message_count: projection.messages.length };
         });
     } finally {
@@ -474,7 +693,7 @@ export async function readNormalizedHistory(
         const current = sessionCurrentRow(database, rules);
         const replay = current === undefined ? rows
             : rows.filter(row => BigInt(String(row.row_position)) < current.row_position);
-        return historyFromPairedRows(replay, rules);
+        return historyFromPairedRows(replay, rules, current !== undefined);
     } finally {
         database.close();
     }

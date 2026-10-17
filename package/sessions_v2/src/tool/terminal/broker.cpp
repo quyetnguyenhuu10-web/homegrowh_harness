@@ -1,7 +1,8 @@
 #include "broker.h"
-#include <ipc>
-#include <error/error.h>
+#include <message_hub/message_hub.h>
+#include <error/error.shared_leaf.h>
 #include <Windows.h>
+#include <atomic>
 #include <chrono>
 #include <thread>
 #include <limits>
@@ -15,9 +16,35 @@ namespace sessions_v2::detail
             const auto encoded = path.u8string();
             return {encoded.begin(), encoded.end()};
         }
-        Error ipc_error(const ipc::Error& error)
+        nlohmann::json hub_data(const message_hub::DataValue& input)
         {
-            return convert_error<Error>(ipc::Error(error));
+            return std::visit([](const auto& value) -> nlohmann::json {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, message_hub::DataValue::Array>) {
+                    auto array = nlohmann::json::array();
+                    for (const auto& item : value) array.push_back(hub_data(item));
+                    return array;
+                } else if constexpr (std::is_same_v<T, message_hub::DataValue::Object>) {
+                    auto object = nlohmann::json::object();
+                    for (const auto& [key, item] : value) object[key] = hub_data(item);
+                    return object;
+                } else if constexpr (std::is_same_v<T, message_hub::Bytes>) {
+                    return nlohmann::json::binary(value);
+                } else return value;
+            }, input.value);
+        }
+        Error hub_error(const message_hub::Error& error)
+        {
+            auto data = nlohmann::json::array();
+            for (const auto& item : error.data) data.push_back(hub_data(item));
+            std::vector<Error> causes;
+            for (const auto& cause : error.causes) causes.push_back(hub_error(cause));
+            return {error.source, error.operation, error.type, error.message, std::move(data), std::move(causes)};
+        }
+        template <typename T> T require_hub(message_hub::Result<T> result)
+        {
+            if (!result.ok()) throw ErrorException(hub_error(*result.error));
+            return std::move(*result.value);
         }
         Error parse_error(const nlohmann::json& value)
         {
@@ -42,44 +69,102 @@ namespace sessions_v2::detail
                     {{{"terminal_owner_id", owner}}}, {}});
             return "hh-terminal-v2-" + owner;
         }
-        std::filesystem::path daemon_path()
+        // Windows CreateProcessW argv escaping (including trailing backslashes).
+        // Configured arguments must never be concatenated as raw command text.
+        std::wstring quote_windows_arg(std::wstring_view value)
         {
-            std::wstring path(32768, L'\0');
-            const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-            if (!length || length == path.size())
-                throw ErrorException(Error{"sessions_v2", "GetModuleFileNameW", "system_error",
-                    "Cannot locate the running Session executable", {{{"code", GetLastError()}}}, {}});
-            path.resize(length);
-            return std::filesystem::path(path).parent_path() / L"terminal_runtime_v2.exe";
+            std::wstring output = L"\"";
+            std::size_t slashes = 0;
+            for (const auto character : value) {
+                if (character == L'\\') { ++slashes; continue; }
+                if (character == L'"') {
+                    output.append(slashes * 2 + 1, L'\\');
+                    output.push_back(character);
+                } else {
+                    output.append(slashes, L'\\');
+                    output.push_back(character);
+                }
+                slashes = 0;
+            }
+            output.append(slashes * 2, L'\\');
+            return output + L'"';
         }
-        void launch_daemon(const std::string& name)
+        bool inside_workspace(const std::filesystem::path& workspace,
+            const std::filesystem::path& executable)
         {
-            const auto executable = daemon_path();
+            auto work = workspace.begin();
+            auto image = executable.begin();
+            for (; work != workspace.end(); ++work, ++image) {
+                if (image == executable.end() || _wcsicmp(work->c_str(), image->c_str()) != 0)
+                    return false;
+            }
+            return true;
+        }
+        void launch_daemon(const std::string& name, const RuntimeRequirements& runtime,
+            const std::filesystem::path& workspace)
+        {
+            const auto& executable = runtime.terminal_runtime.path;
             if (!std::filesystem::is_regular_file(executable))
                 throw ErrorException(Error{"sessions_v2", "terminal_runtime_start", "configuration_error",
                     "The independent terminal runtime executable is missing",
                     {{{"path", utf8(executable)}}}, {}});
-            std::wstring command = L"\"" + executable.wstring() + L"\" " + std::wstring(name.begin(), name.end());
+            // The detached daemon runs outside PSEC. Never execute it from a
+            // writable Session workspace, even when configured there.
+            const auto canonical = std::filesystem::canonical(executable);
+            if (inside_workspace(workspace, canonical))
+                throw ErrorException(Error{"sessions_v2", "terminal_runtime_start", "permission_denied",
+                    "Terminal daemon cannot be launched from writable workspace",
+                    {{{"path", utf8(canonical)}, {"workspace", utf8(workspace)}}}, {}});
+            std::wstring command = quote_windows_arg(canonical.wstring());
+            for (const auto& argument : runtime.terminal_runtime.arguments)
+                command += L" " + quote_windows_arg(wide(argument));
+            command += L" " + quote_windows_arg(std::wstring(name.begin(), name.end()));
             STARTUPINFOW startup{}; startup.cb = sizeof(startup);
             PROCESS_INFORMATION process{};
             BOOL in_job = FALSE;
             if (!IsProcessInJob(GetCurrentProcess(), nullptr, &in_job))
                 throw ErrorException(Error{"sessions_v2", "IsProcessInJob", "system_error",
                     "Unable to verify terminal runtime process lifetime", {{{"code", GetLastError()}}}, {}});
-            // If Host is in a kill-on-close job, inheriting that job would
-            // silently destroy the resident terminal when Host exits.
-            // Require breakaway or fail rather than promise false persistence.
+            // Host-owned terminals must share the Host's Job lifetime.
+            // Standalone non-CLI clients retain the independent service policy.
+            const bool cli_owned = GetEnvironmentVariableW(L"HH_CLI_JOB_BOUND", nullptr, 0) != 0;
+            if (cli_owned && !in_job)
+                throw ErrorException(Error{"sessions_v2", "terminal_runtime_start", "permission_denied",
+                    "Host-owned terminal runtime must inherit the Host Job Object", {}, {}});
+            // Under CLI-owned Job, terminal must remain a descendant so it
+            // cannot outlive the user-facing CLI after an abnormal exit.
+            // Outside that scope preserve the resident service's old policy.
             const DWORD flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-                | (in_job ? CREATE_BREAKAWAY_FROM_JOB : 0);
-            if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
-                    flags, nullptr, executable.parent_path().c_str(), &startup, &process))
+                | (in_job && !cli_owned ? CREATE_BREAKAWAY_FROM_JOB : 0);
+            if (!CreateProcessW(canonical.c_str(), command.data(), nullptr, nullptr, FALSE,
+                    flags, nullptr, canonical.parent_path().c_str(), &startup, &process))
                 throw ErrorException(Error{"sessions_v2", "CreateProcessW(terminal_runtime)", "system_error",
                     "Failed to launch independent terminal runtime",
                     {{{"code", GetLastError()}, {"path", utf8(executable)}}}, {}});
             CloseHandle(process.hThread);
             CloseHandle(process.hProcess);
         }
-        ipc::connection connect_daemon(const std::string& name)
+        std::string pipe_path(const std::string& name)
+        {
+            return R"(\\.\pipe\)" + name;
+        }
+        bool missing_endpoint(const message_hub::Error& error)
+        {
+            for (const auto& field : error.data) {
+                const auto* data = std::get_if<message_hub::DataValue::Object>(&field.value);
+                if (!data) continue;
+                const auto found = data->find("code");
+                if (found != data->end()) {
+                    const auto* code = std::get_if<std::int64_t>(&found->second.value);
+                    if (code && *code == ERROR_FILE_NOT_FOUND) return true;
+                }
+            }
+            for (const auto& cause : error.causes)
+                if (missing_endpoint(cause)) return true;
+            return false;
+        }
+        std::unique_ptr<message_hub::Client> connect_daemon(const std::string& name,
+            const RuntimeRequirements& runtime, const std::filesystem::path& workspace)
         {
             // Cross-Session/process mutex prevents two Hosts from racing to
             // start the same owner's daemon. Never steal an existing pipe.
@@ -97,46 +182,74 @@ namespace sessions_v2::detail
                 throw ErrorException(Error{"sessions_v2", "WaitForSingleObject(terminal_start)", "timeout",
                     "Terminal startup mutex was not acquired", {{{"code", GetLastError()}}}, {}});
             guard.acquired = true;
-            auto connected = ipc::connect(name);
-            if (!connected.error) return std::move(connected.value);
+            auto connected = message_hub::Client::connect(pipe_path(name));
+            if (connected.ok()) return std::move(*connected.value);
             // Only a missing endpoint is a reason to create a new daemon.
-            bool missing = false;
-            for (const auto& field : connected.error->data)
-                if (field.is_object() && field.value("code", 0) == ERROR_FILE_NOT_FOUND) missing = true;
-            if (!missing) throw ErrorException(ipc_error(*connected.error));
-            launch_daemon(name);
+            if (!missing_endpoint(*connected.error)) throw ErrorException(hub_error(*connected.error));
+            launch_daemon(name, runtime, workspace);
             for (int attempt = 0; attempt < 100; ++attempt) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                connected = ipc::connect(name);
-                if (!connected.error) return std::move(connected.value);
+                connected = message_hub::Client::connect(pipe_path(name));
+                if (connected.ok()) return std::move(*connected.value);
             }
             throw ErrorException(Error{"sessions_v2", "terminal_runtime_connect", "dependency_error",
-                "The terminal runtime did not accept IPC after starting",
-                {{{"endpoint", name}}}, {ipc_error(*connected.error)}});
+                "The terminal runtime did not accept Message Hub after starting",
+                {{{"endpoint", pipe_path(name)}}}, {hub_error(*connected.error)}});
+        }
+        std::string request_id()
+        {
+            static std::atomic<std::uint64_t> next{0};
+            return std::to_string(GetCurrentProcessId()) + "."
+                + std::to_string(GetCurrentThreadId()) + "."
+                + std::to_string(GetTickCount64()) + "." + std::to_string(++next);
         }
     }
 
     TerminalBroker::TerminalBroker(const std::filesystem::path& workspace,
-        const RuntimeRequirements& runtime, std::uint32_t timeout, std::string owner)
-        : workspace_(workspace), runtime_(runtime), timeout_ms_(timeout), owner_id_(std::move(owner)) {}
+        const RuntimeRequirements& runtime, std::uint32_t timeout, std::string owner,
+        const std::filesystem::path& conversation_db_path, std::string conversation_id,
+        std::string delta_endpoint, std::string delta_address)
+        : workspace_(workspace), runtime_(runtime), timeout_ms_(timeout),
+          owner_id_(std::move(owner)), conversation_db_path_(conversation_db_path),
+          conversation_id_(std::move(conversation_id)),
+          delta_endpoint_(std::move(delta_endpoint)), delta_address_(std::move(delta_address)) {}
 
     nlohmann::json TerminalBroker::execute_remote(const nlohmann::json& plan,
         account_sandbox::network_access network)
     {
-        auto connection = connect_daemon(endpoint(owner_id_));
+        auto connection = connect_daemon(endpoint(owner_id_), runtime_, workspace_);
+        const auto id = request_id();
+        const auto reply_address = "terminal." + owner_id_ + ".reply." + id;
+        const auto reply_handle = require_hub(connection->register_address(reply_address));
         nlohmann::json request{{"version", 1}, {"owner_id", owner_id_},
             {"workspace", utf8(workspace_)}, {"runtime_path", utf8(runtime_.runtime_path)},
+            {"conversation_db_path", utf8(conversation_db_path_)},
+            {"conversation_id", conversation_id_},
+            {"terminal_delta_endpoint", delta_endpoint_},
+            {"terminal_delta_address", delta_address_},
             {"timeout_ms", timeout_ms_},
             {"network", network == account_sandbox::network_access::internet_client
-                ? "internet_client" : "none"}, {"plan", plan}};
-        const auto sent = ipc::write(connection, nlohmann::json::to_cbor(request));
-        if (sent.error) throw ErrorException(ipc_error(*sent.error));
-        const auto received = ipc::read(connection);
-        if (received.error) throw ErrorException(ipc_error(*received.error));
-        if (received.closed) throw ErrorException(Error{"sessions_v2", "terminal_runtime_read", "dependency_error",
-            "Terminal runtime closed before acknowledging a command", {}, {}});
-        const auto result = nlohmann::json::from_cbor(received.data);
-        if (!result.is_object() || !result.contains("ok") || !result.at("ok").is_boolean())
+                ? "internet_client" : "none"}, {"plan", plan},
+            {"reply_address", reply_address}, {"request_id", id}};
+        require_hub(connection->send("terminal." + owner_id_ + ".commands",
+            nlohmann::json::to_cbor(request), reply_address));
+        nlohmann::json result;
+        for (;;) {
+            auto received = require_hub(connection->receive(reply_handle));
+            if (received.kind == message_hub::MessageKind::receipt) {
+                if (received.status == "failed" || received.status == "unconfirmed")
+                    throw ErrorException(Error{"sessions_v2", "terminal_runtime_delivery", "dependency_error",
+                        "Terminal command delivery was not confirmed",
+                        {{{"message_id", received.message_id}, {"status", received.status}}}, {}});
+                continue;
+            }
+            result = nlohmann::json::from_cbor(received.payload);
+            if (!result.is_object() || result.value("request_id", std::string{}) != id)
+                throw ErrorException(Error{"sessions_v2", "terminal_runtime_read", "protocol_error",
+                    "Unexpected terminal command response correlation", {{{"request_id", id}}}, {}});
+            break;
+        }
+        if (!result.contains("ok") || !result.at("ok").is_boolean())
             throw ErrorException(Error{"sessions_v2", "terminal_runtime_read", "protocol_error",
                 "Invalid terminal runtime response", {}, {}});
         if (!result.at("ok").get<bool>()) throw ErrorException(parse_error(result.at("error")));
@@ -147,8 +260,8 @@ namespace sessions_v2::detail
         account_sandbox::network_access network)
     {
         const auto name = packet.at("tool_call").at("function").at("name").get<std::string>();
-        if (name != "TerminalRun" && name != "TerminalWrite" && name != "TerminalRead" && name != "TerminalList"
-            && name != "TerminalStatus" && name != "TerminalResize" && name != "TerminalKill" && name != "TerminalClose") return;
+        if (name != "TerminalRun" && name != "TerminalWrite" && name != "TerminalManager" && name != "TerminalList"
+            && name != "TerminalStatus" && name != "TerminalKill" && name != "TerminalClose") return;
         auto& message = packet.at("result");
         auto body = nlohmann::json::parse(message.at("content").get<std::string>());
         auto& item = body.at("results").at(0);
@@ -159,7 +272,8 @@ namespace sessions_v2::detail
                         "Session was cancelled before terminal command submission", {}, {}});
                 nlohmann::json response;
                 if (owner_id_.empty()) {
-                    if (!unscoped_) unscoped_ = std::make_shared<TerminalRegistry>(workspace_, runtime_, timeout_ms_);
+                    if (!unscoped_) unscoped_ = std::make_shared<TerminalRegistry>(workspace_, runtime_, timeout_ms_,
+                        std::function<void(const std::string&, std::uint64_t, std::string_view, bool)>{}, conversation_db_path_);
                     response = unscoped_->execute(item.at("value"), request_stop, network);
                 } else response = execute_remote(item.at("value"), network);
                 item = {{"ok", true}, {"value", std::move(response)}, {"error", nullptr}};

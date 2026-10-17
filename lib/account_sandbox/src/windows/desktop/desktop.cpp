@@ -1,22 +1,27 @@
-#include <account_sandbox>
-#include "error/error.h"
-#include "windows/resource.h"
-#include "windows/identity/identity.h"
+#include "desktop.h"
+#include "error/error.shared_leaf.h"
 #include <Sddl.h>
-#include <Aclapi.h>
 #include <bcrypt.h>
 #include <array>
-#include <fstream>
 #include <sstream>
 #include <iomanip>
-#include <cstring>
 #include <memory>
-#include <vector>
-#include "desktop.h"
 namespace account_sandbox::detail
 {
-
-
+namespace
+{
+    struct desktop_descriptor_owner
+    {
+        void* ptr;
+        explicit desktop_descriptor_owner(void* value) : ptr(value) {}
+        desktop_descriptor_owner(const desktop_descriptor_owner&) = delete;
+        desktop_descriptor_owner& operator=(const desktop_descriptor_owner&) = delete;
+        ~desktop_descriptor_owner()
+        {
+            if (ptr && LocalFree(ptr)) record_cleanup("LocalFree", GetLastError());
+        }
+    };
+}
 std::unique_ptr<private_desktop> make_private_desktop(
     const std::wstring& caller_sid, const std::wstring& sandbox_sid,
     const std::wstring& capability_sid,
@@ -43,7 +48,7 @@ std::unique_ptr<private_desktop> make_private_desktop(
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
         dacl.str().c_str(), SDDL_REVISION_1, &descriptor, nullptr))
         fail("ConvertStringSecurityDescriptorToSecurityDescriptorW(private desktop)");
-    local_alloc security_descriptor{descriptor};
+    desktop_descriptor_owner security_descriptor{descriptor};
     SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
 
     std::array<unsigned char, 16> random{};

@@ -5,14 +5,14 @@
  * portaled overlay positioning; the callbacks remain HH presentation API.
  */
 .hh-ui {
-  --ui-panel: #202020;
+  --ui-panel: #161616;
   --ui-text: #ececec;
   --ui-text-secondary: #bebebe;
   --ui-text-muted: #989898;
   --ui-surface-raised: #2a2a2a;
   --ui-border: rgba(255,255,255,.095);
-  --side-panel-font-family: "Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
-  --side-panel-display-font-family: "Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --side-panel-font-family: var(--hh-interface-font, "Segoe WPC", "Segoe UI", sans-serif);
+  --side-panel-display-font-family: var(--hh-interface-font, "Segoe WPC", "Segoe UI", sans-serif);
   --left-panel-bg: var(--ui-panel);
   --left-panel-surface-raised: #292929;
   --left-panel-surface-hover: #2d2d2d;
@@ -60,7 +60,7 @@
   overflow: hidden;
   border-top: 1px solid rgba(255,255,255,.14);
   border-right: 1px solid rgba(255,255,255,.14);
-  background: #202020;
+  background: var(--left-panel-bg);
 }
 .hh-ui .left-panel {
   overflow: visible;
@@ -99,21 +99,35 @@
   white-space: nowrap;
   display: block;
 }
+.hh-ui .left-panel__conversation-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.hh-ui .left-panel__conversation-name :is(.left-panel__conversation-title, .left-panel__conversation-title-text) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.hh-ui .left-panel__activity-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 2px solid #454545;
+  border-top-color: #d1d1d1;
+  border-radius: 50%;
+  animation: hh-navigation-spin .8s linear infinite;
+}
+@keyframes hh-navigation-spin {
+  to { transform: rotate(360deg); }
+}
 .hh-ui .left-panel__project-row {
   white-space: nowrap;
 }
 .hh-ui .left-panel__project-group.is-active .left-panel__project-name {
   color: var(--left-panel-text-project-active);
-}
-.hh-ui .left-panel__footer svg {
-  width: 17px;
-  height: 17px;
-  flex: none;
-}
-.hh-ui .left-panel__footer-button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 .hh-ui .left-panel__project-row svg {
   flex: none;

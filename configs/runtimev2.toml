@@ -8,15 +8,48 @@ network_access = ['none', 'internet_client']
 
 # Artifact locators are independent from the root permission policy.
 [runtime]
-tool_definitions = { path = '../package/sessions_v2/config/tool_definitions.json' }
-tool_runtime_executable = { path = '../executable/tool_runtime.exe' }
-session_runtime_executable = { path = '../executable/session_runtime_v2.exe' }
-credential_executable = { path = '../executable/credential.exe' }
+tool_definitions = { path = '../package/tools/src/tool_definitions.json' }
+
+# All native runtime roles use the one production multi-call image.
+
+tool_runtime_executable = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'tool_runtime'] }
+session_runtime_executable = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'session_runtime_v2'] }
+credential_executable = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'credential'] }
+terminal_runtime_executable = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'terminal_runtime_v2'] }
+# ConPTY uses the same trusted image's private --native-terminal entrypoint.
+# No arguments are added here: account_sandbox owns its private bootstrap.
+native_terminal_launcher_executable = { path = '../executable/homegrowth_harness.exe', arguments = [] }
 node_executable = { path = '../executable/node/node.exe' }
-edit_file_executable = { path = '../executable/edit_file.exe' }
+edit_file_executable = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'edit_file'] }
 tool_host = { path = '../executable/tool_runtime_tools/src/_runtime/tool_host.js' }
 tool_result_timeout_ms = -1
 session_timeout_ms = -1
 
 [runtime.native_tools]
-Shell = { path = '../executable/shell_tool.exe' }
+ComputerRegisterSession = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerCancelSession = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+Shell = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'shell_tool'] }
+ComputerMovePoint = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerLeftClickPoint = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerRightClickPoint = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerDoubleClickPoint = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerScrollPoint = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerTypeTextPoint = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerPressKeyPoint = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerDragPoint = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerMoveElement = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerLeftClickElement = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerRightClickElement = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerDoubleClickElement = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerScrollElement = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerTypeTextElement = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerPressKeyElement = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerDragElement = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerListElements = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerScreenshotWindow = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerGetWindow = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+ComputerScanWindows = { path = '../executable/homegrowth_harness.exe', arguments = ['--', 'computer_use_v2'] }
+
+[runtime.tool_groups]
+standard = { path = '../package/tools/src/tool_groups/standard.json' }
+computer_use = { path = '../package/tools/src/tool_groups/computer_use.json' }

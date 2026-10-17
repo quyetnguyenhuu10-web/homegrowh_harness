@@ -101,6 +101,7 @@ namespace sandbox
     struct process_request
     {
         std::filesystem::path executable;
+        std::vector<std::string> arguments;
         std::filesystem::path working_directory;
         sandbox::config config;
         sandbox::config runtime_config;

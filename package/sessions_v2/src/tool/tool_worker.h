@@ -1,7 +1,7 @@
 #pragma once
 
 #include <account_sandbox>
-#include <tool/process_request.h>
+#include <nlohmann/json.hpp>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -10,14 +10,17 @@
 #include <mutex>
 #include <optional>
 #include <stop_token>
+#include <string>
 #include <thread>
+#include <string_view>
 
 namespace sessions_v2::detail
 {
     class ToolWorker final
     {
     public:
-        explicit ToolWorker(account_sandbox::native_request&& request, std::stop_token close_token = {});
+        explicit ToolWorker(account_sandbox::native_request&& request, std::stop_token close_token = {},
+            bool unrestricted = false);
         ~ToolWorker();
         ToolWorker(const ToolWorker&) = delete;
         ToolWorker& operator=(const ToolWorker&) = delete;
@@ -29,6 +32,7 @@ namespace sessions_v2::detail
         static account_sandbox::Result<void> output(void*, std::string_view);
         void run(std::stop_token stop) noexcept;
         account_sandbox::native_request request_;
+        bool unrestricted_ = false;
         std::mutex mutex_;
         std::condition_variable wake_;
         std::deque<std::string> input_;

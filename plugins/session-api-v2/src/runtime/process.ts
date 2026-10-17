@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { combineFailures, failure, isHHError, makeError, normalizeError, success, type HHError, type Result } from "../error.js";
+import { combineFailures, failure, lastHHErrorFromText, makeError, normalizeError, success, type HHError, type Result } from "../error.shared_leaf.js";
 
 export type RuntimeCloseResult = {
     code: number | null;
@@ -60,6 +60,24 @@ export class RuntimeProcess {
         return new Promise((resolve) => { this.#exitWaiters.push(resolve); });
     }
 
+    // The owning Public operation decides *when* force-termination is needed.
+    // Process lifecycle and the native failure details stay here, at the leaf.
+    terminate(): Result<void> {
+        if (!this.running) return success(undefined);
+        this.expectGracefulShutdown();
+        try {
+            if (!this.child.kill()) {
+                return failure(makeError("terminate_runtime", "system_error",
+                    "Runtime process could not be terminated",
+                    [{ api: "ChildProcess.kill", pid: this.child.pid ?? null }]));
+            }
+            return success(undefined);
+        } catch (error) {
+            return failure(normalizeError(error, "terminate_runtime", "system_error",
+                [{ api: "ChildProcess.kill", pid: this.child.pid ?? null }]));
+        }
+    }
+
     async waitForTermination(): Promise<Result<RuntimeCloseResult>> {
         if (this.running) await this.#terminated;
         return this.waitForExit();
@@ -111,28 +129,7 @@ export class RuntimeProcess {
     };
 
     #stderrError(): HHError | null {
-        const text = this.#stderr.trim();
-        if (text.length === 0) return null;
-        try {
-            const parsed: unknown = JSON.parse(text);
-            return isHHError(parsed) ? parsed : null;
-        } catch {
-            // Runtime watchdogs write one compact HHError line before exiting.
-            // Preserve that structured cause even if stderr also contains other
-            // diagnostics emitted earlier in the process lifetime.
-            const lines = text.split(/\r?\n/);
-            for (let index = lines.length - 1; index >= 0; index--) {
-                const line = lines[index].trim();
-                if (line.length === 0) continue;
-                try {
-                    const parsed: unknown = JSON.parse(line);
-                    if (isHHError(parsed)) return parsed;
-                } catch {
-                    // Keep scanning older lines for the last structured error.
-                }
-            }
-            return null;
-        }
+        return lastHHErrorFromText(this.#stderr);
     }
 
     #remember(error: HHError): void {

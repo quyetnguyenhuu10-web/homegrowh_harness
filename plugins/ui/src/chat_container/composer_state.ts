@@ -3,6 +3,7 @@ import type { ChatComposerItem, ChatComposerOption } from "./types.js"
 /** Same invariants as TUI ChatComposer.validateComposerItems. */
 export function validateComposerItems(items: readonly ChatComposerItem[]): void {
   const ids = new Set<string>()
+  let permissionItems = 0
   for (const item of items) {
     if (item.kind === "context_window") {
       const usage = item.usageBuffer.value()
@@ -17,6 +18,8 @@ export function validateComposerItems(items: readonly ChatComposerItem[]): void 
     if (item.id.length === 0) throw Error("composer item id must not be empty")
     if (ids.has(item.id)) throw Error(`duplicate composer item id: ${item.id}`)
     ids.add(item.id)
+    if (item.kind !== "model" && item.placement === "permission" && ++permissionItems > 1)
+      throw Error("Only one permission composer item is supported")
     if (item.kind === "model") {
       if (!item.models.length) throw Error(`composer model item must contain models: ${item.id}`)
       if (new Set(item.models.map((model) => model.model_id)).size !== item.models.length) {

@@ -1,7 +1,7 @@
 #include "turn.h"
 #include <request/request.h>
 #include <tool/tool_stream_parser.h>
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 
 #include <event_port>
 #include <error/event_port.h>
@@ -291,7 +291,6 @@ namespace sessions_v2::detail
                             break;
                     }
                 }
-
                 const event_port::EventPtr emitted = publish_port_event(
                     *context,
                     event_port::Level::info,
@@ -450,7 +449,9 @@ namespace sessions_v2::detail
         const std::function<void(const nlohmann::json&)>& on_messages,
         std::stop_token stop,
         const nlohmann::json& request_options,
-        const nlohmann::json& request_protocol)
+        const nlohmann::json& request_protocol,
+        const std::filesystem::path& workspace_path,
+        bool image_enabled)
     {
         if (stop.stop_requested())
             throw ErrorException(Error{"sessions_v2", "request", "cancelled",
@@ -511,7 +512,7 @@ namespace sessions_v2::detail
                         ? provider_sink(&summary_context, stop)
                         : sessions_v2::EventSink{},
                     nullptr,
-                    on_messages, request_options, request_protocol);
+                    on_messages, request_options, request_protocol, workspace_path, image_enabled);
             }
             catch (const ErrorException&)
             {

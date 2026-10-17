@@ -1,9 +1,8 @@
 import type { ChatComposerItem, ChatComposerOption, ChatContainerMenuData } from "./types.js"
 
-/** Build the same menu structure as TUI from raw model/access data. */
+/** Build model + reasoning + context items only; permissions belong to caller-defined composerItems. */
 export function menuItems(data: ChatContainerMenuData): readonly ChatComposerItem[] {
   if (data.models.length === 0) throw Error("ChatContainer models must not be empty")
-  if (data.accessOptions.length === 0) throw Error("ChatContainer accessOptions must not be empty")
   const optionsByValue = new Map<string, readonly ChatComposerOption<string>[]>()
   const selectedIndexByValue = new Map<string, number>()
   for (const model of data.models) {
@@ -27,9 +26,6 @@ export function menuItems(data: ChatContainerMenuData): readonly ChatComposerIte
       dependsOn: { id: "model_id", optionsByValue: Object.fromEntries(optionsByValue),
         selectedIndexByValue: Object.fromEntries(selectedIndexByValue) },
     }]),
-    { id: "access", label: "Access",
-      selectedIndex: Math.max(0, data.accessOptions.findIndex((item) => item.id === data.activeAccessId)),
-      options: data.accessOptions.map((item) => ({ label: item.id, description: item.description, value: item.id })) },
     { kind: "context_window", usageBuffer: data.contextUsageBuffer },
   ] as ChatComposerItem[]
 }

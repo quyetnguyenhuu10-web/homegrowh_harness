@@ -37,7 +37,9 @@ export function createScrollDemoPaging(initial: readonly ChatRenderItem[], buffe
       if (overlapStart > 0) mutations.push({ type: "trim_start", count: overlapStart })
       for (let i = 0; i < overlap; i++) {
         if (JSON.stringify(current[overlapStart + i]) !== JSON.stringify(latest[i])) {
-          mutations.push({ type: "update", id: latest[i]!.id!, item: latest[i]! })
+          const nextItem = latest[i]
+          if (!nextItem?.id) throw new Error("Paged tool row requires a stable ID")
+          mutations.push({ type: "update", id: nextItem.id, item: nextItem })
         }
       }
       if (overlap < latest.length) mutations.push({ type: "append", items: latest.slice(overlap) })
@@ -52,6 +54,21 @@ export function createScrollDemoPaging(initial: readonly ChatRenderItem[], buffe
     history.push(item)
     positions.set(item.id, history.length - 1)
     refreshLatest()
+  }
+
+  /** Demo paging retains the same tool row in history as a live handle updates it. */
+  const toolBuffer: MutableChatRenderBuffer = {
+    ...buffer,
+    push(item) {
+      if (item.type === "error_banner") buffer.push(item)
+      else appendLatest(item)
+    },
+    update(id, item) {
+      const index = positions.get(id)
+      if (index === undefined || history[index]?.id !== id || !buffer.update(id, item)) return false
+      history[index] = item
+      return true
+    },
   }
 
   const requestBuffer = {
@@ -79,9 +96,10 @@ export function createScrollDemoPaging(initial: readonly ChatRenderItem[], buffe
             ...(trimStart ? [{ type: "trim_start" as const, count: trimStart }] : []),
           ], "newer", { requestId: request.requestId, hasMore: state.hasNewer, ...state })
         }
+        return undefined
       })
     },
   }
 
-  return { reset, appendLatest, requestBuffer, whenIdle: () => queue }
+  return { reset, appendLatest, toolBuffer, requestBuffer, whenIdle: () => queue }
 }

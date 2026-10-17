@@ -1,0 +1,35 @@
+{
+  "name": "@hh/desktop",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "npm run build:native && npm run build:js",
+    "build:native": "cmake --build ../../build --config Release --target homegrowth_harness_cli --parallel 2",
+    "build:js": "node scripts/build.mjs",
+    "start": "node scripts/start.mjs",
+    "dev": "npm run build && npm start",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./test/",
+    "verify:events": "npm --prefix lib/parse_token run verify && npm --prefix lib/tool_status run verify && npm --prefix package/session run verify && npm --prefix package/event_dispatcher test",
+    "smoke": "node scripts/smoke.mjs",
+    "test:clipboard": "node scripts/smoke.mjs --clipboard",
+    "test:e2e": "node scripts/e2e.mjs",
+    "test:terminal": "node scripts/e2e.mjs --terminal"
+  },
+  "dependencies": {
+    "@hh/error-contract": "file:../../package/error_contract",
+    "cbor-x": "^1.6.6",
+    "smol-toml": "^1.9.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^40.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

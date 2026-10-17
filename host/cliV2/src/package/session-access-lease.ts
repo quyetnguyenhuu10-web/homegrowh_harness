@@ -1,5 +1,4 @@
-import { readFile } from "node:fs/promises"
-import { normalize_error, type HHError } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "../../../../package/error_contract/error.mjs"
 import { readNetworkAccessOptions, type NetworkAccess } from "../lib/access-api.js"
 import { isFileLockContention, lockFile, type LockedFile } from "../lib/file-lock-api.js"
 
@@ -13,10 +12,11 @@ export type NetworkAccessLease = {
   close(): Promise<void>
 }
 
-function failure(operation: string, type: string, message: string, path: string): HHError {
+function failure(operation: string, type: string, message: string, path: string,
+  field = "repository.network_access"): HHError {
   return {
     source: "cli_v2_access", operation, type, message,
-    data: [{ path, field: "repository.network_access" }], causes: [],
+    data: [{ path, field }], causes: [],
   }
 }
 
@@ -31,36 +31,22 @@ function repository(value: unknown, path: string): Repository {
   return { access: item.access, network_access: item.network_access }
 }
 
-async function pending(path: string): Promise<boolean> {
-  // The writer keeps an OS file handle; this read is only a wait hint.
-  // All authoritative validation happens after obtaining the native lock.
-  const content = await readFile(path, "utf8")
-  let root: unknown
-  try { root = JSON.parse(content) }
-  catch (cause) {
-    if (cause instanceof SyntaxError) return false
-    throw cause
-  }
-  if (typeof root !== "object" || root === null || Array.isArray(root)) return false
-  const item = (root as Record<string, unknown>).repository
-  return typeof item === "object" && item !== null && !Array.isArray(item)
-    && (item as Record<string, unknown>).access === "pending"
-}
-
 /** V1-style exclusive repo.json lease; the selected permission never comes from TOML. */
 export async function acquireNetworkAccess(
   repoJsonPath: string, runtimePath: string,
 ): Promise<NetworkAccessLease> {
   const allowed = new Set(await readNetworkAccessOptions(runtimePath))
+  // A crashed owner can leave access=pending on disk. Never poll that state
+  // forever: test ownership with the native file lock and recover only when
+  // no other process owns it. A live registration keeps the lock held.
+  const deadline = Date.now() + 15000
   for (;;) {
-    if (await pending(repoJsonPath)) {
-      await Bun.sleep(25)
-      continue
-    }
     let file: LockedFile
     try { file = await lockFile(repoJsonPath) }
     catch (cause) {
       if (!isFileLockContention(cause)) throw cause
+      if (Date.now() >= deadline) throw failure("acquire_access", "timeout",
+        "Timed out waiting for the repository access lock", repoJsonPath)
       await Bun.sleep(25)
       continue
     }
@@ -71,23 +57,39 @@ export async function acquireNetworkAccess(
       const document = root as Record<string, unknown>
       const selected = repository(document.repository, repoJsonPath)
       if (selected.access === "pending") {
-        await file.close()
-        await Bun.sleep(25)
-        continue
+        if (selected.network_access !== "none" && selected.network_access !== "internet_client"
+          || !allowed.has(selected.network_access)) {
+          throw failure("acquire_access", "state_error",
+            "Orphaned pending access has no valid network policy to restore", repoJsonPath)
+        }
+        // After acquiring the exclusive native lock, a pending state has no
+        // owner left. Restore only the immutable network selection and retain
+        // the existing filesystem policy; never upgrade permissions.
+        document.repository = {
+          ...(document.repository as object),
+          access: selected.network_access,
+        }
+        await file.write(`${JSON.stringify(document, null, 2)}\n`)
+        await file.commit()
       }
+      const restored = repository(document.repository, repoJsonPath)
       // For native V2, access ID and network permission are the same.
       // This prevents stale V1 ACL labels or inconsistent repo.json content
       // from granting an unintended network privilege.
-      if (selected.access !== selected.network_access
-        || (selected.network_access !== "none" && selected.network_access !== "internet_client")
-        || !allowed.has(selected.network_access)) {
+      if (restored.access !== restored.network_access
+        || (restored.network_access !== "none" && restored.network_access !== "internet_client")
+        || !allowed.has(restored.network_access)) {
         throw failure("acquire_access", "permission_denied",
           "repo.json network permission is not a configured native V2 access choice", repoJsonPath)
       }
-      document.repository = { ...(document.repository as object), access: "pending" }
+      document.repository = {
+        ...(document.repository as object),
+        access: "pending",
+      }
       await file.write(`${JSON.stringify(document, null, 2)}\n`)
       // file.close() rolls back pending to the snapshot captured at open.
-      return { network_access: selected.network_access, close: () => file.close() }
+      return { network_access: restored.network_access,
+        close: () => file.close() }
     } catch (cause) {
       try { await file.close() }
       catch (cleanup) {

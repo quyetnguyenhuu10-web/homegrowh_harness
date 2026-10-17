@@ -28,7 +28,7 @@ const message = toolResult(
   "call-timeout",
   errorPayload("read", "call-timeout", failure.code, failure.message),
 );
-const content = JSON.parse(message.content) as {
+const content = JSON.parse(message.content as string) as {
   ok: boolean;
   error: {
     code: string;

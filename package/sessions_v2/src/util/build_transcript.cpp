@@ -1,13 +1,54 @@
 #include "build_transcript.h"
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 
 namespace sessions_v2::detail
 {
+    namespace
+    {
+        bool has_image_asset(const nlohmann::json& value)
+        {
+            if (value.is_array())
+            {
+                for (const auto& item : value)
+                    if (has_image_asset(item)) return true;
+                return false;
+            }
+            if (!value.is_object()) return false;
+            if ((value.contains("kind") && value.at("kind") == "image_asset")
+                || (value.contains("type") && (value.at("type") == "image_asset"
+                    || value.at("type") == "input_image")))
+                return true;
+            for (const auto& member : value.items())
+                if (has_image_asset(member.value())) return true;
+            return false;
+        }
+
+        bool contains_image_history(const nlohmann::json& history)
+        {
+            if (!history.is_array()) return false;
+            for (const auto& item : history)
+            {
+                if (!item.is_object() || !item.contains("content")) continue;
+                const auto& content = item.at("content");
+                if (has_image_asset(content)) return true;
+                if (item.value("role", "") != "tool" || !content.is_string()) continue;
+                const auto parsed = nlohmann::json::parse(
+                    content.get_ref<const std::string&>(), nullptr, false);
+                if (!parsed.is_discarded() && has_image_asset(parsed)) return true;
+            }
+            return false;
+        }
+    }
 
     sessions_v2::Result<nlohmann::json> build_transcript(const nlohmann::json& message)
     {
         try
         {
+            if (contains_image_history(message))
+                return sessions_v2::Result<nlohmann::json>::failure(Error{
+                    "sessions_v2", "build_transcript", "unsupported_model",
+                    "Text-only compaction cannot summarize unmaterialized image assets",
+                    {}, {}});
             std::string transcript;
 
             const auto append_content = [&](const nlohmann::json& content)

@@ -26,24 +26,29 @@ start, or fall back to Session V1. The legacy `host/cli` is independent.
   fields still persisted in `repo.json` are DB metadata, **not** input to
   the native sandbox policy. Old V1 modes are not offered.
 
-## One-time sandbox account setup (operator only)
+## Native sandbox (no account setup)
 
-CLI V2 never provisions a Windows user, resets a password, or performs an
-implicit elevated setup when starting/sending.
+Session V2 uses Windows native PSEC for each tool process, with read/execute
+roots from `configs/runtimev2.toml` and write access restricted to the
+Session workspace. It does **not** create a dedicated Windows account,
+reset passwords, or grant inherited RX ACLs. The former
+`sandbox_account_setup_v2.exe` instructions are obsolete; **do not run them**.
+See `../../package/sessions_v2/NATIVE_SANDBOX.md` for the security contract.
 
-From an intentionally elevated Administrator PowerShell **under the same
-Windows identity that will later run the Host**:
-
-```powershell
-& D:\homegrowh_harness\executable\sandbox_account_setup_v2.exe D:\homegrowh_harness\configs\runtimev2.toml
-```
-
-This executable composes the independent Account Sandbox and Secrets libraries.
-See `../../package/sessions_v2/ACCOUNT_SETUP.md` for the optional RX grants
-and prerequisites. Do **not** automatically run `--grant-read-roots`: it
-can modify inheritable ACLs at C:/ and D:/.
+Native C++ runtime roles now use separate processes of
+`executable/homegrowth_harness.exe`: `-- session_runtime_v2`,
+`-- tool_runtime`, `-- terminal_runtime_v2`, `-- credential`,
+`-- shell_tool --toolcall-stdin` and `-- edit_file --toolcall-stdin`.
+ConPTY uses the same image's private `--native-terminal` entrypoint.
+Node and TypeScript runtime files retain their own executable/JS paths.
 
 ## Start and test
+
+Windows start/dev use executable/job_owner.exe: Bun, Host, TUI, native
+Session, tool and terminal descendants are bound to a kill-on-close Job.
+When the CLI finishes or its launcher is terminated, remaining Job workers
+are stopped by Windows. Direct Bun invocation bypasses the Job owner.
+See ../../lib/job_object/README.md for lifecycle and limitations.
 
 ```powershell
 cd D:\homegrowh_harness\host\cliV2
@@ -56,6 +61,6 @@ Regression `test/session-config-v2-contract.test.ts` explicitly checks API
 26's six-argument Plugin Loader mapping. Persistent runtime/IPC tests live at
 `plugins/session-api-v2/tests/persistent_runtime.mjs`.
 
-Live `TerminalRun → close Session → TerminalWrite/Read in the next Send`
-requires an already provisioned sandbox account and is not silently exercised
-by the test suite.
+Live `TerminalRun → close Session → TerminalWrite/TerminalManager in the next Send`
+requires a real Windows PSEC-enabled runtime and is not silently exercised
+by all tests.

@@ -1,81 +1,56 @@
-/*
- * Final effective md_ai ChatThread.css thinking palette:
- * THINKING_NEUTRAL_121212_PALETTE_START (lines 1193+), plus font tune (1340+).
- * No blue-grey fallback or conflicting earlier rule.
- */
+/* Thinking expands as text, without a panel, border or bubble background. */
 .hh-chat-container .chat-thinking {
-  width: 100%;
-  max-width: 100%;
-  margin: 0;
-  border: 0;
-  border-radius: 8px 8px 0 0;
-  color: #b8b8b8;
-  background: linear-gradient(
-    to bottom,
-    #242424 0%,
-    #242424 81%,
-    rgba(36, 36, 36, .78) 87%,
-    rgba(36, 36, 36, .38) 94%,
-    rgba(36, 36, 36, 0) 100%
-  );
-  box-shadow: none;
-  overflow: hidden;
-}
-.hh-chat-container .chat-thinking::before,
-.hh-chat-container .chat-thinking::after { content: none; }
-.hh-chat-container .chat-thinking__summary {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
   width: 100%;
-  min-height: 34px;
-  padding: 0 10px;
+  min-width: 0;
+}
+.hh-chat-container .chat-thinking__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
   border: 0;
   color: #b8b8b8;
   background: transparent;
-  font: 500 12px/1.2 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font: 500 var(--chat-font-size)/1.5 var(--hh-interface-font);
   letter-spacing: .005em;
   text-align: left;
   cursor: pointer;
-  user-select: none;
 }
-.hh-chat-container .iicon-chat-thinking-toggle-chevron {
-  width: 14px;
-  height: 14px;
+.hh-chat-container .chat-thinking__title { color: #b8b8b8; }
+.hh-chat-container .chat-thinking__chevron {
   flex: none;
-  color: #777777;
-  transform: rotate(0deg);
+  color: #999;
   transition: transform 120ms ease;
 }
-.hh-chat-container .chat-thinking[data-expanded="true"] .iicon-chat-thinking-toggle-chevron { transform: rotate(90deg); }
-.hh-chat-container .chat-thinking__title { color: #b8b8b8; font-size: 12px; }
+.hh-chat-container .chat-thinking__chevron.is-open { transform: rotate(90deg); }
 .hh-chat-container .chat-thinking__content {
-  width: 100%;
   max-width: 100%;
-  max-height: 180px;
-  padding: 0 10px 5px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  color: #888888;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255,255,255,.16) transparent;
-  overflow-anchor: none;
-  -webkit-mask-image: linear-gradient(
-    to bottom,#000 0%,#000 81%,rgba(0,0,0,.74) 87%,rgba(0,0,0,.34) 94%,transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,#000 0%,#000 81%,rgba(0,0,0,.74) 87%,rgba(0,0,0,.34) 94%,transparent 100%
-  );
-}
-.hh-chat-container .chat-thinking__body {
-  color: #888888;
-  font: 13.25px/1.62 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  white-space: normal;
+  margin-top: 4px;
+  color: #999;
+  font: var(--chat-font-size)/1.6 var(--hh-interface-font);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.hh-chat-container .chat-thinking__body strong { color: #a8a8a8; font-weight: 600; }
-.hh-chat-container .chat-thinking__body em { color: #929292; }
-.hh-chat-container .chat-thinking__body code { color: #aaaaaa; background: rgba(255,255,255,.045); font-size: .94em; }
-.hh-chat-container .chat-thinking__body pre { background: #151515; border-color: rgba(255,255,255,.06); }
-.hh-chat-container .chat-thinking__body blockquote { color: #858585; border-left-color: rgba(255,255,255,.12); }
+.hh-chat-container .chat-thinking[data-status="running"] .chat-thinking__title {
+  color: transparent;
+  background: linear-gradient(90deg, #929292 0%, #929292 32%, #fff 50%, #929292 68%, #929292 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: thinking-text-scan 2.12s linear infinite;
+}
+@keyframes thinking-text-scan {
+  from { background-position: 220% 0; }
+  to { background-position: -220% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .chat-thinking[data-status="running"] .chat-thinking__title {
+    color: #b8b8b8;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+}

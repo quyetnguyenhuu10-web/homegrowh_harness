@@ -19,7 +19,10 @@ const config = {
   },
   tools: { definitions: [], result_timeout_ms: 1000 },
   context: { limit_tokens: 1000000, compact_threshold_tokens: 1000000 },
-  runtime: { workspace_path: root, runtime_path: settings, session_timeout_ms: -1 },
+  runtime: {
+    workspace_path: root, runtime_path: settings,
+    session_timeout_ms: -1, network_access: "none",
+  },
 };
 
 async function call(api, input) {

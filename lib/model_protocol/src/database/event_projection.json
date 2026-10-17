@@ -61,8 +61,7 @@
       "model_id": [["data", "model_id"]]
     },
     "request_start": {
-      "match": [{"path": ["source"], "equals": "sessions"},
-                {"path": ["type"], "equals": "request_start"}]
+      "match": [{"path": ["type"], "equals": "request_start"}]
     },
     "declare_request": {
       "match": [{"path": ["source"], "equals": "session_runtime"},
@@ -89,15 +88,13 @@
       "outputs": ["reasoning", "reasoning_content"]
     },
     "tool_call": {
-      "match": [{"path": ["source"], "equals": "sessions"},
-                {"path": ["type"], "equals": "tool_snapshot"}],
+      "match": [{"path": ["type"], "equals": "tool_snapshot"}],
       "value": [["data", "tool_call"]],
       "index": [["data", "tool_index"]],
       "turn_id": [["data", "turn_id"]]
     },
     "tool_result": {
-      "match": [{"path": ["source"], "equals": "sessions"},
-                {"path": ["type"], "equals": "tool_result"}],
+      "match": [{"path": ["type"], "equals": "tool_result"}],
       "value": [["data", "result"]]
     },
     "summary": {

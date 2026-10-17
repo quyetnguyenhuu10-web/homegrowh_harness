@@ -1,6 +1,7 @@
 /* Structural layout for the standalone renderer; visual theme in theme.css. */
 :root {
-  font-family: "Segoe WPC", "Segoe UI", sans-serif;
+  --hh-interface-font: "Segoe WPC", "Segoe UI", sans-serif;
+  font-family: var(--hh-interface-font);
   font-size: 14px;
   color-scheme: dark;
 }
@@ -48,6 +49,13 @@ button:disabled { cursor: not-allowed; }
   min-width: 0;
   min-height: 0;
 }
+.chat-transcript-region {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
 .chat-transcript {
   flex: 1;
   min-height: 0;
@@ -73,15 +81,13 @@ button:disabled { cursor: not-allowed; }
 .message.assistant { justify-content: flex-start; }
 .user-bubble { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown { width: 100%; min-width: 0; overflow-wrap: anywhere; }
-.markdown-code {
+.markdown pre {
   width: 100%;
   max-width: 100%;
   overflow: auto;
   white-space: pre;
   tab-size: 2;
 }
-.md-list { display: block; }
-.md-break { height: 7px; }
 .activity-row {
   display: flex;
   align-items: center;

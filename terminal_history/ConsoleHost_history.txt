@@ -29,3 +29,7 @@ python gui_app.py
 Start-Process "C:\Users\HP\AppData\Local\Programs\Python\Python311\python.exe" -ArgumentList "gui_app.py"
 python gui_app.py
 py gui_app.py
+Write-Output ('TERMINAL' + '_FIRST_RUN_OK')
+echo TERMINAL_PTY_RECEIVED:INTERACTIVE_OK
+Write-Output ('TERMINAL' + '_OPTION_ENTER_OK')
+Write-Output ('TERMINAL' + '_CTRL_C_OK')

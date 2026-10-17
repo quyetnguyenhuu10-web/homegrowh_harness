@@ -13,6 +13,7 @@
 #include <optional>
 #include <stop_token>
 #include <utility>
+#include <set>
 
 #include <nlohmann/json.hpp>
 
@@ -24,9 +25,11 @@ namespace sessions_v2::detail
             nlohmann::json&& history_value,
             nlohmann::json&& session_current_value,
             nlohmann::json&& tool_definitions_value,
+            nlohmann::json&& tool_groups_value,
             sessions_v2::TransportProvider provider_value,
             std::string&& endpoint_value,
             std::string&& model_id_value,
+            bool image_enabled_value,
             nlohmann::json&& request_options_value,
             nlohmann::json&& request_protocol_value,
             std::uint64_t context_limit_value,
@@ -39,15 +42,22 @@ namespace sessions_v2::detail
             RuntimeRequirements&& runtime_value,
             std::string&& credential_signature_value,
             std::string&& terminal_owner_id_value,
+            std::filesystem::path&& conversation_db_path_value,
+            std::string&& conversation_id_value,
+            std::string&& terminal_delta_endpoint_value,
+            std::string&& terminal_delta_address_value,
             std::uint64_t fixed_context_estimate_value,
             std::uint64_t usage_checkpoint_value,
             std::stop_token close_token_value)
             : history(std::move(history_value)),
               session_current(std::move(session_current_value)),
               tool_definitions(std::move(tool_definitions_value)),
+              base_tool_definitions(tool_definitions),
+              tool_groups(std::move(tool_groups_value)),
               selected_provider(provider_value),
               endpoint(std::move(endpoint_value)),
               model_id(std::move(model_id_value)),
+              image_enabled(image_enabled_value),
               request_options(std::move(request_options_value)),
               request_protocol(std::move(request_protocol_value)),
               context_limit(context_limit_value),
@@ -68,7 +78,11 @@ namespace sessions_v2::detail
                   tool_definitions,
                   tool_result_timeout_ms,
                   close_token,
-                  terminal_owner_id_value),
+                  terminal_owner_id_value,
+                  conversation_db_path_value,
+                  conversation_id_value,
+                  terminal_delta_endpoint_value,
+                  terminal_delta_address_value),
               session_timeout(session_timeout_ms, cancel_source)
         {
             close_callback.emplace(close_token_value,
@@ -85,9 +99,14 @@ namespace sessions_v2::detail
         nlohmann::json history;
         nlohmann::json session_current;
         nlohmann::json tool_definitions;
+        nlohmann::json base_tool_definitions;
+        nlohmann::json tool_groups;
+        std::set<std::string> enabled_tool_groups;
+        std::optional<std::set<std::string>> pending_tool_groups;
         sessions_v2::TransportProvider selected_provider = sessions_v2::TransportProvider::openai;
         std::string endpoint;
         std::string model_id;
+        bool image_enabled = false;
         nlohmann::json request_options = nlohmann::json::object();
         nlohmann::json request_protocol = nlohmann::json::object();
         std::uint64_t context_limit = 0;
@@ -102,7 +121,9 @@ namespace sessions_v2::detail
         std::uint64_t fixed_context_estimate = 0;
         std::uint64_t usage_checkpoint = 0;
         bool tool_context_started = false;
-        sessions_v2::RequestUsage last_usage = sessions_v2::UsageState::unavailable;
+        nlohmann::json pending_tools_on_cancel = nlohmann::json::array();
+        std::exception_ptr pending_tool_capture_failure;
+        sessions_v2::RequestUsage last_usage = {{"state", "unavailable"}};
         std::stop_source cancel_source;
         std::stop_token close_token;
 

@@ -1,17 +1,17 @@
 {
   "name": "@hh/session-api-v2",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "private": true,
   "type": "module",
   "scripts": {
     "test:persistent-runtime": "npm run build && node tests/persistent_runtime.mjs",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs"
+    "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs"
   },
   "dependencies": {
-    "@hh/ipc-client": "file:../../lib/ipc-client",
-    "@hh/plugin-loader": "file:../../package/plugin_loader",
+    "cbor-x": "^1.6.6",
+    "@hh/plugin": "file:../../package/plugin",
     "smol-toml": "^1.9.0"
   },
   "devDependencies": {

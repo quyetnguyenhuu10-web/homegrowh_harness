@@ -1,5 +1,5 @@
 #include <event_port>
-#include <event_port/detail/error.h>
+#include <error/error.h>
 
 #include <cstdlib>
 #include <iostream>
@@ -87,6 +87,31 @@ namespace
         require(registration.cleanup_error() == nullptr, "Successful cleanup reported an error");
     }
 
+    void rejected_event_is_not_delivered()
+    {
+        auto registered = event_port::port(event_port::Register{"rejected-event", {}});
+        require(registered.value && !registered.error, "Negative fixture registration failed");
+        auto registration = std::move(*registered.value);
+        event_port::References references;
+        references.emplace_back(std::string{}, std::string("original-reference"));
+        const auto rejected = event_port::port(event_port::Emit{
+            "rejected-event", event_port::Level::info, "data", std::move(references), nullptr});
+        const event_port::Error expected{
+            "event_port", "emit", "validation_error", "Event is invalid",
+            {{{"package", "rejected-event"}, {"type", "data"}}},
+            {event_port::Error{
+                "event_port", "validate_references", "validation_error", "Reference type must not be empty",
+                {{{"field", "references.type"}, {"index", 0}, {"value", "original-reference"}}}, {}}}};
+        require(!rejected.value && rejected.error, "Invalid event must fail before delivery");
+        require(nlohmann::json(*rejected.error) == nlohmann::json(expected),
+            "Rejected event changed its original error or validation context");
+        const auto closed = event_port::port(event_port::Close{registration});
+        require(closed.value && !closed.error, "Negative fixture close failed");
+        const auto read = event_port::port(event_port::Read{registration});
+        require(!read.value && read.error && read.error->type == "registration_closed",
+            "An invalid event was delivered before Close");
+    }
+
     void event_error_payload()
     {
         event_port::Error original{
@@ -162,6 +187,7 @@ int main()
 {
     validation_errors();
     registration_states();
+    rejected_event_is_not_delivered();
     event_error_payload();
     native_exception_payload();
     std::cout << "event_port error schema tests passed\n";

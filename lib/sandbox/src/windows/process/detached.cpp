@@ -148,8 +148,10 @@ namespace sandbox::detail::process::windows
         PROCESS_INFORMATION info{};
         const std::wstring executable = request.executable.wstring();
         const std::wstring directory = request.working_directory.wstring();
+        const bool cli_owned = GetEnvironmentVariableW(L"HH_CLI_JOB_BOUND", nullptr, 0) != 0;
         const DWORD creation_flags = CREATE_SUSPENDED | CREATE_NO_WINDOW
-            | EXTENDED_STARTUPINFO_PRESENT | (in_job ? CREATE_BREAKAWAY_FROM_JOB : 0);
+            | EXTENDED_STARTUPINFO_PRESENT
+            | (in_job && !cli_owned ? CREATE_BREAKAWAY_FROM_JOB : 0);
         if (!CreateProcessW(executable.c_str(), command_line_buffer.data(), nullptr, nullptr,
             TRUE, creation_flags,
             nullptr, directory.c_str(), &startup.StartupInfo, &info))
@@ -157,7 +159,7 @@ namespace sandbox::detail::process::windows
             Error error = sandbox::detail::make_native_error("CreateProcessW(detached)", GetLastError(), request.executable);
             error.data.front()["working_directory"] = sandbox::detail::error_path_text(request.working_directory);
             error.data.front()["caller_in_job"] = in_job != FALSE;
-            error.data.front()["breakaway_requested"] = in_job != FALSE;
+            error.data.front()["breakaway_requested"] = in_job && !cli_owned;
             return Result<detached_process_info>::failure(std::move(error));
         }
 

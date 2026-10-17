@@ -7,7 +7,8 @@
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "exports": {
-    ".": "./dist/src/index.js"
+    ".": "./dist/src/index.js",
+    "./computer_use_result": "./dist/src/computer_use/tool_result.js"
   },
   "files": [
     "dist"
@@ -15,7 +16,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run build && node ./dist/tests/public_api.js && node ./dist/tests/process_runtime.js && node ./dist/tests/shell.js"
+    "test": "npm run build && node ./dist/tests/public_api.js && node ./dist/tests/process_runtime.js && node ./dist/tests/shell.js && node ./dist/tests/executable_tools.js && node ./dist/tests/refactor_contract.js && node ./dist/tests/view_image.js && node ./dist/tests/computer_use_result.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",

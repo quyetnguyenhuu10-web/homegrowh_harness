@@ -1,0 +1,16 @@
+{
+  "name": "@hh/tool-status",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/tool_status.public.js",
+  "types": "./dist/tool_status.public.d.ts",
+  "exports": { ".": "./dist/tool_status.public.js", "./tool_status.json": "./tool_status.json" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "verify:lean": "node tests/lean-equivalence.mjs",
+    "verify": "npm test && npm run verify:lean"
+  }
+}

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { normalize_error } from "@hh/plugin-loader"
+import { normalize_error } from "../../../../package/error_contract/error.mjs"
 import { hostError } from "../error.js"
 import { isJsonObject } from "./json-object.js"
 

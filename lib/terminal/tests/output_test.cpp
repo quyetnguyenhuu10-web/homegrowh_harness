@@ -1,4 +1,4 @@
-#include "terminal_pty.h"
+#include <terminal>
 
 #include <stdexcept>
 #include <string>

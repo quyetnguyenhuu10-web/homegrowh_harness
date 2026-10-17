@@ -1,0 +1,6 @@
+#pragma once
+#include "transport_handle.shared_leaf.h"
+#include "error.shared_leaf.h"
+namespace message_hub::detail {
+Result<std::shared_ptr<Transport>> transport_accept(Listener& listener);
+}

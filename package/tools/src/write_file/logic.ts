@@ -21,7 +21,7 @@ import {
   normalizeLineEndings,
   readFileWithBom,
   splitBom,
-} from "../_shared/text_file.js";
+} from "../_shared/write_file_data.js";
 
 export const WRITE_FILE_TOOL_NAME = "write";
 

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ToolWorkspaceContext, resolveToolFilePath, fileName } from "../src/tools/file_path.js"
-import { buildDiffRows, DiffBubble, formatDiffCopy } from "../src/tools/diff/index.js"
-import { edit } from "../src/tools/edit/index.js"
-import { write } from "../src/tools/write/index.js"
+import { ToolWorkspaceContext, resolveToolFilePath, fileName } from "../src/tools/file_path.shared_leaf.js"
+import { buildDiffRows, DiffBubble, formatDiffCopy } from "../src/tools/diff/diff_view.shared_leaf.js"
+import { edit } from "../src/tools/edit/render_edit.js"
+import { write } from "../src/tools/write/render_write.js"
 import { createElement } from "react"
 
 test("Edit displays every oldContent line red and every newContent line green, without matching", () => {

@@ -357,8 +357,10 @@ namespace sandbox::detail::process::linux
 
         const std::string executable = request.executable.string();
         std::vector<std::string> argument_storage;
-        argument_storage.reserve(1);
+        argument_storage.reserve(1 + request.arguments.size());
         argument_storage.push_back(executable);
+        for (const auto& argument : request.arguments)
+            argument_storage.push_back(argument);
 
         std::vector<char*> argv;
         argv.reserve(argument_storage.size() + 1);

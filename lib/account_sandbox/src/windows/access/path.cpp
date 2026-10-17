@@ -1,8 +1,26 @@
 #include "path.h"
-#include "error/error.h"
+#include "error/error.shared_leaf.h"
+#include <utility>
 
 namespace account_sandbox::detail
 {
+    path_anchor::~path_anchor() noexcept
+    {
+        if (value_ && value_ != INVALID_HANDLE_VALUE && !CloseHandle(value_))
+            record_cleanup("CloseHandle", GetLastError());
+    }
+    path_anchor::path_anchor(path_anchor&& other) noexcept
+        : value_(std::exchange(other.value_, nullptr)) {}
+    path_anchor& path_anchor::operator=(path_anchor&& other) noexcept
+    {
+        if (this != &other)
+        {
+            if (value_ && value_ != INVALID_HANDLE_VALUE && !CloseHandle(value_))
+                record_cleanup("CloseHandle", GetLastError());
+            value_ = std::exchange(other.value_, nullptr);
+        }
+        return *this;
+    }
     namespace
     {
         [[noreturn]] void reject_alias(const std::filesystem::path& path, const char* message,
@@ -36,7 +54,7 @@ namespace account_sandbox::detail
             // Access zero is sufficient for native identity/attribute queries.
             // Do not require directory read rights on traversal-only ancestors
             // of an explicitly granted runtime (e.g. a private user profile).
-            handle opened(CreateFileW(component.c_str(), 0,
+            path_anchor opened(CreateFileW(component.c_str(), 0,
                 FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                 FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OVERLAPPED, nullptr));
             if (!opened) fail("CreateFileW(inspect path component)", component);
@@ -58,17 +76,5 @@ namespace account_sandbox::detail
         // trusted parent before account logon. The child account need not
         // open private ancestor directories merely to launch a granted runtime.
         canonical = scope == inspection_scope::components ? std::filesystem::canonical(normalized) : normalized;
-    }
-    bool contains_path(const std::filesystem::path& root, const std::filesystem::path& candidate)
-    {
-        auto base = root.native();
-        auto value = candidate.native();
-        while (base.size() > root.root_path().native().size() && base.back() == L'\\') base.pop_back();
-        if (value.size() < base.size()) return false;
-        const int compare = CompareStringOrdinal(base.data(), static_cast<int>(base.size()),
-            value.data(), static_cast<int>(base.size()), TRUE);
-        if (!compare) fail("CompareStringOrdinal(security path)");
-        return compare == CSTR_EQUAL &&
-            (base.size() == value.size() || base.back() == L'\\' || value[base.size()] == L'\\');
     }
 }

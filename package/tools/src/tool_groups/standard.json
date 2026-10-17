@@ -1,0 +1,446 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "view_image",
+      "description": "Read an image from a path inside the active repository or a public HTTPS URL. The tool stages validated image bytes inside the workspace as an immutable binary asset for vision input. Supply exactly one of path or url. Supported formats: PNG, JPEG, WebP; maximum 10 MiB.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 1,
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "description": "Image file path, relative to repository or absolute inside it." },
+          "url": { "type": "string", "minLength": 1, "description": "Public HTTPS image URL." }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read",
+      "description": "Read a file or directory from the local filesystem.\n\nUsage:\n- filePath is the file or directory to read.\n- By default, returns up to 2000 lines from the start.\n- offset is the line number to start reading from (1-indexed).\n- To read later sections, call again with a larger offset.\n- Use grep to find specific content in large files.\n- Use glob if you are unsure of the file path.\n- File lines are prefixed as <line>: <content>.\n- Directory entries are returned one per line with / suffix for directories.\n- Lines longer than 2000 characters are truncated.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "filePath": {
+            "type": "string",
+            "description": "The path to the file or directory to read"
+          },
+          "offset": {
+            "type": "number",
+            "description": "The line number to start reading from (1-indexed)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of lines to read (defaults to 2000)"
+          }
+        },
+        "required": [
+          "filePath"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write",
+      "description": "Writes a file to the local filesystem.\n\nUsage:\n- Overwrites the existing file if one exists.\n- Existing files must be read with the read tool before overwrite.\n- Prefer editing existing files rather than rewriting them when possible.\n- Creates parent directories for new files when needed.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The content to write to the file"
+          },
+          "filePath": {
+            "type": "string",
+            "description": "The path to the file to write"
+          }
+        },
+        "required": [
+          "content",
+          "filePath"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "edit_file",
+      "description": "Thay old_content bằng new_content trong một file.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Đường dẫn file cần sửa."
+          },
+          "old_content": {
+            "type": "string",
+            "description": "Nội dung cũ cần tìm và thay thế."
+          },
+          "new_content": {
+            "type": "string",
+            "description": "Nội dung mới dùng để thay thế."
+          }
+        },
+        "required": [
+          "path",
+          "old_content",
+          "new_content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "glob",
+      "description": "Fast file pattern matching. Supports patterns like **/*.js and src/**/*.ts. Returns matching file paths sorted by modification time.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "The glob pattern to match files against"
+          },
+          "path": {
+            "type": "string",
+            "description": "Directory to search. Defaults to the active repository."
+          }
+        },
+        "required": [
+          "pattern"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "grep",
+      "description": "Search file contents using a regular expression. Supports an include glob and returns matching file paths and line numbers.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Regex pattern to search for"
+          },
+          "path": {
+            "type": "string",
+            "description": "File or directory to search. Defaults to the active repository."
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional file globs such as [\"*.js\", \"*.{ts,tsx}\"]. A file is included when it matches any pattern."
+          }
+        },
+        "required": [
+          "pattern"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web",
+      "description": "Search the public web by keyword or read a URL.\n\nActions:\n- search: returns ranked title/url/snippet results. engine defaults to auto. auto queries DuckDuckGo and Bing together, deduplicates them, and consults Google only when more results are needed.\n- fetch: reads one http(s) URL and returns readable content plus discovered links. HTML is reduced to the main readable page content and defaults to Markdown.\n\nUse search to discover URLs, then fetch to read a selected result.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "search",
+              "fetch"
+            ],
+            "description": "Operation to perform."
+          },
+          "query": {
+            "type": "string",
+            "description": "Keyword query. Required for action=search."
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "duckduckgo",
+              "bing",
+              "google"
+            ],
+            "description": "Search engine. Defaults to auto."
+          },
+          "max_results": {
+            "type": "number",
+            "description": "Maximum search results, 1-50. Defaults to 10."
+          },
+          "language": {
+            "type": "string",
+            "description": "Optional search language/locale hint such as en or vi."
+          },
+          "url": {
+            "type": "string",
+            "description": "Fully-qualified http(s) URL. Required for action=fetch."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "text",
+              "html"
+            ],
+            "description": "Fetch output format. Defaults to markdown."
+          },
+          "timeout": {
+            "type": "number",
+            "description": "Per-request timeout in seconds, maximum 120."
+          },
+          "max_chars": {
+            "type": "number",
+            "description": "Maximum returned fetch content characters, maximum 500000."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "Shell",
+      "description": "Execute a terminal command with an optional shell. shell=auto (default) selects the first installed shell on Windows: pwsh, powershell, cmd; on Linux: bash, sh. Set a specific shell to use exactly that shell, without fallback. An unavailable shell returns a structured tool error; a failed command is never retried in another shell. Use syntax for the selected shell; use workdir instead of changing directories. Prefer dedicated read/write/edit/glob/grep tools for file operations. Execution timeout is controlled by Session tool_result_timeout_ms (-1 means no deadline), not by a Shell parameter. Output is limited to the most recent 2000 lines or 30 KiB. Do not commit or push unless the user explicitly requests it.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Exact command to run through the selected shell."
+          },
+          "shell": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "pwsh",
+              "powershell",
+              "cmd",
+              "bash",
+              "sh"
+            ],
+            "description": "Optional shell interpreter; default auto. Windows: pwsh/powershell/cmd. Linux: bash/sh. Explicit selection never falls back; missing/unsupported returns a tool error."
+          },
+          "description": {
+            "type": "string",
+            "description": "Concise description of the command, about 5-10 words."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Working directory, defaults to the active repository."
+          }
+        },
+        "required": [
+          "command",
+          "description"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalRun",
+      "description": "Start an interactive terminal owned by this conversation. Return terminalId, commandId, status and logPath immediately. Output is appended to one command log under the current conversation database directory, and is available through the ordinary read file tool. Use TerminalManager to list command logs.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Required shell command for run or write. Automatically submitted with Enter. Do not include a trailing line terminator."
+          },
+          "shell": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "pwsh",
+              "powershell",
+              "cmd",
+              "bash",
+              "sh"
+            ],
+            "description": "Interactive shell for run. Defaults to auto, choosing the first available supported shell. Explicit selection never falls back."
+          },
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional shell startup arguments for run; omitted keeps interactive defaults."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Optional working directory for run; defaults to workspace."
+          },
+          "columns": {
+            "type": "integer",
+            "description": "Terminal width in columns for TerminalRun."
+          },
+          "rows": {
+            "type": "integer",
+            "description": "Terminal height in rows for TerminalRun."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalWrite",
+      "description": "Send the next command to the persistent terminal. The previous command log is finalized; stopBefore=true marks finish reason Ctrl C and sends Ctrl+C before the new command. Returns state and a new logPath immediately. Read progress using the ordinary read file tool.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "description": "Persistent terminal identifier returned by run; required for all other actions."
+          },
+          "command": {
+            "type": "string",
+            "description": "Required shell command for run or write. Automatically submitted with Enter. Do not include a trailing line terminator."
+          },
+          "stopBefore": {
+            "type": "boolean",
+            "description": "Defaults to true and interrupts the previous command with Ctrl+C before submitting the new command. Use false to submit without interrupting."
+          }
+        },
+        "required": [
+          "terminalId",
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalManager",
+      "description": "List the commands belonging to a conversation-owned terminalId by scanning its command log files. Returns command, status (running/completed), finishReason (Ctrl C or null), commandId, and logPath. To inspect output use the normal read file tool.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "description": "Persistent terminal identifier returned by run; required for all other actions."
+          }
+        },
+        "required": [
+          "terminalId"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalList",
+      "description": "List terminal IDs owned by the current conversation, including running and exited terminals whose output is retained. The conversation scope is enforced by Session V2; no terminalId or conversationId argument is accepted. Does not start a terminal.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalKill",
+      "description": "Forcibly terminate a conversation-owned terminal and delete all of its command log files/directories. Requires terminalId. This operation cannot be undone.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "description": "Persistent terminal identifier returned by run; required for all other actions."
+          }
+        },
+        "required": [
+          "terminalId"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "todowrite",
+      "description": "Create and maintain a structured task list for the current coding session.\n\nStates:\n- pending\n- in_progress\n- completed\n- cancelled",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "todos": {
+            "type": "array",
+            "description": "The updated todo list",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "content": {
+                  "type": "string",
+                  "description": "Brief description of the task"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "Current status: pending, in_progress, completed, cancelled"
+                },
+                "priority": {
+                  "type": "string",
+                  "description": "Priority: high, medium, low"
+                }
+              },
+              "required": [
+                "content",
+                "status",
+                "priority"
+              ]
+            }
+          }
+        },
+        "required": [
+          "todos"
+        ]
+      }
+    }
+  }
+]

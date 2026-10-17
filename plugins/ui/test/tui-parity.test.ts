@@ -1,22 +1,30 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { renderTool } from "../src/tool_renderer.js"
+import { renderTool } from "../src/tool_renderer.public.js"
 import { toolFixtures } from "../demo/tool-fixtures.js"
 import { validateComposerItems } from "../src/chat_container/composer_state.js"
 import { createChatContextUsageBuffer } from "../src/chat_container/buffers.js"
 
 const root = resolve(import.meta.dir, "../../tui/src")
-const tuiDispatcher = readFileSync(resolve(root, "tool_renderer.tsx"), "utf8")
+const tuiDispatcher = readFileSync(resolve(root, "tool_renderer.public.tsx"), "utf8")
+const tuiTypes = readFileSync(resolve(root, "tool_renderer.types.ts"), "utf8")
 
-test("renderer dispatch covers every tool name declared by TUI", () => {
-  const tuiNames = [...tuiDispatcher.matchAll(/^    case "([^"]+)":/gm)].map((match) => match[1])
-  const uiDispatcher = readFileSync(resolve(import.meta.dir, "../src/tool_renderer.tsx"), "utf8")
-  expect(tuiNames.length).toBeGreaterThan(15)
-  for (const name of tuiNames) {
-    expect(uiDispatcher.includes(`case "${name}":`)).toBe(true)
-    expect(toolFixtures.some((item) => item.type === "tool" && item.name === name)).toBe(true)
+test("UI's supported tool names retain their equivalent TUI dispatch cases", () => {
+  const tuiNames = new Set([...tuiDispatcher.matchAll(/^    case "([^"]+)":/gm)].map((match) => match[1]))
+  const uiDispatcher = readFileSync(resolve(import.meta.dir, "../src/tool_renderer.public.tsx"), "utf8")
+  const uiNames = [...uiDispatcher.matchAll(/^    case "([^"]+)":/gm)].map((match) => match[1])
+  expect(uiNames.length).toBeGreaterThan(15)
+  for (const name of uiNames) {
+    // The TUI dispatches individual Computer actions through isComputerActionName,
+    // not through one switch case per Point/Element tool.
+    const computerAction = name.startsWith("Computer")
+      && (name.endsWith("Point") || name.endsWith("Element"))
+      && name !== "ComputerListElements"
+    expect(tuiNames.has(name) || computerAction && tuiDispatcher.includes("isComputerActionName")
+      && tuiTypes.includes(`"${name}"`)).toBe(true)
   }
+  for (const item of toolFixtures) if (item.type === "tool") expect(uiNames).toContain(item.name)
   expect(typeof renderTool).toBe("function")
 })
 

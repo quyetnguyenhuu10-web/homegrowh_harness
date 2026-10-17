@@ -1,3 +1,5 @@
+import { hostError } from "../error.js"
+
 export type ContextPromptBuildInput = {
   workspacePath: string
   workspaceActiveTemplate: string
@@ -21,4 +23,3 @@ export function buildContextPrompt(input: ContextPromptBuildInput): string {
   )
   return `${workspaceActive.trimEnd()}\n\n${input.guideToolPrompt.trim()}`
 }
-import { hostError } from "../error.js"

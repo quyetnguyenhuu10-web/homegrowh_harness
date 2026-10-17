@@ -1,24 +1,31 @@
-#include <account_sandbox>
-#include "error/error.h"
-#include "windows/resource.h"
-#include "windows/identity/identity.h"
+#include "fixture_deny_write.h"
+#include "error/error.shared_leaf.h"
 #include <Sddl.h>
 #include <Aclapi.h>
-#include <bcrypt.h>
-#include <array>
-#include <fstream>
-#include <sstream>
-#include <iomanip>
-#include <cstring>
 #include <memory>
-#include <vector>
-#include "fixture_deny_write.h"
 namespace account_sandbox::detail
 {
+namespace
+{
+    // Resource ownership is local to this leaf; it does not depend on
+    // another leaf's handle or SID helpers.
+    struct fixture_local_alloc
+    {
+        void* ptr = nullptr;
+        explicit fixture_local_alloc(void* value = nullptr) : ptr(value) {}
+        fixture_local_alloc(const fixture_local_alloc&) = delete;
+        fixture_local_alloc& operator=(const fixture_local_alloc&) = delete;
+        ~fixture_local_alloc()
+        {
+            if (ptr && LocalFree(ptr)) record_cleanup("LocalFree", GetLastError());
+        }
+    };
+}
+
 struct fixture_deny_write_state
 {
     std::filesystem::path path;
-    local_alloc descriptor;
+    fixture_local_alloc descriptor;
     PACL old_dacl = nullptr;
     bool changed = false;
 
@@ -41,7 +48,10 @@ struct fixture_deny_write_state
             reinterpret_cast<PSECURITY_DESCRIPTOR*>(&descriptor.ptr));
         if (error) throw failure("GetNamedSecurityInfoW(fixture deny)", error);
 
-        auto sid = parse_sid(capability_sid);
+        PSID raw_sid = nullptr;
+        if (!ConvertStringSidToSidW(capability_sid.c_str(), &raw_sid))
+            fail("ConvertStringSidToSidW");
+        fixture_local_alloc sid(raw_sid);
         EXPLICIT_ACCESSW entry{};
         entry.grfAccessPermissions = FILE_GENERIC_WRITE | DELETE |
             FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER;
@@ -53,7 +63,7 @@ struct fixture_deny_write_state
         PACL new_acl = nullptr;
         error = SetEntriesInAclW(1, &entry, old_dacl, &new_acl);
         if (error) throw failure("SetEntriesInAclW(fixture deny)", error);
-        local_alloc scoped_acl{new_acl};
+        fixture_local_alloc scoped_acl{new_acl};
         error = SetNamedSecurityInfoW(path.wstring().data(), SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION, nullptr, nullptr, new_acl, nullptr);
         if (error) throw failure("SetNamedSecurityInfoW(fixture deny)", error);

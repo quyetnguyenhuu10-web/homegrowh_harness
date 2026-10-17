@@ -1,4 +1,4 @@
-import { normalize_error, type HHError, type Result } from "@hh/plugin-loader";
+import { normalize_error, type HHError, type Result } from "@hh/plugin";
 
 /** Observe streams immediately, then close the runtime before draining them. */
 export async function runWithStreams<T>(

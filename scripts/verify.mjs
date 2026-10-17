@@ -3,7 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const compiler = path.join(root, "host", "cli", "node_modules", "typescript", "bin", "tsc");
+// A verifier must not depend on another package's TypeScript installation.
+// In particular, the removed Host V1 tree is not a compiler/toolchain owner.
+const compilerFor = (owner) => path.join(root, owner, "node_modules", "typescript", "bin", "tsc");
 const profile = process.argv[2] ?? "quick";
 const profiles = ["quick", "semantic", "full", "native"];
 if (!profiles.includes(profile)) {
@@ -12,7 +14,7 @@ if (!profiles.includes(profile)) {
 }
 
 const jobs = [
-  ["Legacy lib boundaries", "node", ["scripts/architecture/check_lib_boundaries.mjs"]],
+  ["Cross-library boundaries", "node", ["scripts/architecture/check_lib_boundaries.mjs"]],
   ["Ownership / CMake dependencies", "node", ["scripts/architecture/check_ownership.mjs"]],
   ["Plugin contracts", "node", ["scripts/contracts/check_manifests.mjs"]],
   ["Config invariants", "node", ["scripts/contracts/check_config.mjs"]],
@@ -23,24 +25,27 @@ const jobs = [
 if (profile === "full" || profile === "semantic") {
   jobs.push(
     ["Oxlint TypeScript type-aware gate", "node", ["scripts/quality/lint_ts.mjs", "gate"]],
-    ["Host CLI production types", "node", [compiler, "--noEmit", "-p", "tsconfig.production.json"], "host/cli"],
-    ["TUI TypeScript", "node", [compiler, "--noEmit", "-p", "tsconfig.json"], "plugins/tui"],
-    ["Session API TypeScript", "node", [compiler, "--noEmit", "-p", "tsconfig.json"], "plugins/session-api"],
-    ["Database plugin TypeScript", "node", [compiler, "--noEmit", "-p", "tsconfig.json"], "plugins/database"],
-    ["IPC client contract tests", "npm", ["test"], "lib/ipc-client"],
-    ["Plugin loader contract tests", "npm", ["test"], "package/plugin_loader"],
-    ...(profile === "full"
-      ? [["Session API contract tests", "npm", ["test"], "plugins/session-api"]]
-      : [["Session API static and event contracts", "node",
-        ["--test", "test/static-config.test.mjs", "test/events.test.mjs"], "plugins/session-api"]]),
+    ["Host CLI V2 production types", "node", [compilerFor("host/cliV2"), "--noEmit", "-p", "tsconfig.production.json"], "host/cliV2"],
+    ["TUI TypeScript", "node", [compilerFor("plugins/tui"), "--noEmit", "-p", "tsconfig.json"], "plugins/tui"],
+    ["Session API V2 TypeScript", "node", [compilerFor("plugins/session-api-v2"), "--noEmit", "-p", "tsconfig.json"], "plugins/session-api-v2"],
+    ["Database plugin TypeScript", "node", [compilerFor("plugins/database"), "--noEmit", "-p", "tsconfig.json"], "plugins/database"],
+    ["Plugin loader contract tests", "npm", ["test"], "package/plugin"],
+    // The V1 static-config/events tests were removed with plugins/session-api.
+    // V2's fake-transport peer tests exercise the current IPC ownership without
+    // requiring a native executable. Native handoff belongs to native tests.
+    ["Session API V2 build", "npm", ["run", "build"], "plugins/session-api-v2"],
+    ["Session API V2 peer contracts", "node", ["--test", "tests/runtime-peer.test.mjs"], "plugins/session-api-v2"],
     ["Database contract tests", "npm", ["test"], "plugins/database"],
     ...(profile === "full"
       ? [["Tool runtime TypeScript tests", "npm", ["test"], "package/tools"]]
       : []),
-    // All maintained Host tests use current public boundaries. Do not silently
+    // All maintained Host V2 tests use current public boundaries. Do not silently
     // omit new test files by pinning a hand-picked subset for semantic CI.
-    ["Host regression tests", "bun", ["test", "--preload", "@opentui/solid/preload", "test"], "host/cli"],
-    ["TUI regression tests", "bun", ["test", "--preload", "@opentui/solid/preload", "test"], "plugins/tui"],
+    ["Host CLI V2 regression tests", "bun", ["test", "--preload", "@opentui/solid/preload", "test"], "host/cliV2"],
+    // Each TUI test file may own a CliRenderer bound to process.stdin.
+    // Isolate files in one worker process at a time; otherwise unrelated
+    // renderers collide on the same stdin before tests can run.
+    ["TUI regression tests", "bun", ["test", "--parallel=1", "--preload", "@opentui/solid/preload", "test"], "plugins/tui"],
   );
 }
 if (profile === "native") {

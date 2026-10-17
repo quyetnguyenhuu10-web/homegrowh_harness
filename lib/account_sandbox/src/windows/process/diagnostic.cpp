@@ -1,18 +1,5 @@
-#include <account_sandbox>
-#include "error/error.h"
-#include "windows/resource.h"
-#include "windows/identity/identity.h"
-#include <Sddl.h>
-#include <Aclapi.h>
-#include <bcrypt.h>
-#include <array>
-#include <fstream>
-#include <sstream>
-#include <iomanip>
-#include <cstring>
-#include <memory>
-#include <vector>
 #include "diagnostic.h"
+#include <fstream>
 namespace account_sandbox::detail
 {
 void write_runner_diagnostic(int argc, wchar_t** argv,

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { join, relative, resolve, sep } from "node:path"
-import { normalize_error, type HHError } from "@hh/plugin-loader"
+import { normalize_error, type HHError } from "@hh/plugin"
 
 import type { PreparedSessionConfig } from "../src/lib/session-config-api.js"
 import { runSessionModel, type SessionEvent, type SessionRunControl } from "../src/package/session-runner.js"
@@ -36,9 +36,9 @@ async function exists(path: string): Promise<boolean> {
 }
 
 async function credentialOperation(operation: "set" | "erase", signature: string): Promise<void> {
-  const executable = join(root, "executable/credential.exe")
+  const executable = join(root, "executable/homegrowth_harness.exe")
   try {
-    const child = spawn(executable, [], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
+    const child = spawn(executable, ["--", "credential"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
     let stdout = ""
     let stderr = ""
     const finished = new Promise<number | null>((done, reject) => {
@@ -132,6 +132,14 @@ test.skipIf(!enabled)("real CLI V2 worker completes Shell tools, cancels an acti
   })
 
   try {
+    // The native Session V2 lease reads repo.json under the same exclusive
+    // lock as production; a test workspace must supply this authoritative
+    // access document before the first Send.
+    await writeFile(join(directory, "repo.json"), `${JSON.stringify({
+      conversation_id: "tool-cancel-v2-fixture",
+      repository: { path: directory, access: "none",
+        filesystem_access: "read_write", network_access: "none" },
+    }, null, 2)}\n`)
     await writeFile(join(directory, "probe.cjs"), `
 const fs = require('node:fs');
 const mode = process.argv[2];
@@ -143,7 +151,7 @@ const finish = () => {
 if (mode === 'cancel') setTimeout(finish, 5000);
 else { for (let index = 0; index < 64; index++) process.stdout.write('x'.repeat(2048)); finish(); }
 `)
-    const definitions = JSON.parse(await readFile(join(root, "package/sessions_v2/config/tool_definitions.json"), "utf8")) as {
+    const definitions = JSON.parse(await readFile(join(root, "package/tools/src/tool_groups/standard.json"), "utf8")) as {
       function: { name: string }
     }[]
     await credentialOperation("set", signature)
@@ -163,6 +171,7 @@ else { for (let index = 0; index < 64; index++) process.stdout.write('x'.repeat(
       conversation: {
         history: [], current: { messages: [{ role: "user", content: "local fixture" }] }, compaction_prompt: "",
         terminal_owner_id: "tool-cancel-v2-" + signature.split("/").at(-1),
+        conversation_db_path: join(directory, "tool-cancel-v2-" + signature.split("/").at(-1)),
       },
       tools: { definitions: definitions.filter((item) => item.function.name === "Shell"), result_timeout_ms: -1 },
       context: { limit_tokens: 1000000, compact_threshold_tokens: 1000000 },

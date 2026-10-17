@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun --preload @opentui/solid/preload src/main.tsx",
-    "dev": "bun --preload @opentui/solid/preload src/main.tsx",
+    "start": "../../executable/job_owner.exe -- bun --preload @opentui/solid/preload src/main.tsx",
+    "dev": "../../executable/job_owner.exe -- bun --preload @opentui/solid/preload src/main.tsx",
     "typecheck": "tsc --noEmit",
     "test": "bun test --preload @opentui/solid/preload test ../../package/host_support/test",
     "check": "bun run typecheck && bun run test"
@@ -13,6 +13,7 @@
   "dependencies": {
     "@opentui/core": "0.6.2",
     "@opentui/solid": "0.6.2",
+    "cbor-x": "1.6.6",
     "diff": "^9.0.0",
     "opentui-spinner": "0.0.6",
     "solid-js": "1.9.12"

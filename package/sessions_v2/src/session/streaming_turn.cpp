@@ -1,8 +1,8 @@
 #include "streaming_turn.h"
 #include <tool/tool_snapshot_parser.h>
 #include <context/context.h>
-#include <context_usage>
-#include <error/error.h>
+#include <model_protocol>
+#include <error/error.shared_leaf.h>
 #include <error/event_port.h>
 #include <event_port>
 
@@ -50,7 +50,7 @@ namespace sessions_v2::detail
     }
     std::uint64_t StreamingTurn::usage()
     {
-        const auto estimate = results_.empty() ? 0 : context_usage::estimate(nlohmann::json{{"messages", results_}});
+        const auto estimate = results_.empty() ? 0 : model_protocol::context_usage::estimate(nlohmann::json{{"messages", results_}});
         return checked_add(baseline_, estimate);
     }
     void StreamingTurn::emit_usage()
@@ -117,7 +117,8 @@ namespace sessions_v2::detail
                     std::lock_guard lock(mutex_);
                     request_messages_ = messages;
                 },
-                stop, input.request_options, input.request_protocol);
+                stop, input.request_options, input.request_protocol,
+                input.workspace_path, input.image_enabled);
             std::lock_guard lock(mutex_);
             if (completed_ == 0)
             {
@@ -252,6 +253,37 @@ namespace sessions_v2::detail
         std::lock_guard lock(mutex_);
         auto calls = nlohmann::json::array();
         for (const auto& [index, entry] : queue_) { (void)index; calls.push_back(entry.canonical); }
+        return calls;
+    }
+    nlohmann::json StreamingTurn::unresolved_calls()
+    {
+        std::lock_guard lock(mutex_);
+        auto calls = nlohmann::json::array();
+        for (const auto& [index, entry] : queue_)
+        {
+            (void)index;
+            if (entry.completed || !entry.call.is_object()) continue;
+            const auto id = entry.call.find("id");
+            const auto function = entry.call.find("function");
+            if (id == entry.call.end() || !id->is_string()
+                || id->get_ref<const std::string&>().empty()
+                || function == entry.call.end() || !function->is_object())
+                continue;
+            const auto name = function->find("name");
+            if (name == function->end() || !name->is_string()
+                || name->get_ref<const std::string&>().empty())
+                continue;
+            // The tool snapshot already uses the standard canonical shape,
+            // including provider-derived ID and schema-normalized arguments.
+            if (entry.snapshot_call.is_object()
+                && entry.snapshot_call.value("id", "") == *id)
+                calls.push_back(entry.snapshot_call);
+            else
+                calls.push_back({
+                    {"id", *id}, {"type", "function"},
+                    {"function", {{"name", *name}, {"arguments", "{}"}}}
+                });
+        }
         return calls;
     }
 }

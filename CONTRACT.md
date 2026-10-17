@@ -72,17 +72,46 @@ Luật:
 - [`lib/model_protocol/include/model_protocol`](lib/model_protocol/include/model_protocol) — canonical V2 HTTP/SSE/protocol API.
 - [`lib/sandbox/include/sandbox`](lib/sandbox/include/sandbox)
 - [`lib/secrets/include/secrets`](lib/secrets/include/secrets)
-- [`lib/ipc/include/ipc`](lib/ipc/include/ipc)
+- [`lib/message_hub/include/message_hub`](lib/message_hub/include/message_hub) — addressed binary IPC API.
 
 ### Native Session V2 filesystem execution
 
 `package/sessions_v2` compose public API `account_sandbox::run_native`.
-Child chạy với user Windows hiện tại, bị giới hạn bằng native PSEC bắt buộc.
+Child chạy với user Windows hiện tại, bị giới hạn bằng native PSEC bắt buộc,
+**ngoại trừ nhóm tool Computer Use V2 được nêu rõ bên dưới**.
 Quyền đọc/chạy chỉ lấy từ `permissions.read_execute_roots` trong runtimev2;
 workspace của Session là vùng ghi/sửa/xóa, các carveout vẫn chỉ đọc.
 Session V2 không tạo account, đọc password account, cấp RX, sửa ACL hoặc quét
 cây thư mục. API account riêng `account_sandbox::run` không phải fallback của V2.
 Lỗi native giữ Error gốc; không chạy lại ngoài sandbox khi enforcement thất bại.
+Ngoại lệ chủ động của Session V2: chỉ các tên tool Computer Use V2 thuộc danh
+sách cố định trong `ToolCallHandler` được chạy trong một tiến trình Computer Use
+native hiện tại-user **ngoài PSEC** để truy cập desktop tương tác. **Chỉ khi**
+model gọi `ComputerRegisterSession`, Session mới khởi động tiến trình bằng
+`CreateProcessW`.
+Chính tiến trình Computer Use (không phải Tool Runtime sinh GUI child mới cho mỗi
+lệnh) giữ nguyên PID qua mọi provider Request của cùng một Session, kể cả khi
+Session kết thúc một Request để bắt đầu tool loop tiếp theo. Gọi
+`ComputerCancelSession` hủy đăng ký và **kill tiến trình** qua Job Object
+kill-on-close. Mỗi tool call dùng một kết nối named pipe độc lập tới PID đó;
+lỗi worker/IPC không làm chết tiến trình hoặc khóa các lần gọi tiếp theo.
+Sau khi đăng ký thành công, resident khởi động cùng giao diện EdgeGlow,
+PanelRenderer và click ripple của bài test cursor preview trong một child
+process thuộc Job Object. Giao diện sống tới khi hủy Computer Use, đóng
+Session hoặc nhấn ESC; nếu overlay biến mất thì resident cũng kết thúc
+để không tiếp tục điều khiển máy tính khi mất chỉ báo. Khi đăng ký resident
+cũng áp dụng đầy đủ Bibata Modern Ice Extra Large qua CursorShapeScope RAII;
+hủy/đóng Session bình thường gửi ComputerCancelSession để phục hồi system
+cursor trước khi kill Job. OS kill cưỡng bức không chạy destructor: trên
+Windows phải SPI_SETCURSORS để phục hồi nếu rơi vào trường hợp này.
+Các Computer Use tool khác bị từ chối với `session_inactive`
+khi chưa đăng ký hoặc đã hủy. Session đóng/cancel cũng kill worker; một Session
+mới phải đăng ký lại. Tool definitions nạp vào worker chỉ thuộc nhóm Computer Use.
+Toàn bộ tool khác (kể cả `Shell`, `read`, `write` và tool mới không nằm trong
+danh sách) vẫn dùng `account_sandbox::run_native`; không bao giờ có fallback
+từ sandbox lỗi sang worker ngoài sandbox. Worker Computer Use có đầy đủ quyền
+filesystem/network của tài khoản Windows đang chạy Session — đó là ngoại lệ
+quyền có chủ đích, không phải mức cách ly tương đương PSEC.
 Native child chỉ nhận các biến hệ thống Windows cùng PATH/PATHEXT để tìm lệnh;
 home/cache/temp được đặt trong workspace, không copy môi trường credential của host.
 Terminal vẫn thuộc resident runtime/conversation và sống qua việc đóng Session.
@@ -141,15 +170,15 @@ Không được trả đồng thời một success value có nghĩa và một er
 Đọc chi tiết trước khi sửa error handling:
 
 - [`lib/event_port/include/event_port`](lib/event_port/include/event_port)
-- [`lib/ipc/include/ipc`](lib/ipc/include/ipc)
+- [`lib/message_hub/include/message_hub`](lib/message_hub/include/message_hub)
 - [`package/sessions/include/session_contract.h`](package/sessions/include/session_contract.h)
 - [`lib/sandbox/src/error/error.h`](lib/sandbox/src/error/error.h)
 - [`lib/secrets/include/secrets`](lib/secrets/include/secrets)
-- [`lib/ipc-client/src/error.ts`](lib/ipc-client/src/error.ts)
-- [`package/plugin_loader/src/result.ts`](package/plugin_loader/src/result.ts)
-- [`package/plugin_loader/src/error.ts`](package/plugin_loader/src/error.ts)
+- [`package/error_contract/error.mjs`](package/error_contract/error.mjs)
+- [`package/plugin/src/result.ts`](package/plugin/src/result.ts)
+- [`package/plugin/src/error.ts`](package/plugin/src/error.ts)
 - [`plugins/session-api/src/error.ts`](plugins/session-api/src/error.ts)
-- [`lib/ipc/test/error_test.cpp`](lib/ipc/test/error_test.cpp) — preservation/round-trip expectations.
+- [`lib/message_hub/tests/message_hub_tests.cpp`](lib/message_hub/tests/message_hub_tests.cpp) — IPC transport regressions.
 
 ## 3. Plugin phải tuân thủ giao thức plugin
 
@@ -185,16 +214,77 @@ Luật:
   output là array lỗi theo HHError contract.
 - API đặc thù nằm trong `apis[]`/`data`; phần generic không được hardcode từng plugin.
 
+### Plugin Service capability boundary (V2 Host)
+
+- `package/plugin/src/service/` là **owner của capability registry và các plugin instance**;
+  `package/plugin/src/loader/` cùng các public Loader API là implementation
+  của cùng package `@hh/plugin`; Host không gọi trực tiếp các Loader API.
+  Host/Session client **không import Plugin Loader**, kể cả Loader-specific types.
+- Manifest được phép khai báo `capabilities.provides[]` và `capabilities.requires[]`.
+  Mỗi capability trong `provides[]` phải liệt kê danh sách `apis[]` được phép gọi
+  (tên operation); mỗi API plugin thuộc đúng một capability. Service kiểm tra
+  danh sách ở startup và không cho handle của capability này gọi API của
+  capability khác, kể cả khi hai capability cùng do một plugin cung cấp.
+  Plugin không khai báo `capabilities` vẫn hợp lệ với Loader cũ, nhưng không
+  được tự suy diễn thành provider của Service.
+- Service phát hiện provider từ manifest; **mỗi capability có đúng một provider**.
+  Không chọn tùy tiện khi trùng provider, thiếu dependency, sai phiên bản hoặc
+  gặp dependency cycle. Khi có `version`, đối chiếu chính xác; không ngầm áp dụng
+  range/fallback. Phiên bản cung cấp mặc định là `manifest.version`.
+- Client gửi `resolve(capability, version?)` qua Message Hub đến
+  `plugin.service.requests`. Kết quả là API descriptors theo capability và
+  opaque `instance_id` + `generation`, **không trả manifest path hoặc Loader
+  handle**. Mỗi capability có một instance identity riêng, dù chung plugin.
+  `invoke(operation, inputObject)` là thao tác gọi Service **duy nhất**; input
+  phải là object với field có tên, được Loader validate theo JSON Schema, không
+  nhận tham số vị trí. Request phải mang cả `instance_id`, `generation` và
+  capability khớp handle đã cấp. Handle stale hoặc operation không thuộc
+  capability phải bị từ chối.
+- Service trả đúng **một** `Result<T> = {value,error}`: nếu Loader thành công
+  nhưng plugin trả một kết quả `{value,error}` hợp lệ thì Service trải lớp
+  kết quả này ra, giữ nguyên `HHError` gốc trong nhánh lỗi. Không trả
+  `Result<Result<T>>`. Public Loader API cũ có thể tiếp tục hỗ trợ
+  `PluginHandle.call()` cho code ngoài Service trong thời gian chuyển đổi;
+  **Host không dùng** đường gọi positional này.
+- `@hh/plugin/protocol` (source: `package/plugin/src/protocol.ts`) là
+  public contract TypeScript/wire dùng
+  chung cho Service và clients. Message Hub chỉ chuyển bytes, address và receipt;
+  `accepted`/`delivered` **không chứng minh plugin API đã xử lý thành công**.
+  Mọi business result/lỗi phải đi qua correlated reply, theo nguyên schema HHError
+  sáu trường và giữ nguyên `causes[]`.
+- `resolve` chỉ là lựa chọn capability; Session vẫn sở hữu policy, approval,
+  tool loop và orchestration. Plugin Service không cấp sandbox permission, không
+  tự khởi động lại Session hay retry ngầm khi một plugin lỗi.
+
 Đọc chi tiết trước khi viết hoặc sửa plugin:
 
-1. [`package/plugin_loader/src/plugin.schema.json`](package/plugin_loader/src/plugin.schema.json) — manifest schema chuẩn.
-2. [`package/plugin_loader/src/plugin.ts`](package/plugin_loader/src/plugin.ts) — public TypeScript contract.
-3. [`package/plugin_loader/src/loader/manifest.ts`](package/plugin_loader/src/loader/manifest.ts) — invariant loader bắt buộc.
-4. [`package/plugin_loader/src/loader/invoke.ts`](package/plugin_loader/src/loader/invoke.ts) — input/output validation khi gọi API.
-5. [`package/plugin_loader/plugin.json`](package/plugin_loader/plugin.json) — plugin tối thiểu tham chiếu.
-6. [`plugins/session-api/plugin.json`](plugins/session-api/plugin.json) — plugin API đầy đủ tham chiếu.
+1. [`package/plugin/src/plugin.schema.json`](package/plugin/src/plugin.schema.json) — manifest schema chuẩn.
+2. [`package/plugin/src/plugin.ts`](package/plugin/src/plugin.ts) — public TypeScript contract.
+3. [`package/plugin/src/loader/manifest.ts`](package/plugin/src/loader/manifest.ts) — invariant loader bắt buộc.
+4. [`package/plugin/src/loader/invoke.ts`](package/plugin/src/loader/invoke.ts) — input/output validation khi gọi API.
+5. [`package/plugin/plugin.json`](package/plugin/plugin.json) — plugin tối thiểu tham chiếu.
+6. [`plugins/session-api-v2/plugin.json`](plugins/session-api-v2/plugin.json) — plugin API đầy đủ tham chiếu.
 
 ## 4. Streaming request và cấp phép tool
+
+### Multimodal image assets (V1; view_image only)
+
+- Model configuration declares optional per-model multimodal array
+  (canonical values image, video, audio); only image execution exists in V1.
+- Image sources are a file via view_image(path) or public HTTPS URL via
+  view_image(url), both running under the existing sandbox. These inputs are
+  mutually exclusive. This tool does not expose a user-upload API.
+- The image tool validates its bytes and creates a tool_result containing
+  an input_image data URL plus metadata (MIME, length, SHA-256). The existing
+  database persists the complete content in one ordinary row; no image-asset
+  files are created.
+- The existing DSL forwards tool content to provider history unchanged.
+  Session never identifies view_image or converts its result to image parts.
+  This iteration does not add a separate upload pipeline for other modalities.
+- Blob ownership, cleanup and network/filesystem policy remain explicit
+  responsibilities of the caller or sandbox; the low-level tool and protocol
+  do not grant permissions or start a public URL server.
+- See docs/MULTIMODAL.md for image V1 scope and the source/output contract.
 
 Session chỉ có một flow công khai: request streaming với cấp phép từng tool.
 
@@ -346,5 +436,58 @@ Nếu chỉ sửa implementation mà semantic public không đổi, **không s�
   hoặc kiểm tra path. Config chưa được gắn handle không cấp quyền filesystem;
   domain rỗng vẫn được áp dụng để OS từ chối tự nhiên. Không có inventory ẩn,
   state/cache trên ổ đĩa hoặc cơ chế gỡ hạn chế một process đang chạy.
+
+## 6. Desktop tool-event delivery
+
+- Desktop dùng JSON DSL tại `host/desktop/lib/tool_status/tool_status.json` để
+  đọc event chuẩn của Session V2. Chọn provider/endpoint và chuẩn hóa wire vẫn
+  thuộc native model protocol; Host không chạy lại tool hoặc tạo session flow mới.
+- Host giữ liên kết conversation/run/turn/call tới row ID ổn định. Run identity
+  phân biệt các Session khởi tạo lại bộ đếm turn. Terminal gắn thêm đúng
+  conversation/terminal/command; PTY có thể đến trước result.
+- Tool thường hoàn tất theo matching result. TerminalRun/TerminalWrite chỉ bind
+  ID khi result đến; hoàn tất sau final frame và ACK/cursor đã xử lý đúng command.
+  Failure không tạo native command có nhánh kết thúc riêng.
+- Session buffer và worker PTY chỉ bỏ dữ liệu sau ACK xử lý của Host. Message Hub
+  accepted/delivered không đồng nghĩa ACK nghiệp vụ. Transport reconnect phải
+  explicit; không suy ra khả năng phục hồi RAM chưa commit sau process crash.
+- `database.events` 2.1 thêm `append_delivery` và `append_terminal_delta`: receipt
+  và dữ liệu commit nguyên tử; replay cùng identity không ghi lặp, payload đổi
+  hoặc cursor PTY thiếu bị từ chối. PTY không trở thành model history.
+- DB được chọn từ metadata conversation của event. UI chỉ cập nhật row đang có
+  của conversation mở; việc bỏ qua UI không ngăn ghi DB. Owner của live page
+  quyết định thêm bubble mới, không chèn lại row đã bị trim khi result đến.
+- Tool result ảnh giữ nguyên các part `input_text`/`input_image` trong DB. Parser
+  tool-status 0.2 giữ data URL bằng selector media của DSL; projection đưa vào
+  `ComputerScreenshotWindow.image.src` và `view_image.src`. Live và restore dùng
+  cùng parser; Host không đọc lại file ảnh, fetch URL hoặc thay DB để dựng ảnh.
+- Lean kiểm chứng reference semantics và invariants; runtime parser được đối
+  chiếu bằng differential tests. Không đưa Lean vào hot path hay suy diễn các
+  proof này thành bảo đảm tuyệt đối về OS/IPC, DB hoặc UI.
+
+### Electron shell và UI độc lập
+
+- Static config API 22 và config-builder API 26 của `session-api-v2` 4.0.1 trả
+  runtime locator gồm `workspace_path`, `runtime_path`, `session_timeout_ms`.
+  Schema không yêu cầu các field registry/permission cũ hoặc tự chọn quyền thay
+  caller. Network của Send vẫn lấy từ lựa chọn explicit được khóa trong repo.json.
+
+- `host/desktop/src` không import implementation hoặc type từ bất kỳ plugin nào,
+  kể cả UI. Tương tự CLI V2 khởi chạy TUI runtime, Electron chỉ tải page do
+  `plugins/ui` build độc lập; preload chuyển tiếp wire qua Message Hub.
+- Contract process-neutral v1 nằm tại `package/desktop_protocol`. Request có
+  correlation ID; render/page mang conversation + view ID; lifecycle Send mang
+  conversation + Send ID. Shared wire không phụ thuộc Host hay plugin.
+- UI append tin nhắn user ngay khi Send với UUID `input.id`; Host echo và lịch sử
+  DB dùng cùng ID. Parse-token phát fragment ngay với identity
+  conversation/Send/native-stream/channel, trùng identity snapshot. Không có ID
+  tạm rồi đổi ID khi ghi DB; không thay DB hoặc replay toàn transcript khi stream.
+- Diff thuộc UI render buffer. Row cùng ID và nội dung bằng nhau không append
+  hay repaint thừa; row thay đổi cập nhật cùng DOM key. Snapshot và kết thúc
+  animation không đổi key. Spinner navigation được UI giữ theo lifecycle của
+  từng conversation, độc lập conversation đang mở.
+- Session tiếp tục sở hữu request/tool flow và chỉ đọc status khi native work
+  notifications yêu cầu; command ACK và text fragment không tự kích vòng query
+  status. Host giữ native repo.json lease tới sau Session cleanup.
 
 

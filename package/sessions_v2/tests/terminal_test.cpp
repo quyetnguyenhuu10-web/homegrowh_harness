@@ -1,6 +1,6 @@
 #include <tool/terminal/registry.h>
 #include <tool/terminal/encoding.h>
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 #include <iostream>
 int main()
 {
@@ -65,7 +65,7 @@ int main()
         const json original{{"source", "tool_runtime"}, {"operation", "prepare_terminal_open"}, {"type", "validation_error"},
             {"message", "fixture"}, {"data", json::array({{{"code", 17}}})}, {"causes", json::array()}};
         json body{{"results", json::array({{{"ok", false}, {"value", nullptr}, {"error", original}}})}};
-        json packet{{"tool_call", {{"function", {{"name", "TerminalRead"}}}}}, {"result", {{"content", body.dump()}}}};
+        json packet{{"tool_call", {{"function", {{"name", "TerminalManager"}}}}}, {"result", {{"content", body.dump()}}}};
         terminals.finish(packet);
         if (json::parse(packet["result"]["content"].get<std::string>())["results"][0]["error"] != original)
             throw std::runtime_error("Runtime validation error was rewritten");

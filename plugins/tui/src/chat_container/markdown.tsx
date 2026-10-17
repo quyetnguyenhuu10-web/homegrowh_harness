@@ -3,7 +3,7 @@
 import { SyntaxStyle, getTreeSitterClient } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
-import { marked, type Token, type Tokens } from "marked"
+import { marked, type Token } from "marked"
 
 const theme = {
   text: "#f0f1f2",
@@ -41,42 +41,66 @@ function currentCodeStyle(): SyntaxStyle {
   return style
 }
 
+const object = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const isToken = (value: unknown): value is Token =>
+  object(value) && typeof value.type === "string" && typeof value.raw === "string"
+
+const isTokenList = (value: unknown): value is Token[] =>
+  Array.isArray(value) && value.every(isToken)
+
+const childTokens = (token: Token): Token[] =>
+  "tokens" in token && isTokenList(token.tokens) ? token.tokens : []
+
+const tokenText = (token: Token): string =>
+  "text" in token && typeof token.text === "string" ? token.text : token.raw
+
+const tokenHref = (token: Token): string =>
+  "href" in token && typeof token.href === "string" ? token.href : ""
+
+const isTableCell = (value: unknown): value is { tokens: Token[] } =>
+  object(value) && isTokenList(value.tokens)
+
+const isListItem = (value: unknown): value is {
+  task: boolean; checked?: boolean; tokens: Token[]
+} => object(value) && typeof value.task === "boolean"
+  && (value.checked === undefined || typeof value.checked === "boolean")
+  && isTokenList(value.tokens)
+
 function inline(tokens: readonly Token[]): JSX.Element[] {
   return tokens.flatMap((token): JSX.Element[] => {
     switch (token.type) {
       case "text": {
-        const value = token as Tokens.Text
-        return value.tokens && value.tokens.length > 0 ? inline(value.tokens) : [value.text]
+        const children = childTokens(token)
+        return children.length > 0 ? inline(children) : [tokenText(token)]
       }
       case "escape":
-        return [(token as Tokens.Escape).text]
+        return [tokenText(token)]
       case "strong":
-        return [<b>{inline((token as Tokens.Strong).tokens)}</b>]
+        return [<b>{inline(childTokens(token))}</b>]
       case "em":
-        return [<i>{inline((token as Tokens.Em).tokens)}</i>]
+        return [<i>{inline(childTokens(token))}</i>]
       case "del":
-        return inline((token as Tokens.Del).tokens)
+        return inline(childTokens(token))
       case "codespan":
-        return [<u>{(token as Tokens.Codespan).text}</u>]
+        return [<u>{tokenText(token)}</u>]
       case "link": {
-        const value = token as Tokens.Link
-        return [<a href={value.href}>{inline(value.tokens)}</a>]
+        return [<a href={tokenHref(token)}>{inline(childTokens(token))}</a>]
       }
       case "image": {
-        const value = token as Tokens.Image
-        return [<a href={value.href}>{value.text || value.href}</a>]
+        const href = tokenHref(token)
+        return [<a href={href}>{tokenText(token) || href}</a>]
       }
       case "br":
         return ["\n"]
       case "checkbox":
-        return [(token as Tokens.Checkbox).checked ? "[x]" : "[ ]"]
+        return ["checked" in token && token.checked === true ? "[x]" : "[ ]"]
       case "html":
-        return [(token as Tokens.HTML).text]
+        return [tokenText(token)]
       default: {
-        const nested = "tokens" in token && Array.isArray(token.tokens) ? token.tokens : undefined
-        if (nested && nested.length > 0) return inline(nested)
-        const text = "text" in token && typeof token.text === "string" ? token.text : token.raw
-        return [text]
+        const nested = childTokens(token)
+        return nested.length > 0 ? inline(nested) : [tokenText(token)]
       }
     }
   })
@@ -87,13 +111,18 @@ function textBlock(tokens: readonly Token[], bold = false): JSX.Element {
   return bold ? <text width="100%" wrapMode="word"><b>{content}</b></text> : <text width="100%" wrapMode="word">{content}</text>
 }
 
-function renderTable(value: Tokens.Table, path: string): JSX.Element {
-  const rows = [value.header, ...value.rows]
+function renderTable(value: Token, path: string): JSX.Element {
+  const header: unknown = "header" in value ? value.header : []
+  const rawRows: unknown = "rows" in value ? value.rows : []
+  const rows: unknown[] = [header]
+  if (Array.isArray(rawRows)) {
+    for (const row of rawRows) rows.push(row)
+  }
   return (
     <box width="100%" flexDirection="column" flexShrink={0} marginBottom={1}>
-      {rows.map((row, rowIndex) => (
+      {rows.map((rawRow, rowIndex) => (
         <box id={`${path}-row-${rowIndex}`} width="100%" flexDirection="row" flexShrink={0}>
-          {row.map((cell, cellIndex) => (
+          {(Array.isArray(rawRow) ? rawRow.filter(isTableCell) : []).map((cell, cellIndex) => (
             <box
               id={`${path}-row-${rowIndex}-cell-${cellIndex}`}
               flexGrow={1}
@@ -113,14 +142,17 @@ function renderTable(value: Tokens.Table, path: string): JSX.Element {
   )
 }
 
-function renderList(value: Tokens.List, path: string): JSX.Element {
-  const start = typeof value.start === "number" ? value.start : 1
+function renderList(value: Token, path: string): JSX.Element {
+  const start = "start" in value && typeof value.start === "number" ? value.start : 1
+  const ordered = "ordered" in value && value.ordered === true
+  const rawItems: unknown = "items" in value ? value.items : []
+  const items = Array.isArray(rawItems) ? rawItems.filter(isListItem) : []
   return (
     <box width="100%" flexDirection="column" flexShrink={0} marginBottom={1}>
-      {value.items.map((item, index) => {
+      {items.map((item, index) => {
         const marker = item.task
           ? item.checked ? "[x]" : "[ ]"
-          : value.ordered ? `${start + index}.` : "•"
+          : ordered ? `${start + index}.` : "•"
         return (
           <box id={`${path}-item-${index}`} width="100%" flexDirection="row" flexShrink={0}>
             <text width={Math.max(2, marker.length + 1)} flexShrink={0} fg={theme.muted}>{marker} </text>
@@ -140,37 +172,36 @@ function renderBlock(token: Token, path: string): JSX.Element | null {
     case "def":
       return null
     case "heading": {
-      const value = token as Tokens.Heading
+      const depth = "depth" in token && typeof token.depth === "number" ? token.depth : 1
       return (
         <text
           width="100%"
           wrapMode="word"
           flexShrink={0}
-          marginTop={value.depth <= 2 ? 1 : 0}
+          marginTop={depth <= 2 ? 1 : 0}
           marginBottom={1}
-          fg={value.depth <= 2 ? theme.accent : theme.text}
+          fg={depth <= 2 ? theme.accent : theme.text}
         >
-          <b>{inline(value.tokens)}</b>
+          <b>{inline(childTokens(token))}</b>
         </text>
       )
     }
     case "paragraph": {
-      const value = token as Tokens.Paragraph
-      return <box width="100%" flexShrink={0} marginBottom={1}>{textBlock(value.tokens)}</box>
+      return <box width="100%" flexShrink={0} marginBottom={1}>{textBlock(childTokens(token))}</box>
     }
     case "text": {
-      const value = token as Tokens.Text
-      return <box width="100%" flexShrink={0}>{textBlock(value.tokens ?? [value])}</box>
+      const children = childTokens(token)
+      return <box width="100%" flexShrink={0}>{textBlock(children.length > 0 ? children : [token])}</box>
     }
     case "code": {
-      const value = token as Tokens.Code
-      const language = value.lang?.trim().split(/\s+/)[0] || undefined
+      const lang = "lang" in token && typeof token.lang === "string" ? token.lang : undefined
+      const language = lang?.trim().split(/\s+/)[0] || undefined
       return (
         <box width="100%" flexShrink={0} marginBottom={1} paddingLeft={1} border={["left"]} borderColor={theme.border}>
           <code
             id={`${path}-code`}
             width="100%"
-            content={value.text}
+            content={tokenText(token)}
             syntaxStyle={currentCodeStyle()}
             treeSitterClient={getTreeSitterClient()}
             {...(language === undefined ? {} : { filetype: language })}
@@ -181,26 +212,24 @@ function renderBlock(token: Token, path: string): JSX.Element | null {
       )
     }
     case "list":
-      return renderList(token as Tokens.List, path)
+      return renderList(token, path)
     case "blockquote": {
-      const value = token as Tokens.Blockquote
       return (
         <box width="100%" flexDirection="column" flexShrink={0} marginBottom={1} paddingLeft={1} border={["left"]} borderColor={theme.muted}>
-          {renderBlocks(value.tokens, `${path}-quote`)}
+          {renderBlocks(childTokens(token), `${path}-quote`)}
         </box>
       )
     }
     case "hr":
       return <text width="100%" flexShrink={0} marginBottom={1} fg={theme.muted}>────────────────────────────────────────</text>
     case "table":
-      return renderTable(token as Tokens.Table, path)
+      return renderTable(token, path)
     case "html":
-      return <text width="100%" wrapMode="word" flexShrink={0} marginBottom={1}>{(token as Tokens.HTML).text}</text>
+      return <text width="100%" wrapMode="word" flexShrink={0} marginBottom={1}>{tokenText(token)}</text>
     default: {
-      const nested = "tokens" in token && Array.isArray(token.tokens) ? token.tokens : undefined
-      if (nested && nested.length > 0) return <box width="100%" flexDirection="column">{renderBlocks(nested, `${path}-nested`)}</box>
-      const text = "text" in token && typeof token.text === "string" ? token.text : token.raw
-      return <text width="100%" wrapMode="word" flexShrink={0}>{text}</text>
+      const nested = childTokens(token)
+      if (nested.length > 0) return <box width="100%" flexDirection="column">{renderBlocks(nested, `${path}-nested`)}</box>
+      return <text width="100%" wrapMode="word" flexShrink={0}>{tokenText(token)}</text>
     }
   }
 }

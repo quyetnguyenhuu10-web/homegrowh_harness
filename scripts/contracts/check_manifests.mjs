@@ -9,7 +9,7 @@ const Ajv2020 = require("ajv/dist/2020").default;
 
 export function checkManifests(root = DEFAULT_ROOT) {
   const violations = [];
-  const schema = JSON.parse(fs.readFileSync(path.join(root, "package/plugin_loader/src/plugin.schema.json"), "utf8"));
+  const schema = JSON.parse(fs.readFileSync(path.join(root, "package/plugin/src/plugin.schema.json"), "utf8"));
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   const validate = ajv.compile(schema);
   const apiValidator = new Ajv2020({ strict: true, allErrors: true });

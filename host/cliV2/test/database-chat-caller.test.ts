@@ -27,13 +27,95 @@ function userEvent(row: number): RuntimeEvent {
   }
 }
 
+test("DB render projection preserves Send input ID and supports older events without it", () => {
+  const existing = userEvent(42)
+  expect(renderItemFromDatabaseEvent(existing)).toEqual({
+    id: "db-row-42", type: "user", content: "user-42",
+  })
+  const correlated = {
+    ...existing,
+    data: { content: "user-42", input_id: "chat-input-abc-7", provider: "openai", model_id: "fixture" },
+  }
+  expect(renderItemFromDatabaseEvent(correlated)).toEqual({
+    id: "db-row-42", type: "user", content: "user-42", inputId: "chat-input-abc-7",
+  })
+})
+
+test("Computer Use V2 native tool rows restore through DB pagination into the TUI buffer", async () => {
+  const names = ["ComputerScanWindows", "ComputerGetWindow", "ComputerScreenshotWindow",
+    "ComputerMovePoint", "ComputerLeftClickElement", "ComputerListElements"] as const
+  const argumentsByName = {
+    ComputerScanWindows: {},
+    ComputerGetWindow: { window: "12345" },
+    ComputerScreenshotWindow: { window: "12345" },
+    ComputerMovePoint: { window: "12345", point: { x: 280, y: 130 } },
+    ComputerLeftClickElement: { window: "12345", element: { name: "Composer", path: [0, 1] } },
+    ComputerListElements: { window: "12345" },
+  }
+  const valuesByName = {
+    ComputerScanWindows: [{ window: "12345", title: "Editor", process_id: 48, foreground: true, visible: true }],
+    ComputerGetWindow: { window: "12345", title: "Editor", process_id: 48, class_name: "EditorApp",
+      x: 30, y: 50, width: 600, height: 400, foreground: true, minimized: false, maximized: false,
+      elements: [{ index: 0, reference: { name: "Composer", control_type: 50004 }, enabled: true, offscreen: false }],
+      truncated: false },
+    ComputerScreenshotWindow: { mime: "image/png", width: 600, height: 400 },
+    ComputerMovePoint: true,
+    ComputerLeftClickElement: true,
+    ComputerListElements: { elements: [{
+      index: 0, reference: { name: "Composer", control_type: 50004 },
+      enabled: true, offscreen: false }], truncated: false },
+  }
+  const events: RuntimeEvent[] = []
+  names.forEach((name, index) => {
+    const id = `computer-use-${index}`
+    const args = argumentsByName[name]
+    const tool = { id, type: "function", function: { name, arguments: JSON.stringify(args) } }
+    const native = { version: 1, tool: name, call_id: id,
+      results: [{ ok: true, value: valuesByName[name], error: null }] }
+    const outer = { version: 1, tool, call_id: id,
+      results: [{ ok: true, value: native, error: null }] }
+    events.push({ ...userEvent(index * 2 + 1), source: "sessions_v2", type: "tool_snapshot",
+      data: { call_id: id, tool_call: tool, ready: true } })
+    events.push({ ...userEvent(index * 2 + 2), source: "sessions_v2", type: "tool_result",
+      data: { call_id: id, result: { role: "tool", tool_call_id: id,
+        content: name === "ComputerScreenshotWindow" ? [
+          { type: "input_text", text: JSON.stringify(native) },
+          { type: "input_image", image_url: "data:image/png;base64,DO_NOT_RENDER" },
+        ] : JSON.stringify(outer) } } })
+  })
+
+  const buffer = createChatRenderBuffer()
+  const caller = createDatabaseChatCaller(fakeDatabase(events),
+    { directory: "fixture", file: "conversation.db" }, buffer,
+    { pageSize: 6, maxPages: 2, databaseReadLimit: 1 })
+  await caller.restoreLatest()
+  const restored = buffer.snapshot()
+  expect(restored).toHaveLength(6)
+  expect(restored.map((item) => item.type === "tool" ? item.name : null)).toEqual([...names])
+  expect(restored[1]).toMatchObject({ type: "tool", name: "ComputerGetWindow", payload: {
+    info: { title: "Editor" }, elements: [{ name: "Composer" }], success: true,
+  } })
+  expect(restored[2]).toMatchObject({ type: "tool", name: "ComputerScreenshotWindow", payload: {
+    image: { mime: "image/png", width: 600, height: 400 }, success: true,
+  } })
+  expect(restored[3]).toMatchObject({ type: "tool", name: "ComputerMovePoint", payload: {
+    target: "(280, 130)", action: "Move only", success: true,
+  } })
+  expect(restored[4]).toMatchObject({ type: "tool", name: "ComputerLeftClickElement", payload: {
+    target: "Composer · 0/1", action: "Left click", success: true,
+  } })
+  expect(restored[5]).toMatchObject({ type: "tool", name: "ComputerListElements", payload: {
+    window: "12345", elements: [{ name: "Composer" }], success: true,
+  } })
+  expect(JSON.stringify(restored)).not.toContain("DO_NOT_RENDER")
+})
+
 test("Terminal action results restore distinct snapshots across database pages", async () => {
   const actions = [
     ["run", { shell: "auto", argv: ["-NoLogo"], command: "npm run dev" }, { terminalId: "t-0123456789abcdef_p42", pid: 42, status: "starting" }],
     ["write", { terminalId: "t-0123456789abcdef_p42", command: "echo ready", stopBefore: true }, { bytes: 10 }],
-    ["read", { terminalId: "t-0123456789abcdef_p42", cursor: 0, limit: 100 }, { output: "ready", cursor: 5, baseCursor: 0, truncated: false }],
+    ["manager", { terminalId: "t-0123456789abcdef_p42" }, { commands: [{ commandId: "000001", command: "npm run dev", status: "running", finishReason: null }] }],
     ["status", { terminalId: "t-0123456789abcdef_p42" }, { running: true, pid: 42, exitCode: null }],
-    ["resize", { terminalId: "t-0123456789abcdef_p42", columns: 100, rows: 32 }, { columns: 100, rows: 32 }],
     ["kill", { terminalId: "t-0123456789abcdef_p42" }, { killed: true }],
   ] as const
   const events: RuntimeEvent[] = []
@@ -52,12 +134,60 @@ test("Terminal action results restore distinct snapshots across database pages",
     { pageSize: 7, maxPages: 2, databaseReadLimit: 1 })
   await caller.restoreLatest()
   const restored = renderBuffer.snapshot()
-  expect(restored).toHaveLength(6)
+  expect(restored).toHaveLength(actions.length)
   for (const [index, [action, args, value]] of actions.entries()) {
     const name = `Terminal${action[0]!.toUpperCase()}${action.slice(1)}`
     expect(restored[index]).toMatchObject({ type: "tool", name,
       payload: { action, arguments: args, result: value, success: true } })
   }
+})
+
+test("TerminalRun and TerminalWrite restore command-specific ANSI snapshots from DB", async () => {
+  const terminalId = "term-persisted"
+  const ansi = Buffer.from("\x1b[31mFail\r\x1b[32mPass\x1b[0m\n")
+  const events: RuntimeEvent[] = []
+  for (const [index, name] of ["TerminalRun", "TerminalWrite"].entries()) {
+    const callId = `call-command-${index + 1}`
+    events.push({ ...userEvent(index * 2 + 1), source: "sessions_v2", type: "tool_snapshot",
+      data: { tool_call: { id: callId, type: "function", function: {
+        name, arguments: JSON.stringify({ command: `command-${index + 1}` }),
+      } }, ready: true } })
+    events.push({ ...userEvent(index * 2 + 2), source: "sessions_v2", type: "tool_result",
+      data: { call_id: callId, result: { role: "tool", tool_call_id: callId,
+        content: JSON.stringify({ results: [{ ok: true, value: {
+          terminalId, commandId: index + 1, status: "running",
+        }, error: null }] }) } } })
+  }
+  const reads: string[] = []
+  const database: DatabaseApi = {
+    ...fakeDatabase(events),
+    async readTerminalStream(_directory, _file, id, commandId) {
+      reads.push(`${id}:${commandId}`)
+      return commandId === 1
+        ? { ansiBase64: ansi.toString("base64"), completed: true }
+        : { ansiBase64: Buffer.from("Second command").toString("base64"), completed: false }
+    },
+  }
+  const buffer = createChatRenderBuffer()
+  const caller = createDatabaseChatCaller(database, { directory: "repo", file: "conversation.db" }, buffer,
+    { pageSize: 3, databaseReadLimit: 1 })
+  await caller.restoreLatest()
+  const restored = buffer.snapshot()
+  expect(restored).toHaveLength(2)
+  expect(restored[0]).toMatchObject({ type: "tool", name: "TerminalRun", payload: {
+    stream: { ansiBase64: ansi.toString("base64"), completed: true },
+  } })
+  expect(restored[1]).toMatchObject({ type: "tool", name: "TerminalWrite", payload: {
+    stream: { ansiBase64: Buffer.from("Second command").toString("base64"), completed: false },
+  } })
+  expect(reads).toEqual([`${terminalId}:1`, `${terminalId}:2`])
+  await caller.restoreLatest()
+  expect(buffer.snapshot()).toHaveLength(2)
+  expect(buffer.snapshot()[0]?.id).toBe(restored[0]?.id)
+  expect(buffer.snapshot()[1]?.id).toBe(restored[1]?.id)
+  // The two rows are already held by the render buffer: no DB stream reads
+  // when the latest-page diff runs again.
+  expect(reads).toEqual([`${terminalId}:1`, `${terminalId}:2`])
 })
 
 test("Terminal failure remains renderable with its original action", async () => {

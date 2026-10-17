@@ -328,6 +328,59 @@ test("pre-session exceptions persist a canonical error and do not stop the next 
   expect(fixture.caught).toHaveLength(1)
 })
 
+test("worker handoff failure is visible and durable before Session cleanup completes", async () => {
+  let releaseCleanup!: () => void
+  const cleanup = new Promise<void>((resolve) => { releaseCleanup = resolve })
+  const native = {
+    source: "ipc", operation: "connect", type: "system_error",
+    message: "CreateFileW", data: [{ code: 2, api: "CreateFileW" }], causes: [],
+  }
+  const fixture = fixtures(async (_config, buffer) => {
+    buffer.push({
+      ...sessionEvent("session_handoff_failed", { error: native }, 4),
+      source: "host_session_worker",
+    })
+    await cleanup
+  })
+  fixture.send()
+  try {
+    await until(() => fixture.notices.length === 1
+      && fixture.events.some((event) => event.type === "session_handoff_failed"))
+    expect(fixture.events.find((event) => event.type === "session_handoff_failed")?.error).toEqual(native)
+    expect(JSON.parse(fixture.notices[0]!.raw)).toEqual(native)
+    // The run has not resolved: the error must not be held until cleanup.
+    expect(fixture.orchestrator.activityBuffer.value()).toBe("Đang suy nghĩ")
+  } finally {
+    releaseCleanup()
+  }
+  await until(() => fixture.orchestrator.activityBuffer.value() === "")
+})
+
+test("host failure banner appears even when persisting the failure is blocked", async () => {
+  let releaseWrite!: () => void
+  const blockedWrite = new Promise<void>((resolve) => { releaseWrite = resolve })
+  const primary = {
+    source: "ipc_client", operation: "write", type: "system_error",
+    message: "write EPIPE", data: [{ code: "EPIPE" }], causes: [],
+  }
+  const fixture = fixtures(async () => { throw primary })
+  const appendEvent = fixture.database.appendEvent
+  fixture.database.appendEvent = async (...args) => {
+    if (args[2].type === "host_failure") await blockedWrite
+    return appendEvent(...args)
+  }
+  fixture.send()
+  try {
+    await until(() => fixture.notices.length > 0)
+    expect(JSON.parse(fixture.notices[0]!.raw)).toEqual(primary)
+    expect(fixture.events.some((event) => event.type === "host_failure")).toBe(false)
+  } finally {
+    releaseWrite()
+  }
+  await until(() => fixture.events.some((event) => event.type === "host_failure"))
+  expect(fixture.events.find((event) => event.type === "host_failure")?.error).toEqual(primary)
+})
+
 test("paging errors are stored and delivered to the banner rather than stderr", async () => {
   const fixture = fixtures(async () => {})
   fixture.send()
@@ -355,7 +408,10 @@ test("when DB append fails, the original session failure still reaches the banne
   fixture.database.appendEvent = async () => { throw new Error("database writer unavailable") }
   fixture.send()
   await until(() => fixture.notices.some((notice) => notice.summary === "native request failure")
-    && fixture.notices.some((notice) => notice.summary === "database writer unavailable"))
+    && fixture.notices.some((notice) => notice.raw.includes("database writer unavailable")))
+  const combined = JSON.parse(fixture.notices.at(-1)!.raw)
+  expect(combined.message).toBe("native request failure")
+  expect(JSON.stringify(combined.causes)).toContain("database writer unavailable")
   expect(fixture.orchestrator.activityBuffer.value()).toBe("")
   expect(fixture.caught).toHaveLength(1)
 })

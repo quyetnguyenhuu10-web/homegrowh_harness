@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <string_view>
 
 namespace sandbox::detail::process::windows
@@ -105,9 +106,35 @@ namespace sandbox::detail::process::windows
             {std::move(primary), std::move(cleanup)});
     }
 
-    std::wstring command_line(const process_request& request)
+    Result<std::wstring> command_line(const process_request& request)
     {
-        return quote_argument(request.executable.wstring());
+        std::wstring command = quote_argument(request.executable.wstring());
+        for (std::size_t index = 0; index < request.arguments.size(); ++index)
+        {
+            const auto& arg = request.arguments[index];
+            if (arg.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)()))
+                return Result<std::wstring>::failure(sandbox::detail::make_error(
+                    "run_process", "invalid_argument",
+                    "Process argument exceeds UTF-8 conversion limit",
+                    {{"argument_index", index}, {"size", arg.size()}}));
+            std::wstring wide;
+            if (!arg.empty())
+            {
+                const int required = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                    arg.data(), static_cast<int>(arg.size()), nullptr, 0);
+                if (!required)
+                    return Result<std::wstring>::failure(sandbox::detail::make_native_error(
+                        "MultiByteToWideChar(process argument)", GetLastError()));
+                wide.resize(static_cast<std::size_t>(required));
+                if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                        arg.data(), static_cast<int>(arg.size()), wide.data(), required))
+                    return Result<std::wstring>::failure(sandbox::detail::make_native_error(
+                        "MultiByteToWideChar(process argument)", GetLastError()));
+            }
+            command.push_back(L' ');
+            command += quote_argument(wide);
+        }
+        return Result<std::wstring>::success(std::move(command));
     }
 
     Result<unique_attribute_list> create_attribute_list(

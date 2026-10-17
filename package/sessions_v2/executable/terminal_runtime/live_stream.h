@@ -1,32 +1,44 @@
 #pragma once
-#include <ipc>
+#include <message_hub/message_hub.h>
 #include <nlohmann/json.hpp>
 #include <condition_variable>
 #include <deque>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <vector>
 
-namespace sessions_v2_terminal
-{
-    // Ephemeral, bounded transport queue, NOT a screen/scrollback store.
-    // While no client is subscribed, every PTY chunk is immediately discarded
-    // from this channel; model TerminalRead owns its independent C++ buffer.
-    class LiveStream final
-    {
-        struct Subscriber {
-            std::mutex mutex;
-            std::condition_variable available;
-            std::deque<nlohmann::json> pending;
-            std::size_t pending_bytes = 0;
-            bool obsolete = false, overflow = false;
-        };
-        std::mutex mutex_;
-        std::shared_ptr<Subscriber> active_;
-    public:
-        void publish(const std::string& terminal_id, std::string_view bytes) noexcept;
-        void serve(ipc::connection connection, const std::string& owner_id);
-        void close() noexcept;
+namespace sessions_v2_terminal {
+class LiveStream final : public std::enable_shared_from_this<LiveStream> {
+    struct Subscriber {
+        std::mutex mutex;
+        std::condition_variable available;
+        std::deque<nlohmann::json> pending;
+        bool obsolete = false, closing = false;
+        std::string address;
     };
+    struct Command {
+        std::string tail;
+        bool completed = false;
+        std::shared_ptr<Subscriber> subscriber;
+    };
+    std::mutex mutex_;
+    std::shared_ptr<Subscriber> active_;
+    std::map<std::pair<std::string, std::uint64_t>, Command> commands_;
+    std::vector<std::thread> workers_;
+    // TerminalRun may start before Host's first stream subscription.
+    // Keep the initial PTY frames in memory, never in the database.
+    std::deque<nlohmann::json> waiting_;
+public:
+    void publish(const std::string& terminal_id, std::uint64_t command_id,
+        std::string_view bytes, bool completed) noexcept;
+    void subscribe(std::shared_ptr<message_hub::Client> sender, const std::string& stream_address);
+    void subscribe_command(std::shared_ptr<message_hub::Client> sender,
+        const std::string& terminal_id, std::uint64_t command_id,
+        const std::string& stream_address);
+    void close() noexcept;
+};
 }

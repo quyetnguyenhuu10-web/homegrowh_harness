@@ -13,8 +13,12 @@
 #include "windows/process/pseudo_console.h"
 #include "windows/process/startup.h"
 #include "windows/process/command_line.h"
-#include "windows/identity/identity.h"
+#include "windows/resource.h"
+#include "windows/identity/current_token.h"
+#include "windows/identity/token_user_sid.h"
+#include "windows/identity/new_restriction_sid.h"
 #include "windows/policy/native_policy.h"
+#include "windows/policy/specification.h"
 #include "windows/access/path.h"
 
 namespace
@@ -80,12 +84,13 @@ namespace
         namespace d = account_sandbox::detail;
         account_sandbox::result output;
         try {
-            auto token = d::current_token();
+            d::handle token(d::current_token());
             const auto sid = d::token_user_sid(token.get());
-            d::stdio_bridge io(request, sid, sid);
+            d::stdio_bridge io(request, sid, sid, d::new_restriction_sid());
             auto client = std::make_unique<d::child_stdio>(io.names);
             io.start(GetCurrentProcess(), GetCurrentProcessId());
-            d::pseudo_console console(*client, request.terminal->size.columns, request.terminal->size.rows);
+            d::pseudo_console console(client->handles[0].get(), client->handles[1].get(),
+                client->handles[3].get(), request.terminal->size.columns, request.terminal->size.rows);
             d::handle job(CreateJobObjectW(nullptr, nullptr));
             if (!job) throw std::runtime_error("CreateJobObject failed");
             console.bind_job(job.get());
@@ -105,8 +110,8 @@ namespace
             output.started = true;
             // Microsoft ConPTY contract: the host closes its original stream
             // handles after child creation. The ConPTY owns its duplicates.
-            client->handles[0] = d::handle{};
-            client->handles[1] = d::handle{};
+            client->handles[0].reset();
+            client->handles[1].reset();
             if (!AssignProcessToJobObject(job.get(), process.get()))
                 throw std::runtime_error("AssignProcessToJobObject(baseline) failed " + std::to_string(GetLastError()));
             if (ResumeThread(thread.get()) == DWORD(-1))
@@ -140,8 +145,21 @@ int main(int argc, char** argv)
             const auto workspace = fs::canonical(fs::u8path(argv[2]));
             const auto target = fs::canonical(fs::u8path(argv[3]));
             const auto script = fs::canonical(fs::u8path(argv[4]));
-            account_sandbox::detail::security_environment policy(workspace,
-                {L"C:\\", L"D:\\"}, {}, account_sandbox::detail::inspection_scope::components);
+            namespace d = account_sandbox::detail;
+            // The test owns path inspection and keeps all component anchors
+            // alive through process completion, just as the Public API does.
+            d::inspected_path pinned_workspace(workspace, true, d::inspection_scope::components);
+            std::vector<std::unique_ptr<d::inspected_path>> pinned_grants;
+            std::vector<fs::path> reads;
+            for (const auto& grant : std::vector<fs::path>{L"C:\\", L"D:\\"}) {
+                auto pinned = std::make_unique<d::inspected_path>(grant, true,
+                    d::inspection_scope::components);
+                reads.push_back(pinned->canonical);
+                pinned_grants.push_back(std::move(pinned));
+            }
+            const auto specification = d::filesystem_specification(
+                pinned_workspace.canonical, reads, account_sandbox::network_access::none);
+            d::security_environment policy(specification, pinned_workspace.canonical);
             STARTUPINFOW startup{};
             startup.cb = sizeof(startup);
             account_sandbox::detail::process_startup attrs(startup, nullptr, policy.get(), {});

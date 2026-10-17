@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { HHError } from "@hh/plugin-loader";
+import type { HHError } from "@hh/plugin";
 import type { SandboxRegistryMode } from "../../plugins/session-api/src/commands.ts";
 
 export type Options = {

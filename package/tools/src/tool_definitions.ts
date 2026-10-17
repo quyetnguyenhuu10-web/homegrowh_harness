@@ -1,4 +1,4 @@
-import definitions from "./tool_definitions.json" with { type: "json" };
+import definitions from "./tool_groups/standard.json" with { type: "json" };
 
 import type { OpenAIFunctionToolDefinition } from "./_shared/openai_executable_tool.js";
 

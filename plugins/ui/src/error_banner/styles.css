@@ -29,6 +29,9 @@
   overflow-wrap: anywhere;
 }
 .hh-chat-container .notice-title strong { font-size: 11px; }
+.hh-chat-container .notice-details summary { cursor: pointer; color: #c4c4c4; }
+.hh-chat-container .notice-details pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  user-select: text; margin: 8px 0 0; font-size: 11px; }
 .hh-chat-container .error-banner button {
   display: grid;
   place-items: center;

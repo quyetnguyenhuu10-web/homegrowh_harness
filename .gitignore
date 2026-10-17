@@ -10,6 +10,7 @@ node_modules/
 /build-windows/
 /.deps/
 /executable/
+/Debug/
 # Host-only persistent Account Sandbox capability SIDs (not source files).
 /sandbox_state/
 

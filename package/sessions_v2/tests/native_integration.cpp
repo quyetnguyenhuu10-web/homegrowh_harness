@@ -2,7 +2,7 @@
 #include <request/request.h>
 #include <session/runtime_requirements.h>
 #include <tool/terminal/registry.h>
-#include <error/error.h>
+#include <error/error.shared_leaf.h>
 #include <error/event_port.h>
 #include "config_parser.h"
 #include <account_sandbox>
@@ -67,13 +67,29 @@ namespace
         BOOL found = Process32FirstW(raw, &entry);
         while (found) {
             if (entry.th32ParentProcessID == GetCurrentProcessId()
-                && _wcsicmp(entry.szExeFile, L"tool_runtime.exe") == 0) workers.insert(entry.th32ProcessID);
+                && _wcsicmp(entry.szExeFile, L"homegrowth_harness.exe") == 0) workers.insert(entry.th32ProcessID);
             found = Process32NextW(raw, &entry);
         }
         const DWORD code = GetLastError();
         if (code != ERROR_NO_MORE_FILES) throw sessions_v2::ErrorException({"sessions_v2_fixture", "Process32NextW", "system_error",
             "Process snapshot enumeration failed", {{{"api", "Process32NextW"}, {"code", code}, {"category", "win32"}}}, {}});
         return workers;
+    }
+    void require_combined_image(DWORD pid)
+    {
+        HANDLE raw = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!raw) throw sessions_v2::ErrorException({"sessions_v2_fixture", "OpenProcess", "system_error",
+            "Cannot query native worker image", {{{"pid", pid}, {"code", GetLastError()}, {"category", "win32"}}}, {}});
+        struct process_handle { HANDLE value; ~process_handle() { CloseHandle(value); } } owned{raw};
+        std::wstring image(32768, L'\0');
+        DWORD length = static_cast<DWORD>(image.size());
+        if (!QueryFullProcessImageNameW(raw, 0, image.data(), &length))
+            throw sessions_v2::ErrorException({"sessions_v2_fixture", "QueryFullProcessImageNameW", "system_error",
+                "Cannot inspect native worker image", {{{"pid", pid}, {"code", GetLastError()}, {"category", "win32"}}}, {}});
+        image.resize(length);
+        require(_wcsicmp(fs::canonical(image).c_str(), fs::canonical(HH_TOOL_RUNTIME_FILE).c_str()) == 0,
+            "Tool worker PID does not use the combined native executable");
+        std::cout << "SESSION_V2_CHILD_IMAGE_PASS pid=" << pid << " executable=" << utf8(image) << '\n';
     }
     json tool_call(std::string id, std::string command)
     {
@@ -113,7 +129,7 @@ namespace sessions_v2
         if (sent.error) throw ErrorException(std::move(*sent.error));
         auto done = response.on_finished(response.context);
         if (done.error) throw ErrorException(std::move(*done.error));
-        return {json::array(), OpenAIUsage{2, 8, 10}};
+        return {json::array(), json{{"context", 10}, {"completion", 8}, {"prompt", 2}, {"total", 10}}};
     }
 }
 
@@ -126,11 +142,13 @@ bool native_session_fixture(const std::filesystem::path& root, const std::filesy
         const auto policy = workspace / "runtimev2.toml"; // Exercise a RO carveout inside the writable workspace.
         std::ofstream settings(policy);
         settings << "version=2\n[permissions]\nread_execute_roots=['C:/','D:/']\nnetwork_access=['none','internet_client']\n[runtime]\n"
-            << "tool_runtime_executable={path='" << HH_TOOL_RUNTIME_FILE << "'}\n"
+            << "tool_runtime_executable={path='" << HH_TOOL_RUNTIME_FILE << "',arguments=['--','tool_runtime']}\n"
+            << "terminal_runtime_executable={path='" << HH_TOOL_RUNTIME_FILE << "',arguments=['--','terminal_runtime_v2']}\n"
+            << "native_terminal_launcher_executable={path='" << HH_TOOL_RUNTIME_FILE << "',arguments=[]}\n"
             << "node_executable={path='" << HH_NODE_FILE << "'}\n"
-            << "edit_file_executable={path='" << HH_EDIT_FILE << "'}\n"
+            << "edit_file_executable={path='" << HH_EDIT_FILE << "',arguments=['--','edit_file']}\n"
             << "tool_host={path='" << HH_TOOL_HOST << "'}\n[runtime.native_tools]\n"
-            << "Shell={path='" << HH_SHELL_FILE << "'}\n";
+            << "Shell={path='" << HH_SHELL_FILE << "',arguments=['--','shell_tool']}\n";
         settings.close(); require(bool(settings), "Cannot write runtimev2 fixture");
         std::ofstream script(workspace / "probe.cjs");
         script << R"JS(const fs=require('fs'),p=require('path'),cp=require('child_process'),assert=require('assert');
@@ -196,6 +214,7 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
         }
         const auto first_worker = worker_pids();
         require(first_worker.size() == 1, "Persistent worker did not remain alive");
+        require_combined_image(*first_worker.begin());
         sessions_v2::approve_tool(session, turn, 1);
         require(fs::exists(workspace / "v2-second.txt") && worker_pids() == first_worker, "Worker was replaced between tools");
         require(sessions_v2::wait_request(session).model_finished, "Provider did not finish");
@@ -215,11 +234,14 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
         // A real native ConPTY must use PATH and the SAME policy, and remain
         // alive when its Session releases the persistent conversation owner.
         const auto native_runtime = sessions_v2::detail::load_runtime_requirements(policy);
-        auto terminals = sessions_v2::detail::acquire_terminal_registry(owner_id, workspace, native_runtime, fixture_timeout_ms);
+        const auto conversation_db_path = workspace / "conversation-data";
+        fs::create_directories(conversation_db_path);
+        auto terminals = sessions_v2::detail::acquire_terminal_registry(
+            owner_id, workspace, native_runtime, fixture_timeout_ms, conversation_db_path);
         const auto address = terminals.get();
         const auto started = terminals->execute({{"operation", "terminal_run"}, {"executable", "cmd.exe"},
             {"arguments", json::array({"/d", "/q"})}, {"working_directory", utf8(workspace)},
-            {"columns", 100}, {"rows", 28},
+            {"columns", 100}, {"rows", 28}, {"shell", "cmd"},
             {"command", "node --version && python --version && echo READY>terminal-ready.txt"}});
         const auto terminal_id = started.at("terminalId").get<std::string>();
         const auto owned_terminals = terminals->execute({{"operation", "terminal_list"}});
@@ -239,13 +261,14 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
             await_fixture([&] { return fs::exists(workspace / "terminal-ready.txt"); }, "PTY runtimes did not run through PATH");
         } catch (...) {
             std::cout << "PTY_DIAGNOSTIC=" << control("status").dump() << '\n'
-                << "PTY_OUTPUT=" << control("read", {{"cursor", 0}, {"limit", 65536}}).dump() << '\n' << std::flush;
+                << "PTY_LOG_PATH=" << started.at("logPath") << '\n' << std::flush;
             control("write", {{"command", "exit"}, {"stopBefore", false}});
             throw;
         }
         (void)sessions_v2::close_session(std::move(session));
         terminals.reset();
-        terminals = sessions_v2::detail::acquire_terminal_registry(owner_id, workspace, native_runtime, fixture_timeout_ms);
+        terminals = sessions_v2::detail::acquire_terminal_registry(
+            owner_id, workspace, native_runtime, fixture_timeout_ms, conversation_db_path);
         require(terminals.get() == address && control("status").at("running").get<bool>(), "Terminal ended with Session");
         require(terminals->execute({{"operation", "terminal_list"}}).at("terminals").at(0).at("terminalId") == terminal_id,
             "TerminalList lost a terminal across Sends/Session close");
@@ -262,8 +285,39 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
             && exited_list.at("terminals").at(0).at("running") == false,
             "TerminalList must retain exited terminal IDs");
         require(terminal_status.at("error").is_null() && terminal_status.at("exitCode") == 0, "PTY returned an error");
-        const auto terminal_output = control("read", {{"cursor", 0}, {"limit", 65536}});
-        require(terminal_output.dump().find("V2_PERMISSIONS_PASS") != std::string::npos, "PTY streaming output was lost");
+        const auto command_logs = terminals->execute({{"operation", "terminal_manager"}, {"terminalId", terminal_id}});
+        bool saw_permissions = false;
+        for (const auto& entry : command_logs.at("commands")) {
+            std::ifstream input(entry.at("logPath").get<std::string>(), std::ios::binary);
+            const std::string body((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            saw_permissions = saw_permissions || body.find("V2_PERMISSIONS_PASS") != std::string::npos;
+        }
+        require(saw_permissions, "Terminal command logs lost PTY streaming output");
+        // Kill must not return a successful result while the terminal still
+        // says running. Use the independently built matching launcher image
+        // so this regression can run even when a resident production daemon
+        // holds the aggregate image open against relinking on Windows.
+        auto kill_runtime = native_runtime;
+        kill_runtime.terminal_launcher_executable = fs::path(HH_TERMINAL_LAUNCHER_FIXTURE);
+        sessions_v2::detail::TerminalRegistry kill_registry(workspace, kill_runtime, fixture_timeout_ms);
+        const auto to_kill = kill_registry.execute({{"operation", "terminal_run"},
+            {"executable", "cmd.exe"}, {"arguments", json::array({"/d", "/q"})},
+            {"working_directory", utf8(workspace)}, {"columns", 100}, {"rows", 28},
+            {"command", "echo NATIVE_KILL_TEST"}});
+        require(to_kill.at("running") == true && to_kill.at("pidRole") == "native_terminal_launcher",
+            "TerminalRun did not identify its launcher PID");
+        const DWORD kill_pid = to_kill.at("pid").get<DWORD>();
+        HANDLE watched = OpenProcess(SYNCHRONIZE, FALSE, kill_pid);
+        require(watched != nullptr, "Could not open owned native launcher PID for exit verification");
+        struct watched_process { HANDLE value; ~watched_process() { CloseHandle(value); } } watched_owner{watched};
+        const auto killed_state = kill_registry.execute({{"operation", "terminal_command"}, {"action", "kill"},
+            {"terminalId", to_kill.at("terminalId")}});
+        require(killed_state.at("killed") == true && killed_state.at("running") == false
+            && killed_state.at("status") == "killed" && killed_state.at("error").is_null(),
+            "TerminalKill acknowledged before terminal completion or retained an error");
+        require(WaitForSingleObject(watched, 0) == WAIT_OBJECT_0,
+            "TerminalKill returned success while its launcher PID was alive");
+        std::cout << "SESSION_V2_TERMINAL_KILL_PID_EXIT=PASS pid=" << kill_pid << '\n';
         session_events.finish(); provider_events.finish();
         std::size_t results = 0;
         for (const auto& event : session_events.events)

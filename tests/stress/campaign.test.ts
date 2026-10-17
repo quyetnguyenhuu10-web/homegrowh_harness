@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import type { HHError } from "@hh/plugin-loader";
+import type { HHError } from "@hh/plugin";
 import { runSessionLanes } from "./campaign.ts";
 
 function deferred() {

@@ -1,7 +1,6 @@
 #pragma once
-#include <account_sandbox>
-#include "windows/resource.h"
+#include "error/error.shared_leaf.h"
 namespace account_sandbox::detail
 {
-handle restricted_token(HANDLE, const std::wstring&, bool, testing::token_diagnostic_mode);
+HANDLE restricted_token(HANDLE, const std::wstring&, bool, testing::token_diagnostic_mode);
 }

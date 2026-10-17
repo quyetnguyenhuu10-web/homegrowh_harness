@@ -4,7 +4,7 @@
 #include <Windows.h>
 #include <Sddl.h>
 
-#include "windows/capability/cap_store.h"
+#include "windows/capability/run.capability.support_public.h"
 
 #include <filesystem>
 #include <iostream>

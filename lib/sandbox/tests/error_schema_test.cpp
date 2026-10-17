@@ -154,6 +154,16 @@ namespace
         require(invalid.error.has_value(), "invalid process network policy accepted");
         require(invalid.error->data.at(0).at("requested_access") == 99,
             "process network policy lost");
+
+        sandbox::process_request invalid_argv;
+        invalid_argv.arguments = {std::string("bad\0argument", 12)};
+        const auto invalid_argument = sandbox::process(invalid_argv);
+        require(invalid_argument.error.has_value() && !invalid_argument.value,
+            "process accepted a NUL-containing argument");
+        require(invalid_argument.error->source == "sandbox"
+            && invalid_argument.error->operation == "run_process"
+            && invalid_argument.error->type == "invalid_argument",
+            "process argv error lost its HHError identity");
     }
 
     void io_failure_details()

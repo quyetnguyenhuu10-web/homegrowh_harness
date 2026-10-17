@@ -1,6 +1,6 @@
 #pragma once
 
-#include "error.h"
+#include "error.shared_leaf.h"
 #include <event_port>
 
 #include <type_traits>

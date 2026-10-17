@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { is_hh_error } from "@hh/plugin-loader"
+import { is_hh_error } from "@hh/plugin"
 import { buildContextPrompt } from "../src/lib/context-prompt-api.js"
 import { sessionEventFailure } from "../src/package/event-failure.js"
 import { renderItemFromDatabaseEvent } from "../src/package/database-chat-caller.js"

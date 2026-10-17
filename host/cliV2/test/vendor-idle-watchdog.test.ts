@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { HHError } from "@hh/plugin-loader"
+import type { HHError } from "@hh/plugin"
 import type { SessionEvent } from "../src/package/session-runner-local.js"
 import { createVendorIdleWatchdog, vendorIdleTimeoutMs, type ScheduleVendorDeadline } from "../src/package/vendor-idle-watchdog.js"
 
