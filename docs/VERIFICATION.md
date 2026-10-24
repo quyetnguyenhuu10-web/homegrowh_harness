@@ -21,13 +21,24 @@ dependencies are installed separately when running the extended suites.
 | `npm --prefix host/desktop run verify:events` | Desktop tool DSL/runtime + Lean differential checks, Session/PTY ACK workers, dispatcher/SQLite replay and real UI-buffer integration |
 | `npm --prefix host/desktop test` | Desktop boundary, optimistic Send, streaming identity, native file lock and Session/DB/UI delivery tests |
 | `npm --prefix host/desktop run smoke` | Hidden real Electron + UI-owned runtime + native Message Hub + Plugin Service startup |
+| `npm --prefix plugins/chat-workspace run test:startup` | Independent lazy module/data gates, stable rows, model restore, late CSS and viewport/resize bounds in Electron |
+| `npm --prefix plugins/chat-workspace run test:model-menu` | First-frame popup skeleton, late caller catalog, 1,200 choices, stable dialog/composer, empty catalog and pending cancellation in Electron |
+| `npm --prefix plugins/chat-workspace run test:stream-scroll` | Streaming + manual scroll work bounds, pinned/collapsed thinking, stable Markdown blocks, bidirectional anchors and empty-context composer in Electron |
 | `npm --prefix host/desktop run test:e2e` | Real Electron composer/native Session against loopback SSE; same DOM rows, spinner, pinned/unpinned streaming scroll |
 | `npm --prefix host/desktop run test:terminal` | Real native PTY through shared Hub/workers to SQLite and Electron; output before/after Send, stable row/DOM, matching finish |
+| `npm --prefix lib/conversation-store test` | Independent Store library: SQLite, history, PTY receipts and direct public APIs |
+| `bun test plugins/chat-workspace/test/conversation-store.test.ts plugins/chat-workspace/test/history-page-size.test.ts` | Store consumer boundaries, direct library errors and byte-capped history paging (also in `verify:semantic`) |
+| `npm --prefix lib/session-runtime-v2 test` | Session provider owner suite, including native tests when executable/platform requirements are met |
+| `bun test plugins/chat-workspace/test/session-runtime.test.ts` | Direct Session library facade, error and owner boundaries (also in `verify:semantic`) |
+| `HH_TEST_NATIVE_RUNTIME=1 bun test plugins/chat-workspace/test/session-runtime.native.test.ts` | Opt-in Windows native Session library/Hub test: shared runtime leases, owner isolation, Cancel concurrent with stream reads, resume and cleanup; PowerShell uses `$env:HH_TEST_PLUGIN_HUB="1"` |
+| `npm --prefix lib/mcp-workspace run test:contracts` | Direct MCP library validation, config rollback, generation/error/cleanup contracts; no native peer required (also in `verify:semantic`) |
+| `npm --prefix lib/mcp-workspace test` | Library owner tests; native HTTP/stdio transport integration now belongs to package/chat-workspace/integration-tests |
+| `bun test plugins/chat-workspace/test/mcp-plugin-boundary.test.ts` | MCP public root consumer and independent provider boundaries (also in `verify:semantic`) |
 | `npm test` | Unit/negative tests of the guardrail implementations |
 | `npm run check:architecture` | Dependency ownership rules only |
 | `npm run check:contracts` | Manifest/config rules only |
 | `npm run check:security` | Source/secret detection only |
-| `npm run lint:ts` | Type-aware Oxlint/tsgolint. Rejects any new diagnostic relative to the reviewed debt snapshot |
+| `npm run lint:ts` | Type-aware Oxlint/tsgolint. Rejects any diagnostic (the TypeScript debt baseline is empty) |
 | `npm run lint` | TypeScript + changed C++ Clang-Tidy + changed C++ format (strict, aggregates all failures) |
 | `npm run lint:all` | Strict unbaselined audit of all TS and C++; intentionally red while technical debt remains, but still runs every checker |
 | `npm run lint:ts:syntax` | Syntax-only Oxlint with the same new-diagnostic gate; safe for quick CI |
@@ -42,7 +53,10 @@ not a manually selected list. Their TypeScript checks
 use each current package's own TypeScript compiler, rather than the removed
 Host CLI V1 installation. Session API V2's deterministic peer contract test
 runs without a native executable; native handoff tests stay outside the semantic
-gate. CI runs fast checks on Windows and Linux **and** a semantic matrix on
+gate. MCP Workspace is independently installed with `npm ci --prefix
+lib/mcp-workspace`; semantic verification typechecks/builds it, exercises
+its direct and Loader contracts and checks the consumer boundary. Its native
+HTTP/stdio owner suite remains a separate gate. CI runs fast checks on Windows and Linux **and** a semantic matrix on
 Windows for every push/PR. Native tests have a
 separate manual workflow while CMake dependencies and long-running sandbox
 tests are stabilized. The earlier `ipc_protocol_test` timeout no longer
@@ -59,14 +73,11 @@ package at a time**, with one thread and bounded memory; `.mjs`/untyped test
 groups use syntax-only checks to avoid meaningless unsafe-any warnings. The
 root `tests/` folder is also checked for syntax.
 
-Because the pre-existing code contains lint warnings, an explicit reviewed
-snapshot `scripts/quality/lint-ts-debt.json` records each existing diagnostic
-by file, rule, message and normalized source line (plus count). The normal
-gate *does not erase old debt*: it prints its count and fails if a new finding
-appears or a repeated finding exceeds the approved count. `lint:ts:audit`
-exits nonzero for **any** finding. `npm run lint:ts:baseline` is deliberately
-separate from `verify`; running it rewrites debt and **must undergo code review**.
-Do not regenerate debt to make failed CI green without investigating the rule.
+The reviewed snapshot `scripts/quality/lint-ts-debt.json` is retained for the
+regression gate, but its entries are now empty after resolving all previous
+TypeScript lint diagnostics. Both `lint:ts` and `lint:ts:audit` fail on **any**
+finding. `npm run lint:ts:baseline` remains separate from `verify` and requires
+code review; never regenerate debt to hide a failed lint check.
 
 `scripts/quality/cpp_tools.mjs` runs Clang-Format and Clang-Tidy using pinned
 LLVM 21 from a local Python venv (`scripts/quality/clang-requirements.txt`).
@@ -125,16 +136,27 @@ properties belong in **executable tests**, close to their owners:
 
 | Contract | Owning regression suite |
 | --- | --- |
-| Session API V2 IPC peer identity, malformed ready and original error propagation | `plugins/session-api-v2/tests/runtime-peer.test.mjs` |
+| Session API V2 IPC peer identity, malformed ready and original error propagation | `lib/session-runtime-v2/tests/runtime-peer.test.mjs` |
 | Native Session request/stream/tool lifecycle | `package/sessions_v2/tests/`, CTest |
-| Event schema, addressed binary IPC and six-field errors | `lib/event_port`, `lib/message_hub`, `package/error_contract`, `plugins/session-api-v2/tests/` |
-| DB event persistence/compaction projections | `plugins/database/tests/` |
+| Real Session IPC approval of read/Shell, native request ABI and tool-error cleanup | `lib/session-runtime-v2/tests/native-tool-approval.test.mjs` |
+| Event schema, addressed binary IPC and six-field errors | `lib/event_port`, `lib/message_hub`, `package/error_contract`, `lib/session-runtime-v2/tests/` |
+| DB event persistence/compaction projections | `lib/conversation-store/tests/` |
 | Host event ordering/summary/context usage | `host/cliV2/test/` |
 | TUI buffering vs application/domain state | `plugins/tui/test/` |
 
 Review any contract change across C++/TS/wire/manifest as a single change.
 Add at least one **negative** regression before changing the implementation.
 Avoid regex-only checks for domain behavior. Never enable auto-fixes on CI.
+
+On Windows, run the real tool-approval regression after building the native
+executable and the independent Session Runtime V2 provider. Set `HH_TEST_NATIVE_TOOL_APPROVAL=1`,
+then run `node --test tests/native-tool-approval.test.mjs` from
+`lib/session-runtime-v2`. It uses loopback SSE, a unique
+synthetic credential and a temporary workspace, and removes its resources.
+Run it outside an enclosing filesystem sandbox so the fixture can exercise
+Windows credentials and native PSEC. Rebuild native dependents together after
+changing C++ request layouts; relinking a mixture of old and new objects can
+crash before the tool process is launched.
 
 ## Adoption / safety
 

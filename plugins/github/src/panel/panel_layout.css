@@ -1,0 +1,77 @@
+/* Git-owned frame matching the Host demo's Git shell, not a Host-owned split. */
+html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+#hh-panel-shell {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  min-width: 0; min-height: 0;
+  background: #101010;
+}
+#hh-panel-heading { flex: 0 0 55px; height: 55px; min-width: 0; }
+#hh-panel-heading > .github-review-toolbar {
+  height: 55px;
+  min-height: 49px;
+}
+#hh-panel-summary { flex: none; min-width: 0; }
+#hh-panel-main {
+  position: relative;
+  display: flex; flex: 1 1 0;
+  min-width: 0; min-height: 0;
+  margin-top: 6px;
+  overflow: hidden;
+  border-top: 1px solid #252525;
+  background: #101010;
+}
+#hh-panel-diff {
+  display: flex; flex: 1 1 0;
+  min-width: 0; min-height: 0;
+}
+#hh-panel-tree {
+  display: flex; flex-direction: column;
+  flex: 0 0 clamp(240px, var(--hh-panel-tree-width, 250px), calc(100% - 180px));
+  min-width: 0; min-height: 0;
+  background: #101010;
+}
+#hh-panel-divider {
+  position: absolute; z-index: 3;
+  top: 0; right: clamp(240px, var(--hh-panel-tree-width, 250px), calc(100% - 180px));
+  transform: translateX(50%);
+  width: 12px; height: 100%;
+  touch-action: none; user-select: none;
+  cursor: col-resize;
+  background: transparent;
+}
+#hh-panel-divider:focus-visible { outline: none; }
+#hh-panel-divider::before {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: #242424;
+  pointer-events: none;
+  transition: background-color 120ms ease, width 120ms ease;
+}
+#hh-panel-divider:is(:hover,:focus-visible,:active)::before {
+  width: 2px;
+  background: #383838;
+}
+@media (prefers-reduced-motion: reduce) {
+  #hh-panel-divider::before { transition: none; }
+}
+#hh-panel-fallback {
+  flex: 1 1 0;
+  min-height: 0;
+  background: #101010;
+}
+#hh-panel-shell[data-content="split"] > #hh-panel-fallback { display: none; }
+#hh-panel-shell:not([data-content="split"]) > #hh-panel-main,
+#hh-panel-shell:not([data-content="split"]) > #hh-panel-heading,
+#hh-panel-shell:not([data-content="split"]) > #hh-panel-summary { display: none; }
+#hh-panel-overlay {
+  position: absolute;
+  z-index: 40;
+  inset: 0;
+  pointer-events: none;
+}
+#hh-panel-overlay .github-panel-error-banner { pointer-events: auto; }
+#hh-panel-react-root { display: contents; }

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
+const root = fileURLToPath(new URL("../../..", import.meta.url));
 const read = (name) => readFileSync(resolve(root, name), "utf8");
 
 test("obsolete standalone IPC packages cannot return as build dependencies", () => {

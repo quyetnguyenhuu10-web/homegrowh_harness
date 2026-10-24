@@ -64,6 +64,7 @@ export async function createPluginService(
     if (discovered.error !== null) return discovered;
     const instances = new Map<string, CapabilityInstance>();
     const providers = new Map<string, CapabilityInstance>();
+    const hostCapabilities = discovered.value.hostProviders;
     for (const plugin of discovered.value.plugins) {
         let loaded: Awaited<ReturnType<PluginRegistry["load"]>>;
         try {
@@ -95,12 +96,18 @@ export async function createPluginService(
                 version: provided.version ?? plugin.version, allowed,
             };
             instances.set(instance.instance_id, instance);
-            providers.set(instance.capability, instance);
+            if (!hostCapabilities.has(instance.capability)) providers.set(instance.capability, instance);
         }
     }
     return { error: null, value: {
         async dispatch(request) {
             if (request.method === "resolve") {
+                const host = hostCapabilities.get(request.capability);
+                if (host) {
+                    return failure("resolve", "dependency_error", "Capability is host-mediated",
+                        [{ capability: request.capability,
+                            providers: host.map(provider => provider.owner.id) }]);
+                }
                 const provider = providers.get(request.capability);
                 if (provider === undefined) {
                     return failure("resolve", "dependency_error", "Capability is unavailable",

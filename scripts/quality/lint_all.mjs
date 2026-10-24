@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
+const root = fileURLToPath(new URL("../..", import.meta.url));
 const scope = process.argv[2] ?? "changed";
 if (scope !== "changed" && scope !== "all") {
   console.error("Usage: node scripts/quality/lint_all.mjs <changed|all>");

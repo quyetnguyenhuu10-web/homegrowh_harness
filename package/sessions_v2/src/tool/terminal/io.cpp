@@ -46,15 +46,15 @@ namespace sessions_v2::detail
             return result;
         }
     }
-    void TerminalProcess::publish_utf8_locked(std::string_view chunk, bool flush)
+    void TerminalProcess::publish_utf8_locked(std::string_view chunk, bool flush, bool is_stderr)
     {
-        const auto bytes = decode_console_utf8(utf8_pending_, chunk, flush);
+        const auto bytes = decode_console_utf8(is_stderr ? stderr_utf8_pending_ : utf8_pending_, chunk, flush);
         if (bytes.empty()) return;
-        append_output_locked(bytes);
+        append_output_locked(bytes, is_stderr);
         const auto start = cursor_;
         cursor_ += bytes.size();
         checked_port(event_port::Emit{"sessions_v2", event_port::Level::info, "terminal_output_delta", {},
-            {{"terminalId", id_}, {"sequence", ++sequence_}, {"stream", "stdout"},
+            {{"terminalId", id_}, {"sequence", ++sequence_}, {"stream", is_stderr ? "stderr" : "stdout"},
                 {"startCursor", start}, {"cursor", cursor_}, {"deltaBase64", terminal_base64(bytes)}}});
         // Command-scoped UI delivery happens where the log appends its bytes.
         // Completion is observed from the process handle, never PTY text.
@@ -85,6 +85,18 @@ namespace sessions_v2::detail
         } catch (...) {
             return account_sandbox::Result<void>::failure(
                 convert_error<account_sandbox::Error>(exception_error("terminal_output", std::current_exception())));
+        }
+    }
+    account_sandbox::Result<void> TerminalProcess::pipe_stderr(void* raw, std::string_view chunk)
+    {
+        try {
+            auto& self = *static_cast<TerminalProcess*>(raw);
+            std::lock_guard lock(self.mutex_);
+            self.publish_utf8_locked(chunk, false, true);
+            return account_sandbox::Result<void>::success();
+        } catch (...) {
+            return account_sandbox::Result<void>::failure(
+                convert_error<account_sandbox::Error>(exception_error("terminal_stderr", std::current_exception())));
         }
     }
     account_sandbox::Result<void> TerminalProcess::started(void* raw, std::uint32_t pid)

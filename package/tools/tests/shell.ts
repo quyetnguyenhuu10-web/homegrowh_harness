@@ -46,7 +46,7 @@ assert.deepEqual(truncated, { text: "second\nthird", cut: true });
 assert.deepEqual(tailWithMetadata("hello", 20, 100), { text: "hello", cut: false });
 assert.equal(Buffer.byteLength(tailWithMetadata("🐙".repeat(20), 10, 11).text), 8);
 
-const workdir = resolve(fileURLToPath(new URL("../../", import.meta.url)));
+const workdir = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 function call(command: string, id: string = "shell-test", shell?: string): OpenAIFunctionToolCall {
   return { id, type: "function", function: { name: "Shell", arguments: {
     command, description: "Test shell execution", workdir, ...(shell === undefined ? {} : { shell }),

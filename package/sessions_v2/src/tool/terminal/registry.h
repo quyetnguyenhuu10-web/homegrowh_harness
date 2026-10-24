@@ -7,15 +7,28 @@
 #include <vector>
 namespace sessions_v2::detail
 {
+    // Pipe mode is completion-driven with a fixed five-minute ceiling. Model
+    // yield_time_ms applies only to ConPTY, never to non-interactive pipes.
+    inline constexpr std::uint32_t pipe_completion_wait_ms = 300000;
+    inline std::uint32_t terminal_completion_wait_ms(
+        bool pty, const nlohmann::json& plan)
+    {
+        return pty ? plan.value("yield_time_ms", 0u) : pipe_completion_wait_ms;
+    }
+
     class TerminalRegistry final
     {
         struct TerminalOwner {
             std::filesystem::path executable, working_directory;
             std::vector<std::string> arguments;
             std::string shell;
+            bool pty = true;
             account_sandbox::terminal_size size;
             account_sandbox::network_access network = account_sandbox::network_access::none;
+            bool host_loopback = false;
             std::map<std::uint64_t, std::unique_ptr<TerminalProcess>> commands;
+            // Compact RAM facts survive worker pruning; no output/log contents.
+            std::map<std::uint64_t, nlohmann::json> command_states;
             std::uint64_t latest = 0;
             bool killed = false, closed = false;
         };
@@ -30,7 +43,9 @@ namespace sessions_v2::detail
         std::stop_source owner_close_;
         std::map<std::string, TerminalOwner> terminals_;
         std::function<void(const std::string&, std::uint64_t, std::string_view, bool)> live_output_;
-        nlohmann::json run(const nlohmann::json& plan, account_sandbox::network_access network);
+        nlohmann::json run(const nlohmann::json& plan, account_sandbox::network_access network,
+            bool host_loopback, std::stop_token request_stop);
+        nlohmann::json snapshot();
         nlohmann::json list() const;
         nlohmann::json manager(const std::string& terminal_id) const;
         nlohmann::json spawn_command(const std::string& terminal_id, TerminalOwner& owner,
@@ -51,7 +66,8 @@ namespace sessions_v2::detail
         // parent Host Job Object is allowed to close.
         void shutdown();
         nlohmann::json execute(const nlohmann::json& plan, std::stop_token request_stop = {},
-            account_sandbox::network_access network = account_sandbox::network_access::none);
+            account_sandbox::network_access network = account_sandbox::network_access::none,
+            bool host_loopback = false);
         void finish(nlohmann::json& packet, std::stop_token request_stop = {},
             account_sandbox::network_access network = account_sandbox::network_access::none);
     };

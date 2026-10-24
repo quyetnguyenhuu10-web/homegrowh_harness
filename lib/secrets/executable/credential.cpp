@@ -4,11 +4,17 @@
 #include <cerrno>
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <system_error>
 #include <typeinfo>
 #include <utility>
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#endif
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -350,10 +356,76 @@ namespace
             return failure(*result.error);
         }
 
+        // Native-only, one-shot file bridge for CLIs that accept credentials
+        // exclusively as file:<path>. The secret never appears on stdout or
+        // argv; the caller creates an isolated temp directory and must unlink
+        // the file immediately after tunnel-client has consumed it.
+        if (*operation.value == "materialize")
+        {
+            auto fields = require_field_count(input, 3, "materialize");
+            if (fields.error) return failure(*fields.error);
+            if (*signature.value != "hh/chatgpt_web")
+                return failure(runtime_error("materialize", "validation_error",
+                    "Only the ChatGPT Web tunnel secret can be materialized"));
+            auto path = required_string(input, "path");
+            if (path.error) return failure(*path.error);
+            const std::filesystem::path target =
+                std::filesystem::u8path(*path.value);
+            if (!target.is_absolute() || target.filename().empty())
+                return failure(runtime_error("materialize", "validation_error",
+                    "A new absolute destination file is required"));
+            const auto temp_root = std::filesystem::weakly_canonical(
+                std::filesystem::temp_directory_path());
+            const auto parent = std::filesystem::weakly_canonical(
+                target.parent_path());
+            if (parent.parent_path() != temp_root
+                || parent.filename().string().rfind("hh-web-tunnel-", 0) != 0
+                || target.filename() != "one-shot-key")
+                return failure(runtime_error("materialize", "validation_error",
+                    "Secret file must be inside an isolated ChatGPT Web temporary directory"));
+            auto value = secrets::resolve_secure(*signature.value);
+            if (value.error) return failure(*value.error);
+#if defined(_WIN32)
+            HANDLE handle = CreateFileW(target.c_str(), GENERIC_WRITE, 0,
+                nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
+                return failure(runtime_error("materialize", "io_error",
+                    "Could not create exclusive temporary secret file"));
+            const auto view = value.value->view();
+            DWORD written = 0;
+            const bool ok = view.size() <= MAXDWORD
+                && WriteFile(handle, view.data(), static_cast<DWORD>(view.size()),
+                    &written, nullptr) && written == view.size();
+            CloseHandle(handle);
+            if (!ok)
+            {
+                DeleteFileW(target.c_str());
+                return failure(runtime_error("materialize", "io_error",
+                    "Could not write temporary secret"));
+            }
+#else
+            const int fd = open(target.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+            if (fd < 0) return failure(runtime_error("materialize", "io_error",
+                "Could not create exclusive temporary secret file"));
+            const auto view = value.value->view();
+            const bool ok = write(fd, view.data(), view.size()) ==
+                static_cast<ssize_t>(view.size());
+            close(fd);
+            if (!ok)
+            {
+                unlink(target.c_str());
+                return failure(runtime_error("materialize", "io_error",
+                    "Could not write temporary secret"));
+            }
+#endif
+            return success(true, success_error("materialize",
+                "Temporary secret file created"));
+        }
+
         return failure(runtime_error(
             "dispatch",
             "validation_error",
-            "operation must be set, erase or exists",
+            "operation must be set, erase, exists or materialize",
             {{"operation", *operation.value}}));
     }
 

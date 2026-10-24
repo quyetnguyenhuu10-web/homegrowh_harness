@@ -1,0 +1,44 @@
+.hh-workspace-frame { display:flex; flex:1; flex-direction:column; width:100%; height:100%; min-width:0; min-height:0; }
+.hh-workspace-frame > .hh-chat-layout { height:auto; }
+.hh-chat-layout { --hh-app-rail-width:56px; position:relative; display:flex; flex:1; width:100%; height:100%; min-width:0; min-height:0; overflow:hidden; background:#101010; }
+@property --hh-navigation-visible-width { syntax:"<length>"; inherits:true; initial-value:280px; }
+.hh-ui.hh-chat-layout { --hh-navigation-visible-width:var(--hh-navigation-width,280px); transition:--hh-navigation-visible-width 280ms cubic-bezier(.2,.8,.2,1); }
+.hh-ui.hh-chat-layout[data-navigation-resizing="true"] { transition:none; }
+.hh-ui.hh-chat-layout[data-navigation-open="false"] { --hh-navigation-visible-width:0px; }
+.hh-ui.hh-chat-layout > .left-panel-host { position:relative; z-index:0; flex:0 0 auto; width:var(--hh-navigation-visible-width); height:100%; min-width:0; overflow:hidden; box-sizing:border-box; background:#181818; border:0; transition:visibility 0s linear; }
+.hh-ui.hh-chat-layout[data-navigation-open="false"] > .left-panel-host { visibility:hidden; pointer-events:none; transition:visibility 0s linear 280ms; }
+/* MCP is an independent page layered over Home. Keep Home mounted so chat
+ * drafts, scroll and navigation state survive, but do not paint any Home
+ * controls while MCP is active. In particular the conversation menu has its
+ * own z-index and must never leak above the MCP navigation pane. */
+.hh-ui.hh-chat-layout[data-application-view="mcp"] > :is(.left-panel-host,.hh-chat-pane) { visibility:hidden; pointer-events:none; }
+.hh-ui.hh-chat-layout[data-application-view="mcp"] > .left-panel-host { transition:none; }
+/* Keep navigation children at their normal width and clip the host, so text
+ * cannot reflow through dozens of narrower widths during collapse. */
+.hh-ui.hh-chat-layout > .left-panel-host > :is(.left-panel,.hh-navigation-skeleton) { width:var(--hh-navigation-width,280px); }
+.hh-ui.hh-chat-layout > .left-panel-host > .left-panel { border-top-left-radius:16px; border-top:1px solid #262626; border-left:1px solid #242424; border-right:1px solid #242424; }
+/* Host keeps the right panel below the shared Chat header. Its visible width
+ * is inherited as a custom property; the chat body reserves that width so the
+ * panel is a real split, while the header can still span both regions. */
+.hh-chat-pane { display:flex; flex:1; min-width:0; min-height:0; margin-right:var(--hh-right-panel-visible-width,0px); overflow:visible; }
+.hh-chat-pane > .hh-chat-container { min-width:0; }
+.hh-chat-pane > .hh-chat-container > .chat-header { width:calc(100% + var(--hh-right-panel-visible-width,0px)); }
+.hh-navigation-split { position:absolute; z-index:1; top:0; left:calc(56px + var(--hh-navigation-visible-width)); transform:translateX(-50%); width:12px; height:100%; cursor:col-resize; touch-action:none; user-select:none; background:transparent; transition:opacity 160ms ease,visibility 0s linear; }
+.hh-ui.hh-chat-layout[data-navigation-open="false"] > .hh-navigation-split { opacity:0; visibility:hidden; pointer-events:none; transition:opacity 160ms ease,visibility 0s linear 280ms; }
+.hh-navigation-split-line { position:absolute; top:0; bottom:0; left:50%; width:1px; transform:translateX(-50%); background:#242424; pointer-events:none; transition:background 120ms ease,width 120ms ease; }
+.hh-navigation-split:hover .hh-navigation-split-line,
+.hh-navigation-split:focus-visible .hh-navigation-split-line,
+.hh-navigation-split:active .hh-navigation-split-line { background:#383838; width:2px; }
+.hh-navigation-split:focus-visible { outline:1px solid #888; outline-offset:-2px; }
+.hh-chat-layout[data-application-view="mcp"] > .hh-navigation-split { pointer-events:none; }
+/* MCP is a full application view and must sit above the Host-owned right panel
+ * while its Home rail remains available at the left edge. */
+.hh-application-view { position:absolute; z-index:40; inset:0 0 0 56px; display:flex; min-width:0; min-height:0; background:#101010; }
+.hh-titlebar-navigation-toggle { display:grid; place-items:center; width:27px; height:26px; padding:0; border:0; border-radius:6px; color:#a9a9a9; background:transparent; cursor:pointer; -webkit-app-region:no-drag; }
+.hh-titlebar-navigation-toggle:hover { background:#303030; color:#bdbdbd; }
+.hh-titlebar-navigation-toggle:focus-visible { outline:1px solid #888; outline-offset:-1px; }
+.hh-workspace-topbar { display:flex; align-items:center; height:32px; flex:none; padding-left:12px; background:#181818; }
+@media (prefers-reduced-motion:reduce) {
+  .hh-ui.hh-chat-layout,.hh-ui.hh-chat-layout > :is(.left-panel-host,.hh-navigation-split),
+  .hh-ui.hh-chat-layout[data-navigation-open="false"] > :is(.left-panel-host,.hh-navigation-split) { transition:none; }
+}

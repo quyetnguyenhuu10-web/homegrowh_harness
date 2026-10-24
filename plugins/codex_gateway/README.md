@@ -42,15 +42,15 @@ to start a new OAuth login.
 
 ## HH configuration
 
-Codex LLM models from the 9Router registry (21 entries as of 2026-10-11)
-are included in configs/settings.toml and share the same endpoint and
-credential:
+The Codex picker in configs/settings.toml contains only seven user-selected
+models: GPT-6.1 Sol, GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, and GPT-5.6
+Sol/Terra/Luna. They share the same endpoint and credential:
 
 ~~~toml
 [[model]]
 active_endpoint = "http://127.0.0.1:20128/v1/responses"
 model_id = "codex/gpt-5.6-sol"
-name = "Codex Gateway - GPT-5.6 Sol"
+name = "GPT-5.6 Sol"
 credential_id = "codex-gateway/local"
 reasoning_effort = "medium"
 include_thinking_in_history = true
@@ -65,12 +65,14 @@ Authorization; the gateway accepts both the bare key and Bearer-prefixed key.
 Never put the OAuth access token or refresh token into HH settings.
 
 The codex/ prefix is an HH-local model alias, removed by this gateway before
-the upstream request. Virtual [1m] and -review suffixes map to the registry's
-base upstream model; codex-auto-review is sent unchanged. Extended context and
-review quotas are subject to upstream account capabilities. Context limits in
-settings are local compaction estimates, not a promise of server-side capacity.
-The 10 image model entries in the 9Router registry are not HH chat models and
-are deliberately omitted until HH has a separate image generation API.
+the upstream request. The picker deliberately excludes virtual [1m], review
+and hidden model aliases; gateway parsing of older IDs remains backward
+compatible for stored conversations. On 2026-10-21, the authenticated Codex
+0.145.0 app-server model/list response showed only GPT-5.6 Sol/Terra/Luna as
+picker-visible for this account. The four GPT-6 entries remain in HH at user
+request but were not confirmed available by that official account catalog;
+their presence in HH is not proof of access. Context limits in settings are
+local compaction estimates, not a promise of server-side capacity.
 
 The gateway process must be running when HH sends requests. This plugin does
 not modify the host to start it automatically. Its manifest declares start,
@@ -96,6 +98,23 @@ transport convention, but has only been verified with mocked upstream tests.
 Codex OAuth is an undocumented service backend; 9Router conventions can change
 or stop working.
 Honor the relevant account permissions and terms.
+
+## Usage tab
+
+The installed Codex panel has **Cài đặt** and **Usage** tabs. Opening Usage (or
+pressing **Tải lại quota**) reads `https://chatgpt.com/backend-api/wham/usage`.
+It shows used/remaining percentages and reset times for the 18,000-second (5h)
+and 604,800-second (weekly) windows. Missing windows are shown as unavailable,
+not zero. Failed refreshes keep the last snapshot visibly marked as stale.
+
+The panel's instance-scoped localhost endpoint requires its random URL prefix
+and exact renderer Origin. DPAPI and OAuth decryption run in a bounded worker;
+only an allowlisted quota summary crosses to the renderer. Closing the panel
+terminates its worker. No prompt, token refresh, credential write or gateway
+restart occurs. If the saved access token has expired, use the running gateway
+to refresh OAuth normally (or sign in again), then reload Usage. This avoids
+rotating refresh tokens behind an independently running gateway's back.
+The upstream usage API is undocumented and may change or be unavailable.
 
 ## Tests
 

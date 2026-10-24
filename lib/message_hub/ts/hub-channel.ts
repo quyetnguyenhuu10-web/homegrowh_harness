@@ -112,6 +112,7 @@ class HubProcess {
   private buffer = Buffer.alloc(0)
   private stderr = ""
   private stopped = false
+  private disposed = false
 
   constructor(readonly executable: string, readonly args: string[]) {
     this.child = spawn(executable, args, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
@@ -163,7 +164,8 @@ class HubProcess {
     return response
   }
   stop(): void {
-    if (this.stopped) return
+    if (this.disposed) return
+    this.disposed = true
     this.fail({ source: "host_hub", operation: "close", type: "closed",
       message: "Message Hub client closed", data: [], causes: [] })
     this.child.stdin?.end()
@@ -176,8 +178,10 @@ export class HubChannel {
   private readonly mailboxes = new Map<string, HubProcess>()
   private readonly addresses = new Map<string, HubProcess>()
   private readonly clients = new Set<HubProcess>()
+  private senderRegistered = false
+  private closed = false
   private constructor(readonly endpoint: string, readonly executable: string,
-    private readonly server: HubProcess | null, private readonly sender: HubProcess) {
+    private readonly server: HubProcess | null, private sender: HubProcess) {
     this.clients.add(sender)
   }
   static async own(endpoint: string, executable: string): Promise<HubChannel> {
@@ -198,18 +202,57 @@ export class HubChannel {
     } catch (error) { sender.stop(); throw error }
   }
   async register(address: string): Promise<string> {
-    const process = new HubProcess(this.executable, ["--", "message_hub_client", this.endpoint])
+    if (this.closed) throw { source: "host_hub", operation: "register", type: "state_error",
+      message: "Message Hub channel has closed", data: [{ address }], causes: [] }
+    // The initial connection is a full-duplex native client. Its receiver is
+    // unused until the first register(), so a second process is unnecessary.
+    const useSender = !this.senderRegistered
+    if (useSender) this.senderRegistered = true
+    const process = useSender ? this.sender
+      : new HubProcess(this.executable, ["--", "message_hub_client", this.endpoint])
+    if (!useSender) this.clients.add(process)
     try {
-      const ready = await process.ready
-      if (!ready.ok) throw ready.error
+      if (!useSender) {
+        const ready = await process.ready
+        if (!ready.ok) throw ready.error
+      }
+      if (this.closed) throw { source: "host_hub", operation: "register", type: "state_error",
+        message: "Message Hub channel closed during registration", data: [{ address }], causes: [] }
       const registered = await process.command(1, { address })
-      this.clients.add(process)
+      if (this.closed) throw { source: "host_hub", operation: "register", type: "state_error",
+        message: "Message Hub channel closed during registration", data: [{ address }], causes: [] }
       this.mailboxes.set(registered.handle, process)
       this.addresses.set(address, process)
       return registered.handle
-    } catch (error) { process.stop(); throw error }
+    } catch (error) {
+      if (useSender) this.senderRegistered = false
+      else { this.clients.delete(process); process.stop() }
+      throw error
+    }
+  }
+  /** Release a registered address and its dedicated process when no longer used. */
+  async unregister(handle: string): Promise<void> {
+    if (this.closed) throw { source: "host_hub", operation: "unregister", type: "state_error",
+      message: "Message Hub channel has closed", data: [{ handle }], causes: [] }
+    const process = this.mailboxes.get(handle)
+    if (!process) throw { source: "host_hub", operation: "unregister", type: "permission_denied",
+      message: "Message Hub receive handle is not owned by this channel", data: [{ handle }], causes: [] }
+    await process.command(3, { handle })
+    this.mailboxes.delete(handle)
+    for (const [address, owner] of this.addresses)
+      if (owner === process) this.addresses.delete(address)
+    if (process === this.sender) {
+      // Only promote a fully registered client, never one still starting.
+      const next = [...this.addresses.values()].find(client => client !== process)
+      if (next) this.sender = next
+      else { this.senderRegistered = false; return }
+    }
+    this.clients.delete(process)
+    process.stop()
   }
   async send(address: string, payload: Uint8Array, reply_address?: string): Promise<string> {
+    if (this.closed) throw { source: "host_hub", operation: "send", type: "state_error",
+      message: "Message Hub channel has closed", data: [{ address }], causes: [] }
     const client = reply_address === undefined ? this.sender : this.addresses.get(reply_address)
     if (!client) throw new Error("Message Hub reply_address is not owned by this channel")
     const sent = await client.command(2, { address, payload, reply_address })
@@ -226,6 +269,8 @@ export class HubChannel {
       status: message.status, payload: message.payload }
   }
   close(): void {
+    if (this.closed) return
+    this.closed = true
     for (const process of this.clients) process.stop()
     this.clients.clear()
     this.mailboxes.clear()

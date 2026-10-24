@@ -238,8 +238,8 @@ class RuntimeActivity {
     wait(version: number): Promise<void> {
         if (this.#failure !== null) return Promise.reject(this.#failure);
         if (version !== this.#version) return Promise.resolve();
-        return new Promise<void>((resolve, reject) => {
-            this.#waiters.add({ resolve, reject });
+        return new Promise<void>((finish, reject) => {
+            this.#waiters.add({ resolve: finish, reject });
         });
     }
 }
@@ -330,8 +330,8 @@ class Metrics {
         this.startedAt = startedAt;
         this.#failureLog = failureLog;
         this.session = session;
-        this.#firstToolResult = new Promise<void>((resolve) => {
-            this.#resolveFirstToolResult = resolve;
+        this.#firstToolResult = new Promise<void>((finish) => {
+            this.#resolveFirstToolResult = finish;
         });
     }
 
@@ -466,10 +466,10 @@ class Metrics {
     async waitForResult(callId: string, timeoutMs: number): Promise<boolean> {
         if (this.#resolved.has(callId)) return true;
         let timer: NodeJS.Timeout | undefined;
-        return new Promise<boolean>((resolve) => {
+        return new Promise<boolean>((finish) => {
             const done = (): void => {
                 if (timer !== undefined) clearTimeout(timer);
-                resolve(true);
+                finish(true);
             };
             const list = this.#waiters.get(callId) ?? [];
             list.push(done);
@@ -481,7 +481,7 @@ class Metrics {
                     if (index >= 0) current.splice(index, 1);
                     if (current.length === 0) this.#waiters.delete(callId);
                 }
-                resolve(this.#resolved.has(callId));
+                finish(this.#resolved.has(callId));
             }, timeoutMs);
         });
     }
@@ -1079,13 +1079,18 @@ async function runGeneration(
             throw new Error(`session entered unexpected state: ${state}`);
         }
 
+        let closeFailed = false;
+        let closeCause: unknown;
         try {
             await command("close");
-        } finally {
-            const closed = await closeRuntimeBeforeRecovery(plugin, runtimeId, options.operationTimeoutMs);
-            if (!closed) throw new RecoveryBlockedError("runtime could not be closed; refusing to create a second active session");
-            await Promise.race([events.catch(() => {}), delay(1000)]);
+        } catch (error) {
+            closeFailed = true;
+            closeCause = error;
         }
+        const closed = await closeRuntimeBeforeRecovery(plugin, runtimeId, options.operationTimeoutMs);
+        if (!closed) throw new RecoveryBlockedError("runtime could not be closed; refusing to create a second active session");
+        await Promise.race([events.catch(() => {}), delay(1000)]);
+        if (closeFailed) throw closeCause;
         return true;
     } catch (error) {
         metrics.wrongPending(error instanceof HarnessDeadlineError
@@ -1190,6 +1195,7 @@ async function runMultiSessionCampaign(
                     if (metric.toolResults === 0) {
                         throw new Error(`session ${metric.session} exited before its first tool result`);
                     }
+                    return undefined;
                 }),
             ]),
             options.startupTimeoutMs,

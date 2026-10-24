@@ -16,7 +16,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run build && node ./dist/tests/public_api.js && node ./dist/tests/process_runtime.js && node ./dist/tests/shell.js && node ./dist/tests/executable_tools.js && node ./dist/tests/refactor_contract.js && node ./dist/tests/view_image.js && node ./dist/tests/computer_use_result.js"
+    "test": "npm run build && node ./dist/tests/public_api.js && node ./dist/tests/process_runtime.js && node ./dist/tests/shell.js && node ./dist/tests/executable_tools.js && node ./dist/tests/read_file.js && node ./dist/tests/write_file.js && node ./dist/tests/refactor_contract.js && node ./dist/tests/view_image.js && node ./dist/tests/computer_use_result.js && node ./dist/tests/model_text.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",

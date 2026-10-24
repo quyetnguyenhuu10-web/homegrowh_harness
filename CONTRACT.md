@@ -214,6 +214,25 @@ Luật:
   output là array lỗi theo HHError contract.
 - API đặc thù nằm trong `apis[]`/`data`; phần generic không được hardcode từng plugin.
 
+### Local plugin composition — đích chuyển Chat Workspace sang package
+
+- Đích kiến trúc là `package/chat-workspace` compose public API của các plugin
+  độc lập. Trong giai đoạn chuyển tiếp, Chat Workspace hiện có được gọi public
+  local facade của plugin qua package/root entry được công bố, không import
+  `src/`, `dist/` chi tiết hoặc dùng private registry. Không bắt buộc một lời gọi
+  trong cùng process phải vòng qua Plugin Service/Message Hub.
+- Local facade phải khai báo input/output/error và owner/lifecycle rõ ràng;
+  callback trong cùng scope được phép. Manifest và `plugin.invoke` vẫn là
+  contract cho Loader/Service; không loại bỏ validation hoặc đổi Session policy.
+  Quy định Service phía dưới tiếp tục áp dụng cho các client dùng Service.
+- Plugin độc lập không phụ thuộc implementation/state của Chat Workspace.
+  Composition giữ session flow đúng owner hiện hành. IPC vẫn bắt buộc tại các
+  boundary process có protocol riêng (native Session, MCP runtime, PTY).
+- Bước MCP: `lib/mcp-workspace` sở hữu config/connection choice, catalog,
+  revision/generation và lifecycle peer; public local API `createMcpManager`
+  được Chat Workspace gọi trực tiếp. MCP không còn manifest plugin; Host không
+  import thư viện này và native peer do `package/chat-workspace` inject.
+
 ### Plugin Service capability boundary (V2 Host)
 
 - `package/plugin/src/service/` là **owner của capability registry và các plugin instance**;
@@ -263,9 +282,62 @@ Luật:
 3. [`package/plugin/src/loader/manifest.ts`](package/plugin/src/loader/manifest.ts) — invariant loader bắt buộc.
 4. [`package/plugin/src/loader/invoke.ts`](package/plugin/src/loader/invoke.ts) — input/output validation khi gọi API.
 5. [`package/plugin/plugin.json`](package/plugin/plugin.json) — plugin tối thiểu tham chiếu.
-6. [`plugins/session-api-v2/plugin.json`](plugins/session-api-v2/plugin.json) — plugin API đầy đủ tham chiếu.
+6. [`lib/session-runtime-v2/src/index.ts`](lib/session-runtime-v2/src/index.ts) — public library entry Session V2; không còn manifest plugin.
 
 ## 4. Streaming request và cấp phép tool
+
+### Per-Request runtime context (terminal + TODO)
+
+- Chat Workspace backend owns a RAM state map keyed by trusted conversation ID,
+  not by Send/Session or the active renderer tab. Per-Send facades share that map;
+  deletion/Host shutdown releases it. A cold conversation restores TODO from the
+  latest successful raw `todowrite` result in DB (bounded backwards event pages),
+  not from tool arguments, compaction summaries or rendered history. Restore is
+  lazy before the first model Request; a warm owner never overwrites live RAM
+  with a potentially lagging persistence lane.
+- Successful `todowrite` results replace RAM using `metadata.todos` with the actual
+  tool fields `content`, `status`, `priority`; failed calls leave it unchanged.
+  Context includes the whole current list if any item is not `completed`.
+  An empty or all-`completed` list is omitted from context, but remains the latest
+  RAM/DB state and prevents resurrection of an older unfinished list.
+- Before `declare_request`, the caller reads native `runtime_terminals`, builds a
+  value snapshot and calls `set_runtime_context`. Native accepts replacement only
+  in request state before declaration, recalculates fixed context usage, and copies
+  the context into the next provider turn. It is separate from `context_prompt`,
+  history and compaction; updates cannot mutate an already-declared/running turn.
+- Terminal state comes from conversation-owned native RAM, never scans logs for
+  model context and never starts a daemon just to observe it. Running commands stay
+  visible. Final states expire from subsequent snapshots five minutes after the
+  first successfully started Request containing that final state, not command exit.
+  Repeated observations do not restart the clock. Expiry does not kill a process,
+  delete logs or edit the context of a running Request. Visibility clocks are RAM
+  only; the TODO restore rule does not restore terminal clocks from DB.
+- Additive native CBOR opcodes: `[id,15,{runtime_context:string}]` replaces context
+  (empty string clears); `[id,16]` returns command facts with string `commandId`,
+  `terminalId`, `command`, `status` (`running/completed/failed/killed`), nullable
+  `exitCode`. Existing opcodes/envelope/version remain unchanged. Original native
+  six-field errors are preserved through the public TS adapter.
+
+### Terminal completion không tự sinh tool result mới
+
+- **Tool call, native terminal command và provider Request là ba vòng đời khác nhau.**
+  `TerminalRun`/`TerminalWrite` trả kết quả cho **tool call đã cấp phép** theo đúng
+  `tool_call_id`; một command có thể tiếp tục chạy sau khi tool result ấy được trả,
+  sau khi model đã gọi nhiều tool khác, thậm chí sau khi Session kết thúc.
+- **Cấm tự chèn kết quả PTY đến muộn vào model history.** Terminal output hoặc
+  native completion không phải một provider tool call mới. Không tạo tool result
+  vô danh, không dùng lại call ID đã hoàn tất, không giả lập tool call thay model,
+  và không sửa snapshot của Request đang chạy. Khi cần biết kết quả, agent chủ động
+  gọi `TerminalManager`/`read` bằng một tool call hợp lệ mới; UI vẫn được nhận
+  output/status theo kênh hiển thị độc lập.
+- **Không dùng PTY output thô làm model result tự động.** Luồng PTY có thể chứa
+  ANSI/VT escape, `\r`, redraw và output chưa hoàn chỉnh; lưu log theo native
+  `terminalId`/`commandId`, để agent chọn phần cần đọc. `pty: false` dùng pipes,
+  chờ native completion tối đa 300000 ms (quá hạn trả `running` nhưng không kill);
+  `pty: true` trả theo `yield_time_ms` (mặc định 0) và cho phép quan sát tiếp.
+  Batch `TerminalWrite` dùng **một** ngân sách chờ chung, không nhân theo số lệnh.
+
+Lý do, ví dụ tool-loop và quy tắc thực thi: [`docs/TERMINAL_TOOL_RESULT_LIFECYCLE.md`](docs/TERMINAL_TOOL_RESULT_LIFECYCLE.md).
 
 ### Multimodal image assets (V1; view_image only)
 
@@ -467,14 +539,38 @@ Nếu chỉ sửa implementation mà semantic public không đổi, **không s�
 
 ### Electron shell và UI độc lập
 
-- Static config API 22 và config-builder API 26 của `session-api-v2` 4.0.1 trả
+- Static config API 22 và config-builder API 26 của `session-runtime-v2` 4.1.0 trả
   runtime locator gồm `workspace_path`, `runtime_path`, `session_timeout_ms`.
   Schema không yêu cầu các field registry/permission cũ hoặc tự chọn quyền thay
   caller. Network của Send vẫn lấy từ lựa chọn explicit được khóa trong repo.json.
 
 - `host/desktop/src` không import implementation hoặc type từ bất kỳ plugin nào,
   kể cả UI. Tương tự CLI V2 khởi chạy TUI runtime, Electron chỉ tải page do
-  `plugins/ui` build độc lập; preload chuyển tiếp wire qua Message Hub.
+  `plugins/chat-workspace` build độc lập; preload chuyển tiếp wire qua Message Hub.
+- Chat Workspace là plugin nhúng mặc định của repo (`workspace.chat`), không
+  phải một entry có thể cài/gỡ hoặc một icon trong danh mục Extensions.
+  Descriptor 1.1 cung cấp `runtimeEntry`, `rendererEntry`, `embeddedScript` và
+  `embeddedStyle`. Host nạp adapter độc lập qua cùng registry contribution dùng
+  cho GitHub; renderer page chỉ cung cấp document/origin để chứa khung Host.
+- Host cấp outlet panel giữa và slot topbar bằng `runtimeId`/`slotIds` theo
+  contract `EmbeddedViewContribution` trong `package/desktop_protocol`.
+  Chat Workspace sở hữu toàn bộ frame bên trong outlet: Home/MCP rail, điều
+  hướng hội thoại, splitter, ChatContainer, trạng thái mở/độ rộng điều hướng và
+  nút đóng/mở điều hướng được render vào topbar đã được cấp. Host chỉ sở hữu
+  khung cửa sổ, lịch sử Back/Forward, outlet và kích thước panel Extensions.
+  Mỗi contribution có disposer riêng; đóng contribution giải phóng root React,
+  portal topbar, listeners, observers và tài nguyên UI của chính nó.
+- Conversation Store (`lib/conversation-store`) là library độc lập; Chat Workspace
+  gọi public `createConversationStore().invoke(name,input)` trực tiếp thay vì
+  Plugin Service/Loader. Lib sở hữu SQLite, transaction, delivery receipts và
+  display-cache persistence. Giữ nguyên tên thao tác, định dạng dữ liệu và
+  bảo toàn HHError. Không import implementation private vào Chat Workspace.
+- Session Runtime V2 (`lib/session-runtime-v2`) là library độc lập với hai
+  public facade `sessionRuntime` / `sessionModel`. Chat Workspace compose
+  trực tiếp, không đăng ký capability plugin. Native Session vẫn giữ tiến trình
+  riêng qua Message Hub, runtime IDs, event reader và persistent leases.
+  Close/release và Cancel vẫn đúng owner; kết thúc Send không tự động hủy
+  resident runtime hoặc terminal. Không thêm quyền, retry hoặc fallback private.
 - Contract process-neutral v1 nằm tại `package/desktop_protocol`. Request có
   correlation ID; render/page mang conversation + view ID; lifecycle Send mang
   conversation + Send ID. Shared wire không phụ thuộc Host hay plugin.
@@ -491,3 +587,14 @@ Nếu chỉ sửa implementation mà semantic public không đổi, **không s�
   status. Host giữ native repo.json lease tới sau Session cleanup.
 
 
+
+## MCP Desktop / Session runtime
+
+Contract bổ sung tại [docs/MCP_RUNTIME.md](docs/MCP_RUNTIME.md): `lib/mcp-workspace`
+sở hữu `configs/mcp.toml`, lựa chọn kết nối, catalog và lifecycle peer MCP qua
+Message Hub. Chat Workspace gọi public local facade trực tiếp; bootstrap cung cấp
+path/route/sandbox đáng tin cậy và composition đóng manager khi kết thúc.
+Thêm mới luôn ngắt kết nối.
+`ListMcp` chỉ liệt kê MCP đã kết nối. `LoadMcp({servers:[id,...]})` chỉ tải tool
+của các MCP được chọn rõ ràng, không có thao tác load-all. Session công bố tool
+ở Request kế tiếp; lỗi gốc được giữ trong kết quả và phát tới error banner.

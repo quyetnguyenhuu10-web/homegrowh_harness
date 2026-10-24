@@ -6,8 +6,10 @@ import experment_1.ToolRuleJson
 
 This model consumes a JSON object with `rules` indexed by canonical message
 `role`. Each role contains an ordered array of actions. `emit` is a JSON
-expression with one of: `const`, `path`, `optional_path`, `object`.
-An action optionally contains `when_present` or `each` (JSON paths).
+expression with one of: `const`, `path`, `optional_path`, `object`,
+`map_if_array`.
+An action optionally contains `when_present`, `when_absent` or `each`
+(JSON paths). A missing optional path never fabricates a field.
 
 No branch in the evaluator identifies a provider. One history row may emit
 zero, one or many provider input items. A missing mandatory path is an error.
@@ -29,6 +31,23 @@ def atPath (input path : Json) : Except String (Option Json) := do
   let parsed ← readConfiguredPath path
   return getAt input parsed
 
+def chooseArrayMapping (mapping item : Json) : Except String Json := do
+  let cases ← (← readRequired mapping "cases").getArr?
+  if cases.isEmpty then throw "array mapping requires nonempty cases"
+  let rec choose : List Json → Except String Json
+    | [] =>
+        match mapping.getObjVal? "otherwise" with
+        | .ok expression => return expression
+        | .error _ => throw "array item has no matching mapping case"
+    | rule :: rest => do
+        let condition ← readRequired rule "when"
+        let path ← readRequired condition "path"
+        let expected ← readRequired condition "equals"
+        let actual ← atPath item path
+        if actual == some expected then readRequired rule "emit"
+        else choose rest
+  choose cases.toList
+
 -- Fuel bounds template nesting and prevents unbounded interpreter recursion.
 def evalExpr : Nat → Json → Json → Except String (Option Json)
   | 0, _, _ => .error "expression nesting limit reached"
@@ -46,13 +65,28 @@ def evalExpr : Nat → Json → Json → Except String (Option Json)
               match expr.getObjVal? "optional_path" with
               | .ok path => atPath input path
               | .error _ =>
-                  let members ← (← readRequired expr "object").getObj?
-                  let entries := members.fold (fun acc key value => (key, value) :: acc) []
-                  let results ← entries.mapM fun (key, child) => do
-                    let result ← evalExpr fuel child input
-                    return (key, result)
-                  return some <| Json.mkObj <| results.filterMap fun (key, value) =>
-                    value.map fun actual => (key, actual)
+                  match expr.getObjVal? "map_if_array" with
+                  | .ok mapping =>
+                      let sourceExpr ← readRequired mapping "source"
+                      let source ← evalExpr fuel sourceExpr input
+                      match source with
+                      | none => return none
+                      | some (.arr values) =>
+                          let results ← values.toList.mapM fun item => do
+                            let emit ← chooseArrayMapping mapping item
+                            let some result ← evalExpr fuel emit item
+                              | throw "array mapping cannot omit an item"
+                            return result
+                          return some (Json.arr results.toArray)
+                      | some scalar => return some scalar
+                  | .error _ =>
+                      let members ← (← readRequired expr "object").getObj?
+                      let entries := members.fold (fun acc key value => (key, value) :: acc) []
+                      let results ← entries.mapM fun (key, child) => do
+                        let result ← evalExpr fuel child input
+                        return (key, result)
+                      return some <| Json.mkObj <| results.filterMap fun (key, value) =>
+                        value.map fun actual => (key, actual)
 
 def emitValue (expr input : Json) : Except String Json := do
   let some value ← evalExpr 32 expr input
@@ -61,6 +95,11 @@ def emitValue (expr input : Json) : Except String Json := do
 
 def execute (action row : Json) : Except String (List Json) := do
   let expr ← readRequired action "emit"
+  match action.getObjVal? "when_absent" with
+  | .ok path =>
+      let value ← atPath row path
+      if value.isSome then return []
+  | .error _ => pure ()
   match action.getObjVal? "each" with
   | .ok path =>
       let value ← atPath row path

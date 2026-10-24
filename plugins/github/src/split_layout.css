@@ -1,0 +1,55 @@
+.github-split-layout {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #101010;
+}
+
+.github-split-pane { min-width: 0; height: 100%; background: #101010; }
+
+.github-split-pane--left {
+  flex: 1 1 auto;
+}
+
+.github-split-pane--right {
+  flex: 0 0 clamp(0px, var(--github-explorer-width, 260px), calc(100% - 180px));
+  min-height: 0;
+}
+
+.github-split-bar {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: clamp(0px, var(--github-explorer-width, 260px), calc(100% - 180px));
+  transform: translateX(50%);
+  width: 12px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  background: transparent;
+}
+
+.github-split-bar:focus-visible { outline: none; }
+.github-split-bar::before {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: #242424;
+  pointer-events: none;
+  transition: background-color 120ms ease, width 120ms ease;
+}
+.github-split-bar:is(:hover,:focus-visible,:active)::before {
+  width: 2px;
+  background: #383838;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .github-split-bar::before { transition: none; }
+}

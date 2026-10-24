@@ -29,6 +29,15 @@ add_executable(credential
 )
 target_compile_features(credential PRIVATE cxx_std_20)
 target_link_libraries(credential PRIVATE secrets)
+if(WIN32)
+    # Standalone lib/secrets helper for the ChatGPT Web tunnel's one-shot
+    # credential-file bridge. This avoids replacing a potentially running
+    # unified Harness executable during an extension-only update.
+    add_custom_command(TARGET credential POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:credential>"
+            "${CMAKE_SOURCE_DIR}/executable/credential.exe")
+endif()
 
 if(WIN32)
     target_sources(secrets PRIVATE

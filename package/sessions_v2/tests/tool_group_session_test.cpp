@@ -20,6 +20,10 @@ namespace
     std::mutex observed_mutex;
     std::vector<json> observed_definitions;
     std::vector<json> observed_currents;
+    std::vector<std::string> observed_contexts;
+    const std::vector<std::string> runtime_contexts{
+        "<runtime_state>" + std::string(2048, 'x') + "</runtime_state>",
+        "<runtime_state>todos changed</runtime_state>", ""};
     std::atomic<unsigned> requests{0};
 
     void require(bool condition, const char* message)
@@ -58,7 +62,7 @@ namespace sessions_v2
 
     CompactionResult request(
         const std::string&, TransportProvider, const std::string&, const std::string&,
-        std::string_view, std::string_view, const json& current, const json& definitions,
+        std::string_view, std::string_view context, const json& current, const json& definitions,
         bool, const json&, EventSink sink, EventSink, CompactionResponse*,
         const std::function<void(const json&)>& on_messages,
         const json&, const json&, const std::filesystem::path&, bool)
@@ -68,16 +72,16 @@ namespace sessions_v2
             std::lock_guard lock(observed_mutex);
             observed_definitions.push_back(definitions);
             observed_currents.push_back(current);
+            observed_contexts.emplace_back(context);
         }
         if (on_messages)
             on_messages(json::array({{{"role", "user"}, {"content", "fixture"}}}));
         if (index < 2)
         {
-            const char* name = index == 0 ? "LoadTool" : "UnloadTool";
             const auto event = json{{"choices", json::array({
                 {{"index", 0}, {"delta", {{"tool_calls", json::array({
                     {{"index", 0}, {"id", std::string("call-") + std::to_string(index)},
-                     {"type", "function"}, {"function", {{"name", name},
+                     {"type", "function"}, {"function", {{"name", "LoadTool"},
                          {"arguments", R"({"group":"standard"})"}}}}
                 })}}}}
             })}};
@@ -126,6 +130,7 @@ int main()
         config.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
         config.context_limit = 128000;
         config.compact_threshold = 100000;
+        config.context_prompt = "trusted-fixed";
         config.history = json::array();
         config.session_current = {{"messages", json::array({
             {{"role", "user"}, {"content", "fixture"}}})}};
@@ -142,14 +147,19 @@ int main()
         std::vector<std::uint64_t> declared_usage;
         for (unsigned step = 0; step != 3; ++step)
         {
+            set_runtime_context(session, runtime_contexts[step]);
             auto stage = declare_request(session);
+            bool rejected = false;
+            try { set_runtime_context(session, "must-not-mutate"); }
+            catch (const ErrorException& failure) { rejected = failure.error().type == "state_error"; }
+            require(rejected, "Declared runtime snapshot was mutable");
             declared_usage.push_back(stage.context_usage());
             const auto turn = start_request(session, std::move(stage));
             auto status = wait_request(session);
             require(status.turn_id == turn, "Incorrect turn ID");
             if (step < 2)
             {
-                require(status.next_tool.has_value(), "Load or unload tool missing");
+                require(status.next_tool.has_value(), "LoadTool call missing");
                 approve_tool(session, turn, 0);
             }
             else require(!status.next_tool.has_value(), "Unexpected tool call");
@@ -163,18 +173,19 @@ int main()
         require(!close.error && !event_failure, "Failed to read Session events");
         require(requests == 3 && observed_definitions.size() == 3, "Incorrect request count");
         require(contains(observed_definitions[0], "LoadTool")
+            && !contains(observed_definitions[0], "UnloadTool")
             && !contains(observed_definitions[0], "read"), "First request exposed standard tools");
         require(contains(observed_definitions[1], "read")
-            && contains(observed_definitions[1], "UnloadTool"),
+            && !contains(observed_definitions[1], "UnloadTool"),
             "Request with load result did not expose standard tools");
-        require(!contains(observed_definitions[2], "read")
+        require(contains(observed_definitions[2], "read")
             && contains(observed_definitions[2], "LoadTool"),
-            "Request with unload result still exposed standard tools");
+            "Repeated LoadTool unexpectedly deactivated standard tools");
         const auto previous = observed_currents[1].at("messages").dump();
         const auto after = observed_currents[2].at("messages").dump();
         require(previous.find("loaded") != std::string::npos
-            && after.find("unloaded") != std::string::npos,
-            "Provider request must contain the correlated load/unload tool result");
+            && after.find("already_loaded") != std::string::npos,
+            "Provider request must contain the correlated load statuses");
         for (unsigned step = 1; step < 3; ++step)
         {
             // Under normal low-context usage (no compaction), next provider
@@ -187,7 +198,15 @@ int main()
                 && messages.at(0).at("tool_calls").at(0).at("id") == id
                 && messages.at(1).at("role") == "tool"
                 && messages.at(1).at("tool_call_id") == id,
-                "Low-context LoadTool/UnloadTool request lost call/result pairing");
+                "Low-context LoadTool request lost call/result pairing");
+        }
+        require(observed_contexts.size() == 3, "Missing provider runtime contexts");
+        for (unsigned step = 0; step != 3; ++step) {
+            const auto expected = runtime_contexts[step].empty() ? std::string("trusted-fixed")
+                : std::string("trusted-fixed\n\n") + runtime_contexts[step];
+            require(observed_contexts[step] == expected, "Provider did not receive its immutable runtime snapshot");
+            require(observed_currents[step].dump().find("runtime_state") == std::string::npos,
+                "Runtime context leaked into compactable history");
         }
         unsigned emitted_calls = 0;
         unsigned emitted_results = 0;
@@ -218,7 +237,7 @@ int main()
         {
             const auto history = step == 0 ? json::array() : fixture_history;
             const auto expected = model_protocol::context_usage::estimate(history)
-                + sessions_v2::detail::fixed_context_estimate(observed_definitions[step], "")
+                + sessions_v2::detail::fixed_context_estimate(observed_definitions[step], observed_contexts[step])
                 + model_protocol::context_usage::estimate(observed_currents[step]);
             require(declared_usage[step] == expected,
                 "declare_request usage must estimate the active tool definitions on this provider request");
@@ -227,9 +246,9 @@ int main()
             > sessions_v2::detail::fixed_context_estimate(observed_definitions[0], ""),
             "LoadTool should increase model-visible schema token usage");
         require(sessions_v2::detail::fixed_context_estimate(observed_definitions[2], "")
-            == sessions_v2::detail::fixed_context_estimate(observed_definitions[0], ""),
-            "UnloadTool should restore initial model-visible schema token usage");
-        std::cout << "Live Session load/unload request boundaries PASS\n";
+            == sessions_v2::detail::fixed_context_estimate(observed_definitions[1], ""),
+            "Repeated LoadTool must preserve model-visible schema token usage");
+        std::cout << "Live Session LoadTool request boundaries PASS\n";
         return 0;
     }
     catch (const std::exception& error)

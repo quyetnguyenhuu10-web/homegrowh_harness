@@ -19,6 +19,7 @@
 #include "windows/policy/specification.h"
 #include "windows/policy/native_policy.h"
 #include "windows/access/path.h"
+#include "windows/access/contains_path.h"
 #include "windows/process/stdio_bridge.h"
 #include "windows/process/validate_native_run_request.h"
 #include <memory>
@@ -57,10 +58,11 @@ namespace account_sandbox
                     if (request.timeout_ms != MAXDWORD || !rows || !clients)
                         detail::invalid("PTY requires streaming stdio and an infinite process timeout");
                     output = detail::spawn_native_terminal(request.workspace, executable, request.arguments,
-                        request.read_only_paths, request.deny_write_paths,
+                        request.read_only_paths, request.write_paths, request.deny_write_paths,
                         detail::inspection_scope::components, clients.get(), cwd, columns, rows,
                         path, extensions, detail::environment_source::caller_system, request.stop_token,
-                        bridge ? bridge->failed.get() : nullptr, request.network, request.terminal_launcher);
+                        bridge ? bridge->failed.get() : nullptr, request.network, request.terminal_launcher,
+                        request.workspace_read_only, request.host_loopback);
                 }
                 else
                 {
@@ -73,6 +75,8 @@ namespace account_sandbox
                             detail::invalid("Native writable workspace must be an absolute directory below the volume root", work);
                         std::vector<std::unique_ptr<detail::inspected_path>> pinned_paths;
                         std::vector<std::filesystem::path> reads;
+                        std::vector<std::filesystem::path> denies;
+                        std::vector<std::filesystem::path> writes;
                         for (const auto& selected : request.read_only_paths)
                         {
                             if (!selected.is_absolute()) detail::invalid("Read-only grants must be absolute", selected);
@@ -91,13 +95,34 @@ namespace account_sandbox
                             const auto canonical = pinned->canonical;
                             if (canonical == work) detail::invalid("Cannot deny writes to the workspace root", selected);
                             reads.push_back(canonical);
+                            denies.push_back(canonical);
                             pinned_paths.push_back(std::move(pinned));
                         }
-                        const auto specification = detail::filesystem_specification(work, reads, request.network);
+                        for (const auto& selected : request.write_paths)
+                        {
+                            if (!selected.is_absolute()) detail::invalid("Write grants must be absolute", selected);
+                            auto pinned = std::make_unique<detail::inspected_path>(selected,
+                                std::filesystem::is_directory(selected), detail::inspection_scope::components);
+                            const auto& target = pinned->canonical;
+                            if (target == target.root_path()
+                                || detail::contains_path(work, target)
+                                || detail::contains_path(target, work))
+                                detail::invalid("Write grant overlaps workspace or volume root", selected);
+                            for (const auto& denied : denies)
+                                if (detail::contains_path(denied, target)
+                                    || detail::contains_path(target, denied))
+                                    detail::invalid("Write grant overlaps deny-write carveout", selected);
+                            writes.push_back(target);
+                            pinned_paths.push_back(std::move(pinned));
+                        }
+                        const auto specification = detail::filesystem_specification(work, reads, request.network,
+                            writes, request.workspace_read_only, request.host_loopback);
                         detail::security_environment policy(specification, work);
                         auto environment = detail::child_environment(work, path, extensions,
-                            detail::environment_source::caller_system);
-                        auto command = detail::command_line(executable, request.arguments);
+                            detail::environment_source::caller_system, request.environment_overrides);
+                        auto command = request.windows_command_line.empty()
+                            ? detail::command_line(executable, request.arguments)
+                            : request.windows_command_line;
                         std::vector<wchar_t> mutable_command(command.begin(), command.end());
                         mutable_command.push_back(L'\0');
                         SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};
@@ -115,6 +140,10 @@ namespace account_sandbox
                         }
                         detail::handle job(CreateJobObjectW(nullptr, nullptr));
                         if (!job) detail::fail("CreateJobObjectW");
+                        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+                        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                        if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation,
+                            &limits, sizeof(limits))) detail::fail("SetInformationJobObject(KILL_ON_JOB_CLOSE)");
                         STARTUPINFOW basic{};
                         basic.cb = sizeof(basic);
                         basic.dwFlags = STARTF_USESTDHANDLES;
@@ -133,6 +162,13 @@ namespace account_sandbox
                         }
                         detail::handle process(info.hProcess), thread(info.hThread);
                         spawned.started = true;
+                        if (request.terminal && request.terminal->started.write)
+                        {
+                            auto callback = request.terminal->started.write(
+                                request.terminal->started.context, info.dwProcessId);
+                            if (callback.error) throw ErrorException(std::move(*callback.error));
+                            if (!callback) detail::invalid("Native pipe started callback returned no value or error");
+                        }
                         detail::io_stop stop(request.stop_token);
                         const DWORD waited = detail::wait_psec_process(process.get(), stop.event.get(),
                             bridge ? bridge->failed.get() : nullptr, request.timeout_ms);

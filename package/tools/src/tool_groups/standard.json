@@ -20,26 +20,42 @@
     "type": "function",
     "function": {
       "name": "read",
-      "description": "Read a file or directory from the local filesystem.\n\nUsage:\n- filePath is the file or directory to read.\n- By default, returns up to 2000 lines from the start.\n- offset is the line number to start reading from (1-indexed).\n- To read later sections, call again with a larger offset.\n- Use grep to find specific content in large files.\n- Use glob if you are unsure of the file path.\n- File lines are prefixed as <line>: <content>.\n- Directory entries are returned one per line with / suffix for directories.\n- Lines longer than 2000 characters are truncated.",
+      "description": "Read one or more files or directories in a single call. Always use the nonempty reads array, including for a single path. Each entry has its own filePath and optional 1-indexed offset and line limit (default 2000); each result is reported separately in order, with individual errors. File lines are numbered, directory names end in /, and long lines are truncated.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "filePath": {
-            "type": "string",
-            "description": "The path to the file or directory to read"
-          },
-          "offset": {
-            "type": "number",
-            "description": "The line number to start reading from (1-indexed)"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Maximum number of lines to read (defaults to 2000)"
+          "reads": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Read requests in order. A single path is an array with one element.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "filePath": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "File or directory path relative to the workspace, or an absolute path"
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "First line or directory entry (1-indexed, default 1)"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Maximum number of lines or entries (default 2000)"
+                }
+              },
+              "required": ["filePath"]
+            }
           }
         },
         "required": [
-          "filePath"
+          "reads"
         ]
       }
     }
@@ -48,24 +64,28 @@
     "type": "function",
     "function": {
       "name": "write",
-      "description": "Writes a file to the local filesystem.\n\nUsage:\n- Overwrites the existing file if one exists.\n- Existing files must be read with the read tool before overwrite.\n- Prefer editing existing files rather than rewriting them when possible.\n- Creates parent directories for new files when needed.",
+      "description": "Write one or more files in a single call using the nonempty writes array, even for a single file. Entries execute in order with per-path results; one failed entry does not stop later writes. Existing files must first be read with the read tool; use edit_file for small changes. Creates parent directories for new files.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "content": {
-            "type": "string",
-            "description": "The content to write to the file"
-          },
-          "filePath": {
-            "type": "string",
-            "description": "The path to the file to write"
+          "writes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Ordered file writes; even a single write is a one-element array.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "filePath": { "type": "string", "minLength": 1, "description": "Path relative to workspace or absolute path." },
+                "content": { "type": "string", "description": "Complete new file contents." }
+              },
+              "required": ["filePath", "content"]
+            }
           }
         },
-        "required": [
-          "content",
-          "filePath"
-        ]
+        "required": ["writes"]
       }
     }
   },
@@ -73,84 +93,28 @@
     "type": "function",
     "function": {
       "name": "edit_file",
-      "description": "Thay old_content bằng new_content trong một file.",
+      "description": "Thay thế chính xác nhiều đoạn trong một hoặc nhiều file. Truyền edits là mảng không rỗng; sửa một đoạn cũng dùng mảng một phần tử. Thực hiện theo thứ tự và trả kết quả riêng cho từng edit/path; các edit trước có thể thành công dù edit sau thất bại.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "path": {
-            "type": "string",
-            "description": "Đường dẫn file cần sửa."
-          },
-          "old_content": {
-            "type": "string",
-            "description": "Nội dung cũ cần tìm và thay thế."
-          },
-          "new_content": {
-            "type": "string",
-            "description": "Nội dung mới dùng để thay thế."
-          }
-        },
-        "required": [
-          "path",
-          "old_content",
-          "new_content"
-        ]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "glob",
-      "description": "Fast file pattern matching. Supports patterns like **/*.js and src/**/*.ts. Returns matching file paths sorted by modification time.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "pattern": {
-            "type": "string",
-            "description": "The glob pattern to match files against"
-          },
-          "path": {
-            "type": "string",
-            "description": "Directory to search. Defaults to the active repository."
-          }
-        },
-        "required": [
-          "pattern"
-        ]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "grep",
-      "description": "Search file contents using a regular expression. Supports an include glob and returns matching file paths and line numbers.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "pattern": {
-            "type": "string",
-            "description": "Regex pattern to search for"
-          },
-          "path": {
-            "type": "string",
-            "description": "File or directory to search. Defaults to the active repository."
-          },
-          "include": {
+          "edits": {
             "type": "array",
+            "minItems": 1,
+            "description": "Các thay thế áp dụng theo đúng thứ tự, có thể lặp lại path.",
             "items": {
-              "type": "string"
-            },
-            "description": "Optional file globs such as [\"*.js\", \"*.{ts,tsx}\"]. A file is included when it matches any pattern."
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "path": { "type": "string", "minLength": 1, "description": "Đường dẫn file cần sửa." },
+                "old_content": { "type": "string", "description": "Đoạn nội dung cũ phải xuất hiện đúng một lần." },
+                "new_content": { "type": "string", "description": "Nội dung thay thế." }
+              },
+              "required": ["path", "old_content", "new_content"]
+            }
           }
         },
-        "required": [
-          "pattern"
-        ]
+        "required": ["edits"]
       }
     }
   },
@@ -224,49 +188,8 @@
   {
     "type": "function",
     "function": {
-      "name": "Shell",
-      "description": "Execute a terminal command with an optional shell. shell=auto (default) selects the first installed shell on Windows: pwsh, powershell, cmd; on Linux: bash, sh. Set a specific shell to use exactly that shell, without fallback. An unavailable shell returns a structured tool error; a failed command is never retried in another shell. Use syntax for the selected shell; use workdir instead of changing directories. Prefer dedicated read/write/edit/glob/grep tools for file operations. Execution timeout is controlled by Session tool_result_timeout_ms (-1 means no deadline), not by a Shell parameter. Output is limited to the most recent 2000 lines or 30 KiB. Do not commit or push unless the user explicitly requests it.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "command": {
-            "type": "string",
-            "description": "Exact command to run through the selected shell."
-          },
-          "shell": {
-            "type": "string",
-            "enum": [
-              "auto",
-              "pwsh",
-              "powershell",
-              "cmd",
-              "bash",
-              "sh"
-            ],
-            "description": "Optional shell interpreter; default auto. Windows: pwsh/powershell/cmd. Linux: bash/sh. Explicit selection never falls back; missing/unsupported returns a tool error."
-          },
-          "description": {
-            "type": "string",
-            "description": "Concise description of the command, about 5-10 words."
-          },
-          "workdir": {
-            "type": "string",
-            "description": "Working directory, defaults to the active repository."
-          }
-        },
-        "required": [
-          "command",
-          "description"
-        ]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
       "name": "TerminalRun",
-      "description": "Start an interactive terminal owned by this conversation. Return terminalId, commandId, status and logPath immediately. Output is appended to one command log under the current conversation database directory, and is available through the ordinary read file tool. Use TerminalManager to list command logs.",
+      "description": "Run a command in the conversation-owned native terminal runtime. pty=true (default) uses ConPTY; yield_time_ms sets its maximum completion wait (default 0 = immediate). pty=false uses ordinary stdin/stdout/stderr pipes in the native PSEC sandbox and ALWAYS waits for native completion up to 5 minutes, ignoring yield_time_ms. Return immediately when the command actually finishes; after 5 minutes report running without killing it. terminalId, commandId and logPath allow later status inspection.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -275,6 +198,10 @@
           "command": {
             "type": "string",
             "description": "Required shell command for run or write. Automatically submitted with Enter. Do not include a trailing line terminator."
+          },
+          "pty": {
+            "type": "boolean",
+            "description": "Defaults to true (ConPTY). false uses non-interactive pipes, disables resizing, ignores yield_time_ms and waits for native completion up to 5 minutes without terminating unfinished commands."
           },
           "shell": {
             "type": "string",
@@ -306,6 +233,12 @@
           "rows": {
             "type": "integer",
             "description": "Terminal height in rows for TerminalRun."
+          },
+          "yield_time_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300000,
+            "description": "Only applies when pty=true: wait at most this many milliseconds (default 0 = immediate), returning sooner on native completion. Ignored when pty=false, which always waits up to 300000 ms, then returns running without killing the command."
           }
         },
         "required": [
@@ -318,7 +251,7 @@
     "type": "function",
     "function": {
       "name": "TerminalWrite",
-      "description": "Send the next command to the persistent terminal. The previous command log is finalized; stopBefore=true marks finish reason Ctrl C and sends Ctrl+C before the new command. Returns state and a new logPath immediately. Read progress using the ordinary read file tool.",
+      "description": "Start one command or a parallel batch of independent commands in an existing persistent terminal. Specify exactly one of command (string) or commands (array of strings, up to 32). Each batch command gets its own native commandId, process, completion signal and logPath. stopBefore=true interrupts earlier running commands ONCE before starting the batch, never between its commands. yield_time_ms is a SINGLE overall completion wait for the whole batch, NOT a wait per command; in pty=false the entire batch uses one fixed 300000ms completion deadline. Return running commands at the deadline without killing them.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -330,16 +263,33 @@
           },
           "command": {
             "type": "string",
-            "description": "Required shell command for run or write. Automatically submitted with Enter. Do not include a trailing line terminator."
+            "minLength": 1,
+            "description": "Single shell command for TerminalWrite. Supply EITHER command OR commands, never both. Automatically submitted with Enter."
+          },
+          "commands": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "minItems": 1,
+            "maxItems": 32,
+            "description": "Optional parallel batch of 1 to 32 independent shell commands. Each receives a separate commandId, process, log and terminal output stream. Cannot be combined with command."
           },
           "stopBefore": {
             "type": "boolean",
-            "description": "Defaults to true and interrupts the previous command with Ctrl+C before submitting the new command. Use false to submit without interrupting."
+            "description": "Defaults to true: interrupt all PREVIOUS commands once before submitting the first command; never interrupt commands of this batch. False allows previous commands to keep running."
+          },
+          "yield_time_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300000,
+            "description": "One shared 0..300000 ms wait budget for the ENTIRE batch when pty=true; 0 means return immediately. For pty=false ignored: use ONE fixed 300000 ms deadline for the entire batch, never multiplied by the command count. Native completion signals wake early; unfinished commands remain running."
           }
         },
         "required": [
-          "terminalId",
-          "command"
+          "terminalId"
+        ],
+        "oneOf": [
+          { "required": ["command"] },
+          { "required": ["commands"] }
         ]
       }
     }

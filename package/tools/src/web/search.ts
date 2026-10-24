@@ -97,10 +97,10 @@ function parseDuckDuckGo(html: string, maxResults: number): WebSearchResult[] {
     if (results.length >= maxResults) return false;
     const link = $(node).find(".result__a, .result__title a").first();
     const href = link.attr("href");
-    if (!href) return;
+    if (!href) return undefined;
     const url = usableUrl(decodeDuckDuckGoHref(href));
     const title = cleanText(link.text());
-    if (!url || !title) return;
+    if (!url || !title) return undefined;
 
     results.push({
       title,
@@ -108,6 +108,7 @@ function parseDuckDuckGo(html: string, maxResults: number): WebSearchResult[] {
       snippet: cleanText($(node).find(".result__snippet").first().text()),
       engine: "duckduckgo",
     });
+    return undefined;
   });
   return results;
 }
@@ -120,10 +121,10 @@ function parseBing(html: string, maxResults: number): WebSearchResult[] {
     if (results.length >= maxResults) return false;
     const link = $(node).find("h2 a").first();
     const href = link.attr("href");
-    if (!href) return;
+    if (!href) return undefined;
     const url = usableUrl(decodeBingHref(href));
     const title = cleanText(link.text());
-    if (!url || !title) return;
+    if (!url || !title) return undefined;
 
     results.push({
       title,
@@ -131,6 +132,7 @@ function parseBing(html: string, maxResults: number): WebSearchResult[] {
       snippet: cleanText($(node).find(".b_caption p, .b_snippet").first().text()),
       engine: "bing",
     });
+    return undefined;
   });
   return results;
 }
@@ -143,16 +145,16 @@ function parseGoogle(html: string, maxResults: number): WebSearchResult[] {
   $("a").each((_, node) => {
     if (results.length >= maxResults) return false;
     const heading = $(node).find("h3").first();
-    if (!heading.length) return;
+    if (!heading.length) return undefined;
 
     const href = $(node).attr("href");
-    if (!href) return;
+    if (!href) return undefined;
     const url = usableUrl(decodeGoogleHref(href));
     const title = cleanText(heading.text());
-    if (!url || !title) return;
+    if (!url || !title) return undefined;
 
     const host = new URL(url).hostname;
-    if (host.endsWith("google.com") || seen.has(url)) return;
+    if (host.endsWith("google.com") || seen.has(url)) return undefined;
     seen.add(url);
 
     const container = $(node).closest(".g, [data-snhf], div").first();
@@ -160,6 +162,7 @@ function parseGoogle(html: string, maxResults: number): WebSearchResult[] {
       container.find(".VwiC3b, .lEBKkf, [data-sncf], span").first().text(),
     );
     results.push({ title, url, snippet, engine: "google" });
+    return undefined;
   });
   return results;
 }

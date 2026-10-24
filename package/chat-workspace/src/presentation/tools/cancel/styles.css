@@ -1,0 +1,26 @@
+.hh-chat-container .cancel-tool__line {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+}
+
+/* Real continuous strokes, not a string of decorative hyphen characters. */
+.hh-chat-container .cancel-tool__line::before,
+.hh-chat-container .cancel-tool__line::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 0;
+  border-top: 1px solid #545454;
+}
+
+.hh-chat-container .cancel-tool__text {
+  flex: none;
+  white-space: nowrap;
+  color: #a5a5a5;
+  font-weight: 400;
+}
+
+/* Cancel shares the tool-heading-sweep animation and reduced-motion handling in tools/styles.css. */

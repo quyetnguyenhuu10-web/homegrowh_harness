@@ -13,7 +13,7 @@ def expectedFiles : List (String × Json) := [
   -- NanoGPT exposes the OpenAI-compatible Chat Completions and Responses
   -- request shapes for this canonical text/tool-call history subset.
   ("nanoGPT.json", Json.mkObj [
-    ("chat_completions", chatSpec), ("responses", responsesSpec)]),
+    ("chat_completions", chatSpec), ("responses", genericResponsesSpec)]),
   ("deepseek.json", Json.mkObj [
     ("chat_completions", deepSeekSpec),
     ("responses", deepSeekResponsesSpec)])]

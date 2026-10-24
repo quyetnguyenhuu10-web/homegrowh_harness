@@ -82,7 +82,7 @@ export async function runOpenAIExecutableTool(
         toolName,
         toolCall.id,
         "wrong_tool",
-        `Expected ${toolName}, received ${String(toolCall.function?.name)}.`,
+        `Expected ${toolName}, received ${toolCall.function?.name}.`,
       ),
     );
   }

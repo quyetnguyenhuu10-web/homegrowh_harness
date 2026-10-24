@@ -4,22 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "../../executable/job_owner.exe -- bun --preload @opentui/solid/preload src/main.tsx",
-    "dev": "../../executable/job_owner.exe -- bun --preload @opentui/solid/preload src/main.tsx",
+    "start": "bun src/main.ts",
+    "dev": "bun src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test --preload @opentui/solid/preload test ../../package/host_support/test",
+    "test": "bun test ../../plugins/chat-workspace/cli/runtime/test",
     "check": "bun run typecheck && bun run test"
-  },
-  "dependencies": {
-    "@opentui/core": "0.6.2",
-    "@opentui/solid": "0.6.2",
-    "cbor-x": "1.6.6",
-    "diff": "^9.0.0",
-    "opentui-spinner": "0.0.6",
-    "solid-js": "1.9.12"
-  },
-  "devDependencies": {
-    "@types/bun": "^1.4.2",
-    "typescript": "^7.0.2"
   }
 }

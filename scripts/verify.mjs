@@ -25,27 +25,37 @@ const jobs = [
 if (profile === "full" || profile === "semantic") {
   jobs.push(
     ["Oxlint TypeScript type-aware gate", "node", ["scripts/quality/lint_ts.mjs", "gate"]],
-    ["Host CLI V2 production types", "node", [compilerFor("host/cliV2"), "--noEmit", "-p", "tsconfig.production.json"], "host/cliV2"],
-    ["TUI TypeScript", "node", [compilerFor("plugins/tui"), "--noEmit", "-p", "tsconfig.json"], "plugins/tui"],
-    ["Session API V2 TypeScript", "node", [compilerFor("plugins/session-api-v2"), "--noEmit", "-p", "tsconfig.json"], "plugins/session-api-v2"],
-    ["Database plugin TypeScript", "node", [compilerFor("plugins/database"), "--noEmit", "-p", "tsconfig.json"], "plugins/database"],
+    ["Chat Workspace CLI production types", "node", [compilerFor("plugins/chat-workspace/cli/runtime"), "--noEmit", "-p", "tsconfig.production.json"], "plugins/chat-workspace/cli/runtime"],
+    ["Chat Workspace TUI TypeScript", "node", [compilerFor("plugins/chat-workspace/cli/tui"), "--noEmit", "-p", "tsconfig.json"], "plugins/chat-workspace/cli/tui"],
+    ["Session Runtime V2 TypeScript", "npm", ["run", "typecheck"], "lib/session-runtime-v2"],
+    ["Chat Workspace UI TypeScript", "npm", ["run", "typecheck"], "plugins/chat-workspace"],
+    ["Chat Workspace backend TypeScript", "npm", ["run", "typecheck:backend"], "plugins/chat-workspace"],
+    ["Desktop shell TypeScript", "npm", ["run", "typecheck"], "host/desktop"],
+    ["Conversation Store TypeScript", "node", [compilerFor("lib/conversation-store"), "--noEmit", "-p", "tsconfig.json"], "lib/conversation-store"],
+    ["MCP Workspace TypeScript", "npm", ["run", "typecheck"], "lib/mcp-workspace"],
+    ["MCP Workspace build", "npm", ["run", "build"], "lib/mcp-workspace"],
+    ["MCP Workspace library contracts", "npm", ["run", "test:contracts"], "lib/mcp-workspace"],
+    ["MCP Workspace composition boundary", "bun", ["test", "test/mcp-plugin-boundary.test.ts"], "plugins/chat-workspace"],
     ["Plugin loader contract tests", "npm", ["test"], "package/plugin"],
     // The V1 static-config/events tests were removed with plugins/session-api.
     // V2's fake-transport peer tests exercise the current IPC ownership without
     // requiring a native executable. Native handoff belongs to native tests.
-    ["Session API V2 build", "npm", ["run", "build"], "plugins/session-api-v2"],
-    ["Session API V2 peer contracts", "node", ["--test", "tests/runtime-peer.test.mjs"], "plugins/session-api-v2"],
-    ["Database contract tests", "npm", ["test"], "plugins/database"],
+    ["Session Runtime V2 build", "npm", ["run", "build"], "lib/session-runtime-v2"],
+    ["Session Runtime V2 peer contracts", "node", ["--test", "tests/runtime-peer.test.mjs"], "lib/session-runtime-v2"],
+    ["Session Runtime V2 library and history-policy contracts", "node", ["--test", "tests/service.test.mjs", "tests/history-policy.test.mjs"], "lib/session-runtime-v2"],
+    ["Session Runtime V2 consumer boundaries and RPC", "bun", ["test", "test/session-runtime.test.ts", "test/session-runtime.native.test.ts"], "plugins/chat-workspace"],
+    ["Conversation Store contract tests", "npm", ["test"], "lib/conversation-store"],
+    ["Conversation Store consumer boundaries and RPC paging", "bun", ["test", "test/conversation-store.test.ts", "test/history-page-size.test.ts"], "plugins/chat-workspace"],
     ...(profile === "full"
       ? [["Tool runtime TypeScript tests", "npm", ["test"], "package/tools"]]
       : []),
     // All maintained Host V2 tests use current public boundaries. Do not silently
     // omit new test files by pinning a hand-picked subset for semantic CI.
-    ["Host CLI V2 regression tests", "bun", ["test", "--preload", "@opentui/solid/preload", "test"], "host/cliV2"],
+    ["Chat Workspace CLI regression tests", "bun", ["test", "--preload", "@opentui/solid/preload", "test"], "plugins/chat-workspace/cli/runtime"],
     // Each TUI test file may own a CliRenderer bound to process.stdin.
     // Isolate files in one worker process at a time; otherwise unrelated
     // renderers collide on the same stdin before tests can run.
-    ["TUI regression tests", "bun", ["test", "--parallel=1", "--preload", "@opentui/solid/preload", "test"], "plugins/tui"],
+    ["Chat Workspace TUI regression tests", "bun", ["test", "--parallel=1", "--preload", "@opentui/solid/preload", "test"], "plugins/chat-workspace/cli/tui"],
   );
 }
 if (profile === "native") {

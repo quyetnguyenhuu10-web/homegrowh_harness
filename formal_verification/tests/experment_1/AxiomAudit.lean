@@ -47,6 +47,11 @@ No `sorryAx`/admitted theorem is permitted in these verification modules.
 #print axioms Experiment1.HistoryRuleJsonCases.response_tool_result_all
 #print axioms Experiment1.HistoryRuleJsonCases.responses_two_calls_all
 #print axioms Experiment1.HistoryRuleJsonCases.deepseek_responses_two_calls_all
+#print axioms Experiment1.HistoryRuleJsonCases.native_responses_item_all
+#print axioms Experiment1.HistoryRuleJsonCases.native_responses_items_all
+#print axioms Experiment1.HistoryRuleJsonCases.optional_reasoning_absent_deepseek
+#print axioms Experiment1.HistoryRuleJsonCases.optional_reasoning_absent_responses
+#print axioms Experiment1.HistoryRuleJsonCases.commentary_phase_retained
 #print axioms Experiment1.ProtocolHistoryRoundTrip.transcode_from_canonical
 #print axioms Experiment1.ProtocolHistoryRoundTrip.equal_db_implies_equal_target
 #print axioms Experiment1.ProtocolHistoryRoundTrip.decoding_failure_propagates

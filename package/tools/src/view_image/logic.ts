@@ -30,13 +30,21 @@ export async function executeViewImageToolCall(
   const asset = snapshotImage(image.bytes, inspected);
   // The tool owns its provider-ready content. Generic tool and Session paths
   // preserve this content without inspecting the tool name or decoding bytes.
-  const { data_base64, ...metadata } = asset;
+  // The image is already present in input_image. Model text needs only where
+  // the image came from and its useful visual properties, never its hash or
+  // encoded payload.
+  const metadata = {
+    [hasPath ? "path" : "url"]: value,
+    mime_type: inspected.mimeType,
+    width: inspected.width,
+    height: inspected.height,
+  };
   return {
     role: "tool",
     tool_call_id: toolCall.id,
     content: [
       { type: "input_text", text: JSON.stringify(metadata) },
-      { type: "input_image", image_url: "data:" + asset.mime_type + ";base64," + data_base64 },
+      { type: "input_image", image_url: "data:" + asset.mime_type + ";base64," + asset.data_base64 },
     ],
   };
 }

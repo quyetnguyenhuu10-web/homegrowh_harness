@@ -26,7 +26,6 @@ import {
   executeTodowriteToolCall,
   todowriteToolDefinition,
 } from "../todowrite/index.js";
-import { executeShellToolCall, shellToolDefinition } from "../shell/index.js";
 import { executeViewImageToolCall, viewImageToolDefinition } from "../view_image/index.js";
 import { executeTerminalToolCall, terminalToolDefinitions } from "../terminal/index.js";
 import type {
@@ -94,7 +93,7 @@ export class ToolRegistry {
 
     const registered: ToolPlugin = {
       definition: structuredClone(plugin.definition),
-      execute: plugin.execute,
+      execute: (toolCall, context) => plugin.execute(toolCall, context),
     };
     this.tools.set(name, registered);
 
@@ -158,10 +157,6 @@ export function createDefaultToolRegistry(): ToolRegistry {
   registry.register({
     definition: todowriteToolDefinition,
     execute: executeTodowriteToolCall,
-  });
-  registry.register({
-    definition: shellToolDefinition,
-    execute: executeShellToolCall,
   });
   for (const definition of terminalToolDefinitions) {
     registry.register({definition, execute: executeTerminalToolCall});

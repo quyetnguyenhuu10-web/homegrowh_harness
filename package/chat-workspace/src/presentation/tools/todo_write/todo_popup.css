@@ -1,0 +1,66 @@
+.hh-chat-container .todo-write-popup {
+  width: 100%;
+  max-height: min(36vh, 340px);
+  min-width: 0;
+  margin: 0 auto 10px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  border-radius: 14px;
+  color: var(--md-text);
+  background: var(--md-composer);
+  box-shadow: 0 12px 30px rgba(0,0,0,.24);
+  font: 14px/1.45 var(--hh-interface-font);
+  scrollbar-width: thin;
+}
+
+.hh-chat-container .todo-write-popup__list {
+  margin: 0;
+  padding: 10px 14px;
+  list-style: none;
+}
+
+.hh-chat-container .todo-write-popup__task {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 0;
+}
+
+.hh-chat-container .todo-write-popup__slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+}
+
+.hh-chat-container .todo-write-popup__ring {
+  display: block;
+  flex: 0 0 21px;
+  width: 21px;
+  height: 21px;
+}
+
+.hh-chat-container .todo-write-popup__ring circle {
+  fill: none;
+  stroke: #9a9a9a;
+  stroke-width: 2;
+}
+
+.hh-chat-container .todo-write-popup__tick {
+  fill: none;
+  stroke: #d0d1d4;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hh-chat-container .todo-write-popup__content {
+  min-width: 0;
+  padding-top: 2px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}

@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const DEFAULT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".toml", ".yaml", ".yml", ".md", ".ps1", ".py", ".cpp", ".h", ".txt", ".env"]);
 const SIGNATURES = [
   ["OPENAI_KEY", /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{30,}/g],
@@ -19,6 +19,8 @@ export function checkSecrets(root = DEFAULT_ROOT, paths) {
   if (!paths) {
     const files = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
       cwd: root, encoding: "utf8", windowsHide: true,
+      // Large working trees can exceed Node's 1 MiB spawnSync output buffer.
+      maxBuffer: 32 * 1024 * 1024,
     });
     if (files.status !== 0) {
       return { checked: 0, violations: [{ code: "GIT_FILE_LIST_FAILED", file: ".", line: 0 }] };

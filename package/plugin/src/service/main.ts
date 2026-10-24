@@ -59,28 +59,43 @@ export async function runPluginService(): Promise<void> {
             void (async () => {
                 let replyAddress = "";
                 let id = "";
+                let requestContext: Record<string, unknown> = {};
+                let responseBytes = 0;
                 try {
                     const raw: unknown = deserialize(Buffer.from(packet.payload));
                     if (typeof raw === "object" && raw !== null) {
                         if ("reply_address" in raw && typeof raw.reply_address === "string") replyAddress = raw.reply_address;
                         if ("id" in raw && typeof raw.id === "string") id = raw.id;
                     }
+                    if (isRequest(raw)) requestContext = { method: raw.method, capability: raw.capability,
+                        ...(raw.method === "invoke" ? { name: raw.name, instance_id: raw.instance_id } : {}) };
                     const result: ServiceResult<unknown> = isRequest(raw)
                         ? await loaded.value.dispatch(raw)
                         : { value: null, error: {
                             source: "plugin_service", operation: "decode_request", type: "protocol_error",
                             message: "Invalid Plugin Service request", data: [], causes: [],
                         } };
-                    if (replyAddress) await hub.send(replyAddress, serialize({ id, result } satisfies ServiceResponse));
+                    if (replyAddress) {
+                        const response = serialize({ id, result } satisfies ServiceResponse);
+                        responseBytes = response.length;
+                        await hub.send(replyAddress, response);
+                    }
                 } catch (cause) {
-                    const error = normalize_error(cause, { source: "plugin_service", operation: "dispatch" });
+                    const root = normalize_error(cause, { source: "plugin_service", operation: "dispatch" });
+                    const error = { source: "plugin_service", operation: "dispatch", type: "dependency_error",
+                        message: "Plugin response could not be delivered",
+                        data: [{ rpc_id: id, ...requestContext, response_bytes: responseBytes }], causes: [root] };
                     if (replyAddress) {
                         try {
                             await hub.send(replyAddress, serialize({
                                 id, result: { value: null, error },
                             } satisfies ServiceResponse));
                             return;
-                        } catch { /* Delivery failed; log structured error below. */ }
+                        } catch (deliveryCause) {
+                            error.causes.push(normalize_error(deliveryCause, {
+                                source: "plugin_service", operation: "dispatch_error_delivery",
+                            }));
+                        }
                     }
                     process.stderr.write(JSON.stringify(error) + "\n");
                 }

@@ -8,7 +8,9 @@
 | Protocol | `src/protocol.ts` (`@hh/plugin/protocol`) | Contract RPC dùng chung, instance identity, request/response |
 | Service | `src/service/` | Capability discovery, dependency validation, instance registry và RPC dispatch |
 
-Các plugin implementation vẫn thuộc `plugins/` (ví dụ `plugins/session-api-v2/`).
+Các plugin implementation vẫn thuộc `plugins/` (ví dụ `plugins/chat-workspace/`).
+Session Runtime V2, Conversation Store và MCP Workspace đã thành library ở
+`lib/`; chúng không còn manifest và không tham gia capability discovery.
 Host CLI V2 chỉ sử dụng public protocol qua Message Hub; không import
 implementation hay type của Loader. Plugin Service là process độc lập, và
 chỉ Service mới sử dụng Loader bên trong.
@@ -54,7 +56,7 @@ Cài và build từ thư mục gốc repo:
 npm --prefix package/plugin ci
 npm --prefix package/plugin run build
 npm install
-npm --prefix plugins/session-api-v2 run build
+npm --prefix lib/session-runtime-v2 run build
 ```
 
 `src/index.ts` là facade công khai. Chi tiết nằm trong `src/loader/`: manifest,

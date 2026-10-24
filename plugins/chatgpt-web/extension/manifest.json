@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Homegrowh Web Bridge",
+  "description": "Browser extension owned by Homegrowh Harness; no Chat On Steroids dependency.",
+  "version": "0.2.4",
+  "permissions": ["storage", "tabs", "alarms", "scripting"],
+  "host_permissions": ["http://127.0.0.1:20133/*", "http://127.0.0.1:20137/*", "https://chatgpt.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["https://chatgpt.com/*"],
+    "js": ["vendor/chat-on-steroids-dom.js", "chatgpt-dom.js", "content.js"],
+    "run_at": "document_idle"
+  }, {
+    "matches": ["https://chatgpt.com/*"],
+    "js": ["terminal-main.js"],
+    "world": "MAIN",
+    "run_at": "document_idle"
+  }],
+  "action": { "default_title": "Homegrowh Web Bridge", "default_popup": "options.html" },
+  "options_page": "options.html"
+}

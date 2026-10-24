@@ -1,0 +1,109 @@
+.hh-chat-container .terminal-run-tool .shell-tool__summary:hover {
+  --tool-heading-color: #fff;
+}
+.hh-chat-container .terminal-run-tool .shell-tool__summary:hover :is(
+  .shell-tool__name, .shell-tool__detail, .tool-indicator, .shell-tool__chevron
+) {
+  color: #fff;
+}
+/* While hovered, show the full white heading instead of the running text sweep. */
+.hh-chat-container .tool-sweep[data-tool-sweep="active"]
+  .terminal-run-tool .shell-tool__summary:hover .shell-tool__heading {
+  background: none;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  animation: none;
+}
+.hh-chat-container .tool-sweep[data-tool-sweep="active"]
+  .terminal-run-tool .shell-tool__summary:hover .shell-tool__heading :is(
+    .shell-tool__name, .shell-tool__detail
+  ) {
+  -webkit-text-fill-color: #fff;
+}
+/* A long command can be inspected horizontally without forcing extra rows. */
+.hh-chat-container .terminal-run-tool .shell-tool__command {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+.hh-chat-container .terminal-manager__output {
+  max-height: 320px;
+  min-height: 40px;
+  overflow: auto;
+  padding: 10px 11px 12px;
+  color: #b8b8b8;
+  font: var(--tool-text-size)/1.55 var(--hh-interface-font);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.11) transparent;
+}
+.hh-chat-container .terminal-manager__entry + .terminal-manager__entry {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255,255,255,.12);
+}
+.hh-chat-container .terminal-manager__entry-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hh-chat-container .terminal-manager__command-id { color: #dedede; font-weight: 600; }
+.hh-chat-container .terminal-manager__status {
+  color: #96c6a5;
+  font-size: var(--chat-font-size);
+}
+.hh-chat-container .terminal-manager__status.is-running { color: #e9c27a; }
+.hh-chat-container .terminal-manager__command {
+  margin: 5px 0 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: #e2e2e2;
+  font: inherit;
+}
+.hh-chat-container .terminal-manager__meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 10px;
+  font-size: var(--chat-font-size);
+}
+.hh-chat-container .terminal-manager__meta-label { color: #8c8c8c; }
+.hh-chat-container .terminal-manager__path { overflow-wrap: anywhere; }
+.hh-chat-container .terminal-tool__viewport {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  max-height: 360px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 10px 10px 12px 11px;
+  border-top: 1px solid #383838;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.2) transparent;
+  color: #b8b8b8;
+  background: #242424;
+}
+.hh-chat-container .terminal-tool__viewport .xterm .xterm-viewport {
+  background-color: #242424;
+}
+.hh-chat-container .terminal-tool__canvas { min-width: 100%; }
+.hh-chat-container .terminal-tool__canvas .xterm { height: 100%; }
+.hh-chat-container .terminal-batch__command + .terminal-batch__command {
+  margin-top: 12px;
+  border-top: 1px solid rgba(255,255,255,.13);
+  padding-top: 12px;
+}
+.hh-chat-container .terminal-batch__meta {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  font-size: var(--chat-font-size);
+  color: #a8a8a8;
+}
+.hh-chat-container .terminal-batch__log {
+  color: #959595;
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+  overflow-wrap: anywhere;
+  padding: 0 11px 9px;
+}

@@ -1,9 +1,10 @@
 tool_definitions_path = "D:/homegrowh_harness/package/tools/src/tool_groups/standard.json"
-active_model = "codex/gpt-6.1-sol"
+active_model = "gpt-5.6-sol"
 
 [[model]]
 active_endpoint = "https://api.openai.com/v1/responses"
 model_id = "gpt-5.6-sol"
+multimodal = ["image"]
 include_thinking_in_history = true
 reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high"]
@@ -11,300 +12,6 @@ name = "GPT-5.6 Sol"
 credential_id = "openai/default"
 context_limit = 1050000
 compact_threshold = 840000
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-sol"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT-5.6 Sol"
-credential_id = "codex-gateway/local"
-context_limit = 1050000
-compact_threshold = 840000
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-# 9Router Codex LLM catalog (2026-10-11); [1m]/review are gateway aliases.
-# Context limits are local compaction estimates, not upstream guarantees.
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-6.1-sol"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 6.1 Sol"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-6-astra"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 6.0 Astra"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-6-astra[1m]"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 6.0 Astra (extended context)"
-credential_id = "codex-gateway/local"
-context_limit = 1000000
-compact_threshold = 800000
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-6-sol"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 6.0 Sol"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-6-sol[1m]"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 6.0 Sol (extended context)"
-credential_id = "codex-gateway/local"
-context_limit = 1000000
-compact_threshold = 800000
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-6-luna"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 6.0 Luna"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-6-luna[1m]"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 6.0 Luna (extended context)"
-credential_id = "codex-gateway/local"
-context_limit = 1000000
-compact_threshold = 800000
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-sol[1m]"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 5.6 Sol (extended context)"
-credential_id = "codex-gateway/local"
-context_limit = 1000000
-compact_threshold = 800000
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-sol-review"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 5.6 Sol Review"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-terra"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 5.6 Terra"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-terra[1m]"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 5.6 Terra (extended context)"
-credential_id = "codex-gateway/local"
-context_limit = 1000000
-compact_threshold = 800000
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-terra-review"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 5.6 Terra Review"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-luna"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 5.6 Luna"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-luna[1m]"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 5.6 Luna (extended context)"
-credential_id = "codex-gateway/local"
-context_limit = 1000000
-compact_threshold = 800000
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.6-luna-review"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-name = "Codex Gateway - GPT 5.6 Luna Review"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.5"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high"]
-name = "Codex Gateway - GPT 5.5"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-5.5-review"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high"]
-name = "Codex Gateway - GPT 5.5 Review"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-daybreak-blue-latest"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high"]
-name = "Codex Gateway - GPT Daybreak Blue"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/gpt-reserve"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high"]
-name = "Codex Gateway - GPT Reserve"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
-compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
-
-
-[[model]]
-active_endpoint = "http://127.0.0.1:20128/v1/responses"
-model_id = "codex/codex-auto-review"
-multimodal = ["image"]
-include_thinking_in_history = true
-reasoning_effort = "medium"
-reasoning_efforts = ["low", "medium", "high"]
-name = "Codex Gateway - Codex Auto Review"
-credential_id = "codex-gateway/local"
-context_limit = 128000
-compact_threshold = 102400
 compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
 
 [[model]]
@@ -362,6 +69,19 @@ reasoning_effort = "medium"
 reasoning_efforts = ["low", "medium", "high"]
 name = "Mercury 2.5 Preview - NanoGPT"
 credential_id = "openai/default"
-context_limit = 64000
-compact_threshold = 50000
+context_limit = 256000
+compact_threshold = 228000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+# Offline SSE tool-loop fixture; run tests/stress/mock_responses_provider.mjs first.
+# Shares the existing local stress credential (a dummy key is sufficient).
+[[model]]
+active_endpoint = "http://127.0.0.1:18081/v1/responses"
+model_id = "hh-mock-tool-stress"
+include_thinking_in_history = true
+reasoning_efforts = []
+name = "Mock SSE Tool Loop (local)"
+credential_id = "hh-stress/local"
+context_limit = 200000
+compact_threshold = 170000
 compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"

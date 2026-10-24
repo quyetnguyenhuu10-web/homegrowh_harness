@@ -15,9 +15,45 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/setup_node.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/configs/node-runtime.json")
 
+# Production binaries and their runtime configuration live together in the
+# standard per-user application installation. The CMake build tree and test
+# fixtures remain in the source checkout, never in the installed directory.
+if(WIN32)
+    get_filename_component(HH_INSTALL_ROOT "${HH_EXECUTABLE_DIR}" DIRECTORY)
+    set(HH_PRODUCTION_CONFIG_DIR "${HH_INSTALL_ROOT}/configs")
+    file(RELATIVE_PATH HH_INSTALLED_BIN_REL "${HH_PRODUCTION_CONFIG_DIR}" "${HH_EXECUTABLE_DIR}")
+    file(TO_CMAKE_PATH "${HH_INSTALLED_BIN_REL}" HH_INSTALLED_BIN_REL)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/configs/runtimev2.toml" HH_INSTALLED_RUNTIME_CONFIG)
+    string(REPLACE "../executable/" "${HH_INSTALLED_BIN_REL}/" HH_INSTALLED_RUNTIME_CONFIG
+        "${HH_INSTALLED_RUNTIME_CONFIG}")
+    string(REPLACE "../package/tools/src/" "${HH_INSTALLED_BIN_REL}/tool_runtime_tools/src/"
+        HH_INSTALLED_RUNTIME_CONFIG "${HH_INSTALLED_RUNTIME_CONFIG}")
+    file(MAKE_DIRECTORY "${HH_PRODUCTION_CONFIG_DIR}")
+    file(WRITE "${HH_PRODUCTION_CONFIG_DIR}/runtimev2.toml" "${HH_INSTALLED_RUNTIME_CONFIG}")
+    # The native Session model catalog loads settings.toml from the same
+    # directory as runtimev2.toml. Seed it once so user model selections made
+    # by the running app are not overwritten by subsequent native builds.
+    if(NOT EXISTS "${HH_PRODUCTION_CONFIG_DIR}/settings.toml")
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/configs/settings.toml" HH_INSTALLED_MODEL_SETTINGS)
+        string(REPLACE "${HH_REPOSITORY_ROOT}/COMPACTION.md"
+            "${HH_PRODUCTION_CONFIG_DIR}/COMPACTION.md"
+            HH_INSTALLED_MODEL_SETTINGS "${HH_INSTALLED_MODEL_SETTINGS}")
+        string(REPLACE "${HH_REPOSITORY_ROOT}/package/tools/src/tool_groups/standard.json"
+            "${HH_EXECUTABLE_DIR}/tool_runtime_tools/src/tool_groups/standard.json"
+            HH_INSTALLED_MODEL_SETTINGS "${HH_INSTALLED_MODEL_SETTINGS}")
+        file(WRITE "${HH_PRODUCTION_CONFIG_DIR}/settings.toml" "${HH_INSTALLED_MODEL_SETTINGS}")
+    endif()
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/COMPACTION.md"
+        "${HH_PRODUCTION_CONFIG_DIR}/COMPACTION.md" COPYONLY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/configs/runtimev2.toml")
+    message(STATUS "Homegrowh production binaries: ${HH_EXECUTABLE_DIR}")
+    message(STATUS "Homegrowh runtime config: ${HH_PRODUCTION_CONFIG_DIR}/runtimev2.toml")
+endif()
+
 # Every standalone C++ executable (including test fixtures and builds of a
 # single target) belongs in the repository-root Debug/ directory. Never let
-# a legacy target overwrite or populate the production executable/ directory.
+# a legacy target overwrite or populate the installed production bin directory.
 # Multi-config generators must not append Debug/Release to this directory.
 set(HH_STANDALONE_DEBUG_DIR "${HH_REPOSITORY_ROOT}/Debug")
 if(WIN32)
@@ -49,6 +85,8 @@ set(TOOL_RUNTIME_PACKAGE_WORKERS ${HH_PACKAGE_RUNTIME_TOOLS} CACHE BOOL "" FORCE
 add_subdirectory(lib/event_port)
 add_subdirectory(lib/message_hub)
 add_subdirectory(lib/model_protocol)
+add_subdirectory(lib/mcp-client)
+add_subdirectory(package/mcp_runtime)
 add_subdirectory(lib/secrets)
 add_subdirectory(lib/filesystems)
 add_subdirectory(lib/file_lock)
@@ -181,7 +219,7 @@ add_custom_target(tools_node_modules
 
 add_dependencies(tool_runtime_typescript_tools tools_node_modules)
 
-# On Windows, only the multi-call C++ image is deployed in executable/.
+# On Windows, only the multi-call C++ image is deployed in the installed bin/.
 # Preserve the old standalone packaging for other platforms, which do not yet
 # implement the Windows-only homegrowth_harness_cli dispatcher.
 if(WIN32)
@@ -210,7 +248,7 @@ if(WIN32)
 endif()
 
 # Multi-call executable. All native runtime roles share one production image
-# inside executable/. Diagnostic standalone binaries stay in Debug/.
+# inside the installed bin/. Diagnostic standalone binaries stay in Debug/.
 if(WIN32)
     # Compile each existing executable entrypoint a second time, renaming
     # only its main() symbol in this opt-in aggregate. This preserves the
@@ -293,6 +331,7 @@ if(WIN32)
         src/tool_runtime/main.cpp
         src/terminal_runtime_v2/main.cpp
         src/session_runtime_v2/main.cpp
+        src/mcp_client_runtime/main.cpp
         src/edit_file/main.cpp
         src/message_hub/main.cpp
         src/computer_use_v2/main.cpp
@@ -346,7 +385,7 @@ if(WIN32)
     target_link_libraries(homegrowth_harness_cli PRIVATE
         account_sandbox shell::shell file_lock::file_lock
         secrets::secrets terminal::terminal tool_runtime_core sessions_v2
-        filesystems CLI11::CLI11 message_hub::message_hub
+        filesystems CLI11::CLI11 message_hub::message_hub mcp_runtime
         computer_use_v2::computer_use_v2)
     add_custom_command(TARGET homegrowth_harness_cli POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory
@@ -371,7 +410,10 @@ if(WIN32)
         RUNTIME_OUTPUT_DIRECTORY_DEBUG "${HH_EXECUTABLE_DIR}"
         RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${HH_EXECUTABLE_DIR}"
         RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${HH_EXECUTABLE_DIR}")
-    add_dependencies(executable homegrowth_harness_cli tool_runtime_package)
+    # The normal Desktop native target must also refresh the deployed Node
+    # worker; schemas are loaded from source but execution uses executable/.
+    add_dependencies(homegrowth_harness_cli tool_runtime_package)
+    add_dependencies(executable homegrowth_harness_cli)
     if(HH_BUILD_TESTS)
         find_package(Python3 COMPONENTS Interpreter QUIET)
         add_executable(computer_use_v2_hub_fixture

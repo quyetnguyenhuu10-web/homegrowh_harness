@@ -8,8 +8,22 @@ set(HH_CPR_VERSION 1.14.2)
 set(HH_TOMLPLUSPLUS_VERSION 3.4.0)
 
 get_filename_component(HH_REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-set(HH_EXECUTABLE_DIR "${HH_REPOSITORY_ROOT}/executable"
-    CACHE PATH "Directory for runnable Homegrowh executables")
+if(WIN32)
+    if("$ENV{LOCALAPPDATA}" STREQUAL "")
+        message(FATAL_ERROR "LOCALAPPDATA is required for the per-user production installation")
+    endif()
+    file(TO_CMAKE_PATH "$ENV{LOCALAPPDATA}/Programs/Homegrowh Harness/bin" HH_DEFAULT_EXECUTABLE_DIR)
+else()
+    set(HH_DEFAULT_EXECUTABLE_DIR "${HH_REPOSITORY_ROOT}/executable")
+endif()
+set(HH_EXECUTABLE_DIR "${HH_DEFAULT_EXECUTABLE_DIR}"
+    CACHE PATH "Directory for installed Homegrowh runtime executables")
+# Existing Windows build trees cached the old source-directory destination.
+# Migrate only that known legacy default; preserve caller-supplied destinations.
+if(WIN32 AND HH_EXECUTABLE_DIR STREQUAL "${HH_REPOSITORY_ROOT}/executable")
+    set(HH_EXECUTABLE_DIR "${HH_DEFAULT_EXECUTABLE_DIR}" CACHE PATH
+        "Directory for installed Homegrowh runtime executables" FORCE)
+endif()
 
 function(hh_add_dependencies)
     include(FetchContent)

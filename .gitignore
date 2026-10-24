@@ -2,6 +2,17 @@
 node_modules/
 **/dist/
 
+# Package-manager, transpiler and bundler caches
+**/.cache/
+**/.bun/
+**/.turbo/
+**/.vite/
+**/.next/
+**/.parcel-cache/
+**/.pytest_cache/
+**/__pycache__/
+*.tsbuildinfo
+
 # Build directories
 **/build/
 **/build-*/
@@ -11,6 +22,17 @@ node_modules/
 /.deps/
 /executable/
 /Debug/
+/release-dist/
+# Generated runtime/sandbox data (never repository source)
+/.account_sandbox/
+/.hh_stress/
+/terminal_history/
+# PowerShell's per-user module analysis cache, accidentally created at repo root
+/Microsoft/Windows/PowerShell/ModuleAnalysisCache
+# Locally generated test/build artifacts; keep authored fixtures and docs
+**/artifacts/
+**/test-results/
+**/coverage/
 # Host-only persistent Account Sandbox capability SIDs (not source files).
 /sandbox_state/
 
@@ -54,7 +76,7 @@ node_modules/
 CMakeUserPresets.json
 
 # Local verification and test output
-/.verify-*/
+/.verify-*
 **/coverage/
 **/test-results/
 **/test-output/
@@ -63,6 +85,20 @@ CMakeUserPresets.json
 *.temp
 *.bak
 *.recipe
+*.dmp
+*.core
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+
+# Local secrets/state; commit a documented example instead.
+.env
+.env.*
+!.env.example
+!.env.sample
+/configs/mcp.toml
 
 # IDE and operating-system files
 .vs/

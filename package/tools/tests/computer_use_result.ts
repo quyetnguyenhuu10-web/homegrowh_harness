@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 
 import { computerUseToolResult } from "@hh/tools/computer_use_result";
 import { decodeToolHostResponse } from "../src/_shared/tool_host_response.js";
@@ -9,7 +8,6 @@ const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
   "base64",
 );
-const sha256 = createHash("sha256").update(png).digest("hex");
 const call = (kind: string, mode?: string): OpenAIFunctionToolCall => ({
   id: "computer-call-123", type: "function", function: {
     name: "ComputerUse", arguments: { kind, ...(mode && { mode }), target_id: "target-1" },
@@ -43,8 +41,7 @@ for (const mode of ["screenshot", "both"]) {
   assert.deepEqual(meta.window, window);
   assert.deepEqual(meta.elements, [{ name: "Save" }]);
   assert.deepEqual(meta.image, {
-    kind: "image_asset", asset_id: "sha256:" + sha256,
-    sha256, mime_type: "image/png", size_bytes: png.byteLength,
+    mime_type: "image/png", width: 1, height: 1,
   });
   assert.ok(!metaPart.text.includes("\"bytes\""), "Binary payload must not leak into text");
   assert.equal(imagePart.image_url, "data:image/png;base64," + png.toString("base64"));
@@ -58,6 +55,23 @@ for (const mode of ["screenshot", "both"]) {
   assert.deepEqual(decoded.result, result);
   assert.deepEqual(observed.image.bytes, new Uint8Array(png), "Do not mutate worker bytes");
 }
+
+// Native screenshot buffers may be views into a larger transfer allocation.
+// Only the occupied view bytes belong in the provider's input_image.
+const backing = new Uint8Array(png.length + 16);
+backing.fill(0xa5);
+backing.set(png, 7);
+const view = backing.subarray(7, 7 + png.length);
+const offsetScreenshot = computerUseToolResult(call("observe", "screenshot"), {
+  value: { ...observed, image: { mime: "image/png", bytes: view } }, error: null,
+});
+assert.ok(Array.isArray(offsetScreenshot.content));
+const offsetImage = offsetScreenshot.content[1];
+assert.equal(offsetImage?.type, "input_image");
+if (offsetImage?.type === "input_image") {
+  assert.deepEqual(Buffer.from(offsetImage.image_url.split(",")[1]!, "base64"), png);
+}
+assert.equal(backing[0], 0xa5, "Adapter must not mutate native backing memory");
 
 const uia = computerUseToolResult(call("observe", "uia"), {
   value: { observation_id: "observe-2", target_id: "target-1", window, elements: [] },

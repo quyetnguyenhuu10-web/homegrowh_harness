@@ -49,9 +49,13 @@ namespace sessions_v2_runtime
                 case CommandOpcode::declare_request:
                     result = declare_request();
                     break;
+                case CommandOpcode::set_runtime_context: result = set_runtime_context(command.payload); break;
+                case CommandOpcode::runtime_terminals: result = runtime_terminals(); break;
                 case CommandOpcode::start_request: result = start_request(); break;
                 case CommandOpcode::request_status: result = request_status(); break;
                 case CommandOpcode::approve_tool: result = approve_tool(command.payload); break;
+                case CommandOpcode::external_tool_result: result = external_tool_result(command.payload); break;
+                case CommandOpcode::grant_sandbox_write: result = grant_sandbox_write(command.payload); break;
                 case CommandOpcode::complete_request: result = complete_request(command.payload); break;
                 case CommandOpcode::cancel_session:
                     result = cancel();

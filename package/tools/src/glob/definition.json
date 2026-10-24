@@ -1,0 +1,24 @@
+{
+  "type": "function",
+  "function": {
+    "name": "glob",
+    "description": "Fast file pattern matching. Supports patterns like **/*.js and src/**/*.ts. Returns matching file paths sorted by modification time.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "description": "The glob pattern to match files against"
+        },
+        "path": {
+          "type": "string",
+          "description": "Directory to search. Defaults to the active repository."
+        }
+      },
+      "required": [
+        "pattern"
+      ]
+    }
+  }
+}

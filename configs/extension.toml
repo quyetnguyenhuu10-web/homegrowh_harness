@@ -1,0 +1,55 @@
+version = 1
+
+[[extension]]
+id = "github"
+logic = "process"
+process_entry = "dist/plugin.cjs"
+process_order = "parallel"
+name = "Git View"
+version = "1.0"
+description = "Code Diff, Tree Explorer và lịch sử thay đổi repository."
+icon = "git"
+location = "Right Panel"
+capability = "panel.right"
+view = "right.panel"
+script = "embedded.js"
+style = "embedded.css"
+
+# Reusable service extension contract:
+# view = "service.models" has no right-panel renderer. The Host mediates
+# models.register and models.refresh to Chat Workspace; extension.toml only
+# declares permissions and namespaces. Model definitions live in plugin RAM.
+[[extension]]
+id = "chatgpt-web"
+logic = "process"
+process_entry = "src/index.mjs"
+process_order = "parallel"
+name = "ChatGPT Web"
+version = "1.0"
+description = "Model provider ChatGPT Web dùng chung Chat Workspace và Session V2."
+icon = "openai"
+location = "Models"
+capability = "models.register"
+view = "right.panel"
+script = "embedded.js"
+style = "embedded.css"
+requested_apis = ["chat_workspace.models.register", "chat_workspace.models.refresh"]
+model_prefixes = ["chatgpt-web-cos/", "chatgpt-web/"]
+
+[[extension]]
+id = "codex-gateway"
+logic = "process"
+process_entry = "src/index.mjs"
+process_order = "serial"
+directory = "codex_gateway"
+name = "OpenAI Codex"
+version = "1.0"
+description = "Codex OAuth Gateway: hướng dẫn đăng nhập và 7 model sở hữu bởi extension."
+icon = "codex"
+location = "Models"
+capability = "models.register"
+view = "right.panel"
+script = "embedded.js"
+style = "embedded.css"
+requested_apis = ["chat_workspace.models.register", "chat_workspace.models.refresh"]
+model_prefixes = ["codex/"]

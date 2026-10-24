@@ -1,0 +1,69 @@
+import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { createChatActivityBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
+import { createConversationActivityState } from "../../../package/chat-workspace/src/presentation/navigation/activity.public.js"
+import { createConversationNavigationState } from "../../../package/chat-workspace/src/presentation/navigation/state.public.js"
+import { ConversationNavigation } from "../../../package/chat-workspace/src/presentation/navigation/navigation.public.js"
+
+test("conversation spinner is independent of selection and late starts cannot resurrect finished sends", () => {
+  const activity = createConversationActivityState()
+  activity.observe({ conversationId: "a", sendId: "a1", status: "running" })
+  activity.observe({ conversationId: "b", sendId: "b1", status: "running" })
+  const state = createConversationNavigationState("b", null)
+  const render = () => renderToStaticMarkup(createElement(ConversationNavigation, { activity, state,
+    items: [{ kind: "conversation", id: "a", title: "Alpha" }, { kind: "conversation", id: "b", title: "Beta" }],
+    requestBuffer: { push() {} } }))
+  expect((render().match(/aria-label="Đang hoạt động"/g) ?? [])).toHaveLength(2)
+  activity.observe({ conversationId: "a", sendId: "a1", status: "failed" })
+  activity.observe({ conversationId: "a", sendId: "a1", status: "running" })
+  expect(activity.isRunning("a")).toBe(false)
+  expect(activity.isRunning("b")).toBe(true)
+  expect((render().match(/aria-label="Đang hoạt động"/g) ?? [])).toHaveLength(1)
+  activity.observe({ conversationId: "b", sendId: "b1", status: "completed" })
+  expect(render()).not.toContain('aria-label="Đang hoạt động"')
+})
+
+test("active session exposes the exact Send prompt and start time, then clears on completion", () => {
+  const state = createConversationActivityState()
+  const activity = { conversationId: "chat", sendId: "send-one", status: "running" as const,
+    startedAtMs: 1710000000000, prompt: "Viết lại thanh trạng thái phía trên composer" }
+  state.observe(activity)
+  expect(state.running("chat")).toEqual({
+    sendId: "send-one", startedAtMs: activity.startedAtMs, prompt: activity.prompt,
+  })
+  expect(state.running("other")).toBeNull()
+  state.observe({ conversationId: "chat", sendId: "send-one", status: "completed" })
+  expect(state.running("chat")).toBeNull()
+  state.observe(activity) // A delayed running event cannot resurrect a finished session.
+  expect(state.running("chat")).toBeNull()
+  state.observe({ ...activity, sendId: "send-two", prompt: "Nhiệm vụ tiếp theo" })
+  expect(state.running("chat")?.prompt).toBe("Nhiệm vụ tiếp theo")
+  state.forget("chat")
+  expect(state.running("chat")).toBeNull()
+})
+
+test("REGRESSION: bottom status starts on local Send; sidebar spinner waits for Host activity", () => {
+  // Local status must not be gated by Host acknowledgement, model mapping,
+  // permission locking or DB work. Host alone owns spinner lifecycle.
+  const status = createChatActivityBuffer()
+  const lifecycle = createConversationActivityState()
+  status.set("Đang gọi mô hình")
+  expect(status.value()).toBe("Đang gọi mô hình")
+  expect(lifecycle.isRunning("a")).toBe(false)
+  lifecycle.observe({ conversationId: "a", sendId: "a1", status: "running" })
+  expect(lifecycle.isRunning("a")).toBe(true)
+  lifecycle.observe({ conversationId: "a", sendId: "a1", status: "completed" })
+  expect(lifecycle.isRunning("a")).toBe(false)
+
+  const runtime = readFileSync(new URL("../../../package/chat-workspace/src/ui/runtime.public.tsx", import.meta.url), "utf8")
+  const send = runtime.slice(runtime.indexOf("const send = (input: ChatInput) => {"),
+    runtime.indexOf("const restoredSelection ="))
+  expect(send).toContain('activity.set("Đang gọi mô hình")')
+  expect(send.indexOf('activity.set("Đang gọi mô hình")')).toBeLessThan(send.indexOf("ui.optimistic(current.owner, input)"))
+  expect(send.indexOf("ui.optimistic(current.owner, input)")).toBeLessThan(send.indexOf('await call({ method: "open"'))
+  expect(send.indexOf('await call({ method: "open"')).toBeLessThan(send.indexOf('await call({ method: "send", input })'))
+  expect(send).not.toContain("ui.activity.observe(")
+  expect(send).toContain('if (ui.current()?.viewId === current.viewId && !ui.activity.isRunning(current.owner))')
+})

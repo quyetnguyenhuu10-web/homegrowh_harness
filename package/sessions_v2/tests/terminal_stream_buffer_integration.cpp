@@ -1,6 +1,8 @@
 #include "../executable/terminal_runtime/live_stream.h"
 #include <message_hub/message_hub.h>
 #include <Windows.h>
+#include <chrono>
+#include <thread>
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <vector>
@@ -99,6 +101,39 @@ int main() {
             || std::string(restored.at("bytes").get_binary().begin(),
                 restored.at("bytes").get_binary().end()) != "SECOND+INDEPENDENT")
             throw std::runtime_error("Late command completion did not replay to original ID");
+        // The tool-result deadline uses a separate native completion signal,
+        // with no polling or PTY output transferred to the waiting Session.
+        auto completion_stream = std::make_shared<sessions_v2_terminal::LiveStream>();
+        const auto early_address = std::string("terminal.backlog.completion.early");
+        auto early_handle = reader->register_address(early_address);
+        if (!early_handle.ok()) throw std::runtime_error("Cannot register early completion address");
+        const auto began = std::chrono::steady_clock::now();
+        completion_stream->subscribe_completion(publisher, "term-native", 15, early_address, 2000);
+        std::thread native_finisher([completion_stream] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(85));
+            completion_stream->publish("term-native", 15, {}, true);
+        });
+        auto signaled = reader->receive(*early_handle.value, 2000);
+        native_finisher.join();
+        if (!signaled.ok() || signaled.value->kind != message_hub::MessageKind::data)
+            throw std::runtime_error("Early native completion was not received");
+        const auto signal_packet = nlohmann::json::from_cbor(signaled.value->payload);
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - began).count();
+        if (signal_packet.value("kind", std::string{}) != "completed"
+            || signal_packet.value("terminalId", std::string{}) != "term-native"
+            || signal_packet.value("commandId", std::uint64_t{0}) != 15
+            || elapsed >= 1800)
+            throw std::runtime_error("Native completion must wake before the deadline");
+        const auto late_address = std::string("terminal.backlog.completion.late");
+        auto late_handle = reader->register_address(late_address);
+        if (!late_handle.ok()) throw std::runtime_error("Cannot register late completion address");
+        completion_stream->subscribe_completion(publisher, "term-native", 15, late_address, 1500);
+        auto replay = reader->receive(*late_handle.value, 1500);
+        if (!replay.ok() || replay.value->kind != message_hub::MessageKind::data
+            || nlohmann::json::from_cbor(replay.value->payload).value("kind", std::string{}) != "completed")
+            throw std::runtime_error("Completion preceding subscription was lost");
+        completion_stream->close();
         // Owner shutdown must flush a command's final queued frames before
         // terminating the native sender; Host persists only on completed.
         const auto closing_handle = reader->register_address("terminal.backlog.command.shutdown");

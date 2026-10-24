@@ -76,7 +76,7 @@ export async function verifyStreamingWindow(contents: WebContents, control: stri
   await until("document.querySelector('.transcript-row--reply')?.innerText.includes('SECOND_STAGE')")
   await new Promise<void>(done => setTimeout(done, 100))
   const paused: unknown = await contents.executeJavaScript("Math.abs(document.querySelector('.chat-transcript').scrollTop-window.__desktopTestScroll)<=2")
-  if (paused !== true) throw error("smoke", "Streaming stole the user's scroll position")
+  if (paused !== true) throw error("smoke", "Streaming stole the user's scroll position", [await contents.executeJavaScript("(()=>{const n=document.querySelector('.chat-transcript');return{expected:window.__desktopTestScroll,actual:n.scrollTop}})()")])
   await contents.executeJavaScript("{const n=document.querySelector('.chat-transcript');n.scrollTop=n.scrollHeight;n.dispatchEvent(new Event('scroll'))}")
   const finish = await fetch(new URL("/finish", url))
   if (!finish.ok) throw error("smoke", "Fixture did not accept finish")

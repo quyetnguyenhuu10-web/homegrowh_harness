@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 test("syntax lint gate rejects a newly introduced unused variable", () => {
-  const root = fileURLToPath(new URL("../../../", import.meta.url));
+  const root = fileURLToPath(new URL("../../..", import.meta.url));
   const name = `lint_negative_${randomUUID().replaceAll("-", "")}.mjs`;
   const file = path.join(root, "scripts", "quality", name);
   writeFileSync(file, "const forgottenVariable = 1;\n", { flag: "wx" });

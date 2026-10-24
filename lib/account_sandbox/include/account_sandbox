@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -155,16 +156,32 @@ namespace account_sandbox
         // resolved through the caller's PATH under the sandbox account.
         std::filesystem::path executable;
         std::vector<std::wstring> arguments;
+        // Trusted Windows command-line spelling for cmd.exe script shims.
+        // lpApplicationName remains executable; only non-PTY native launch uses it.
+        std::wstring windows_command_line;
+        // Explicit child-only overrides; no arbitrary host environment is inherited.
+        std::map<std::wstring, std::wstring> environment_overrides;
         // Read-only carveouts within workspace; enforced by native PSEC.
         std::vector<std::filesystem::path> deny_write_paths;
         // Read/execute roots. A root can cover a whole volume; executable
         // names and runtime installations do not add permission declarations.
         std::vector<std::filesystem::path> read_only_paths;
+        // Additional writable files/directories for future native PSEC launches.
+        // Never add volume roots, workspace aliases or denied carveouts.
+        std::vector<std::filesystem::path> write_paths;
+        // When true, workspace itself enters fs_read_only rather than
+        // fs_read_write; explicit external write_paths remain independent.
+        bool workspace_read_only = false;
         // run_native(): native PSEC network egress. Default deny; allow only
         // when explicitly requested. Does not modify host firewall rules.
         // run(): separate-account network policy remains an independent WFP
         // lease acquired through acquire_network_policy(), not this field.
         network_access network = network_access::none;
+        // Native PSEC may reach host-local TCP/UDP loopback independently of
+        // internet_client. Denied unless the trusted caller opts in. Windows
+        // networkLoopback also permits host-to-sandbox loopback traffic; do not
+        // expose a child listener to trusted local applications unnecessarily.
+        bool host_loopback = false;
         std::uint32_t timeout_ms = 30000;
         std::uint32_t startup_timeout_ms = 10000;
         std::uint32_t drain_timeout_ms = 5000;
@@ -179,6 +196,13 @@ namespace account_sandbox
         std::optional<terminal_settings> terminal;
         std::stop_token stop_token;
     };
+
+    // Stages an existing absolute file/directory as writable in a SUBSEQUENT
+    // run_native() PSEC launch, without changing running processes or OS ACLs.
+    // Rejects volume roots, workspace/deny-write overlap, reparse aliases and
+    // multiply-linked files. Other request fields remain unchanged.
+    [[nodiscard]] Result<void> grant_write(native_request& request,
+        const std::filesystem::path& existing_path);
 
     // Explicit separate-account API, retained independently of native launch.
     struct request : native_request

@@ -55,14 +55,21 @@ namespace sessions_v2::detail
           terminals_(std::make_unique<TerminalBroker>(workspace_path, runtime,
               tool_result_timeout_ms, terminal_owner_id, conversation_db_path,
               conversation_id, terminal_delta_endpoint, terminal_delta_address)) {}
+    nlohmann::json ToolCallHandler::terminal_snapshot()
+    {
+        return terminals_->snapshot();
+    }
     ToolCallHandler::~ToolCallHandler() = default;
-    HandledToolCall ToolCallHandler::finish(HandledToolCall&& handled)
+    HandledToolCall ToolCallHandler::finish(HandledToolCall&& handled, const nlohmann::json& origin)
     {
         const auto id = handled.tool_call.value("id", std::string());
+        nlohmann::json call_data{{"call_id", id}, {"tool_call", handled.tool_call}};
+        nlohmann::json result_data{{"call_id", id}, {"result", handled.result_message}};
+        if (!origin.is_null()) { call_data["origin"] = origin; result_data["origin"] = origin; }
         checked_port(event_port::Emit{"sessions_v2", event_port::Level::info, "tool_call", {},
-            {{"call_id", id}, {"tool_call", handled.tool_call}}});
+            std::move(call_data)});
         checked_port(event_port::Emit{"sessions_v2", event_port::Level::info, "tool_result", {},
-            {{"call_id", id}, {"result", handled.result_message}}});
+            std::move(result_data)});
         emitted_results_.insert(id);
         return std::move(handled);
     }
@@ -71,16 +78,18 @@ namespace sessions_v2::detail
         return emitted_results_.contains(call_id);
     }
     HandledToolCall ToolCallHandler::group_result(const nlohmann::json& call,
-        const nlohmann::json& status, const std::optional<Error>& error)
+        const nlohmann::json& status, const std::optional<Error>& error,
+        const nlohmann::json& origin)
     {
         const auto& id = call.at("id").get_ref<const std::string&>();
         nlohmann::json content = error
             ? nlohmann::json{{"status", "error"}, {"error", *error}}
             : status;
         return finish({nlohmann::json(call),
-            {{"role", "tool"}, {"tool_call_id", id}, {"content", content.dump()}}});
+            {{"role", "tool"}, {"tool_call_id", id}, {"content", content.dump()}}}, origin);
     }
-    HandledToolCall ToolCallHandler::unfinished(const nlohmann::json& call)
+    HandledToolCall ToolCallHandler::unfinished(const nlohmann::json& call,
+        const nlohmann::json& origin)
     {
         if (!call.is_object() || !call.contains("id") || !call.at("id").is_string()
             || call.at("id").get_ref<const std::string&>().empty())
@@ -92,7 +101,7 @@ namespace sessions_v2::detail
                 "Tool call already has a result", {{{"call_id", id}}}, {}});
         Error cancellation{"tool_runtime", "unfinished_tool_result", "cancelled",
             "Chưa có kết quả", {{{"call_id", id}}}, {}};
-        return finish(timeout_tool_result(call, cancellation));
+        return finish(timeout_tool_result(call, cancellation), origin);
     }
     account_sandbox::native_request ToolCallHandler::worker_request()
     {
@@ -107,6 +116,17 @@ namespace sessions_v2::detail
     {
         const bool computer = computer_use_tool(call);
         const auto& name = call.at("function").at("name").get_ref<const std::string&>();
+        // The resident terminal and ComputerUse processes have independent
+        // lifetimes/policies. Until they support trusted per-Send read-only
+        // policy transitions, do not allow them to bypass workspace RO by
+        // launching or controlling a writable resident process.
+        if (runtime_.workspace_read_only
+            && (computer || name == "TerminalRun" || name == "TerminalWrite"
+                || name == "TerminalManager"))
+            return finish(timeout_tool_result(call, Error{"sessions_v2",
+                "workspace_read_only", "permission_denied",
+                "This tool cannot run under workspace read-only mode; use a sandboxed ordinary tool",
+                {{{"tool", name}}}, {}}));
         const bool registration = name == "ComputerRegisterSession";
         const bool cancellation = name == "ComputerCancelSession";
         if (computer)
@@ -174,11 +194,26 @@ namespace sessions_v2::detail
         auto& worker = worker_;
         auto& failure = worker_failure_;
         if (failure) return finish(timeout_tool_result(call, Error{"sessions_v2", "approve_tool", "worker_unavailable",
-            "Tool runtime cannot accept another command after its timeout", {}, {Error(*failure)}}));
-        if (!worker) worker = std::make_unique<ToolWorker>(worker_request(), close_token_);
+            "Tool runtime cannot accept another command after its failure", {}, {Error(*failure)}}));
+        nlohmann::json packet;
         try
         {
-            auto packet = worker->execute(call, tool_result_timeout_ms_);
+            if (!worker) worker = std::make_unique<ToolWorker>(worker_request(), close_token_);
+            packet = worker->execute(call, tool_result_timeout_ms_);
+        }
+        catch (...)
+        {
+            if (close_token_.stop_requested()) throw;
+            // A native launch failure, a broken worker pipe and a timeout are
+            // all failures of this tool call. Preserve the original six-field
+            // error in a correlated result so the provider can continue.
+            // The worker's state is no longer trustworthy for later calls.
+            failure = exception_error("tool_worker", std::current_exception());
+            return finish(timeout_tool_result(call, *failure));
+        }
+        HandledToolCall handled;
+        try
+        {
             // SESSION_V2_TERMINAL_NOTE(2026-10-12):
             // tool_runtime's native Terminal interception returns a validated
             // terminal_run/terminal_command PLAN as an ok result. The public
@@ -186,15 +221,19 @@ namespace sessions_v2::detail
             // missing_session when called standalone; Session must finalize
             // the native plan here so Terminal never escapes its sandbox owner.
             terminals_->finish(packet, close_token_, runtime_.network);
-            return finish({std::move(packet.at("tool_call")), std::move(packet.at("result"))});
+            handled = {std::move(packet.at("tool_call")), std::move(packet.at("result"))};
         }
-        catch (const ErrorException& exception)
+        catch (...)
         {
-            const auto& error = exception.error();
-            if (error.source != "sessions_v2" || error.operation != "approve_tool" || error.type != "timeout") throw;
-            failure = error;
-            return finish(timeout_tool_result(call, error));
+            if (close_token_.stop_requested()) throw;
+            // A rejected terminal plan is reported to its invoking model tool;
+            // a healthy resident ToolWorker remains available for other calls.
+            handled = timeout_tool_result(call,
+                exception_error("terminal_result", std::current_exception()));
         }
+        // Only emit after the tool operation has been converted to a result.
+        // Event transport failures still propagate as Session failures.
+        return finish(std::move(handled));
     }
     void ToolCallHandler::finish_worker()
     {

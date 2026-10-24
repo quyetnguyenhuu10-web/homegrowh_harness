@@ -42,7 +42,7 @@
     {
       "name": "setup",
       "displayName": "Build complete Homegrowh runtime",
-      "description": "Install the pinned Node distribution into executable/node, configure one build tree, install tool dependencies with that Node, build TypeScript tools and C++ targets, then package runtime artifacts into executable/.",
+      "description": "Install pinned Node and native/TypeScript runtime artifacts into the per-user production installation, while keeping CMake intermediates in the repository build tree.",
       "steps": [
         {
           "type": "configure",

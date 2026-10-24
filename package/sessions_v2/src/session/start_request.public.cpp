@@ -6,6 +6,7 @@
 #include <error/error.shared_leaf.h>
 #include <error/event_port.h>
 #include <event_port>
+#include <tool/mcp_catalog.h>
 
 namespace sessions_v2
 {
@@ -30,8 +31,9 @@ namespace sessions_v2
             data.streaming_turn = std::make_unique<detail::StreamingTurn>(detail::TurnInput{
                 data.credential_signature, data.endpoint, data.model_id,
                 data.request_options, data.request_protocol, data.selected_provider,
-                data.compaction_prompt, data.context_prompt, data.session_current, data.tool_definitions, data.history, stage.compact_,
-                data.workspace_path, data.image_enabled},
+                data.compaction_prompt, data.runtime_context.empty() ? data.context_prompt
+                    : data.context_prompt + "\n\n" + data.runtime_context, data.session_current, data.tool_definitions, data.history, stage.compact_,
+                data.workspace_path, data.image_enabled, detail::mcp_event_origins(data.mcp_tools)},
                 id, stage.context_usage_, data.context_limit, data.close_token);
             detail::reset_current_messages(data.session_current);
             data.tool_context_started = false;

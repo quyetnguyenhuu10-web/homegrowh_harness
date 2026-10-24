@@ -1,0 +1,54 @@
+import { expect, test } from "bun:test"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { openChatWorkspaceServer } from "../src/server.public.js"
+
+test("embedded Renderer uses only the local Chat Workspace HTTP/SSE channel", async () => {
+  const assets = await mkdtemp(join(tmpdir(), "hh-local-renderer-"))
+  await writeFile(join(assets, "index.html"), "<h1>Workspace</h1>")
+  const seen: string[] = []
+  const server = await openChatWorkspaceServer(assets, async request => {
+    seen.push(request.method)
+    return { owner: "chat-workspace" }
+  })
+  const root = server.url.slice(0, -"index.html".length)
+  const controller = new AbortController()
+  try {
+    const html = await fetch(server.url)
+    expect(html.status).toBe(200)
+    expect(await html.text()).toContain("Workspace")
+
+    const result = await fetch(root + "api", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ request: { method: "bootstrap" } }) })
+    expect(await result.json()).toMatchObject({ value: { owner: "chat-workspace" }, error: null })
+    expect(seen).toEqual(["bootstrap"])
+
+    const denied = await fetch(root + "api", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ request: { method: "shutdown" } }) })
+    expect(await denied.json()).toMatchObject({
+      error: { source: "chat_workspace", operation: "http" },
+    })
+
+    const stream = await fetch(root + "events", { signal: controller.signal })
+    expect(stream.headers.get("content-type")).toContain("text/event-stream")
+    const reader = stream.body?.getReader()
+    if (!reader) throw Error("Missing SSE stream")
+    server.emit({ type: "status", conversationId: "owner-1", text: "Đang trả lời" })
+    const decoder = new TextDecoder()
+    let text = ""
+    for (let i = 0; i < 4 && !text.includes('"conversationId":"owner-1"'); i++) {
+      const next = await reader.read()
+      if (next.done) throw Error("SSE stream closed before the event")
+      text += decoder.decode(next.value)
+    }
+    expect(text).toContain('"conversationId":"owner-1"')
+    expect(text).toContain("data:")
+  } finally {
+    controller.abort()
+    await server.close()
+    await rm(assets, { recursive: true, force: true })
+  }
+})

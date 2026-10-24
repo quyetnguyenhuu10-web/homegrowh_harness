@@ -21,6 +21,17 @@ def rule (conditions : List Json) (steps : List Json) : Json :=
 
 def runtimeSpec : Json := Json.mkObj [
   ("rules", .arr #[
+    rule ([
+      condition [.str "results"] "length" (toJson (1 : Nat)),
+      condition [.str "results", toJson (0 : Nat), .str "ok"] "equals" (.bool true),
+      condition [.str "results", toJson (0 : Nat), .str "error"] "equals" .null,
+      condition [.str "results", toJson (0 : Nat), .str "value", .str "modelText"] "type" (.str "string")])
+      [.str "results", toJson (0 : Nat), .str "value", .str "modelText"],
+    rule ([
+      condition [.str "results"] "length" (toJson (1 : Nat)),
+      condition [.str "results", toJson (0 : Nat), .str "ok"] "equals" (.bool false),
+      condition [.str "results", toJson (0 : Nat), .str "error", .str "data", toJson (0 : Nat), .str "modelText"] "type" (.str "string")])
+      [.str "results", toJson (0 : Nat), .str "error", .str "data", toJson (0 : Nat), .str "modelText"],
     rule (textConditions []) [.str "output"],
     rule ([
       condition [.str "results"] "length" (toJson (1 : Nat)),
@@ -28,7 +39,7 @@ def runtimeSpec : Json := Json.mkObj [
       condition [.str "results", toJson (0 : Nat), .str "error"] "equals" .null]
       ++ textConditions [.str "results", toJson (0 : Nat), .str "value"])
       [.str "results", toJson (0 : Nat), .str "value", .str "output"]]),
-  ("remove_fields", .arr #[.str "ansiOutput", .str "terminalOutput"])]
+  ("remove_fields", .arr #[])]
 
 def directPayload (text : String) : Json := Json.mkObj [
   ("title", .str "file"), ("metadata", Json.mkObj []), ("output", .str text)]

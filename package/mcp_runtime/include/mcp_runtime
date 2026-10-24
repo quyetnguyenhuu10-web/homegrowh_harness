@@ -1,0 +1,5 @@
+#pragma once
+namespace mcp_runtime {
+int run(int argc, char** argv);
+int stdio_sandbox(int argc, char** argv);
+}

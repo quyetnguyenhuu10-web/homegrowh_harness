@@ -13,6 +13,15 @@ const toolCall: OpenAIFunctionToolCall = {
   type: "function",
   function: { name: "edit_file", arguments: [{ path: "one" }, { path: "two" }] },
 };
+const editRequests = [
+  { path: "one", old_content: "before 1", new_content: "after 1" },
+  { path: "one", old_content: "after 1", new_content: "final 1" },
+  { path: "two", old_content: "before 2", new_content: "after 2" },
+];
+const batchToolCall: OpenAIFunctionToolCall = {
+  id: "call-batch", type: "function",
+  function: { name: "edit_file", arguments: { edits: editRequests } },
+};
 
 // The child sees the native protocol on stdin, argv prefix followed by exactly
 // one final --toolcall-stdin, and returns a nested HHError without translation.
@@ -87,7 +96,7 @@ assert.equal(parsed(shell.content as string).envelope.call_id, "shell-argv");
 assert.equal(parsed(shell.content as string).envelope.tool, "shell_tool");
 
 // Native command mappings override the legacy edit_file command when both exist.
-const configured = await executeEditFileToolCall(toolCall, {
+const configured = await executeEditFileToolCall(batchToolCall, {
   repositoryPath: workdir,
   nativeTools: {
     edit_file: { path: process.execPath, arguments: ["-e", fixture, "--", "edit_file"] },
@@ -95,12 +104,32 @@ const configured = await executeEditFileToolCall(toolCall, {
   editFileExecutable: "missing-legacy-executable",
 });
 assert.deepEqual(parsed(configured.content as string).argv, ["edit_file", "--toolcall-stdin"]);
-assert.equal(configured.tool_call_id, toolCall.id);
+assert.equal(configured.tool_call_id, batchToolCall.id);
+assert.deepEqual(parsed(configured.content as string).envelope.arguments.requests, editRequests);
+
+const one = await executeEditFileToolCall({ ...batchToolCall,
+  function: { ...batchToolCall.function, arguments: { edits: [editRequests[0]] } },
+}, { repositoryPath: workdir, nativeTools: {
+  edit_file: { path: process.execPath, arguments: ["-e", fixture, "--", "edit_file"] },
+} });
+assert.deepEqual(parsed(one.content as string).envelope.arguments.requests, [editRequests[0]]);
+
+for (const argumentsValue of [
+  editRequests[0], editRequests, { edits: [] },
+  { edits: [{ ...editRequests[0], new_content: 4 }] },
+  { edits: [editRequests[0]], path: "old shape" },
+]) {
+  const rejected = await executeEditFileToolCall({ ...batchToolCall,
+    function: { ...batchToolCall.function, arguments: argumentsValue as OpenAIFunctionToolCall["function"]["arguments"] },
+  }, { repositoryPath: workdir });
+  assert.equal((JSON.parse(rejected.content as string) as { error: { code: string } }).error.code,
+    "invalid_arguments");
+}
 
 // Path-only remains a valid command: no prefix is prepended to the marker.
 // Node rejects the marker as a CLI option, proving this configured executable
 // was started and the native tool's existing error envelope was retained.
-const pathOnly = await executeEditFileToolCall(toolCall, {
+const pathOnly = await executeEditFileToolCall(batchToolCall, {
   repositoryPath: workdir,
   editFileExecutable: process.execPath,
 });
@@ -108,21 +137,21 @@ const pathOnlyPayload = JSON.parse(pathOnly.content as string) as {
   call_id: string;
   error: { code: string };
 };
-assert.equal(pathOnly.tool_call_id, toolCall.id);
-assert.equal(pathOnlyPayload.call_id, toolCall.id);
+assert.equal(pathOnly.tool_call_id, batchToolCall.id);
+assert.equal(pathOnlyPayload.call_id, batchToolCall.id);
 assert.equal(pathOnlyPayload.error.code, "invalid_executable_output");
 
-const legacy = await executeEditFileToolCall(toolCall, {
+const legacy = await executeEditFileToolCall(batchToolCall, {
   repositoryPath: workdir,
   editFileExecutable: { path: process.execPath, arguments: ["-e", fixture, "--", "edit_file"] },
 });
 assert.deepEqual(parsed(legacy.content as string).argv, ["edit_file", "--toolcall-stdin"]);
 
-const badConfiguration = await executeEditFileToolCall(toolCall, {
+const badConfiguration = await executeEditFileToolCall(batchToolCall, {
   repositoryPath: workdir,
   editFileExecutable: { path: "", arguments: [] },
 });
-assert.equal(badConfiguration.tool_call_id, toolCall.id);
+assert.equal(badConfiguration.tool_call_id, batchToolCall.id);
 assert.equal(
   (JSON.parse(badConfiguration.content as string) as { error: { code: string } }).error.code,
   "invalid_executable_configuration",

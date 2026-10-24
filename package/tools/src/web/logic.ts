@@ -12,6 +12,7 @@ import {
 import { FETCH_USER_AGENT, projectFetchedWeb } from "./fetch.js";
 import { fetchBytes, requireHttpUrl } from "./http.js";
 import { mergeResults } from "./merge.js";
+import { webFetchModelText, webSearchModelText } from "./model_text.js";
 import { buildSearchUrl, parseSearchResponse, SEARCH_MAX_BYTES, SEARCH_USER_AGENT } from "./search.js";
 import type {
   WebFetchFormat, WebSearchEngine, WebSearchResponse, WebSearchResult,
@@ -121,6 +122,7 @@ export async function executeWebToolCall(
     return resultMessage(toolCall, {
       action: "search",
       ...response,
+      modelText: webSearchModelText(response),
     });
   }
 
@@ -149,6 +151,7 @@ export async function executeWebToolCall(
     return resultMessage(toolCall, {
       action: "fetch",
       ...projected,
+      modelText: webFetchModelText(projected),
     });
   }
 

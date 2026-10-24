@@ -2,6 +2,23 @@
   "rules": [
     {
       "when": [
+        {"path": ["results"], "length": 1},
+        {"path": ["results", 0, "ok"], "equals": true},
+        {"path": ["results", 0, "error"], "equals": null},
+        {"path": ["results", 0, "value", "modelText"], "type": "string"}
+      ],
+      "text": ["results", 0, "value", "modelText"]
+    },
+    {
+      "when": [
+        {"path": ["results"], "length": 1},
+        {"path": ["results", 0, "ok"], "equals": false},
+        {"path": ["results", 0, "error", "data", 0, "modelText"], "type": "string"}
+      ],
+      "text": ["results", 0, "error", "data", 0, "modelText"]
+    },
+    {
+      "when": [
         {"path": ["title"], "exists": true},
         {"path": ["metadata"], "exists": true},
         {"path": ["output"], "type": "string"},
@@ -24,5 +41,6 @@
       "text": ["results", 0, "value", "output"]
     }
   ],
-  "remove_fields": ["ansiOutput", "terminalOutput"]
+  "remove_fields": [],
+  "format": "concise_text_v1"
 }

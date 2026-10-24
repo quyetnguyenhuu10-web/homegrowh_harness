@@ -1,0 +1,330 @@
+/*
+ * Effective conversation theme from D:/md_ai's ChatThread.css / ChatComposer.css.
+ * These are FINAL values after its overrides, not earlier blue-grey rules.
+ * Styling only; the renderer behavior is owned by Homegrowh UI modules.
+ */
+.hh-chat-container {
+  --chat-font-size: 14px;
+  /* Always reserve the bar's visible 54px - 14px underlap, even when hidden.
+   * Session start/finish must not change scrollHeight or move a pinned tail. */
+  --chat-session-bar-clearance: 40px;
+  --md-conversation-bg: #101010;
+  --md-raised: #2a2a2a;
+  --md-composer: #202020;
+  --md-composer-hover: #343434;
+  --md-text: #EDEDED;
+  --md-muted: #a2a2a2;
+  --md-edge: rgba(255,255,255,.095);
+  --md-link: #e0e0e0;
+  --ui-focus: #9fb7d8;
+  /* Center a ~768px reading column, matching the supplied Antigravity reference. */
+  --chat-x-padding: max(24px, calc(50% - 384px));
+  color: var(--md-text);
+  background: var(--md-conversation-bg);
+  font-family: var(--hh-interface-font);
+  font-size: var(--chat-font-size);
+}
+
+/* Conversation viewport, rows, and message surfaces. */
+.hh-chat-container .chat-transcript {
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  /* Never animate scrollTop changes from wheel, paging or anchor restoration. */
+  scroll-behavior: auto;
+  --chat-transcript-fade-bottom: 0px;
+  /* Same neutral 32px edge fade as Tool Group's scroll viewport.
+   * Hide the fade at the true bottom so the latest reply stays fully legible. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--chat-transcript-fade-bottom)),
+    transparent 100%);
+  scrollbar-gutter: stable;
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+  /* Anchor compensation is owned by scroll_controller, like the TUI. */
+  overflow-anchor: none;
+  background: var(--md-conversation-bg);
+  -webkit-font-smoothing: antialiased;
+}
+.hh-chat-container .chat-transcript[data-shadow-bottom="true"] {
+  --chat-transcript-fade-bottom: 32px;
+}
+.hh-chat-container .transcript-inner {
+  padding: 18px var(--chat-x-padding) calc(var(--chat-dock-height, 114px) + var(--chat-session-bar-clearance) + 24px);
+  gap: 0;
+}
+.hh-chat-container .transcript-row { padding-bottom: 0; }
+.hh-chat-container .transcript-row--thinking { padding-bottom: 8px; }
+.hh-chat-container .transcript-row--reply { padding-bottom: 12px; }
+.hh-chat-container .transcript-row--reply:has(+ .transcript-row--thinking) { padding-bottom: 8px; }
+.hh-chat-container .user-avatar,
+.hh-chat-container .assistant-mark { display: none; }
+.hh-chat-container .message.assistant { flex-direction: column; align-items: flex-start; }
+.hh-chat-container .user-bubble {
+  width: 100%;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--md-text);
+  background: var(--md-raised);
+  box-shadow: none;
+  font: 400 var(--chat-font-size)/1.62 var(--hh-interface-font);
+}
+.hh-chat-container .user-bubble__content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.hh-chat-container .user-bubble__content[data-collapsed="true"] {
+  max-height: 8lh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.hh-chat-container .user-bubble__actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 6px;
+}
+.hh-chat-container .user-bubble__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--md-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.hh-chat-container .user-bubble__toggle:hover { color: var(--md-text); }
+.hh-chat-container .user-bubble__toggle:focus-visible {
+  outline: 1px solid var(--ui-focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+.hh-chat-container .markdown {
+  max-width: 100%;
+  color: var(--md-text);
+  font-family: var(--hh-interface-font);
+  font-size: var(--chat-font-size);
+  font-weight: 400;
+  line-height: 1.68;
+  letter-spacing: .0075em;
+  white-space: normal;
+  -webkit-font-smoothing: antialiased;
+}
+/* FlowToken's diff chunks are inline-block/pre-wrap by default. Arbitrary
+ * stream boundaries must never become unbreakable layout boxes or preserve
+ * raw paragraph whitespace. Override only its animated prose spans; leave
+ * fenced/inline code whitespace and the 400ms fade animation untouched. */
+.hh-chat-container .markdown--streaming span[style*="ft-fadeIn"]:not(pre span):not(code span) {
+  display: inline !important;
+  white-space: normal !important;
+}
+.hh-chat-container .markdown p { margin: 0 0 16px; }
+.hh-chat-container .markdown p:last-child { margin-bottom: 0; }
+.hh-chat-container .markdown h1,
+.hh-chat-container .markdown h2,
+.hh-chat-container .markdown h3,
+.hh-chat-container .markdown h4,
+.hh-chat-container .markdown h5,
+.hh-chat-container .markdown h6 {
+  margin: 1.25em 0 .6em;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--md-text);
+  font-size: var(--chat-font-size);
+}
+.hh-chat-container .markdown h1 { font-weight: 750; }
+.hh-chat-container .markdown h2 { font-weight: 700; }
+.hh-chat-container .markdown > :first-child { margin-top: 0; }
+.hh-chat-container .markdown strong { color: var(--md-text); font-weight: 600; }
+.hh-chat-container .markdown em { font-style: italic; }
+.hh-chat-container .markdown ins { text-decoration: underline; text-underline-offset: 2px; }
+.hh-chat-container .markdown del { color: #9399a3; }
+.hh-chat-container .markdown a {
+  color: #84bfff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.hh-chat-container .markdown a:hover { color: #b4d9ff; }
+.hh-chat-container .markdown code {
+  padding: 1px 3px;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 4px;
+  color: #dadde2;
+  background: rgba(255,255,255,.08);
+  font: var(--chat-font-size)/1.45 var(--hh-interface-font);
+  letter-spacing: 0;
+  font-size-adjust: none;
+}
+.hh-chat-container .markdown pre {
+  margin: 10px 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--md-edge);
+  border-radius: 8px;
+  color: #c4c9d0;
+  background: #101010;
+  font: var(--chat-font-size)/1.58 var(--hh-interface-font);
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+  font-size-adjust: none;
+}
+.hh-chat-container .markdown pre code {
+  border: 0;
+  padding: 0;
+  white-space: inherit;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.hh-chat-container .markdown-codeblock {
+  margin: 10px 0 16px;
+  border: 1px solid var(--md-edge);
+  border-radius: 8px;
+  background: #101010;
+  overflow: hidden;
+}
+.hh-chat-container .markdown-codeblock__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 34px;
+  padding: 3px 7px;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.hh-chat-container .markdown-codeblock__copy {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: #aeb0b4;
+  background: transparent;
+  cursor: pointer;
+}
+.hh-chat-container .markdown-codeblock__copy:hover,
+.hh-chat-container .markdown-codeblock__copy:focus-visible {
+  color: #ececec;
+  background: #3a3a3a;
+}
+.hh-chat-container .markdown-codeblock__copy:disabled { cursor: wait; }
+.hh-chat-container .markdown-codeblock__icon--check { display: none; }
+.hh-chat-container .markdown-codeblock__copy.is-copied .markdown-codeblock__icon--copy { display: none; }
+.hh-chat-container .markdown-codeblock__copy.is-copied .markdown-codeblock__icon--check { display: block; }
+.hh-chat-container .markdown-codeblock pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow-x: auto;
+}
+.hh-chat-container .markdown ul,
+.hh-chat-container .markdown ol { padding-left: 25px; margin: 0 0 16px; }
+.hh-chat-container .markdown li { margin: 3px 0; }
+.hh-chat-container .markdown li > p { margin: 0 0 6px; }
+.hh-chat-container .markdown li > ul,
+.hh-chat-container .markdown li > ol { margin: 5px 0; }
+.hh-chat-container .markdown blockquote {
+  margin: 0 0 16px;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid #666;
+  color: #a9afb9;
+}
+.hh-chat-container .markdown blockquote > :last-child { margin-bottom: 0; }
+.hh-chat-container .markdown hr {
+  height: 1px;
+  margin: 18px 0;
+  border: 0;
+  background: #454545;
+}
+.hh-chat-container .markdown table {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 16px;
+  overflow-x: auto;
+  border-collapse: collapse;
+  scrollbar-width: thin;
+}
+.hh-chat-container .markdown th,
+.hh-chat-container .markdown td {
+  padding: 6px 11px;
+  border: 1px solid #424242;
+  text-align: left;
+  vertical-align: top;
+}
+.hh-chat-container .markdown th { background: #292929; font-weight: 600; }
+.hh-chat-container .markdown tr:nth-child(even) td { background: #222; }
+.hh-chat-container .markdown img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px 0;
+  border-radius: 6px;
+}
+.hh-chat-container .markdown .contains-task-list { list-style: none; padding-left: 6px; }
+.hh-chat-container .markdown .task-list-item { list-style: none; }
+.hh-chat-container .markdown .task-list-item-checkbox {
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+  accent-color: #8bb5e6;
+}
+/* Like md_ai's overlay hosts: the dock never participates in transcript flex
+ * sizing. Bar clearance is permanent; only input growth changes tail padding. */
+.hh-chat-container .chat-composer-dock {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 30;
+  pointer-events: none;
+}
+.hh-chat-container .chat-composer-dock .composer-area {
+  background: transparent;
+}
+.hh-chat-container .chat-composer-dock .composer-area > * { pointer-events: auto; }
+.hh-chat-container .activity-row {
+  /* A plain transcript tail line, not another composer/session bar. Its slot
+   * stays mounted so label changes/clearing cannot change scroll geometry. */
+  min-height: calc(1.4em + 8px);
+  flex: none;
+  padding: 0 0 8px;
+  overflow: hidden;
+  color: #9298a2;
+  font: var(--chat-font-size)/1.4 var(--hh-interface-font);
+}
+.hh-chat-container .activity-row[data-active="false"] { visibility: hidden; }
+.hh-chat-container .activity-row__text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hh-chat-container .page-control {
+  border: 1px solid var(--md-edge) !important;
+  border-radius: 20px;
+  color: #9298a2 !important;
+  font-size: var(--chat-font-size);
+}
+.hh-chat-container .empty-chat { color: #858c97; }
+.hh-chat-container .empty-chat h2 {
+  color: #d6d9df;
+  font: 500 var(--chat-font-size)/1.24 var(--hh-interface-font);
+  font-size: var(--empty-chat-title-size, 25px);
+}
+
+/* Responsive layout follows md_ai's compact chat horizontal padding. */
+@media (max-width: 850px) {
+  .hh-chat-container { --chat-x-padding: 44px; }
+}
+@media (max-width: 570px) {
+  .hh-chat-container { --chat-x-padding: 36px; }
+
+
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container *,
+  .hh-chat-container *::before,
+  .hh-chat-container *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

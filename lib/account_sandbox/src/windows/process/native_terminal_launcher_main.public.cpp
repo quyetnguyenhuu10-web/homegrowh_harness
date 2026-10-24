@@ -8,6 +8,7 @@
 #include "psec_process_exit_code.h"
 #include "stdio_io.h"
 #include "windows/access/path.h"
+#include "windows/access/contains_path.h"
 #include "windows/policy/specification.h"
 #include "windows/policy/native_policy.h"
 #include "native_terminal_frame.h"
@@ -59,9 +60,10 @@ namespace account_sandbox::detail
             const auto executable = parse_path(data.at("executable"));
             const auto cwd = parse_path(data.at("cwd"));
             std::vector<std::wstring> args;
-            std::vector<std::filesystem::path> reads, carveouts;
+            std::vector<std::filesystem::path> reads, writes, carveouts;
             for (const auto& entry : data.at("arguments")) args.push_back(wide(entry.get<std::string>()));
             for (const auto& entry : data.at("reads")) reads.push_back(parse_path(entry));
+            for (const auto& entry : data.at("writes")) writes.push_back(parse_path(entry));
             for (const auto& entry : data.at("carveouts")) carveouts.push_back(parse_path(entry));
             const auto mode = data.at("environment_source") == "caller_system"
                 ? environment_source::caller_system : environment_source::account_profile;
@@ -78,6 +80,8 @@ namespace account_sandbox::detail
                     invalid("Native writable workspace must be an absolute directory below the volume root", work);
                 std::vector<std::unique_ptr<inspected_path>> pinned_paths;
                 std::vector<std::filesystem::path> grants;
+                std::vector<std::filesystem::path> denied_roots;
+                std::vector<std::filesystem::path> writable;
                 for (const auto& selected : reads)
                 {
                     if (!selected.is_absolute()) invalid("Read-only grants must be absolute", selected);
@@ -93,9 +97,26 @@ namespace account_sandbox::detail
                     const auto canonical = pinned->canonical;
                     if (canonical == work) invalid("Cannot deny writes to the workspace root", selected);
                     grants.push_back(canonical);
+                    denied_roots.push_back(canonical);
                     pinned_paths.push_back(std::move(pinned));
                 }
-                const auto specification = filesystem_specification(work, grants, network);
+                for (const auto& selected : writes)
+                {
+                    if (!selected.is_absolute()) invalid("Write grants must be absolute", selected);
+                    auto pinned = std::make_unique<inspected_path>(selected,
+                        std::filesystem::is_directory(selected), scope);
+                    const auto& target = pinned->canonical;
+                    if (target == target.root_path() || contains_path(work, target)
+                        || contains_path(target, work))
+                        invalid("Write grant overlaps workspace or volume root", selected);
+                    for (const auto& denied : denied_roots)
+                        if (contains_path(denied, target) || contains_path(target, denied))
+                            invalid("Write grant overlaps deny-write carveout", selected);
+                    writable.push_back(target);
+                    pinned_paths.push_back(std::move(pinned));
+                }
+                const auto specification = filesystem_specification(work, grants, network, writable,
+                    data.value("workspace_read_only", false), data.value("host_loopback", false));
                 security_environment policy(specification, work);
                 const auto& working = cwd.empty() ? work : cwd;
                 auto environment = child_environment(work, wide(data.at("path").get<std::string>()),

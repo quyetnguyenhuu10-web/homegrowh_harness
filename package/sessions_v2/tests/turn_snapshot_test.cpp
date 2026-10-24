@@ -134,10 +134,13 @@ int main()
             {"stream_content", {{"type", "response.output_text.delta"}, {"path", json::array({"delta"})}}},
             {"stream_reasoning", {{"type", "response.reasoning_summary_text.delta"}, {"path", json::array({"delta"})}}}
         }}};
-        (void)sessions_v2::detail::run_turn(
+        const auto responses_turn = sessions_v2::detail::run_turn(
             "fixture", "https://api.openai.com/v1/responses", "fixture", sessions_v2::TransportProvider::openai,
             "summary", "", json::object(), json::array(), false, json::array(),
             {}, {}, {}, json::object(), responses_protocol);
+        require(responses_turn.response_output.size() == 1
+            && responses_turn.response_output.at(0).value("call_id", "") == "call_2",
+            "Responses output_item.done without output_index lost native tool call");
 
         auto closed = event_port::port(event_port::Close{registration});
         reader.join();

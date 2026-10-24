@@ -31,6 +31,8 @@ def original_error():
 
 class ProtocolTests(unittest.TestCase):
     RULE_ROOT = Path(__file__).resolve().parents[3] / "lib" / "model_protocol" / "src" / "tools_use"
+    EDIT_ARGUMENTS = json.dumps({"edits": [
+        {"path": "file.txt", "old_content": "before", "new_content": "after"}]})
 
     def raw_invoke_with_rule(self, response, endpoint, *, vendor="openai",
                              tool_index=None, path=None):
@@ -56,14 +58,15 @@ class ProtocolTests(unittest.TestCase):
             with self.subTest(vendor=vendor, endpoint="chat_completions"):
                 response = {"choices": [{"message": {"tool_calls": [
                     {"id": "first", "type": "function", "function": {
-                        "name": "edit_file", "arguments": "{}"}},
+                        "name": "edit_file", "arguments": self.EDIT_ARGUMENTS}},
                     {"id": "second", "type": "function", "function": {
-                        "name": "edit_file", "arguments": "{}"}},
+                        "name": "edit_file", "arguments": self.EDIT_ARGUMENTS}},
                 ]}}]}
                 result = self.raw_invoke_with_rule(response, "chat_completions",
                                                    vendor=vendor, tool_index=1)
                 self.assertEqual(result["tool_call"]["id"], "second")
-                self.assertEqual(result["tool_call"]["function"]["arguments"], "{}")
+                self.assertEqual(json.loads(result["tool_call"]["function"]["arguments"]),
+                                 json.loads(self.EDIT_ARGUMENTS))
                 self.assertEqual(result["result"]["tool_call_id"], "second")
                 self.assertIsNone(json.loads(result["result"]["content"])["results"][0]["error"])
                 ambiguous = self.raw_invoke_with_rule(response, "chat_completions",
@@ -74,7 +77,7 @@ class ProtocolTests(unittest.TestCase):
                 response = {"output": [
                     {"type": "message", "id": "ignored"},
                     {"type": "function_call", "call_id": "call-r", "name": "edit_file",
-                     "arguments": "{}"},
+                     "arguments": self.EDIT_ARGUMENTS},
                 ]}
                 result = self.raw_invoke_with_rule(response, "responses", vendor=vendor)
                 self.assertEqual(result["tool_call"]["id"], "call-r")
@@ -109,7 +112,7 @@ class ProtocolTests(unittest.TestCase):
                 "type": "message", "id": "ignored"}},
             {"type": "response.output_item.done", "item": {
                 "type": "function_call", "call_id": "call-s", "name": "edit_file",
-                "arguments": "{}"}},
+                "arguments": self.EDIT_ARGUMENTS}},
         ]
         output = self.raw_invoke_with_rule(events, "responses")
         self.assertEqual(output["tool_call"]["id"], "call-s")
@@ -127,7 +130,7 @@ class ProtocolTests(unittest.TestCase):
         }
         call = {"choices": [{"message": {"tool_calls": [
             {"id": "approved-1", "type": "function", "function": {
-                "name": "edit_file", "arguments": "{}"}}
+                "name": "edit_file", "arguments": self.EDIT_ARGUMENTS}}
         ]}}]}
         env = self.env.copy()
         env["TOOL_RUNTIME_FIXTURE_RESPONSE"] = '{"ok":true,"result":"success"}'
@@ -164,7 +167,7 @@ class ProtocolTests(unittest.TestCase):
             self.assertIsNone(process.poll(), "Broker exited while waiting for a tool permit")
             for command_id in (1, 2):
                 call = {"id": f"persistent-{command_id}", "type": "function", "function": {
-                    "name": "edit_file", "arguments": "{}"}}
+                    "name": "edit_file", "arguments": self.EDIT_ARGUMENTS}}
                 process.stdin.write(json.dumps({"command_id": command_id, "tool_call": call}) + "\n")
                 process.stdin.flush()
                 packet = json.loads(packets.get(timeout=5))
@@ -245,7 +248,7 @@ class ProtocolTests(unittest.TestCase):
             env.update(overrides)
         if raw is None:
             if arguments is None:
-                arguments = {"path": "file.txt"} if tool == "read" else {}
+                arguments = {"path": "file.txt"} if tool == "read" else json.loads(self.EDIT_ARGUMENTS)
             tool_call = {"id": "test-call", "type": "function", "function": {
                 "name": tool, "arguments": json.dumps(arguments) if not isinstance(arguments, str) else arguments,
             }}
@@ -359,6 +362,54 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(error["data"][0]["successful_results"], [{"index": 0, "result": completed}])
         self.assertEqual(error["data"][0]["failed_result_indexes"], [1])
 
+    def test_read_batch_model_text_survives_runtime_success_and_partial_failure(self):
+        line = "<path>src/a.ts</path>\n1: first\n2: second"
+        missing = "<path>src/missing.ts</path>\n<error>not found</error>"
+        def worker(payload):
+            return {"ok": True, "readFiles": [], "result": {"role": "tool",
+                "tool_call_id": "test-call", "content": json.dumps(payload)}}
+        success = self.invoke(tool="read", response=worker({"ok": True, "modelText": line,
+            "results": [{"filePath": "src/a.ts", "ok": True, "output": line}]}))
+        self.assertIsNone(success["error"])
+        self.assertEqual(success["value"]["modelText"], line)
+        partial = self.invoke(tool="read", response=worker({"ok": False,
+            "modelText": line + "\n\n" + missing,
+            "results": [
+                {"filePath": "src/a.ts", "ok": True, "output": line},
+                {"filePath": "src/missing.ts", "ok": False, "error": {"message": "not found"}}]}))
+        self.assertIsNotNone(partial["error"])
+        self.assertEqual(partial["error"]["data"][0]["modelText"], line + "\n\n" + missing)
+        self.assertEqual(partial["error"]["data"][0]["successful_results"][0]["index"], 0)
+
+    def test_write_batch_model_text_and_per_file_results_cross_typescript_runtime(self):
+        wrote = "<path>src/a.ts</path>\nWrote file successfully."
+        denied = "<path>src/b.ts</path>\n<error>denied</error>"
+        def worker(payload):
+            return {"ok": True, "readFiles": [], "result": {"role": "tool",
+                "tool_call_id": "test-call", "content": json.dumps(payload)}}
+        write_definition = {"type": "function", "function": {
+            "name": "write", "parameters": {"type": "object", "required": ["writes"],
+                "additionalProperties": False,
+                "properties": {"writes": {"type": "array", "minItems": 1,
+                    "items": {"type": "object", "required": ["filePath", "content"]}}}}}}
+        definitions = [*self.definitions, write_definition]
+        request = {"writes": [{"filePath": "src/a.ts", "content": "one"},
+            {"filePath": "src/b.ts", "content": "two"}]}
+        success = self.invoke(tool="write", arguments=request, definitions=definitions,
+            response=worker({"ok": True, "modelText": wrote,
+                "results": [{"filePath": "src/a.ts", "ok": True}]}))
+        self.assertIsNone(success["error"])
+        self.assertEqual(success["value"]["modelText"], wrote)
+        partial = self.invoke(tool="write", arguments=request, definitions=definitions,
+            response=worker({"ok": False, "modelText": wrote + "\n\n" + denied,
+                "results": [
+                    {"filePath": "src/a.ts", "ok": True},
+                    {"filePath": "src/b.ts", "ok": False, "error": {"message": "denied"}}]}))
+        self.assertIsNotNone(partial["error"])
+        self.assertEqual(partial["error"]["data"][0]["modelText"], wrote + "\n\n" + denied)
+        self.assertEqual(partial["error"]["data"][0]["successful_results"][0]["index"], 0)
+        self.assertEqual(partial["error"]["data"][0]["failed_result_indexes"], [1])
+
     def test_identical_independent_errors_are_retained(self):
         original = original_error()
         error = self.invoke(response={"ok": False, "results": [
@@ -465,16 +516,16 @@ class ProtocolTests(unittest.TestCase):
                 target.write_text("before", encoding="utf-8")
                 settings = self.write_settings(self.path / f'edit-{name}.toml',
                                                edit_file=executable, edit_file_arguments=prefix)
-                item = self.invoke(settings=settings, arguments={
-                    "path": str(target), "old_content": "before", "new_content": "after"})
+                item = self.invoke(settings=settings, arguments={"edits": [{
+                    "path": str(target), "old_content": "before", "new_content": "after"}]})
                 self.assertIsNone(item["error"])
                 self.assertTrue(item["value"]["results"][0]["ok"])
                 self.assertEqual(target.read_text(encoding="utf-8"), "after")
 
                 # Both modes must retain the rejection semantics, even though
                 # legacy standalone emits numeric error and shared emits HHError.
-                rejected = self.invoke(settings=settings, arguments={
-                    "path": str(target), "old_content": "not present", "new_content": "changed"})
+                rejected = self.invoke(settings=settings, arguments={"edits": [{
+                    "path": str(target), "old_content": "not present", "new_content": "changed"}]})
                 self.assertEqual(target.read_text(encoding="utf-8"), "after")
                 failure = rejected["error"]
                 self.assertIsNotNone(failure)
@@ -493,19 +544,61 @@ class ProtocolTests(unittest.TestCase):
         settings = self.write_settings(self.path / 'edit-common-batch.toml', edit_file=shared,
                                        edit_file_arguments=["--", "edit_file", "--toolcall-stdin"])
         batch_definitions = [self.definitions[0], {"type": "function", "function": {
-            "name": "edit_file", "parameters": {"type": "array", "items": {"type": "object"}}}}]
-        item = self.invoke(settings=settings, arguments=[
-            {"path": str(target), "old_content": "before", "new_content": "after"} for target in targets],
+            "name": "edit_file", "parameters": {"type": "object", "additionalProperties": False,
+                "properties": {"edits": {"type": "array", "items": {"type": "object", "required": [
+                    "path", "old_content", "new_content"]}}}, "required": ["edits"]}}}]
+        item = self.invoke(settings=settings, arguments={"edits": [
+            {"path": str(target), "old_content": "before", "new_content": "after"} for target in targets]},
             definitions=batch_definitions)
         self.assertIsNone(item["error"])
         self.assertEqual(len(item["value"]["results"]), 2)
+        self.assertEqual([Path(result["path"]) for result in item["value"]["results"]], targets)
         self.assertTrue(all(target.read_text(encoding="utf-8") == "after" for target in targets))
+
+        old_shape = self.invoke(settings=settings, arguments={
+            "path": str(targets[0]), "old_content": "after", "new_content": "bad"},
+            definitions=batch_definitions)
+        self.assertIsNotNone(old_shape["error"])
+        self.assertEqual(targets[0].read_text(encoding="utf-8"), "after")
+
+        # A single-element edits array is the only one-edit calling convention.
+        one_item = self.invoke(settings=settings, arguments={"edits": [{
+            "path": str(targets[1]), "old_content": "after", "new_content": "done"}]},
+            definitions=batch_definitions)
+        self.assertIsNone(one_item["error"])
+        self.assertEqual(one_item["value"]["results"][0]["path"], str(targets[1]))
+        self.assertEqual(targets[1].read_text(encoding="utf-8"), "done")
+
+        # Two edits to the same path must apply in order under one native call.
+        same_path = self.invoke(settings=settings, arguments={"edits": [
+            {"path": str(targets[0]), "old_content": "after", "new_content": "middle"},
+            {"path": str(targets[0]), "old_content": "middle", "new_content": "final"}]},
+            definitions=batch_definitions)
+        self.assertIsNone(same_path["error"])
+        self.assertEqual([row["path"] for row in same_path["value"]["results"]],
+                         [str(targets[0]), str(targets[0])])
+        self.assertEqual(targets[0].read_text(encoding="utf-8"), "final")
+        targets[0].write_text("after", encoding="utf-8")
+
+        # A failed later edit must not hide the successful path from the result.
+        partial = self.invoke(settings=settings, arguments={"edits": [
+            {"path": str(targets[0]), "old_content": "after", "new_content": "partial"},
+            {"path": str(targets[1]), "old_content": "not-found", "new_content": "bad"}]},
+            definitions=batch_definitions)
+        self.assertIsNotNone(partial["error"])
+        self.assertEqual(targets[0].read_text(encoding="utf-8"), "partial")
+        self.assertEqual(targets[1].read_text(encoding="utf-8"), "done")
+        successes = [item for detail in partial["error"]["data"] if isinstance(detail, dict)
+                     for item in detail.get("successful_results", [])]
+        self.assertTrue(any(item["index"] == 0 and item["result"]["path"] == str(targets[0])
+                            for item in successes))
 
         # Keep the Tool Runtime process resident across two real native calls.
         bootstrap = {"mode": "stream", "version": 1, "settings_path": str(settings),
                      "tool_definitions": self.definitions}
         tool_call = {"id": "stream-edit", "type": "function", "function": {"name": "edit_file",
-                     "arguments": json.dumps({"path": str(targets[0]), "old_content": "after", "new_content": "final"})}}
+                     "arguments": json.dumps({"edits": [{"path": str(targets[0]),
+                         "old_content": "after", "new_content": "final"}]})}}
         commands = "\n".join([json.dumps(bootstrap),
                               json.dumps({"command_id": 1, "tool_call": tool_call}),
                               json.dumps({"command_id": 2, "tool_call": tool_call})]) + "\n"

@@ -1,0 +1,36 @@
+import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+
+test("Git Explorer, code view, and upper review surfaces match the Chat Container background", () => {
+  const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8")
+  const chat = read("../../../package/chat-workspace/src/presentation/chat_container/theme.css")
+  const review = read("../src/changes/changes.css")
+  const reviewSource = read("../src/changes/changes.public.tsx")
+  const diff = read("../src/diff/diff.css")
+  const explorer = read("../src/explorer/tree.css")
+  expect(chat).toContain("--md-conversation-bg: #101010")
+  for (const selector of ["github-review", "github-review-toolbar", "github-review-tree-panel"])
+    expect(review).toMatch(new RegExp(`\\.${selector}\\s*\\{[^}]*background:\\s*#101010;`))
+  expect(review).toMatch(/\.github-review-toolbar\s*\{[^}]*border-bottom:\s*0;/)
+  expect(review).not.toContain(".github-review-large")
+  expect(reviewSource).not.toContain("This diff is large")
+  for (const selector of ["github-diff-view", "github-diff-content"])
+    expect(diff).toMatch(new RegExp(`\\.${selector}\\s*\\{[^}]*background:\\s*#101010;`))
+  expect(explorer).toMatch(/\.github-explorer\s*\{[^}]*background:\s*#101010;/)
+  expect(diff).toMatch(/\.github-diff-code\s*\{[^}]*--diffs-dark-bg:\s*#101010;/)
+  expect(diff).toMatch(/\.github-diff-code\s*\{[^}]*--diffs-bg:\s*#101010;/)
+  expect(diff).toMatch(/\.github-diff-code\s*\{[^}]*background-color:\s*#101010;/)
+  expect(diff).toContain(".github-diff-add { color: #31c987; }")
+  expect(diff).toContain(".github-diff-delete { color: #df666e; }")
+})
+
+test("Git Right Panel boot and Host-owned embedded frames match Chat Container", () => {
+  const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8")
+  const theme = read("../../../package/chat-workspace/src/presentation/chat_container/theme.css")
+  const boot = read("../src/panel/boot.css")
+  const desktop = read("../../../host/desktop/src/desktop_shell.css")
+  expect(theme).toContain("--md-conversation-bg: #101010")
+  expect(boot).toMatch(/\.github-panel-boot\s*\{[^}]*background:\s*#101010;/)
+  expect(desktop).toContain("background: #101010")
+  expect(desktop).toContain(".hh-right-panel-slot")
+})

@@ -1,9 +1,11 @@
 #include "registry.h"
+#include "result_text.h"
 #include "scan_command_logs.h"
 #include <error/error.shared_leaf.h>
 #include <Windows.h>
 #include <bcrypt.h>
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <mutex>
 #include <sstream>
@@ -11,6 +13,57 @@ namespace sessions_v2::detail
 {
     namespace
     {
+        // Passing raw PowerShell commands in -Command can trigger Windows
+        // process protection before PowerShell starts. Keep the script out
+        // of the process command line in non-PTY mode. The encoded argument
+        // is UTF-16LE, as required by PowerShell's -EncodedCommand option.
+        std::string encoded_powershell(std::string_view script)
+        {
+            constexpr char alphabet[] =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            const auto utf16 = wide(script);
+            std::string bytes;
+            bytes.reserve(utf16.size() * 2);
+            for (const auto codepoint : utf16) {
+                bytes.push_back(static_cast<char>(codepoint & 0xff));
+                bytes.push_back(static_cast<char>((codepoint >> 8) & 0xff));
+            }
+            std::string encoded;
+            encoded.reserve(((bytes.size() + 2) / 3) * 4);
+            for (std::size_t i = 0; i < bytes.size(); i += 3) {
+                const auto a = static_cast<unsigned char>(bytes[i]);
+                const auto b = i + 1 < bytes.size()
+                    ? static_cast<unsigned char>(bytes[i + 1]) : 0;
+                const auto c = i + 2 < bytes.size()
+                    ? static_cast<unsigned char>(bytes[i + 2]) : 0;
+                encoded.push_back(alphabet[a >> 2]);
+                encoded.push_back(alphabet[((a & 3) << 4) | (b >> 4)]);
+                encoded.push_back(i + 1 < bytes.size()
+                    ? alphabet[((b & 15) << 2) | (c >> 6)] : '=');
+                encoded.push_back(i + 2 < bytes.size() ? alphabet[c & 63] : '=');
+            }
+            if (encoded.size() > 28000)
+                throw ErrorException(Error{"sessions_v2", "terminal_command", "validation_error",
+                    "PowerShell command exceeds native process command-line limit",
+                    {{{"command_bytes", script.size()}}}, {}});
+            return encoded;
+        }
+        void update_command_state(nlohmann::json& state, const nlohmann::json& status)
+        {
+            const auto native = status.at("status").get<std::string>();
+            const auto exit = status.at("exitCode");
+            const bool running = native == "running" || native == "starting" || native == "terminating";
+            state["status"] = running ? "running" : native == "killed" ? "killed"
+                : native == "failed" || (!exit.is_null() && exit != 0) ? "failed" : "completed";
+            // Native TerminalProcess::done_ and the runner exit status, not
+            // the on-disk log header, are the authority for command state.
+            // Retain this snapshot when a completed native worker is pruned.
+            state["nativeStatus"] = native;
+            state["running"] = running;
+            state["commandStatus"] = running ? "running" : "completed";
+            state["exitCode"] = exit;
+            state["finishReason"] = status.at("finishReason");
+        }
         std::string create_id()
         {
             std::array<unsigned char, 16> bytes{};
@@ -127,11 +180,12 @@ namespace sessions_v2::detail
         } else if (shell == "pwsh" || shell == "powershell" || executable == "pwsh.exe"
             || executable == "powershell.exe") {
             args.emplace_back("-NonInteractive");
-            args.emplace_back("-Command");
-            args.push_back("[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); "
+            const auto script = "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); "
                 "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
                 "$OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-                "$env:PYTHONIOENCODING = 'utf-8'; $env:PYTHONUTF8 = '1'; " + command);
+                "$env:PYTHONIOENCODING = 'utf-8'; $env:PYTHONUTF8 = '1'; " + command;
+            args.emplace_back(owner.pty ? "-Command" : "-EncodedCommand");
+            args.push_back(owner.pty ? script : encoded_powershell(script));
         } else if (shell == "bash" || shell == "sh" || executable == "bash.exe" || executable == "sh.exe") {
             args.emplace_back("-c");
             args.push_back(command);
@@ -141,8 +195,9 @@ namespace sessions_v2::detail
         }
         auto request = process_request(workspace_, runtime_, owner.executable, owner.working_directory, args);
         request.network = owner.network;
+        request.host_loopback = owner.host_loopback;
         request.terminal.emplace();
-        request.terminal->size = owner.size;
+        request.terminal->size = owner.pty ? owner.size : account_sandbox::terminal_size{0, 0};
         const auto command_id = owner.latest + 1;
         auto worker = std::make_unique<TerminalProcess>(std::string(terminal_id), std::move(request),
             owner_close_.get_token(), live_output_,
@@ -150,6 +205,11 @@ namespace sessions_v2::detail
                 conversation_db_path_ / "terminal_logs" / terminal_id, command_id, command);
         worker->await_start(timeout_ms_);
         auto result = worker->status();
+        nlohmann::json state{{"terminalId", terminal_id}, {"commandId", std::to_string(command_id)},
+            {"command", command}, {"pid", result.value("pid", 0u)},
+            {"logPath", result.value("logPath", std::string{})}};
+        update_command_state(state, result);
+        owner.command_states.emplace(command_id, std::move(state));
         owner.commands.emplace(command_id, std::move(worker));
         owner.latest = command_id;
         return result;
@@ -180,20 +240,43 @@ namespace sessions_v2::detail
     }
 
     nlohmann::json TerminalRegistry::run(const nlohmann::json& plan,
-        account_sandbox::network_access network)
+        account_sandbox::network_access network, bool host_loopback, std::stop_token request_stop)
     {
         TerminalOwner owner;
         owner.executable = std::filesystem::u8path(plan.at("executable").get<std::string>());
         owner.working_directory = std::filesystem::u8path(plan.at("working_directory").get<std::string>());
         owner.arguments = plan.at("arguments").get<std::vector<std::string>>();
         owner.shell = plan.value("shell", std::string{});
+        owner.pty = plan.value("pty", true);
         owner.size = {plan.at("columns").get<std::uint16_t>(), plan.at("rows").get<std::uint16_t>()};
         owner.network = network;
+        owner.host_loopback = host_loopback;
         auto id = create_id();
         auto result = spawn_command(id, owner, plan.at("command").get<std::string>());
         result["action"] = "run";
+        const auto command_id = owner.latest;
+        const auto terminal_id = id;
         terminals_.emplace(std::move(id), std::move(owner));
+        const auto delay = terminal_completion_wait_ms(
+            terminals_.at(terminal_id).pty, plan);
+        // Await the actual ConPTY completion callback, not a timer-based
+        // assumption that the command has finished. Timeout returns running.
+        if (delay) {
+            auto fresh = terminals_.at(terminal_id).commands.at(command_id)->await_result(delay, request_stop);
+            fresh["action"] = "run";
+            result = std::move(fresh);
+        }
         return result;
+    }
+    nlohmann::json TerminalRegistry::snapshot()
+    {
+        auto entries = nlohmann::json::array();
+        for (auto& [id, terminal] : terminals_) {
+            for (const auto& [command_id, worker] : terminal.commands)
+                update_command_state(terminal.command_states.at(command_id), worker->status());
+            for (const auto& [command_id, state] : terminal.command_states) entries.push_back(state);
+        }
+        return entries;
     }
     nlohmann::json TerminalRegistry::list() const
     {
@@ -216,11 +299,38 @@ namespace sessions_v2::detail
     {
         // Model chooses only terminalId. The current conversation directory
         // comes from trusted Session configuration, never a model path.
-        if (!terminals_.contains(terminal_id))
+        const auto owner_it = terminals_.find(terminal_id);
+        if (owner_it == terminals_.end())
             throw ErrorException(Error{"sessions_v2", "terminal_manager", "validation_error",
                 "Terminal is not owned by this conversation", {{{"terminalId", terminal_id}}}, {}});
+        const auto& owner = owner_it->second;
         auto directory = conversation_db_path_ / "terminal_logs" / terminal_id;
-        const auto commands = scan_command_logs(directory);
+        auto commands = scan_command_logs(directory);
+        for (auto& entry : commands) {
+            const auto& text_id = entry.at("commandId").get_ref<const std::string&>();
+            std::uint64_t command_id = 0;
+            const auto parsed = std::from_chars(text_id.data(), text_id.data() + text_id.size(), command_id);
+            if (parsed.ec != std::errc{} || parsed.ptr != text_id.data() + text_id.size()
+                || command_id == 0 || !owner.command_states.contains(command_id))
+                throw ErrorException(Error{"sessions_v2", "terminal_manager", "state_error",
+                    "Command log has no matching native command owner",
+                    {{{"terminalId", terminal_id}, {"commandId", text_id}}}, {}});
+            // Read an atomic native snapshot for live processes. For pruned
+            // processes, the retained snapshot was captured immediately before
+            // their native worker was released, *after* confirmed completion.
+            auto native = owner.command_states.at(command_id);
+            if (const auto active = owner.commands.find(command_id); active != owner.commands.end())
+                update_command_state(native, active->second->status());
+            const bool running = native.at("running").get<bool>();
+            entry["status"] = native.at("status");
+            entry["nativeStatus"] = native.at("nativeStatus");
+            entry["running"] = running;
+            entry["commandStatus"] = native.at("commandStatus");
+            entry["exitCode"] = native.at("exitCode");
+            // Neither completion nor Ctrl+C can be inferred from a log
+            // header, including an early/stale/externally modified header.
+            entry["finishReason"] = native.at("finishReason");
+        }
         std::ostringstream text;
         text << "terminalId: " << terminal_id << '\n'
              << "commands: " << commands.size() << '\n';
@@ -232,6 +342,11 @@ namespace sessions_v2::detail
             if (entry.at("finishReason").is_null()) text << "null";
             else text << entry.at("finishReason").get<std::string>();
             text << "\nlogPath: " << entry.at("logPath").get<std::string>() << '\n';
+            text << "native status: " << entry.at("nativeStatus").get<std::string>() << '\n'
+                 << "exit code: ";
+            if (entry.at("exitCode").is_null()) text << "null";
+            else text << entry.at("exitCode").get<int>();
+            text << '\n';
         }
         // The existing read/Shell tool-result rule unwraps a successful
         // {title, metadata, output} value to raw model text. Keep commands
@@ -241,13 +356,39 @@ namespace sessions_v2::detail
             {"output", text.str()}};
     }
     nlohmann::json TerminalRegistry::execute(const nlohmann::json& plan,
-        std::stop_token request_stop, account_sandbox::network_access network)
+        std::stop_token request_stop, account_sandbox::network_access network, bool host_loopback)
     {
         if (request_stop.stop_requested() || owner_close_.stop_requested()) throw ErrorException(Error{"sessions_v2", "terminal_control", "cancelled",
             "Session cancellation was requested", {}, {}});
         const auto operation = plan.at("operation").get<std::string>();
+        if (operation == "terminal_command_status" || operation == "terminal_command_await") {
+            const auto& id = plan.at("terminalId").get_ref<const std::string&>();
+            const auto command_id = plan.at("commandId").get<std::uint64_t>();
+            const auto terminal = terminals_.find(id);
+            if (terminal == terminals_.end()
+                || !terminal->second.command_states.contains(command_id))
+                throw ErrorException(Error{"sessions_v2", operation, "state_error",
+                    "Command is no longer owned by this terminal", {{{"terminalId", id},
+                    {"commandId", command_id}}}, {}});
+            const auto worker = terminal->second.commands.find(command_id);
+            if (worker != terminal->second.commands.end()) {
+                if (operation == "terminal_command_await")
+                    return worker->second->await_result(plan.at("wait_ms").get<std::uint32_t>(), request_stop);
+                return worker->second->status();
+            }
+            // Legacy pruning releases completed native Job Objects without
+            // releasing their commandId. A subsequent overlapping batch must
+            // still resolve this ID deterministically to its retained RAM
+            // metadata, instead of treating it as a different command/loss.
+            auto retained = terminal->second.command_states.at(command_id);
+            retained["commandId"] = command_id;
+            retained["running"] = false;
+            retained["commandStatus"] = "completed";
+            return retained;
+        }
+        if (operation == "terminal_snapshot") return snapshot();
         if (operation == "terminal_list") return list();
-        if (operation == "terminal_run") return run(plan, network);
+        if (operation == "terminal_run") return run(plan, network, host_loopback, request_stop);
         if (operation == "terminal_manager") return manager(plan.at("terminalId").get<std::string>());
         if (operation != "terminal_command") throw ErrorException(Error{"sessions_v2", "terminal_control", "protocol_error",
             "Unknown terminal plan operation", {{{"operation", operation}}}, {}});
@@ -261,18 +402,82 @@ namespace sessions_v2::detail
             if (owner.killed || owner.closed)
                 throw ErrorException(Error{"sessions_v2", "terminal_write", "state_error",
                     "Terminal has been closed", {{{"terminalId", id}}}, {}});
+            // Validate every batch item *before* stopBefore can interrupt a
+            // currently running command. No partial destructive side effects
+            // are allowed for a malformed native request.
+            if (plan.contains("commands")) {
+                const auto& commands = plan.at("commands");
+                if (plan.contains("command") || !commands.is_array()
+                    || commands.empty() || commands.size() > 32)
+                    throw ErrorException(Error{"sessions_v2", "terminal_write", "validation_error",
+                        "Terminal batch must contain 1 to 32 commands and no command field", {}, {}});
+                for (std::size_t index = 0; index < commands.size(); ++index) {
+                    const auto& command = commands.at(index);
+                    if (!command.is_string() || command.get_ref<const std::string&>().empty()
+                        || command.get_ref<const std::string&>().find('\0') != std::string::npos)
+                        throw ErrorException(Error{"sessions_v2", "terminal_write", "validation_error",
+                            "Invalid command in batch", {{{"index", index}}}, {}});
+                }
+            }
             if (plan.value("stopBefore", true)) {
                 for (auto& [command_id, worker] : owner.commands)
                     if (worker->status().at("running").get<bool>()) worker->kill(timeout_ms_, true);
             }
+            if (plan.contains("commands")) {
+                const auto& commands = plan.at("commands");
+                nlohmann::json entries = nlohmann::json::array();
+                std::size_t started = 0;
+                std::size_t failed = 0;
+                bool running = false;
+                // Match legacy TerminalWrite's pruning policy: old completed
+                // workers are released, while per-command RAM facts and logs
+                // remain; keep the latest process and all active workers.
+                for (auto iterator = owner.commands.begin(); iterator != owner.commands.end();) {
+                    if (iterator->first != owner.latest
+                        && !iterator->second->status().at("running").get<bool>()) {
+                        update_command_state(owner.command_states.at(iterator->first), iterator->second->status());
+                        iterator = owner.commands.erase(iterator);
+                    } else ++iterator;
+                }
+                // All launches are independent. The resident runtime must NOT
+                // await the first child before launching the next one: its
+                // commandId, Job Object, log, and completion stream remain native.
+                for (std::size_t index = 0; index < commands.size(); ++index) {
+                    const auto command = commands.at(index).get<std::string>();
+                    try {
+                        auto entry = spawn_command(id, owner, command);
+                        entry["index"] = index;
+                        entry["command"] = command;
+                        running = running || entry.value("running", false);
+                        ++started;
+                        entries.push_back(std::move(entry));
+                    } catch (...) {
+                        ++failed;
+                        entries.push_back({{"index", index}, {"command", command},
+                            {"terminalId", id}, {"status", "failed"}, {"running", false},
+                            {"error", exception_error("terminal_write_batch", std::current_exception())}});
+                    }
+                }
+                return {{"terminalId", id}, {"pty", owner.pty}, {"batch", true},
+                    {"action", "write"}, {"commands", std::move(entries)},
+                    {"requested", commands.size()}, {"started", started}, {"failed", failed},
+                    {"running", running}, {"status", running ? "running" : failed ? "failed" : "completed"}};
+            }
             auto response = spawn_command(id, owner, plan.at("command").get<std::string>());
+            const auto delay = terminal_completion_wait_ms(owner.pty, plan);
+            if (delay) {
+                // The exact command worker owns the completion signal.
+                // Other commands' statuses cannot be substituted.
+                response = owner.commands.at(owner.latest)->await_result(delay, request_stop);
+            }
             // Logs and DB chunks own completed history. Do not retain every
             // finished Job Object/thread for the lifetime of the conversation.
             for (auto iterator = owner.commands.begin(); iterator != owner.commands.end();) {
                 if (iterator->first != owner.latest
-                    && !iterator->second->status().at("running").get<bool>())
+                    && !iterator->second->status().at("running").get<bool>()) {
+                    update_command_state(owner.command_states.at(iterator->first), iterator->second->status());
                     iterator = owner.commands.erase(iterator);
-                else ++iterator;
+                } else ++iterator;
             }
             response["action"] = action;
             return response;
@@ -295,6 +500,9 @@ namespace sessions_v2::detail
             active->write_raw(std::string(binary.begin(), binary.end()));
         }
         else if (action == "resize") {
+            if (!owner.pty)
+                throw ErrorException(Error{"sessions_v2", "terminal_resize", "validation_error",
+                    "Cannot resize a terminal started with pty=false", {{{"terminalId", id}}}, {}});
             owner.size = {plan.at("columns").get<std::uint16_t>(), plan.at("rows").get<std::uint16_t>()};
             for (auto& [command_id, worker] : owner.commands)
                 if (worker->status().at("running").get<bool>()) worker->resize(owner.size, timeout_ms_);
@@ -327,7 +535,11 @@ namespace sessions_v2::detail
         auto body = nlohmann::json::parse(message.at("content").get<std::string>());
         auto& item = body.at("results").at(0);
         if (item.at("ok").get<bool>()) {
-            try { item = {{"ok", true}, {"value", execute(item.at("value"), request_stop, network)}, {"error", nullptr}}; }
+            try {
+                auto response = execute(item.at("value"), request_stop, network);
+                format_terminal_result_for_model(name, response);
+                item = {{"ok", true}, {"value", std::move(response)}, {"error", nullptr}};
+            }
             catch (...) { item = {{"ok", false}, {"value", nullptr}, {"error", exception_error("terminal_control", std::current_exception())}}; }
         }
         message["content"] = body.dump();

@@ -1,0 +1,9 @@
+# Configuration for a separately installed codebase-memory-mcp executable.
+# No Host, Session or Message Hub integration is required.
+[mcpServers.codebase-memory-mcp]
+type = "stdio"
+command = "codebase-memory-mcp"
+args = []
+cwd = "D:/codebase-memory-mcp"
+protocol_version = "2025-11-25"
+timeout_ms = 30000

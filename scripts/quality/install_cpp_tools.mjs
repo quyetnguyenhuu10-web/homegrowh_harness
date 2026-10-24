@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
+const root = fileURLToPath(new URL("../..", import.meta.url));
 const bin = join(root, "build-lint", ".venv");
 const python = join(bin, process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 mkdirSync(join(root, "build-lint"), { recursive: true });

@@ -18,6 +18,10 @@ namespace sessions_v2_runtime
         approve_tool = 11,
         complete_request = 12,
         cancel_session = 13,
+        grant_sandbox_write = 14,
+        set_runtime_context = 15,
+        runtime_terminals = 16,
+        external_tool_result = 17,
     };
 
     struct Command final

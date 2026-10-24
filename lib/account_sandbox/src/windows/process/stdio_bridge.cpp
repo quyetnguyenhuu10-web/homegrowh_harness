@@ -118,7 +118,7 @@ namespace account_sandbox::detail
             fail("ConvertStringSecurityDescriptorToSecurityDescriptorW(stdio)");
         std::unique_ptr<void, bridge_local_free> descriptor(raw);
         SECURITY_ATTRIBUTES security{sizeof(security), raw, FALSE};
-        for (unsigned i = 0; i < (request_.terminal ? 4u : 3u); ++i)
+        for (unsigned i = 0; i < (request_.terminal && request_.terminal->size.columns ? 4u : 3u); ++i)
         {
             ready_[i] = bridge_handle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
             done_[i] = bridge_handle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
@@ -143,7 +143,7 @@ namespace account_sandbox::detail
     void stdio_bridge::start(HANDLE process, DWORD pid)
     {
         bridge_stop stop(request_.stop_token);
-        for (unsigned i = 0; i < (request_.terminal ? 4u : 3u); ++i)
+        for (unsigned i = 0; i < (request_.terminal && request_.terminal->size.columns ? 4u : 3u); ++i)
         {
             bridge_connect(pipes_[i].get(), process, pid, request_.startup_timeout_ms, stop.event.get());
             pumps_[i] = std::jthread([this, i](std::stop_token token) {

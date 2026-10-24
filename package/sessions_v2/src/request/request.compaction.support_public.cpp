@@ -174,7 +174,8 @@ namespace sessions_v2::detail
         const nlohmann::json& history,
         EventSink summary_sink,
         const nlohmann::json& request_options,
-        const nlohmann::json& request_protocol)
+        const nlohmann::json& request_protocol,
+        bool image_enabled)
     {
         try
         {
@@ -214,13 +215,26 @@ namespace sessions_v2::detail
                     {{{"phase", "build_transcript"}}}));
             }
             nlohmann::json transcript = std::move(*built.value);
-            std::string& transcript_content = transcript.at("content").get_ref<std::string&>();
+            nlohmann::json& content = transcript.at("content");
+            // For multimodal compaction the first part holds the text
+            // transcript; subsequent parts hold actual images, independently
+            // converted by the selected vendor's model_protocol history DSL.
+            std::string& transcript_content = content.is_array()
+                ? content.at(0).at("text").get_ref<std::string&>()
+                : content.get_ref<std::string&>();
             transcript_content += "\n\n";
             transcript_content.append(compaction_prompt.data(), compaction_prompt.size());
+            if (content.is_array())
+                transcript_content +=
+                    "\n\nThe attached images are part of the conversation history. "
+                    "They are provided after this text in their original encounter "
+                    "order. Examine all of them when producing the summary. Preserve "
+                    "relevant visual observations and how they relate to the transcript; "
+                    "do not assume the text transcript describes every image.";
 
             nlohmann::json summary_body = build_protocol_request(
                 request_protocol, model_id, nlohmann::json::array({transcript}),
-                nlohmann::json::array(), {}, request_options);
+                nlohmann::json::array(), {}, request_options, {}, image_enabled);
             std::string summary;
             SummaryDispatch summary_dispatch{&summary, &request_protocol, summary_sink};
             auto summary_request = send_wire_request(
@@ -382,7 +396,7 @@ namespace sessions_v2::detail
 
             auto compacted_history = compact_history_with_key(
                 selected_provider, endpoint, model_id, api_key, compaction_prompt,
-                history, summary_sink, request_options, request_protocol);
+                history, summary_sink, request_options, request_protocol, image_enabled);
             if (!compacted_history)
                 return Result<CompactionResult>::failure(std::move(*compacted_history.error));
             if (compaction_response != nullptr)

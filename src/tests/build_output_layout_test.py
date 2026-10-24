@@ -7,17 +7,16 @@ import sys
 def main(argv):
     root = Path(argv[1]).resolve()
     combined = Path(argv[2]).resolve()
-    production = root / "executable"
+    production = Path(argv[3]).resolve()
     debug = root / "Debug"
-    configured_output = Path(argv[3]).resolve()
+    configured_output = production
     assert combined == configured_output / "homegrowth_harness.exe", combined
     assert combined.is_file(), f"Configured executable is missing: {combined}"
     present = {item.name.lower() for item in production.glob("*.exe")}
-    assert present <= {"homegrowth_harness.exe"}, (
+    assert present <= {"homegrowth_harness.exe", "job_owner.exe"}, (
         f"Unexpected native executables in {production}: {sorted(present)}"
     )
-    if configured_output == production:
-        assert present == {"homegrowth_harness.exe"}, present
+    assert "homegrowth_harness.exe" in present, present
 
     for name in argv[4:]:
         target = Path(name).resolve()

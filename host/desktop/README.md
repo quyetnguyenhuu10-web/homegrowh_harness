@@ -1,11 +1,85 @@
 # Electron Desktop
 
-Electron shell in this directory; the renderer is the independent UI runtime at
-`plugins/ui/src/desktop/runtime.public.tsx`. As in CLI V2, Host production source
-imports **no plugin implementation or type**. Host resolves capabilities through
-Plugin Service and communicates over Message Hub. Electron's isolated preload
-only relays the versioned protocol in `package/desktop_protocol`; it exposes no
-Node, filesystem or generic Electron IPC API to the page.
+Electron Host resolves Chat Workspace and GitHub through their independent
+plugin capabilities. The Chat Workspace runtime is at
+`plugins/chat-workspace/desktop/ui/runtime.public.tsx`. Host source imports
+**no plugin implementation or type**. Chat history and agent events flow over
+its private localhost HTTP/SSE channel, never through the native panel IPC.
+The isolated preload exposes only narrow Host presentation, clipboard and
+repository-picker operations.
+
+## Production extension layout
+
+The production Host uses **one renderer** for Chat Workspace and installed
+extension views. `src/desktop_preload.public.ts` allocates the generic workspace outlet,
+right panel, extension rail and splitter. `src/view_contributions.owner.ts`
+validates extension identities and mounts their declared scripts and styles,
+with lifecycle cleanup. `src/extension_workspace.owner.ts` owns the extension
+catalog, installation controls, selection and panel visibility.
+`src/host_panel_layout.owner.ts` owns the outer panel splitter. Git contributes its
+independently bundled view from `plugins/github/src/panel/embedded.ts`, owns
+its toolbar, tree, diff and inner splitter, and runs its data backend under
+the Host-managed extension process. Chat Workspace never imports Git; Host
+never parses Git data.
+
+Host validates the plugin panel entry URL, then loads its CSS and script into
+the existing Chat renderer. The Chat page CSP permits localhost plugin
+assets; Git's server limits cross-origin API access to the exact Chat origin
+provided by Host. The panel can be hidden and reopened without unmounting
+Git or changing the Tree/Diff DOM identity. Switching repository releases
+the old Git instance and mounts the new one. No `WebContentsView`, panel
+bounds IPC or separate panel preload is involved.
+
+## Source responsibilities and naming
+
+`src/main.ts` and `src/preload.ts` are **Electron bundle entry shims only**.
+They must not own an IPC handler, background process, panel, or extension state.
+`src/desktop_host.public.ts` composes independently owned operations and
+implements the Host's startup/shutdown and authorized request policy.
+`src/desktop_preload.public.ts` composes the renderer-side view and buffer owners.
+`src/desktop_protocol.public.ts` is the Host's thin re-export of the
+canonical `package/desktop_protocol` contract.
+
+The scoped Host support modules are named
+`desktop_host.<responsibility>.support_public.ts`: `workspace_runtime`
+owns the Chat Workspace child and HTTP boundary, `panel_lifecycle` alone
+owns active/retained panels, revisions, teardown and repository handoffs,
+`extension_package` validates and builds extension packages, `models`
+registers provider models through the Host, `extension_setup` owns
+configuration IPC, `extension_commands` handles renderer extension
+requests, `agent_deploy` handles agent deployment/open operations with
+its serialized mutation queue, `agent_renderer` owns correlated renderer
+ACKs, and `system_ipc` exposes narrow OS clipboard/repository operations.
+Each support group receives explicit inputs from the Public composition
+boundary, rather than reading another support group's private state.
+
+Separate long-lived capability owners use `*.owner.ts` and a name that
+identifies **what** they own: the extension catalog, execution runtime, agent
+control listener, extension workspace, contributed views, navigation history,
+active-repository buffer, and Host panel layout. The pure reuse predicate is
+`extension_panel_reuse.ts` (not an owner). Stylesheets are named for their
+visual domain: `desktop_shell.css`, `extension_panel.css`,
+`extension_workspace.css` and `navigation_history.css`. CSS module typing
+is declared once in `css_modules.d.ts`.
+
+This arrangement follows `docs/ENGINEERING_RULES.md`: responsibility is in
+the filename, orchestration remains at Public/Support level, and there is no
+anonymous lifecycle owner. Do not merge these modules back into the entrypoints.
+
+Verify using:
+
+`bun test plugins/github/tests/embedded_layout.test.ts` (production shell,
+Git-owned frame and splitter contracts),
+
+`bun test host/desktop/test/extension-catalog.test.ts host/desktop/test/extension-runtime.test.ts`
+(production extension registration and process ownership),
+
+`node host/desktop/test/chat-workspace.e2e.mjs` (non-repository), and
+`node host/desktop/test/chat-workspace.e2e.mjs --git` (real Git diff and
+stable DOM through both Git splitters).
+
+The older process/streaming notes below document earlier Desktop iterations
+and are retained for historical context.
 
 ```powershell
 npm --prefix host/desktop install
@@ -26,6 +100,12 @@ alternate storage/config/profile paths. No existing database is replaced or
 migrated by this shell. `job_owner.exe` contains the owned process tree.
 
 ## Ownership and delivery
+
+Electron loads the UI-owned HTML skeleton before reading config or starting the
+native Hub/backend. Its narrow IPC handlers are already installed; requests wait
+in a Main-owned readiness fence. Closing during initialization waits for that
+owner and closes only resources it created. UI independently reveals navigation,
+ChatContainer, history and restored composer selections as each is ready.
 
 - UI owns ChatContainer, tool renderers, navigation, render buffer diff, scroll,
   optimistic user rows, and presentation activity state. Its composer generates
@@ -99,3 +179,10 @@ and both output stages in the owning conversation's database.
 After updating the manifest or renderer, close and reopen Desktop so the resident
 Plugin Service and page load the new contract. Session API 4.0.1 fixes the stale
 API 22 static runtime schema; it does not invent registry/permission fields.
+
+MCP dùng panel UI hiện có và native service `mcp_client_runtime` qua Message Hub.
+Host lưu `configs/mcp.toml`; thêm mới luôn `connected=false`. Model dùng `ListMcp({})`
+để xem MCP đã kết nối và `LoadMcp({servers:[id,...]})` để chọn chính xác một/nhiều MCP.
+Tool definitions được Session công bố từ Request kế tiếp; không có load-all.
+Xem [MCP contract](../../docs/MCP_RUNTIME.md). Chạy `npm run test:mcp` sau build
+để kiểm tra UI/Hub/banner bằng profile, DB và cấu hình thử riêng.

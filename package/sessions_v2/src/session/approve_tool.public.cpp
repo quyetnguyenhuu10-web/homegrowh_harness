@@ -1,7 +1,9 @@
 #include "session_internal.h"
 #include "streaming_turn.h"
+#include "approve_tool.mcp.support_public.h"
 #include <context/context.h>
 #include <context/tool_result_projection.h>
+#include <context/extension_result_text.h>
 #include <util/history.h>
 #include <model_protocol>
 #include <error/error.shared_leaf.h>
@@ -9,6 +11,7 @@
 #include <event_port>
 #include <tool/tool_groups.h>
 #include <string_view>
+#include <filesystem>
 
 namespace sessions_v2
 {
@@ -21,6 +24,15 @@ namespace sessions_v2
             detail::require_state(*data, SessionState::streaming);
             if (!data->streaming_turn) throw std::logic_error("session has no streaming request");
             return *data;
+        }
+        Error external_error(const nlohmann::json& raw)
+        {
+            Error error{
+                raw.at("source").get<std::string>(), raw.at("operation").get<std::string>(),
+                raw.at("type").get<std::string>(), raw.at("message").get<std::string>(),
+                raw.at("data").get<nlohmann::json::array_t>(), {}};
+            for (const auto& cause : raw.at("causes")) error.causes.push_back(external_error(cause));
+            return error;
         }
         void fail(detail::SessionData& data)
         {
@@ -103,7 +115,46 @@ namespace sessions_v2
             detail::require_not_cancelled(data, "approve_tool");
             detail::HandledToolCall handled;
             const auto& name = call.at("function").at("name").get_ref<const std::string&>();
-            if (name == "LoadTool" || name == "UnloadTool")
+            if (name == "ExtensionDeploy" || name == "ExtensionList" || name == "ExtensionOpen")
+            {
+                // Only the trusted Host may submit this exact result, before
+                // approval. It is consumed once, then emitted with the provider's
+                // real tool_call_id and normal group_result envelope/events.
+                auto external = data.streaming_turn->consume_external_result(tool_index, call);
+                std::optional<Error> error;
+                if (!external.at("error").is_null()) error = external_error(external.at("error"));
+                handled = data.tool_handler.group_result(call, external.at("value"), error);
+            }
+            else if (name == "RequestWorkspaceAccess")
+            {
+                // Grant is made only by the separate trusted Session API
+                // *before* approve_tool. Model arguments never grant access.
+                auto args = nlohmann::json::parse(
+                    call.at("function").value("arguments", std::string()), nullptr, false);
+                std::string path;
+                bool approved = false;
+                if (args.is_object() && args.contains("path")
+                    && args.at("path").is_string()
+                    && args.at("path").get_ref<const std::string&>().find('\0') == std::string::npos)
+                {
+                    path = args.at("path").get<std::string>();
+                    std::error_code ec;
+                    const auto requested = std::filesystem::canonical(std::filesystem::u8path(path), ec);
+                    if (!ec && std::filesystem::is_directory(requested))
+                        for (const auto& granted : data.runtime.write_paths)
+                        {
+                            std::error_code equivalent_error;
+                            if (std::filesystem::equivalent(requested, granted, equivalent_error)
+                                && !equivalent_error) { approved = true; break; }
+                        }
+                }
+                handled = data.tool_handler.group_result(call,
+                    {{"status", approved ? "approved" : "denied"},
+                     {"access", approved ? "read_write" : "none"},
+                     {"path", path}, {"applies_to", approved ? "following_tools" : "none"}}, std::nullopt);
+            }
+            else if (detail::approve_mcp_tool(data, call, handled)) {}
+            else if (name == "LoadTool")
             {
                 auto change = detail::prepare_group_change(call,
                     data.base_tool_definitions, data.tool_groups,
@@ -125,6 +176,10 @@ namespace sessions_v2
             detail::require_not_cancelled(data, "approve_tool");
             // The full tool_result event was emitted before execute() returned.
             // Only the model-context copy and its usage estimate are filtered.
+            // Extension Host results are arrays/objects with no standard
+            // modelText field. Project their *copy* using the exact approved
+            // tool name, never rewriting the raw Host event for UI or DB.
+            detail::project_extension_result_for_model(name, handled.result_message);
             detail::project_tool_result_for_model(
                 handled.result_message, data.request_protocol.at("tool_result_rules"));
             auto context_result = handled.result_message;

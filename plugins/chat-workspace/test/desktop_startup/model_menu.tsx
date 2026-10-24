@@ -1,0 +1,33 @@
+import { useEffect, useMemo, useState } from "react"
+import { createRoot } from "react-dom/client"
+import { ChatContainer } from "../../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
+import { createChatRenderBuffer, createChatContextUsageBuffer } from "../../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
+import type { ChatContainerMenuData } from "../../../../package/chat-workspace/src/presentation/chat_container/types.js"
+
+// This caller alone supplies the catalog and decides when it is ready.
+function Caller() {
+  const [models, setModels] = useState<ChatContainerMenuData["models"]>([])
+  const [loading, setLoading] = useState(true)
+  const renderBuffer = useMemo(() => createChatRenderBuffer(), [])
+  const contextUsageBuffer = useMemo(() => createChatContextUsageBuffer({ used: null, limit: 8192 }), [])
+  const inputBuffer = useMemo(() => ({ push() {} }), [])
+  useEffect(() => { document.documentElement.dataset.fixtureReady = "true" }, [])
+  return <>
+    <div hidden>
+      <button data-fixture="catalog" onClick={() => {
+        setModels(Array.from({ length: 1200 }, (_, i) => ({ model_id: `model-${i}`, name: `Model ${i}`,
+          provider: "Fixture", context_limit: 8192, reasoning_efforts: ["low", "medium", "high"] })))
+        setLoading(false)
+      }}>Deliver catalog</button>
+      <button data-fixture="pending" onClick={() => setLoading(true)}>Catalog pending</button>
+      <button data-fixture="ready" onClick={() => setLoading(false)}>Catalog ready</button>
+      <button data-fixture="empty" onClick={() => { setModels([]); setLoading(false) }}>Empty catalog ready</button>
+    </div>
+    <ChatContainer renderBuffer={renderBuffer} inputBuffer={inputBuffer} modelCatalogLoading={loading}
+      menuData={{ models, activeModelId: "model-0", contextUsageBuffer }}/>
+  </>
+}
+
+const root = document.getElementById("root")
+if (!root) throw Error("Missing model-menu fixture root")
+createRoot(root).render(<Caller/>)

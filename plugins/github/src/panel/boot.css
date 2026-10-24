@@ -1,0 +1,26 @@
+/* First-paint-only Git skeleton. No runtime view library is needed. */
+#hh-panel-shell {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #101010;
+}
+#hh-panel-boot {
+  position: absolute;
+  z-index: 12;
+  inset: 0;
+}
+.github-panel-boot { width: 100%; height: 100%; background: #101010; }
+.github-panel-boot__toolbar { height: 54px; display: flex; gap: 10px; align-items: center; padding: 12px; }
+.github-panel-boot__toolbar span { width: 155px; height: 28px; background: #292929; border-radius: 16px; }
+.github-panel-boot__toolbar span:last-child { width: 200px; }
+.github-panel-boot__columns { display: flex; height: calc(100% - 54px); }
+.github-panel-boot__columns div:first-child { width: 60%; border-right: 1px solid #292929; }
+.github-panel-boot__columns div:last-child { flex: 1; }
+.github-panel-boot--failed {
+  display: grid; place-items: center; padding: 24px;
+  color: #df8b8b; font: 12px "Segoe UI", sans-serif; text-align: center;
+}

@@ -82,11 +82,12 @@ int main() {
         }
         const json parts = response.at("result").at("content");
         if (!parts.is_array() || parts.size() != 2) throw std::runtime_error("Missing image content parts");
-        const json asset = json::parse(parts.at(0).at("text").get<std::string>());
-        if (asset.at("kind") != "image_asset") throw std::runtime_error("Missing binary image asset");
-        if (asset.contains("data_base64") || asset.contains("relative_path")
-            || asset.at("size_bytes") != sizeof(png))
-            throw std::runtime_error("Image metadata should not duplicate bytes");
+        const json metadata = json::parse(parts.at(0).at("text").get<std::string>());
+        if (metadata != json{{"path", "image.png"}, {"mime_type", "image/png"},
+                {"width", 1}, {"height", 1}})
+            throw std::runtime_error("Image metadata must describe source and dimensions only");
+        if (parts.at(0).at("text").get<std::string>().find("base64") != std::string::npos)
+            throw std::runtime_error("Image bytes must not leak into model text");
         // Snapshot survives source deletion without creating an asset directory.
         fs::remove(workspace / "image.png");
         if (fs::exists(workspace / ".homegrowh"))

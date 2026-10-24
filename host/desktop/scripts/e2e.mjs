@@ -6,10 +6,11 @@ import { resolve, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { DatabaseSync } from "node:sqlite"
 import { parse, stringify } from "smol-toml"
+import { installedExecutable, installedRuntimeConfig } from "../../../scripts/runtime-install.mjs"
 
 const desktop = fileURLToPath(new URL("..", import.meta.url))
 const terminalMode = process.argv.includes("--terminal")
-const root = resolve(desktop, "../.."), executable = resolve(root, "executable/homegrowth_harness.exe")
+const root = resolve(desktop, "../.."), executable = installedExecutable("homegrowth_harness.exe")
 const audit = resolve(root, ".verify-audit"); await mkdir(audit, { recursive: true })
 const temporary = await mkdtemp(resolve(audit, "desktop-native-"))
 const workspace = resolve(temporary, "workspace"); await mkdir(workspace)
@@ -47,7 +48,7 @@ const server = createServer(async (request, response) => {
     if (requests < 3) {
       const call = requests === 1 ? { name: "LoadTool", arguments: { group: "standard" } }
         : { name: "TerminalRun", arguments: { shell: "cmd", argv: ["/d", "/q"],
-          command: `${resolve(root, "executable/node/node.exe")} ${resolve(workspace, "terminal-fixture.cjs")} & exit` } }
+          command: `${installedExecutable("node/node.exe")} ${resolve(workspace, "terminal-fixture.cjs")} & exit` } }
       stream.write(`data: ${JSON.stringify({ type: "response.output_item.done", output_index: 0,
         item: { type: "function_call", id: `fixture-${requests}`, call_id: `fixture-${requests}`, name: call.name, arguments: JSON.stringify(call.arguments) } })}\n\n`)
       finishResponse()
@@ -69,7 +70,7 @@ try {
       clearInterval(timer);process.stdout.write('PTY_SECOND_STAGE\\r\\n');process.exitCode=0;
     }},40);
   `)
-  const originalRuntime = resolve(root, "configs/runtimev2.toml")
+  const originalRuntime = installedRuntimeConfig()
   const runtime = parse(await readFile(originalRuntime, "utf8"))
   const absoluteLocators = value => {
     if (!value || typeof value !== "object") return

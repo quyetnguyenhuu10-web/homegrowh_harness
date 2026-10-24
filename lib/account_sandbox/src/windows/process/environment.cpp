@@ -24,7 +24,8 @@ namespace account_sandbox::detail
         return value;
     }
     std::wstring child_environment(const std::filesystem::path& workspace,
-        const std::wstring& executable_path, const std::wstring& executable_pathext, environment_source source)
+        const std::wstring& executable_path, const std::wstring& executable_pathext,
+        environment_source source, const std::map<std::wstring, std::wstring>& overrides)
     {
         const auto home = workspace / L".account_sandbox";
         const auto temp = home / L"temp";
@@ -66,6 +67,13 @@ namespace account_sandbox::detail
         // credentials and host writable profile/cache roots stay isolated.
         if (source == environment_source::caller_system || !executable_path.empty()) values[L"PATH"] = executable_path;
         if (source == environment_source::caller_system || !executable_pathext.empty()) values[L"PATHEXT"] = executable_pathext;
+        for (const auto& [key, value] : overrides)
+        {
+            if (key.empty() || key[0] == L'=' || key.find(L'=') != std::wstring::npos
+                || key.find(L'\0') != std::wstring::npos || value.find(L'\0') != std::wstring::npos)
+                invalid("Invalid sandbox environment override");
+            values[key] = value;
+        }
         std::wstring output;
         for (const auto& [key, value] : values)
         { output += key; output += L'='; output += value; output += L'\0'; }

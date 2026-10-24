@@ -35,6 +35,8 @@ int main()
         require(policy.tool_runtime_arguments.empty(), "Legacy path-only executable unexpectedly gained arguments");
         require(policy.network == account_sandbox::network_access::none,
             "TOML allow-list must never select active network access");
+        require(!policy.host_loopback,
+            "Native host loopback must default deny independently of Internet");
         require(policy.allowed_network_access.size() == 2
             && policy.allowed_network_access[0] == account_sandbox::network_access::none
             && policy.allowed_network_access[1] == account_sandbox::network_access::internet_client,
@@ -45,11 +47,20 @@ int main()
             dir, internet, internet.tool_runtime_executable, dir, {});
         require(enabled_request.network == account_sandbox::network_access::internet_client,
             "Internet permission was not propagated to the PSEC native request");
+        require(!enabled_request.host_loopback,
+            "Internet capability unexpectedly granted host loopback");
         const auto blocked = load_runtime_requirements(file);
         const auto blocked_request = sessions_v2::detail::process_request(
             dir, blocked, blocked.tool_runtime_executable, dir, {});
         require(blocked_request.network == account_sandbox::network_access::none,
             "Network deny was not propagated to the PSEC native request");
+        auto local_only = blocked;
+        local_only.host_loopback = true;
+        const auto local_request = sessions_v2::detail::process_request(
+            dir, local_only, local_only.tool_runtime_executable, dir, {});
+        require(local_request.network == account_sandbox::network_access::none
+            && local_request.host_loopback,
+            "Host loopback permission was incorrectly tied to internet_client");
         require(internet.network == account_sandbox::network_access::internet_client,
             "Changing another Session snapshot mutated the original network permission");
         std::ofstream(dir / "tool_runtime.exe") << "legacy-fixture";

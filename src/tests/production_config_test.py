@@ -49,7 +49,8 @@ def live_image_path(child):
 
 
 def main(repository, executable):
-    configs = repository / "configs"
+    configs = executable.parent.parent / "configs"
+    assert (configs / "runtimev2.toml").is_file(), configs
     for config, roles in (
         ("runtimev2.toml", {
             "session_runtime_executable": "session_runtime_v2",
@@ -66,8 +67,16 @@ def main(repository, executable):
             assert_role(runtime[field], configs, executable, role)
         assert_role(runtime["native_tools"]["Shell"], configs, executable, "shell_tool")
         # JS runtime/Node must remain separate, not routed to a C++ module.
-        assert Path(runtime["node_executable"]["path"]).name.lower() == "node.exe"
-        assert Path(runtime["tool_host"]["path"]).suffix.lower() == ".js"
+        for field, expected in (
+            ("node_executable", executable.parent / "node" / "node.exe"),
+            ("tool_host", executable.parent / "tool_runtime_tools" / "src" / "_runtime" / "tool_host.js"),
+            ("tool_definitions", executable.parent / "tool_runtime_tools" / "src" / "tool_definitions.json"),
+        ):
+            actual = Path(runtime[field]["path"])
+            if not actual.is_absolute():
+                actual = configs / actual
+            assert actual.resolve() == expected.resolve() and actual.is_file(), (field, actual)
+        assert (executable.parent / "job_owner.exe").is_file()
         if config == "runtimev2.toml":
             path, arguments = locator(runtime["native_terminal_launcher_executable"], configs)
             assert path == executable and arguments == [], (path, arguments)

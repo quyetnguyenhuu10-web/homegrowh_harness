@@ -1,0 +1,6 @@
+[
+  { "id": "github", "name": "GitHub MCP", "description": "Repository, issue và pull request", "connected": true },
+  { "id": "drive", "name": "Google Drive MCP", "description": "Tệp và tài liệu", "connected": false },
+  { "id": "local-files", "name": "Filesystem MCP", "description": "Duyệt và đọc tệp trong workspace", "connected": true },
+  { "id": "database", "name": "Database MCP", "description": "Kết nối dữ liệu SQLite", "connected": false }
+]

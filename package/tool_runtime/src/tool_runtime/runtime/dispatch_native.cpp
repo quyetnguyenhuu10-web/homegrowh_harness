@@ -8,20 +8,31 @@ namespace tool_runtime::detail
             const std::filesystem::path& workspace,
             const executable_command& executable)
         {
-            nlohmann::json requests = nlohmann::json::array();
-            if (arguments.is_array())
+            const nlohmann::json* items = &arguments;
+            if (name == "edit_file")
             {
-                for (std::size_t index = 0; index < arguments.size(); ++index)
+                if (!arguments.is_object() || arguments.size() != 1
+                    || !arguments.contains("edits") || !arguments.at("edits").is_array())
+                    return Result<process_plan>::failure(make_error(
+                        "dispatch_tool", "validation_error", "edit_file requires an edits array",
+                        {{"path", "function.arguments.edits"}}));
+                items = &arguments.at("edits");
+            }
+            nlohmann::json requests = nlohmann::json::array();
+            if (items->is_array())
+            {
+                for (std::size_t index = 0; index < items->size(); ++index)
                 {
-                    if (!arguments[index].is_object())
+                    if (!(*items)[index].is_object())
                         return Result<process_plan>::failure(make_error(
                             "dispatch_tool", "validation_error", "Tool arguments array must contain only objects",
-                            {{"path", "function.arguments[" + std::to_string(index) + "]"}, {"value", arguments[index]}}));
-                    requests.push_back(arguments[index]);
+                            {{"path", name == "edit_file" ? "function.arguments.edits[" + std::to_string(index) + "]"
+                                : "function.arguments[" + std::to_string(index) + "]"}, {"value", (*items)[index]}}));
+                    requests.push_back((*items)[index]);
                 }
             }
             else
-                requests.push_back(arguments);
+                requests.push_back(*items);
             if (requests.empty())
                 return Result<process_plan>::failure(make_error(
                     "dispatch_tool", "validation_error", "Tool arguments must not be empty", {{"tool", name}}));

@@ -6,6 +6,7 @@
 #include "tool_runtime/main.h"
 #include "terminal_runtime_v2/main.h"
 #include "session_runtime_v2/main.h"
+#include "mcp_client_runtime/main.h"
 #include "edit_file/main.h"
 #include "message_hub/main.h"
 #include "computer_use_v2/main.h"
@@ -35,6 +36,7 @@ namespace
             << "  tool_runtime       Original one-shot JSON and stream JSONL tool protocols\n"
             << "  terminal_runtime_v2  Original resident terminal IPC/CBOR protocol\n"
             << "  session_runtime_v2  Original Session V2 IPC runtime\n"
+            << "  mcp_client_runtime  MCP connection and tool service over Message Hub\n"
             << "  edit_file           Original batch edit toolcall protocol\n"
             << "  message_hub_server  Addressed IPC server: <endpoint> <workers> [limits]\n"
             << "  message_hub_client  Resident binary-framed client: <endpoint>\n"
@@ -72,6 +74,8 @@ namespace
             return homegrowth::terminal_runtime_v2_main(argc, argv);
         if (module == L"session_runtime_v2")
             return homegrowth::session_runtime_v2_main(argc, argv);
+        if (module == L"mcp_client_runtime")
+            return homegrowth::mcp_client_runtime_main(argc, argv);
         if (module == L"edit_file")
             return homegrowth::edit_file_main(argc, argv);
         if (module == L"message_hub_server")

@@ -15,7 +15,7 @@ test("a notification received during snapshot reading is not lost", async () => 
 test("command completions do not trigger a status feedback loop", async () => {
     const activity = new RuntimeActivity();
     let woke = false;
-    const waiting = activity.wait(activity.version).then(() => { woke = true; });
+    const waiting = activity.wait(activity.version).then(() => { woke = true; return undefined; });
     activity.event({ source: "session_runtime", type: "command_finished" });
     activity.event({ source: "provider", type: "data" });
     await nextTurn();

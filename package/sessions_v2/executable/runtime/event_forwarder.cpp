@@ -80,6 +80,12 @@ namespace sessions_v2_runtime
         if (started_)
             throw std::logic_error("event forwarder is already started");
 
+        {
+            std::lock_guard lock(delivery_mutex_);
+            stopping_ = false;
+            confirmed_.clear();
+        }
+
         registration_.emplace(sessions_v2::detail::checked_port(event_port::Register{
             "",
             {}
@@ -95,6 +101,12 @@ namespace sessions_v2_runtime
     {
         if (!started_)
             return;
+
+        {
+            std::lock_guard lock(delivery_mutex_);
+            stopping_ = true;
+        }
+        delivery_ready_.notify_all();
 
         if (registration_.has_value())
         {
@@ -113,6 +125,16 @@ namespace sessions_v2_runtime
 
         registration_.reset();
         started_ = false;
+    }
+
+    void EventForwarder::delivered(const std::string& message_id)
+    {
+        {
+            std::lock_guard lock(delivery_mutex_);
+            if (!stopping_)
+                confirmed_.insert(message_id);
+        }
+        delivery_ready_.notify_one();
     }
 
     void EventForwarder::rethrow_if_failed() const
@@ -153,6 +175,19 @@ namespace sessions_v2_runtime
                 {
                     throw sessions_v2::ErrorException(hub_error(*written.error));
                 }
+                // The Hub counts an ACK deadline from the moment a frame is
+                // written. Sending an unbounded SSE burst can leave older
+                // frames awaiting receive() for longer than that deadline,
+                // even though the receiver is alive and draining in order.
+                // Keep one unconfirmed event in flight; queued events stay in
+                // their EventPort owner's buffer until that delivery is ACKed.
+                std::unique_lock lock(delivery_mutex_);
+                const std::string& id = *written.value;
+                delivery_ready_.wait(lock, [this, &id] {
+                    return stopping_ || confirmed_.contains(id);
+                });
+                if (stopping_) return;
+                confirmed_.erase(id);
             }
         }
         catch (...)

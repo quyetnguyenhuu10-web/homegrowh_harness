@@ -120,6 +120,60 @@ int main()
              "DeepSeek Responses tool-only assistant");
         require(original == history_input, "Conversion must never mutate DB history");
 
+        const std::string data_url = "data:image/png;base64,AQIDBA==";
+        const Json multimodal_content = Json::array({
+            {{"type", "input_text"}, {"text", "Look at this image"}},
+            {{"type", "input_image"}, {"image_url", data_url}},
+            {{"type", "input_text"}, {"text", "And describe its color"}}
+        });
+        const Json multimodal_history = Json::array({
+            {{"role", "user"}, {"content", multimodal_content}}
+        });
+        const Json multimodal_chat = Json::array({
+            {{"role", "user"}, {"content", Json::array({
+                {{"type", "text"}, {"text", "Look at this image"}},
+                {{"type", "image_url"}, {"image_url", {{"url", data_url}}}},
+                {{"type", "text"}, {"text", "And describe its color"}}
+            })}}
+        });
+        for (const Json* vendor : {&openai, &deepseek, &nanoGPT})
+        {
+            good(history::convert(*vendor, "chat_completions", multimodal_history),
+                 multimodal_chat, "Chat Completions maps every multimodal part");
+            good(history::convert(*vendor, "responses", multimodal_history),
+                 multimodal_history, "Responses retains canonical multimodal parts");
+            good(history::convert(*vendor, "chat_completions", Json::array({
+                    {{"role", "user"}, {"content", "normal text"}}})),
+                 Json::array({{{"role", "user"}, {"content", "normal text"}}}),
+                 "Legacy string user content remains unchanged");
+            good(history::convert(*vendor, "chat_completions", Json::array({
+                    {{"role", "user"}, {"content", Json::array()}}})),
+                 Json::array({{{"role", "user"}, {"content", Json::array()}}}),
+                 "Empty content array remains empty");
+            const Json existing_parts = Json::array({
+                {{"type", "text"}, {"text", "Ready"}},
+                {{"type", "image_url"}, {"image_url", {{"url", data_url},
+                    {"detail", "high"}}}}
+            });
+            good(history::convert(*vendor, "chat_completions", Json::array({
+                    {{"role", "user"}, {"content", existing_parts}}})),
+                 Json::array({{{"role", "user"}, {"content", existing_parts}}}),
+                 "Existing chat parts are passed through without losing options");
+            bad(history::convert(*vendor, "chat_completions", Json::array({
+                    {{"role", "user"}, {"content", Json::array({
+                        {{"type", "input_image"}}})}}})),
+                "validation_error", "Image missing required URL");
+            const Json other_part = Json::array({
+                {{"type", "unexpected_content"}, {"payload", "data"}}
+            });
+            good(history::convert(*vendor, "chat_completions", Json::array({
+                    {{"role", "user"}, {"content", other_part}}})),
+                 Json::array({{{"role", "user"}, {"content", other_part}}}),
+                 "Other history part types pass through unchanged");
+        }
+        require(multimodal_history[0]["content"] == multimodal_content,
+                "Multimodal mapping must not mutate canonical content");
+
         // Missing optional content must be omitted, not converted to null.
         Json only_calls = Json::array({
             {{"role", "assistant"}, {"tool_calls", history_input[1]["tool_calls"]}}});
@@ -131,6 +185,35 @@ int main()
         good(history::convert(openai, "responses",
              Json::array({{{"role", "assistant"}}})), Json::array(),
              "Responses omits missing optional fields");
+
+        // The Lean-proven native passthrough keeps every item unchanged:
+        // phase, opaque reasoning and call IDs are not reconstructed as text.
+        const Json native = Json::array({
+            {{"type", "reasoning"}, {"id", "rs_1"},
+                {"encrypted_content", "ciphertext"}, {"summary", Json::array()}},
+            {{"type", "message"}, {"phase", "commentary"}, {"role", "assistant"},
+                {"content", Json::array({{{"type", "output_text"}, {"text", "working"}}})}},
+            {{"type", "function_call"}, {"call_id", "call_a"},
+                {"name", "read"}, {"arguments", "{}"}}
+        });
+        Json nativeHistory = Json::array();
+        for (const auto& item : native)
+            nativeHistory.push_back({{"role", "assistant"}, {"response_item", item}});
+        good(history::convert(openai, "responses", nativeHistory), native,
+             "OpenAI Responses preserves arbitrary native output in order");
+        good(history::convert(deepseek, "responses", nativeHistory), Json::array(),
+             "DeepSeek Responses omits unsupported native-only reasoning");
+        good(history::convert(nanoGPT, "responses", nativeHistory), Json::array(),
+             "NanoGPT Responses omits unsupported native-only reasoning");
+        good(history::convert(deepseek, "chat_completions",
+             Json::array({{{"role", "assistant"}, {"response_item", native[0]}}})),
+             Json::array(), "DeepSeek Chat optional reasoning absence");
+        good(history::convert(openai, "responses", Json::array({
+                 {{"role", "assistant"}, {"content", "working"},
+                  {"phase", "commentary"}}})),
+             Json::array({{{"role", "assistant"}, {"content", "working"},
+                           {"phase", "commentary"}}}),
+             "Phase retained for generic commentary snapshots");
 
         // A PRESENT null value is not a missing optional value.
         good(history::convert(openai, "chat_completions",
@@ -170,6 +253,16 @@ int main()
         malformed["responses"]["rules"]["user"][0]["when_present"] = Json::array({"content"});
         bad(history::convert(malformed, "responses", history_input),
             "validation_error", "Ambiguous action");
+        malformed = openai;
+        malformed["chat_completions"]["rules"]["user"][0]["emit"]["object"]
+            ["content"]["map_if_array"]["cases"][0]["when"]["path"] = "type";
+        bad(history::convert(malformed, "chat_completions", multimodal_history),
+            "validation_error", "Malformed multimodal mapping predicate");
+        malformed = openai;
+        malformed["chat_completions"]["rules"]["user"][0]["emit"]["object"]
+            ["content"]["map_if_array"]["cases"] = Json::array();
+        bad(history::convert(malformed, "chat_completions", multimodal_history),
+            "validation_error", "Empty multimodal mapping cases");
 
         // Rules can refer to arbitrary nested objects/array indexes without
         // introducing a provider branch into the interpreter.

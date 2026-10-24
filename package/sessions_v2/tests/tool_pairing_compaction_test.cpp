@@ -105,8 +105,8 @@ namespace sessions_v2
             emit(sink, {{"choices", json::array({{{"index", 0}, {"delta", {{"tool_calls", json::array({
                 {{"index", 0}, {"id", "load-id"}, {"type", "function"},
                     {"function", {{"name", "LoadTool"}, {"arguments", R"({"group":"standard"})"}}}},
-                {{"index", 1}, {"id", "unload-id"}, {"type", "function"},
-                    {"function", {{"name", "UnloadTool"}, {"arguments", R"({"group":"standard"})"}}}}
+                {{"index", 1}, {"id", "load-repeat-id"}, {"type", "function"},
+                    {"function", {{"name", "LoadTool"}, {"arguments", R"({"group":"standard"})"}}}}
             })}}}}})}});
         }
         else emit(sink, {{"choices", json::array({{{"index", 0}, {"delta", {{"content", "done"}}}}})}});
@@ -181,14 +181,14 @@ int main()
         reader.join();
         if (event_error) std::rethrow_exception(event_error);
         require(summary_count == 2 && summaries.size() == 2 && request_count == 2,
-            "Each finished LoadTool/UnloadTool pair should compact once");
+            "Each finished LoadTool pair should compact once");
         check_pairs(summaries[0]);
         check_pairs(summaries[1]);
         require(summaries[0].back().at("tool_call_id") == "load-id"
-            && summaries[1].back().at("tool_call_id") == "unload-id",
+            && summaries[1].back().at("tool_call_id") == "load-repeat-id",
             "Mid-tool compaction did not include the just-completed tool result");
 
-        std::cout << "LoadTool/UnloadTool compaction pairs PASS\n";
+        std::cout << "LoadTool compaction pairs PASS\n";
         return 0;
     }
     catch (const std::exception& error)

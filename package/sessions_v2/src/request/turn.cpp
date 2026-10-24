@@ -32,6 +32,7 @@ namespace sessions_v2::detail
             ResponseCheckpoint checkpoint = ResponseCheckpoint::none;
             std::string reasoning;
             std::string content;
+            nlohmann::json output_items = nlohmann::json::array();
         };
 
         event_port::References stream_references(const std::string& stream_id)
@@ -83,6 +84,35 @@ namespace sessions_v2::detail
                 false);
             if (!payload.is_object())
                 return ResponseCheckpoint::none;
+
+            // A stateless Responses continuation must replay the original output
+            // items, not only their text deltas. Some Codex streams send no
+            // response.output_item.done events: response.completed is authoritative.
+            if (payload.value("type", "") == "response.completed"
+                && payload.contains("response") && payload["response"].is_object())
+            {
+                const auto& completed = payload["response"];
+                if (completed.value("status", "") == "completed"
+                    && completed.contains("output") && completed["output"].is_array())
+                    context.response.output_items = completed["output"];
+            }
+            else if (payload.value("type", "") == "response.output_item.done"
+                && payload.contains("item") && payload["item"].is_object())
+            {
+                // Some Responses-compatible providers omit output_index on
+                // item.done. Do not discard the original opaque item (notably
+                // reasoning.encrypted_content and assistant phase).
+                const auto indexed = payload.contains("output_index")
+                    && payload["output_index"].is_number_unsigned();
+                const auto index = indexed ? payload["output_index"].get<std::size_t>()
+                    : context.response.output_items.size();
+                if (index < 4096)
+                {
+                    while (context.response.output_items.size() <= index)
+                        context.response.output_items.push_back(nullptr);
+                    context.response.output_items[index] = payload["item"];
+                }
+            }
 
             if (context.request_protocol != nullptr && !context.request_protocol->empty())
             {
@@ -560,7 +590,8 @@ namespace sessions_v2::detail
         if (on_tools) on_tools(tool_parser.snapshot(true));
         return TurnResult{
             std::move(request_result),
-            tool_parser.finish()
+            tool_parser.finish(),
+            std::move(request_context.response.output_items)
         };
     }
 }

@@ -1,7 +1,9 @@
 #include "tool_rules.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <exception>
+#include <array>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -78,8 +80,13 @@ namespace model_protocol::tool_results
         {
             const auto& rules = required(configuration, "rules");
             const auto& fields = required(configuration, "remove_fields");
-            if (configuration.size() != 2 || !rules.is_array() || !fields.is_array())
+            if (!rules.is_array() || !fields.is_array()
+                || configuration.size() != (configuration.contains("format") ? 3 : 2))
                 reject("Tool-result configuration requires rules and remove_fields arrays", {});
+            if (configuration.contains("format")
+                && configuration.at("format") != "tagged_text_v1"
+                && configuration.at("format") != "concise_text_v1")
+                reject("Unknown tool-result output format", {{"format", configuration.at("format")}});
             for (const auto& field : fields)
                 if (!field.is_string())
                     reject("Removed field names must be strings", {{"field", field}});
@@ -161,6 +168,212 @@ namespace model_protocol::tool_results
             }
             return changed;
         }
+
+        // Only the text sent to the model is reduced. The original event, DB
+        // snapshot and UI result keep every field for diagnostics and replay.
+        // Exclude transport/display scaffolding, NEVER resource locators such
+        // as filePath, path, terminalId, logPath or diagnostic error.data.
+        bool model_irrelevant(std::string_view key)
+        {
+            constexpr std::array<std::string_view, 19> names{
+                "call_id", "callId",
+                "ansiOutput", "terminalOutput", "modelText", "requestId",
+                "request_id", "timestamp", "startedAt", "finishedAt",
+                "durationMs", "elapsedMs", "pty", "pid", "stackTrace",
+                "transportId", "sessionId", "createdAt", "updatedAt"
+            };
+            for (const auto name : names)
+                if (name == key) return true;
+            return false;
+        }
+
+        json model_fields(const json& source, unsigned depth = 0)
+        {
+            if (source.is_array())
+            {
+                json items = json::array();
+                for (const auto& value : source) items.push_back(model_fields(value, depth + 1));
+                return items;
+            }
+            if (!source.is_object()) return source;
+            json object = json::object();
+            for (auto item = source.begin(); item != source.end(); ++item)
+            {
+                if (model_irrelevant(item.key())) continue;
+                // The standalone result body may describe actual tool/version
+                // facts. Strip these names only on a correlated tool envelope.
+                if ((item.key() == "tool" || item.key() == "version")
+                    && (source.contains("call_id") || source.contains("callId"))) continue;
+                // Source/operation describe the error-producing subsystem, not
+                // what the model can do next; keep type, message, data, causes.
+                if ((item.key() == "source" || item.key() == "operation")
+                    && source.contains("message") && source.contains("type")) continue;
+                object[item.key()] = model_fields(item.value(), depth + 1);
+            }
+            return object;
+        }
+
+        std::string compact_body(const json& original)
+        {
+            if (original.is_object())
+            {
+                if (const auto found = original.find("modelText");
+                    found != original.end() && found->is_string())
+                    return found->get<std::string>();
+            }
+            const auto reduced = model_fields(original);
+            if (reduced.is_object() && reduced.empty()) return "ok";
+            if (reduced.is_object() && reduced.size() == 1
+                && reduced.contains("output") && reduced.at("output").is_string())
+            {
+                std::string text = reduced.at("output").get<std::string>();
+                if (original.is_object() && original.contains("metadata")
+                    && original.at("metadata").is_object())
+                {
+                    const auto& meta = original.at("metadata");
+                    if (meta.contains("exitCode") && !meta.at("exitCode").is_null())
+                    {
+                        if (!text.empty() && text.back() != '\n') text += '\n';
+                        text += "exitCode: " + meta.at("exitCode").dump() + '\n';
+                    }
+                    if (meta.value("truncated", false)) text += "\n(Output truncated)\n";
+                }
+                return text;
+            }
+            if (reduced.is_string()) return reduced.get<std::string>();
+            return reduced.dump(2, ' ', false, json::error_handler_t::replace);
+        }
+
+        std::string concise_text(const json& input)
+        {
+            if (!input.is_object() || !input.contains("results")
+                || !input.at("results").is_array()) return compact_body(input);
+            const auto& results = input.at("results");
+            if (results.empty()) return "No results";
+            std::string out;
+            for (json::size_type i = 0; i < results.size(); ++i)
+            {
+                const auto& entry = results[i];
+                if (!out.empty()) out += "\n\n";
+                if (results.size() > 1) out += "result " + std::to_string(i + 1) + ":\n";
+                if (!entry.is_object()) { out += compact_body(entry); continue; }
+                const bool failed = entry.contains("ok") && entry.at("ok") == false;
+                if (failed && entry.contains("error") && !entry.at("error").is_null())
+                {
+                    const auto& failure = entry.at("error");
+                    if (failure.is_object() && failure.contains("data")
+                        && failure.at("data").is_array())
+                    {
+                        // Batch tools pre-format successes and failures in
+                        // order; surface that text rather than duplicate it.
+                        for (const auto& data : failure.at("data"))
+                            if (data.is_object() && data.contains("modelText")
+                                && data.at("modelText").is_string())
+                            { out += data.at("modelText").get<std::string>(); goto done; }
+                    }
+                    out += compact_body(failure);
+                }
+                else if (entry.contains("value")) out += compact_body(entry.at("value"));
+                else out += compact_body(entry);
+            done: ;
+            }
+            return out;
+        }
+
+        std::string xml_escape(std::string_view input)
+        {
+            std::string text;
+            text.reserve(input.size());
+            for (const unsigned char character : input)
+            {
+                switch (character)
+                {
+                case '&': text += "&amp;"; break;
+                case '<': text += "&lt;"; break;
+                case '>': text += "&gt;"; break;
+                case '"': text += "&quot;"; break;
+                case '\r': text += "&#13;"; break;
+                default: text.push_back(static_cast<char>(character)); break;
+                }
+            }
+            return text;
+        }
+
+        bool xml_safe(std::string_view text)
+        {
+            for (const unsigned char c : text)
+                if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r') || c == 0x7f)
+                    return false;
+            return true;
+        }
+
+        bool xml_tag_name(std::string_view name)
+        {
+            if (name.empty()) return false;
+            const auto starter = [](unsigned char c) {
+                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+            };
+            if (!starter(static_cast<unsigned char>(name.front()))) return false;
+            for (const unsigned char c : name)
+                if (!starter(c) && !(c >= '0' && c <= '9') && c != '-' && c != '.')
+                    return false;
+            return true;
+        }
+
+        void append_tagged(std::string& out, const json& value,
+                           std::string_view tag, std::string_view attrs, unsigned depth)
+        {
+            if (depth > 128)
+                throw std::runtime_error("Tool-result JSON nesting exceeds tagged text depth limit");
+            out += '<'; out += tag;
+            out += attrs;
+            out += " type=\"";
+            out += value.type_name();
+            if (value.is_string() && !xml_safe(value.get_ref<const std::string&>()))
+                out += "\" encoding=\"json";
+            out += "\">";
+            if (value.is_object())
+            {
+                for (auto it = value.begin(); it != value.end(); ++it)
+                {
+                    out += '\n';
+                    const std::string& key = it.key();
+                    if (xml_tag_name(key))
+                        append_tagged(out, it.value(), key, "", depth + 1);
+                    else if (xml_safe(key))
+                    {
+                        std::string name_attr = " name=\"" + xml_escape(key) + "\"";
+                        append_tagged(out, it.value(), "field", name_attr, depth + 1);
+                    }
+                    else
+                    {
+                        std::string name_attr = " name_json=\"" + xml_escape(json(key).dump()) + "\"";
+                        append_tagged(out, it.value(), "field", name_attr, depth + 1);
+                    }
+                }
+                if (!value.empty()) out += '\n';
+            }
+            else if (value.is_array())
+            {
+                for (json::size_type i = 0; i < value.size(); ++i)
+                {
+                    out += '\n';
+                    const std::string index = " index=\"" + std::to_string(i) + "\"";
+                    append_tagged(out, value[i], "item", index, depth + 1);
+                }
+                if (!value.empty()) out += '\n';
+            }
+            else if (value.is_string())
+            {
+                // Normal output retains readable real newlines; JSON encoding
+                // is used only for controls illegal in XML (e.g. ANSI ESC).
+                const auto& plain = value.get_ref<const std::string&>();
+                if (xml_safe(plain)) out += xml_escape(plain);
+                else out += xml_escape(value.dump());
+            }
+            else out += value.dump();
+            out += "</"; out += tag; out += '>';
+        }
     }
 
     namespace detail
@@ -175,6 +388,28 @@ namespace model_protocol::tool_results
             auto input = json::parse(content, nullptr, false);
             if (input.is_discarded())
                 return Result<std::string>::success(std::string(content));
+            if (configuration.value("format", std::string()) == "tagged_text_v1")
+            {
+                remove_fields(input, configuration.at("remove_fields"));
+                std::string text;
+                text.reserve(content.size() + content.size() / 4);
+                append_tagged(text, input, "tool_result", " format=\"tagged_text_v1\"", 0);
+                return Result<std::string>::success(std::move(text));
+            }
+            if (configuration.value("format", std::string()) == "concise_text_v1")
+            {
+                for (const auto& rule : configuration.at("rules"))
+                {
+                    if (!matches(rule, input)) continue;
+                    const auto* value = selected(input, rule.at("text"));
+                    if (!value || !value->is_string())
+                        return Result<std::string>::failure(make_error("project_tool_result", "validation_error",
+                            "Matched text path must select a string", {{"path", rule.at("text")}}));
+                    return Result<std::string>::success(value->get<std::string>());
+                }
+                remove_fields(input, configuration.at("remove_fields"));
+                return Result<std::string>::success(concise_text(input));
+            }
             const auto& rules = configuration.at("rules");
             for (json::size_type index = 0; index < rules.size(); ++index)
             {

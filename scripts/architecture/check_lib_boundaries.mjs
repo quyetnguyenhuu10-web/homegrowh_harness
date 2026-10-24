@@ -23,7 +23,7 @@ function walk(dir, owner) {
 function dependencies(text) {
   const out = [];
   const patterns = [
-    ["include", /^\s*#\s*include\s*[<\"]([^>\"]+)[>\"]/gm],
+    ["include", /^\s*#\s*include\s*[<"]([^>"]+)[>"]/gm],
     ["import", /\b(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g],
     ["require", /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g],
     ["dynamic import", /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g],

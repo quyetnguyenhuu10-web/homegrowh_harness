@@ -25,10 +25,43 @@ import {
 
 export const WRITE_FILE_TOOL_NAME = "write";
 
-export async function executeWriteFileToolCall(
+type WriteValue = {
+  title: string; output: string; metadata: { filepath: string; exists: boolean };
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+type WriteRequest = { filePath: string; content: string };
+
+function validateWriteRequests(args: Record<string, unknown>): WriteRequest[] {
+  if (Object.keys(args).length !== 1 || !Array.isArray(args.writes)
+    || args.writes.length === 0 || args.writes.length > 20) {
+    throw new Error("write requires { writes: [{ filePath, content }, ...] } with 1-20 entries.");
+  }
+  return args.writes.map((item: unknown, index: number) => {
+    if (!isRecord(item)) {
+      throw new Error(`writes[${index}] must be an object.`);
+    }
+    const value = item;
+    if (Object.keys(value).some(key => !["filePath", "content"].includes(key))) {
+      throw new Error(`writes[${index}] has unsupported fields.`);
+    }
+    if (typeof value.content !== "string") {
+      throw new Error(`writes[${index}].content must be a string.`);
+    }
+    return {
+      filePath: requireString(value.filePath, `writes[${index}].filePath`),
+      content: value.content,
+    };
+  });
+}
+
+async function writeOne(
   toolCall: OpenAIFunctionToolCall,
   context: ToolExecutionContext,
-): Promise<OpenAIToolResultMessage> {
+): Promise<WriteValue> {
   const args = requireArguments(toolCall, WRITE_FILE_TOOL_NAME);
   const requested = requireString(args.filePath, "filePath");
   if (typeof args.content !== "string") {
@@ -69,12 +102,46 @@ export async function executeWriteFileToolCall(
   await writeFile(filePath, joinBom(nextText, desiredBom), "utf8");
   markFileRead(filePath, context.conversationId, context.requestId);
 
-  return resultMessage(toolCall, {
+  return {
     title: filePath,
     metadata: {
       filepath: filePath,
       exists: existed,
     },
     output: "Wrote file successfully.",
-  });
+  };
+}
+
+/** Ordered, non-transactional batch with one outcome for each requested path. */
+export async function executeWriteFileToolCall(
+  toolCall: OpenAIFunctionToolCall,
+  context: ToolExecutionContext,
+): Promise<OpenAIToolResultMessage> {
+  const requests = validateWriteRequests(requireArguments(toolCall, WRITE_FILE_TOOL_NAME));
+  const results: Array<{
+    filePath: string; ok: boolean; title?: string; output?: string;
+    metadata?: { filepath: string; exists: boolean }; error?: { message: string };
+  }> = [];
+  for (const request of requests) {
+    try {
+      const singleCall: OpenAIFunctionToolCall = {
+        ...toolCall,
+        function: { ...toolCall.function, arguments: request },
+      };
+      const value = await writeOne(singleCall, context);
+      results.push({ filePath: request.filePath, ok: true, ...value });
+    } catch (error) {
+      results.push({ filePath: request.filePath, ok: false, error: {
+        message: error instanceof Error ? error.message : String(error),
+      } });
+    }
+  }
+  // The native Session projection uses this exact text, preserving real
+  // newlines. The structured results stay intact for the renderer/history.
+  const modelText = results.map(item =>
+    `<path>${item.filePath}</path>\n${item.ok
+      ? "Wrote file successfully."
+      : `<error>${item.error?.message ?? "Write failed"}</error>`}`
+  ).join("\n\n");
+  return resultMessage(toolCall, { ok: results.every(item => item.ok), results, modelText });
 }

@@ -25,15 +25,18 @@ namespace sessions_v2::detail
         ~ToolCallHandler();
         HandledToolCall execute(const nlohmann::json& raw_tool_call);
         HandledToolCall group_result(const nlohmann::json& call,
-            const nlohmann::json& status, const std::optional<Error>& error);
+            const nlohmann::json& status, const std::optional<Error>& error,
+            const nlohmann::json& origin = nullptr);
         // Produce a correlated ordinary tool_result without invoking a worker.
         // Used only by the Session's explicit cancellation reconciliation.
-        HandledToolCall unfinished(const nlohmann::json& tool_call);
+        HandledToolCall unfinished(const nlohmann::json& tool_call,
+            const nlohmann::json& origin = nullptr);
         bool has_result(const std::string& call_id) const;
+        nlohmann::json terminal_snapshot();
         void finish_worker();
         void cancel_worker() noexcept;
     private:
-        HandledToolCall finish(HandledToolCall&& handled);
+        HandledToolCall finish(HandledToolCall&& handled, const nlohmann::json& origin = nullptr);
         account_sandbox::native_request worker_request();
         const std::filesystem::path& workspace_path_;
         const RuntimeRequirements& runtime_;

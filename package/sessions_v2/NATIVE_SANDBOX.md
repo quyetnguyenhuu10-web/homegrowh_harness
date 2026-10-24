@@ -18,6 +18,34 @@ rename and deletion. Explicit read-only carveouts, including runtimev2 itself,
 remain protected inside workspace. Ordinary Windows user permissions remain
 the baseline; the policy does not give administrator access to system files.
 
+## Native dynamic read/write path grant (no UI)
+
+`sessions_v2::grant_sandbox_write(session, absolute_existing_path)` is a
+native Session API; native runtime command opcode `14` is named
+`grant_sandbox_write` and its **only** payload field is `path`.
+It is independent of the model, tool name, turn ID and tool index. Session
+calls `account_sandbox::grant_write(native_request&, path)`, which validates
+and stages the path as an additional read/write root. C:/ and D:/ remain
+readable/executable by the existing configured root policy. No model-facing
+tool, TypeScript permission prompt or automatic TS routing is installed.
+
+Only a trusted caller may decide whether to invoke this API. PSEC is created
+at process launch: Session retires an idle ordinary ToolWorker so its next
+launch receives the updated write grant. Already running PSEC children,
+resident terminals and computer-use processes do not gain rights retroactively.
+
+## Workspace read-only policy
+
+The trusted Session declaration may supply
+`runtime.workspace_read_only=true`. Native PSEC then places the workspace in
+`fs_read_only` rather than `fs_read_write`, retaining any independently
+validated external write grants for later worker launches. In this mode,
+Session blocks TerminalRun/TerminalWrite/TerminalManager and ComputerUse
+execution (which have independently resident process lifetimes) rather than
+silently giving them the normal writable workspace policy. Existing terminal
+processes from earlier Sessions are not retroactively restricted. Native
+ordinary tool workers still receive the read-only workspace policy.
+
 `network_access` in runtimev2 is a **list of valid choices**, not the current
 permission. On Send, ChatContainer pushes its generic selection into
 `ChatInputBuffer`, Host persists that selection to `repo.json`, and Session

@@ -1,0 +1,146 @@
+.github-review {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: #d6d6d6;
+  background: #101010;
+  font: 12px/18px "Segoe UI", sans-serif;
+}
+.github-review-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 49px;
+  padding: 4px 6px;
+  z-index: 10;
+  position: relative;
+  background: #101010;
+  border-bottom: 0;
+}
+.github-review-menu-anchor { position: relative; }
+.github-review-toolbar .github-review-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 19px;
+  white-space: nowrap;
+  background: #292929;
+  color: #e0e0e0;
+  font: 12px "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.github-review-toolbar .github-review-pill:hover { background: #333; }
+.github-review-add, .github-change-add { color: #30c585; font-variant-numeric: tabular-nums; }
+.github-review-delete, .github-change-delete { color: #e15b62; font-variant-numeric: tabular-nums; }
+.github-review-caret { color: #a5a5a5; font-size: 15px; }
+.github-review-arrow { color: #999; margin: 0 4px; }
+.github-review-menu {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 204px;
+  padding: 6px;
+  border: 1px solid #303030;
+  border-radius: 14px;
+  box-shadow: 0 14px 40px rgba(0,0,0,.48);
+  background: #292929;
+}
+.github-review-menu-title { padding: 9px 9px 6px; color: #969696; font-size: 12px; }
+.github-review-menu-divider { height: 1px; background: #393939; margin: 3px 6px 6px; }
+.github-review-menu-option {
+  width: 100%;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e6e6e6;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  min-height: 30px;
+  padding: 6px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.github-review-menu-option:hover { background: #393939; }
+.github-review-menu-option:disabled { cursor: not-allowed; color: #c6c6c6; }
+.github-review-menu-option:disabled:hover { background: transparent; }
+.github-review-menu-option svg { flex: none; color: #b3b3b3; }
+.github-review-commit-menu { width: 305px; }
+.github-review-commit-list {
+  max-height: 330px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #414141 transparent;
+}
+.github-review-commit-item { gap: 10px; }
+.github-review-commit-loading { padding: 6px 8px; }
+.github-review-commit-loading-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 32px; }
+.github-review-commit-loading-row span {
+  height: 12px;
+  border-radius: 6px;
+  background: #454545;
+  animation: github-diff-skeleton-pulse 1.8s ease-in-out infinite;
+}
+.github-review-commit-loading-row span:first-child { width: 65%; }
+.github-review-commit-loading-row span:last-child { width: 46px; flex: none; }
+.github-review-commit-loading-row:nth-child(3n) span:first-child { width: 48%; }
+.github-review-commit-loading-row:nth-child(4n) span:first-child { width: 75%; }
+.github-review-commit-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.github-review-commit-hash { flex: none; color: #999; font-variant-numeric: tabular-nums; }
+.github-review-refs-menu { width: 294px; padding: 7px; }
+.github-review-ref-filter { position: relative; display: flex; align-items: center; }
+.github-review-ref-filter svg { position: absolute; left: 9px; color: #858585; pointer-events: none; }
+.github-review-refs-menu input,
+.github-review-filter input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #343434;
+  outline: none;
+  border-radius: 10px;
+  background: #292929;
+  color: #ddd;
+  font: 12px "Segoe UI", sans-serif;
+  padding: 7px 10px;
+}
+.github-review-refs-menu input { border: 0; padding-left: 30px; height: 32px; background: #292929; }
+.github-review-refs-menu input:focus { border-color: transparent; }
+.github-review-refs-menu input:focus, .github-review-filter input:focus { border-color: #656565; }
+.github-review-refs-list { max-height: 260px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #414141 transparent; }
+.github-review-no-refs { padding: 9px; color: #979797; }
+.github-review-ref-name { display: flex; align-items: center; gap: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.github-review-refs-list .github-review-menu-option { min-height: 32px; }
+.github-review-error { padding: 8px 12px; color: #ef9797; }
+.github-review-body { flex: 1; height: auto; margin-top: 6px; border-top: 1px solid #252525; }
+.github-review-body.github-split-layout > .github-split-pane--left {
+  flex: 1 1 auto;
+  width: auto;
+}
+.github-review-body.github-split-layout > .github-split-pane--right {
+  flex: 0 0 clamp(240px, var(--github-explorer-width, 250px), calc(100% - 180px));
+}
+.github-review-body.github-split-layout > .github-split-bar {
+  right: clamp(240px, var(--github-explorer-width, 250px), calc(100% - 180px));
+}
+.github-review-tree-panel { display: flex; flex-direction: column; overflow: hidden; background: #101010; }
+.github-review-filter { position: relative; display: flex; align-items: center; padding: 4px 7px; height: 37px; flex: none; border-bottom: 0; }
+.github-review-filter > svg { position: absolute; left: 17px; color: #8a8a8a; pointer-events: none; z-index: 1; }
+.github-review-filter input { height: 28px; padding: 0 8px 0 30px; background: #1f1f1f; }
+.github-review-tree-panel > .github-explorer { flex: 1; min-height: 0; }
+.github-review-tree-loading { display: flex; flex-direction: column; gap: 12px; padding: 12px 17px; }
+.github-review-tree-loading span {
+  display: block; height: 12px; width: 76%; max-width: 220px; border-radius: 6px;
+  background: #292929; animation: github-diff-skeleton-pulse 1.8s ease-in-out infinite;
+}
+.github-review-tree-loading span:nth-child(3n) { width: 45%; }
+.github-review-tree-loading span:nth-child(4n) { width: 62%; }
+@media (prefers-reduced-motion: reduce) {
+  .github-review-tree-loading span, .github-review-commit-loading-row span { animation: none; }
+}

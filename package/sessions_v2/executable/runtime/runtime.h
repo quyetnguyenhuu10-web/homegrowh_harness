@@ -34,10 +34,14 @@ namespace sessions_v2_runtime
 
     private:
         nlohmann::json register_session(nlohmann::json&& payload);
+        nlohmann::json set_runtime_context(const nlohmann::json& payload);
+        nlohmann::json runtime_terminals();
         nlohmann::json declare_request();
         nlohmann::json start_request();
         nlohmann::json request_status();
         nlohmann::json approve_tool(const nlohmann::json& payload);
+        nlohmann::json external_tool_result(const nlohmann::json& payload);
+        nlohmann::json grant_sandbox_write(const nlohmann::json& payload);
         nlohmann::json complete_request(const nlohmann::json& payload);
         nlohmann::json close();
         nlohmann::json cancel();

@@ -103,6 +103,11 @@ namespace sessions_v2::detail
         nlohmann::json tool_groups;
         std::set<std::string> enabled_tool_groups;
         std::optional<std::set<std::string>> pending_tool_groups;
+        std::string mcp_endpoint;
+        std::string mcp_address;
+        std::string mcp_conversation_id;
+        nlohmann::json mcp_tools = nlohmann::json::object();
+        std::optional<nlohmann::json> pending_mcp_tools;
         sessions_v2::TransportProvider selected_provider = sessions_v2::TransportProvider::openai;
         std::string endpoint;
         std::string model_id;
@@ -115,6 +120,7 @@ namespace sessions_v2::detail
         std::uint32_t session_timeout_ms = 0;
         std::string compaction_prompt;
         std::string context_prompt;
+        std::string runtime_context;
         std::filesystem::path workspace_path;
         RuntimeRequirements runtime;
         std::string credential_signature;

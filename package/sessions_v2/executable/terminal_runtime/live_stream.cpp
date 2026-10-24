@@ -35,6 +35,20 @@ void LiveStream::publish(const std::string& terminal_id, std::uint64_t command_i
             auto& command = commands_[{terminal_id, command_id}];
             command.tail.append(bytes);
             if (completed) command.completed = true;
+            if (completed) {
+                for (auto iterator = command.completion_waiters.begin();
+                    iterator != command.completion_waiters.end();) {
+                    if (auto sub = iterator->lock()) {
+                        std::lock_guard receiver(sub->mutex);
+                        if (!sub->obsolete && !sub->closing) {
+                            sub->pending.push_back({{"kind", "completed"},
+                                {"terminalId", terminal_id}, {"commandId", command_id}});
+                            sub->available.notify_one();
+                        }
+                        ++iterator;
+                    } else iterator = command.completion_waiters.erase(iterator);
+                }
+            }
             if (command.subscriber) {
                 const auto& sub = command.subscriber;
                 std::lock_guard receiver(sub->mutex);
@@ -170,6 +184,39 @@ void LiveStream::subscribe(std::shared_ptr<message_hub::Client> sender, const st
         if (owner->active_ == sub) owner->active_.reset();
     });
 }
+void LiveStream::subscribe_completion(std::shared_ptr<message_hub::Client> sender,
+    const std::string& terminal_id, std::uint64_t command_id, const std::string& address,
+    std::uint32_t deadline_ms) {
+    auto sub = std::make_shared<Subscriber>();
+    sub->address = address;
+    bool completed = false;
+    {
+        // Native completion state and subscription are one atomic handoff;
+        // even a command that exited before this call cannot lose its signal.
+        std::lock_guard lock(mutex_);
+        auto& command = commands_[{terminal_id, command_id}];
+        completed = command.completed;
+        if (!completed) command.completion_waiters.emplace_back(sub);
+    }
+    auto owner = shared_from_this();
+    std::lock_guard thread_lock(mutex_);
+    workers_.emplace_back([owner, sub, sender = std::move(sender), completed, deadline_ms,
+        terminal_id, command_id] {
+        nlohmann::json event;
+        if (completed) {
+            event = {{"kind", "completed"}, {"terminalId", terminal_id}, {"commandId", command_id}};
+        } else {
+            std::unique_lock lock(sub->mutex);
+            sub->available.wait_for(lock, std::chrono::milliseconds(deadline_ms), [&] {
+                return sub->obsolete || sub->closing || !sub->pending.empty();
+            });
+            if (sub->obsolete || sub->pending.empty()) return;
+            event = std::move(sub->pending.front());
+            sub->pending.pop_front();
+        }
+        (void)send(*sender, sub->address, event);
+    });
+}
 void LiveStream::close() noexcept {
     std::vector<std::thread> workers;
     // Keep subscriber objects alive after releasing their mutex. Resetting
@@ -179,6 +226,15 @@ void LiveStream::close() noexcept {
         std::lock_guard lock(mutex_);
         waiting_.clear();
         for (auto& [id, command] : commands_) {
+            for (auto& listener : command.completion_waiters) {
+                if (auto sub = listener.lock()) {
+                    closing.push_back(sub);
+                    std::lock_guard sub_lock(sub->mutex);
+                    sub->closing = true;
+                    sub->available.notify_one();
+                }
+            }
+            command.completion_waiters.clear();
             if (!command.subscriber) continue;
             auto sub = command.subscriber;
             closing.push_back(sub);

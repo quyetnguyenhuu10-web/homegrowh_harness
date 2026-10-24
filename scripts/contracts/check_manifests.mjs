@@ -3,7 +3,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const DEFAULT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const require = createRequire(new URL("../../package.json", import.meta.url));
 const Ajv2020 = require("ajv/dist/2020").default;
 

@@ -75,6 +75,11 @@ namespace sessions_v2
             || !config.request_protocol.contains("tool_result_rules"))
             throw ErrorException(Error{"sessions_v2", "register_session", "validation_error",
                 "V2 request_protocol requires request, history_rules, usage_rules and tool_result_rules", {}, {}});
+        // Only the trusted Host knows the asset directory. Provider messages
+        // carry content-addressed IDs; never move image bytes through the
+        // Session registration frame or persist them in normalized history.
+        if (!config.conversation_db_path.empty())
+            config.request_protocol["asset_root"] = config.conversation_db_path.string();
 
         auto runtime_requirements = detail::load_runtime_requirements(config.runtime_path);
         if (std::find(runtime_requirements.allowed_network_access.begin(),
@@ -85,6 +90,8 @@ namespace sessions_v2
                 {{{"field", "runtime.network_access"},
                     {"value", static_cast<std::uint32_t>(config.network)}}}, {}});
         runtime_requirements.network = config.network;
+        runtime_requirements.host_loopback = config.host_loopback;
+        runtime_requirements.workspace_read_only = config.workspace_read_only;
         std::error_code workspace_code;
         auto workspace_path = std::filesystem::canonical(config.workspace_path, workspace_code);
         if (workspace_code) throw std::filesystem::filesystem_error(
@@ -117,7 +124,10 @@ namespace sessions_v2
             model_protocol::context_usage::estimate(config.history),
             fixed_context_estimate);
 
-        return Session(std::make_unique<detail::SessionData>(
+        if (config.mcp_endpoint.empty() != config.mcp_address.empty() || config.mcp_address.size() > 128)
+            throw ErrorException(Error{"sessions_v2", "register_session", "validation_error", "MCP route must contain endpoint and address together", {}, {}});
+        const auto mcp_owner = config.conversation_id;
+        auto data = std::make_unique<detail::SessionData>(
             std::move(config.history),
             std::move(config.session_current),
             std::move(config.tool_definitions),
@@ -144,7 +154,11 @@ namespace sessions_v2
             std::move(config.terminal_delta_address),
             fixed_context_estimate,
             usage_checkpoint,
-            config.close_token));
+            config.close_token);
+        data->mcp_endpoint = std::move(config.mcp_endpoint);
+        data->mcp_address = std::move(config.mcp_address);
+        data->mcp_conversation_id = mcp_owner;
+        return Session(std::move(data));
     }
 
  }

@@ -1,0 +1,32 @@
+{
+  "name": "@hh/chat-workspace-cli-tui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun --preload @opentui/solid/preload test/all.test.tsx",
+    "test-edit": "bun --preload @opentui/solid/preload test/edit.test.tsx",
+    "test-web": "bun --preload @opentui/solid/preload test/web.test.tsx",
+    "test-glob": "bun --preload @opentui/solid/preload test/glob.test.tsx",
+    "test-grep": "bun --preload @opentui/solid/preload test/grep.test.tsx",
+    "test-write": "bun --preload @opentui/solid/preload test/write.test.tsx",
+    "test-read": "bun --preload @opentui/solid/preload test/read.test.tsx",
+    "test-shell": "bun --preload @opentui/solid/preload test/shell.test.tsx",
+    "test-todo-write": "bun --preload @opentui/solid/preload test/todo-write.test.tsx",
+    "test-thinking": "bun --preload @opentui/solid/preload test/thinking.test.tsx",
+    "test-dispatch-delay": "bun --preload @opentui/solid/preload test/dispatch-delay.test.tsx",
+    "test-chat-container": "bun --preload @opentui/solid/preload test/chat-container.test.tsx",
+    "test-terminal-stream": "bun test --preload @opentui/solid/preload src/terminal/buffers.test.ts"
+  },
+  "dependencies": {
+    "@opentui/core": "0.6.2",
+    "@opentui/solid": "0.6.2",
+    "marked": "17.0.1",
+    "n-readlines": "^3.4.1",
+    "solid-js": "1.9.12"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "typescript": "^7.0.2"
+  }
+}

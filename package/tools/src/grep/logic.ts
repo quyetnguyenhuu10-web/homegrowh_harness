@@ -35,6 +35,7 @@ export async function executeGrepToolCall(
   } catch (error) {
     throw new Error(
       `Invalid regex pattern: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 

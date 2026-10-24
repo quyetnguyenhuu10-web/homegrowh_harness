@@ -1,4 +1,4 @@
-import { toolDefinition } from "../tool_definitions.js";
+import definition from "./definition.json" with { type: "json" };
 import { runOpenAITypeScriptTool } from "../_shared/openai_typescript_tool.js";
 import type {
   OpenAIFunctionToolCall,
@@ -8,7 +8,8 @@ import type {
 import type { ToolExecutionContext } from "../_shared/native_tool.js";
 
 export const GLOB_TOOL_NAME = "glob";
-export const globToolDefinition = toolDefinition(GLOB_TOOL_NAME);
+if (definition.type !== "function") throw new Error("Invalid glob tool definition type");
+export const globToolDefinition: OpenAIFunctionToolDefinition = { ...definition, type: definition.type };
 
 export function executeGlobToolCall(
   toolCall: OpenAIFunctionToolCall,

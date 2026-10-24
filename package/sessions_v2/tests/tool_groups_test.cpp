@@ -42,7 +42,11 @@ int main()
             {"computer_use", load(HH_COMPUTER_TOOL_SCHEMA)}
         };
         sessions_v2::detail::validate_tool_groups(base, groups);
-        require(base.size() == 2 && has(base, "LoadTool") && has(base, "UnloadTool"),
+        require(base.size() == 7 && has(base, "RequestWorkspaceAccess")
+            && has(base, "LoadTool") && has(base, "ListMcp") && has(base, "LoadMcp")
+            && has(base, "ExtensionDeploy") && has(base, "ExtensionList")
+            && has(base, "ExtensionOpen")
+            && !has(base, "UnloadTool"),
             "Only management tools may be available initially");
         require(!has(base, "read") && !has(base, "ComputerScanWindows"),
             "Normal tools were exposed before loading");
@@ -64,28 +68,33 @@ int main()
             call("LoadTool", R"({"group":"computer_use"})"), base, groups, active);
         require(computer && has(computer.value->definitions, "ComputerScanWindows")
             && has(computer.value->definitions, "read"), "V2 and standard groups must coexist");
-        auto unloaded = sessions_v2::detail::prepare_group_change(
-            call("UnloadTool", R"({"group":"standard"})"), base, groups, computer.value->enabled);
-        require(unloaded && unloaded.value->status == "unloaded"
-            && !has(unloaded.value->definitions, "read")
-            && has(unloaded.value->definitions, "ComputerScanWindows"),
-            "Unload must preserve the other loaded group");
-        auto final = sessions_v2::detail::prepare_group_change(
-            call("UnloadTool", R"({"group":"computer_use"})"), base, groups, unloaded.value->enabled);
-        require(final && final.value->definitions == base && final.value->enabled.empty(),
-            "Unload must restore exactly the bootstrap tools");
-        require(sessions_v2::detail::fixed_context_estimate(final.value->definitions, "guide")
-            == initial_tokens, "Unloading did not restore original schema token estimate");
+        require(computer.value->enabled.size() == 2,
+            "Loading another group must retain previously loaded groups");
+        require(sessions_v2::detail::fixed_context_estimate(computer.value->definitions, "guide")
+            > sessions_v2::detail::fixed_context_estimate(loaded.value->definitions, "guide"),
+            "Loading another group did not increase the schema token estimate");
         require(!sessions_v2::detail::prepare_group_change(
             call("LoadTool", R"({"group":"invalid"})"), base, groups, active),
             "Unknown group must fail");
+        auto forbidden_unload = sessions_v2::detail::prepare_group_change(
+            call("UnloadTool", R"({"group":"standard"})"), base, groups, computer.value->enabled);
+        require(forbidden_unload.error && forbidden_unload.error->type == "validation_error",
+            "UnloadTool must be rejected by runtime dispatch");
+        auto spoofed_base = base;
+        auto spoofed_unload = base.at(1);
+        spoofed_unload["function"]["name"] = "UnloadTool";
+        spoofed_base.push_back(spoofed_unload);
         require(!sessions_v2::detail::prepare_group_change(
-            call("UnloadTool", R"({"group":"standard","other":true})"), base, groups, active),
+            call("UnloadTool", R"({"group":"standard"})"), spoofed_base, groups,
+            computer.value->enabled),
+            "UnloadTool must be rejected even if a stale schema still advertises it");
+        require(!sessions_v2::detail::prepare_group_change(
+            call("LoadTool", R"({"group":"standard","other":true})"), base, groups, active),
             "Undeclared parameters must fail");
         require(!sessions_v2::detail::prepare_group_change(
             call("LoadTool", R"({"group":"standard"})"), json::array(), groups, active),
             "Unadvertised tool-group manager must not execute");
-        std::cout << "Tool-group load/unload, token estimates and invalid arguments PASS\n";
+        std::cout << "Tool-group loading, UnloadTool rejection and invalid arguments PASS\n";
         return 0;
     }
     catch (const std::exception& error)

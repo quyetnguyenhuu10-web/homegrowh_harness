@@ -1,0 +1,78 @@
+.hh-chat-container .file-diff-bubble {
+  width: 100%;
+  max-width: 100%;
+  margin: 5px 0 6px;
+  overflow: hidden;
+  border: 1px solid #303030;
+  border-radius: 9px;
+  background: #141414;
+  color: #d4d4d4;
+  font: var(--tool-text-size)/20px var(--hh-interface-font);
+}
+.hh-chat-container .file-diff-bubble__header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 9px 0 12px;
+  background: #232323;
+  border-bottom: 1px solid #363636;
+}
+.hh-chat-container .file-diff-bubble__filename {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #cacaca;
+  font: var(--tool-text-size)/1.4 var(--hh-interface-font);
+}
+.hh-chat-container .file-diff-bubble__stats {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  font: var(--tool-text-size)/1.4 var(--hh-interface-font);
+}
+.hh-chat-container .file-diff-bubble__added { color: #86c7a0; }
+.hh-chat-container .file-diff-bubble__removed { color: #e18f98; }
+.hh-chat-container .file-diff-bubble__copy {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0;
+  color: #aeb0b4;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+.hh-chat-container .file-diff-bubble__copy:hover,
+.hh-chat-container .file-diff-bubble__copy:focus-visible {
+  color: #ececec;
+  background: #3a3a3a;
+}
+.hh-chat-container .file-diff-bubble__body {
+  max-height: 340px;
+  overflow: auto;
+  padding: 3px 0 8px;
+  scrollbar-color: rgba(255,255,255,.18) transparent;
+  scrollbar-width: thin;
+}
+/* Pierre owns all red/green code painting, line numbers and syntax coloring.
+ * Retain only the ChatContainer bubble/frame sizing; don't paint fake rows. */
+.hh-chat-container .file-diff-bubble__body > diffs-container {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  --diffs-font-family: "Cascadia Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+  --diffs-font-size: 12px;
+  --diffs-line-height: 20px;
+  --diffs-dark-bg: #141414;
+  --diffs-dark: #d4d4d4;
+  --diffs-gap-block: 6px;
+  --diffs-gap-inline: 8px;
+}
+.hh-chat-container .file-diff-bubble__empty { padding: 10px 14px; color: #929292; }

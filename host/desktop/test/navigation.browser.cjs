@@ -103,7 +103,7 @@ async function verifyNavigation() {
     throw Error(`Unexpected fixture request: ${request.method}`)
   })
   try {
-    await win.loadFile(join(root, "plugins/ui/dist/desktop/index.html"))
+    await win.loadFile(join(root, "plugins/chat-workspace/dist/desktop/index.html"))
     await until("document.documentElement.dataset.desktopReady==='true'")
     await contents.executeJavaScript("document.querySelector('.left-panel__conversation-menu-button').click()")
     await until("document.querySelectorAll('.left-panel__conversation-list button').length===38")

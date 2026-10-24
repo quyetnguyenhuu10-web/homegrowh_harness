@@ -1,9 +1,11 @@
 #pragma once
 
 #include <exception>
+#include <condition_variable>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_set>
 
 #include <event_port>
 #include <message_hub/message_hub.h>
@@ -23,6 +25,9 @@ namespace sessions_v2_runtime
 
         void start();
         void stop() noexcept;
+        // Called by the command-address reader when the Hub confirms that
+        // the owning receiver has actually dequeued this event.
+        void delivered(const std::string& message_id);
         void rethrow_if_failed() const;
 
     private:
@@ -37,6 +42,10 @@ namespace sessions_v2_runtime
 
         mutable std::mutex error_mutex_;
         std::exception_ptr error_;
+        std::mutex delivery_mutex_;
+        std::condition_variable delivery_ready_;
+        std::unordered_set<std::string> confirmed_;
+        bool stopping_ = false;
         bool started_ = false;
     };
 }

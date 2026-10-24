@@ -1,0 +1,147 @@
+#include "result_text.h"
+#include "text_filter.h"
+#include <sstream>
+#include <string>
+
+namespace sessions_v2::detail
+{
+    namespace
+    {
+        using nlohmann::json;
+
+        void line(std::ostringstream& out, std::string_view label, const json& data,
+            std::string_view key)
+        {
+            const auto field = data.find(std::string(key));
+            if (field == data.end()) return;
+            out << label << ": ";
+            if (field->is_string()) out << field->get_ref<const std::string&>();
+            else if (field->is_null()) out << "null";
+            else out << field->dump();
+            out << '\n';
+        }
+
+        void output_block(std::ostringstream& out, std::string_view label,
+            const json& value, std::string_view key)
+        {
+            const auto field = value.find(std::string(key));
+            if (field == value.end() || !field->is_string()) return;
+            out << '\n' << label << ":\n";
+            const auto& content = field->get_ref<const std::string&>();
+            out << content;
+            if (!content.empty() && content.back() != '\n') out << '\n';
+        }
+    }
+
+    void format_terminal_result_for_model(std::string_view tool, nlohmann::json& value)
+    {
+        if (!value.is_object()) return;
+
+        if (tool == "TerminalWrite" && value.value("batch", false)) {
+            std::ostringstream text;
+            line(text, "terminalId", value, "terminalId");
+            line(text, "status", value, "status");
+            line(text, "requested", value, "requested");
+            line(text, "started", value, "started");
+            line(text, "runningCount", value, "runningCount");
+            line(text, "completedCount", value, "completedCount");
+            line(text, "failed", value, "failed");
+            if (value.contains("commands") && value.at("commands").is_array()) {
+                const auto& commands = value.at("commands");
+                text << "commands: " << commands.size() << '\n';
+                for (std::size_t position = 0; position < commands.size(); ++position) {
+                    const auto& command = commands.at(position);
+                    // Native command IDs remain independent even though one
+                    // provider tool call carries the entire batch result.
+                    text << "\n--- command " << (position + 1) << '/' << commands.size() << " ---\n";
+                    if (!command.is_object()) continue;
+                    line(text, "index", command, "index");
+                    line(text, "command", command, "command");
+                    line(text, "commandId", command, "commandId");
+                    line(text, "status", command, "status");
+                    line(text, "exitCode", command, "exitCode");
+                    line(text, "logPath", command, "logPath");
+                    if (!command.value("pty", value.value("pty", true))) {
+                        output_block(text, "stdout", command, "stdout");
+                        output_block(text, "stderr", command, "stderr");
+                        if (command.value("outputTruncated", false))
+                            text << "(Output truncated; read the command's logPath for full output.)\n";
+                    }
+                    if (command.contains("error") && command.at("error").is_object()) {
+                        line(text, "error", command.at("error"), "type");
+                        line(text, "message", command.at("error"), "message");
+                    }
+                }
+            }
+            value["modelText"] = strip_terminal_ansi(text.str());
+            return;
+        }
+
+        // A command's location and state matter. Its transport identifiers,
+        // polling internals and redundant null fields do not. Keep the full
+        // structured value/output intact for the renderer and DB history.
+        if (tool == "TerminalManager") {
+            std::ostringstream text;
+            line(text, "terminalId", value, "terminalId");
+            const auto found = value.find("commands");
+            if (found != value.end() && found->is_array()) {
+                text << "commands: " << found->size() << '\n';
+                for (const auto& item : *found) {
+                    if (!item.is_object()) continue;
+                    text << '\n';
+                    line(text, "command", item, "command");
+                    line(text, "status", item, "status");
+                    line(text, "exitCode", item, "exitCode");
+                    if (item.contains("finishReason") && !item.at("finishReason").is_null())
+                        line(text, "finish reason", item, "finishReason");
+                    // Model can read retained stdout by this actionable path.
+                    line(text, "logPath", item, "logPath");
+                }
+            }
+            value["modelText"] = strip_terminal_ansi(text.str());
+            return;
+        }
+
+        std::ostringstream text;
+        if (tool == "TerminalList") {
+            const auto found = value.find("terminals");
+            if (found != value.end() && found->is_array()) {
+                text << "terminals: " << found->size() << '\n';
+                for (const auto& terminal : *found) {
+                    if (!terminal.is_object()) continue;
+                    text << '\n';
+                    line(text, "terminalId", terminal, "terminalId");
+                    line(text, "status", terminal, "status");
+                    if (!terminal.contains("status")) line(text, "running", terminal, "running");
+                }
+            } else text << "terminals: 0\n";
+            value["modelText"] = strip_terminal_ansi(text.str());
+            return;
+        }
+
+        line(text, "terminalId", value, "terminalId");
+        line(text, "status", value, "status");
+        if (!value.contains("status")) line(text, "running", value, "running");
+        line(text, "exitCode", value, "exitCode");
+        // This is a valid read-tool target for retrieving full/late output.
+        line(text, "logPath", value, "logPath");
+
+        // Pipe-backed commands produce real stdout/stderr. Preserve separate
+        // streams, exit code and the log pointer, including when still running.
+        // PTY output remains in its command log/stream; never send ANSI screen
+        // control sequences to the language model.
+        if (value.value("pty", true) == false) {
+            output_block(text, "stdout", value, "stdout");
+            output_block(text, "stderr", value, "stderr");
+            if (value.value("outputTruncated", false))
+                text << "\n(Output truncated in tool result; read logPath for full output.)\n";
+        }
+        if (const auto error = value.find("error");
+            error != value.end() && error->is_object()) {
+            line(text, "error", *error, "type");
+            line(text, "message", *error, "message");
+        }
+
+        value["modelText"] = strip_terminal_ansi(text.str());
+    }
+}

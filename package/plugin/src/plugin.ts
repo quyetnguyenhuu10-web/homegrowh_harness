@@ -43,6 +43,8 @@ export type PluginCapability = {
 export type PluginProvidedCapability = PluginCapability & {
     /** Explicit allowlist of plugin API names exposed through this capability. */
     apis: string[];
+    /** Host-mediated capabilities are declared, but never resolved by Plugin Service. */
+    routing?: "plugin_service" | "host";
 };
 
 export type PluginCapabilities = {

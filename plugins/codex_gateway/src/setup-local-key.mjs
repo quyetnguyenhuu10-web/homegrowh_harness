@@ -6,11 +6,12 @@ import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_DATA_DIR } from "./config.mjs";
 import { readLocalApiKey, writeLocalApiKey } from "./local_key.mjs";
+import { installedExecutable } from "../../../scripts/runtime-install.mjs";
 
 const SIGNATURE = "codex-gateway/local";
-const CREDENTIAL_EXE = resolve(fileURLToPath(new URL("../../../executable/homegrowth_harness.exe", import.meta.url)));
+const CREDENTIAL_EXE = installedExecutable("homegrowth_harness.exe");
 
-async function storeHarnessCredential(apiKey) {
+export async function storeHarnessCredential(apiKey) {
   return new Promise((resolveDone, reject) => {
     const child = spawn(CREDENTIAL_EXE, ["--", "credential"], {
       stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
@@ -39,6 +40,18 @@ async function storeHarnessCredential(apiKey) {
   });
 }
 
+export async function ensureLocalCredential() {
+  const directory = process.env.CODEX_GATEWAY_DATA_DIR || DEFAULT_DATA_DIR;
+  const existing = readLocalApiKey(directory);
+  if (existing) return { created: false, credential_id: SIGNATURE };
+  const apiKey = randomBytes(32).toString("base64url");
+  await writeLocalApiKey(apiKey, directory);
+  await storeHarnessCredential(apiKey);
+  if (readLocalApiKey(directory) !== apiKey)
+    throw new Error("Local gateway credential round-trip failed");
+  return { created: true, credential_id: SIGNATURE };
+}
+
 async function rotate() {
   const directory = process.env.CODEX_GATEWAY_DATA_DIR || DEFAULT_DATA_DIR;
   const previous = join(directory, "oauth.enc.json");
@@ -60,12 +73,18 @@ async function rotate() {
   console.log("No API key was printed or passed in command-line arguments.");
 }
 
-if (process.argv.includes("--rotate")) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  && process.argv.includes("--rotate")) {
   rotate().catch((error) => {
     console.error("Codex gateway key rotation failed:", error.message);
     process.exitCode = 1;
   });
-} else {
-  console.error("Usage: node plugins/codex_gateway/src/setup-local-key.mjs --rotate");
+} else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  && process.argv.includes("--ensure")) {
+  ensureLocalCredential().then(result =>
+    console.log(result.created ? "Created Codex local credential" : "Codex local credential reused"))
+    .catch(error => { console.error(error.message); process.exitCode = 1; });
+} else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  console.error("Usage: node plugins/codex_gateway/src/setup-local-key.mjs --ensure|--rotate");
   process.exitCode = 2;
 }

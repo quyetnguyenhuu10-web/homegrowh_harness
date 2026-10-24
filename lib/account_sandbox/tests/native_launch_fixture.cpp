@@ -37,7 +37,7 @@ namespace account_sandbox::detail
                 if (timeout != MAXDWORD || !rows || !stdio)
                     invalid("PTY requires streaming stdio and an infinite process timeout");
                 return spawn_native_terminal(workspace, executable, arguments, read_only,
-                    carveouts, scope, stdio, working_directory, columns, rows,
+                    {}, carveouts, scope, stdio, working_directory, columns, rows,
                     executable_path, executable_pathext, environment_source, stop_token, io_failure,
                     network, terminal_launcher);
             }

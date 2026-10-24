@@ -12,6 +12,8 @@ void validate_account_run_request(const request& request)
             invalid("Sandbox account credentials are required");
         if (request.network != network_access::none)
             invalid("Separate-account request.network is not supported; use acquire_network_policy()");
+        if (request.host_loopback)
+            invalid("Separate-account request.host_loopback is not supported; use native PSEC");
         if (request.terminal && (request.timeout_ms != MAXDWORD || !request.terminal->size.columns || !request.terminal->size.rows
             || request.terminal->size.columns > 32767 || request.terminal->size.rows > 32767))
             invalid("PTY requires valid dimensions and an infinite process timeout");

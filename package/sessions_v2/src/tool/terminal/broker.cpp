@@ -1,4 +1,5 @@
 #include "broker.h"
+#include "result_text.h"
 #include <message_hub/message_hub.h>
 #include <error/error.shared_leaf.h>
 #include <Windows.h>
@@ -214,10 +215,27 @@ namespace sessions_v2::detail
           conversation_id_(std::move(conversation_id)),
           delta_endpoint_(std::move(delta_endpoint)), delta_address_(std::move(delta_address)) {}
 
+    nlohmann::json TerminalBroker::snapshot()
+    {
+        const nlohmann::json plan{{"operation", "terminal_snapshot"}};
+        if (owner_id_.empty())
+            return unscoped_ ? unscoped_->execute(plan) : nlohmann::json::array();
+        return execute_remote(plan, runtime_.network);
+    }
+
     nlohmann::json TerminalBroker::execute_remote(const nlohmann::json& plan,
         account_sandbox::network_access network)
     {
-        auto connection = connect_daemon(endpoint(owner_id_), runtime_, workspace_);
+        std::unique_ptr<message_hub::Client> connection;
+        if (plan.value("operation", std::string{}) == "terminal_snapshot") {
+            // Observing context must never start a privileged resident daemon.
+            auto connected = message_hub::Client::connect(pipe_path(endpoint(owner_id_)));
+            if (!connected.ok()) {
+                if (missing_endpoint(*connected.error)) return nlohmann::json::array();
+                throw ErrorException(hub_error(*connected.error));
+            }
+            connection = std::move(*connected.value);
+        } else connection = connect_daemon(endpoint(owner_id_), runtime_, workspace_);
         const auto id = request_id();
         const auto reply_address = "terminal." + owner_id_ + ".reply." + id;
         const auto reply_handle = require_hub(connection->register_address(reply_address));
@@ -229,7 +247,8 @@ namespace sessions_v2::detail
             {"terminal_delta_address", delta_address_},
             {"timeout_ms", timeout_ms_},
             {"network", network == account_sandbox::network_access::internet_client
-                ? "internet_client" : "none"}, {"plan", plan},
+                ? "internet_client" : "none"}, {"host_loopback", runtime_.host_loopback},
+            {"plan", plan},
             {"reply_address", reply_address}, {"request_id", id}};
         require_hub(connection->send("terminal." + owner_id_ + ".commands",
             nlohmann::json::to_cbor(request), reply_address));
@@ -256,6 +275,79 @@ namespace sessions_v2::detail
         return result.at("value");
     }
 
+    bool TerminalBroker::await_remote_completion(const std::string& terminal_id,
+        std::uint64_t command_id, std::chrono::steady_clock::time_point deadline,
+        std::stop_token request_stop)
+    {
+        if (request_stop.stop_requested())
+            throw ErrorException(Error{"sessions_v2", "terminal_result_wait", "cancelled",
+                "Session cancelled before native completion subscription", {}, {}});
+        auto connection = connect_daemon(endpoint(owner_id_), runtime_, workspace_);
+        const auto id = request_id();
+        const auto reply_address = "terminal." + owner_id_ + ".reply." + id;
+        const auto signal_address = "terminal." + owner_id_ + ".c." + id;
+        const auto reply = require_hub(connection->register_address(reply_address));
+        const auto signal = require_hub(connection->register_address(signal_address));
+        std::stop_callback stop(request_stop, [&] { connection->close(); });
+        const auto deadline_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now()).count();
+        if (deadline_ms <= 0) return false;
+        const nlohmann::json subscribe{{"version", 1}, {"operation", "subscribe_completion"},
+            {"owner_id", owner_id_}, {"terminalId", terminal_id},
+            {"commandId", command_id}, {"stream_address", signal_address},
+            {"deadline_ms", deadline_ms},
+            {"reply_address", reply_address}, {"request_id", id}};
+        require_hub(connection->send("terminal." + owner_id_ + ".commands",
+            nlohmann::json::to_cbor(subscribe), reply_address));
+        const auto ack_wait = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now()).count();
+        if (ack_wait <= 0) return false;
+        auto initial_ack = connection->receive(reply, ack_wait);
+        if (!initial_ack.ok()) {
+            if (request_stop.stop_requested())
+                throw ErrorException(Error{"sessions_v2", "terminal_result_wait", "cancelled",
+                    "Session cancelled during terminal completion subscription", {}, {}});
+            if (initial_ack.error->type == "timeout") return false;
+            throw ErrorException(hub_error(*initial_ack.error));
+        }
+        auto received = std::move(*initial_ack.value);
+        while (received.kind != message_hub::MessageKind::data)
+        {
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now()).count();
+            if (remaining <= 0) return false;
+            received = require_hub(connection->receive(reply, remaining));
+        }
+        const auto acknowledged = nlohmann::json::from_cbor(received.payload);
+        if (acknowledged.value("request_id", std::string{}) != id
+            || !acknowledged.value("ok", false))
+            throw ErrorException(Error{"sessions_v2", "terminal_completion_subscribe",
+                "protocol_error", "Native completion subscription was not acknowledged", {}, {}});
+        for (;;) {
+            if (request_stop.stop_requested())
+                throw ErrorException(Error{"sessions_v2", "terminal_result_wait", "cancelled",
+                    "Session cancelled during terminal completion wait", {}, {}});
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now()).count();
+            if (remaining <= 0) return false;
+            auto frame = connection->receive(signal, remaining);
+            if (!frame.ok()) {
+                if (request_stop.stop_requested())
+                    throw ErrorException(Error{"sessions_v2", "terminal_result_wait", "cancelled",
+                        "Session cancelled during terminal completion wait", {}, {}});
+                if (frame.error->type == "timeout") return false;
+                throw ErrorException(hub_error(*frame.error));
+            }
+            if (frame.value->kind != message_hub::MessageKind::data) continue;
+            const auto event = nlohmann::json::from_cbor(frame.value->payload);
+            if (event.value("kind", std::string{}) != "completed"
+                || event.value("terminalId", std::string{}) != terminal_id
+                || event.value("commandId", std::uint64_t{0}) != command_id)
+                throw ErrorException(Error{"sessions_v2", "terminal_result_wait", "protocol_error",
+                    "Received an unrelated native terminal completion signal", {}, {}});
+            return true;
+        }
+    }
     void TerminalBroker::finish(nlohmann::json& packet, std::stop_token request_stop,
         account_sandbox::network_access network)
     {
@@ -270,12 +362,114 @@ namespace sessions_v2::detail
                 if (request_stop.stop_requested())
                     throw ErrorException(Error{"sessions_v2", "terminal_control", "cancelled",
                         "Session was cancelled before terminal command submission", {}, {}});
+                const auto& plan = item.at("value");
+                // Command starts immediately; bounded wait is only for
+                // delivery of its correlated tool result to the model.
+                const auto batch_submitted_at = std::chrono::steady_clock::now();
+                auto delay = terminal_completion_wait_ms(
+                    name != "TerminalRun" || plan.value("pty", true), plan);
                 nlohmann::json response;
                 if (owner_id_.empty()) {
                     if (!unscoped_) unscoped_ = std::make_shared<TerminalRegistry>(workspace_, runtime_, timeout_ms_,
                         std::function<void(const std::string&, std::uint64_t, std::string_view, bool)>{}, conversation_db_path_);
-                    response = unscoped_->execute(item.at("value"), request_stop, network);
-                } else response = execute_remote(item.at("value"), network);
+                    response = unscoped_->execute(plan, request_stop, network,
+                        runtime_.host_loopback);
+                } else {
+                    auto immediate_plan = plan;
+                    // The remote call must only START the process. A pipe
+                    // terminal's fixed five-minute wait belongs here in
+                    // the broker, where cancellation and completion events
+                    // remain correlated to the invoking model tool.
+                    if (name == "TerminalRun" || name == "TerminalWrite")
+                        immediate_plan["yield_time_ms"] = 0;
+                    else immediate_plan.erase("yield_time_ms");
+                    response = execute_remote(immediate_plan, network);
+                }
+                // Writes inherit their existing terminal's pipe/PTY mode.
+                // TerminalWrite inherits its mode from the existing terminal.
+                // In pipe mode the model's yield_time_ms must not shorten or
+                // extend the native completion-driven five-minute ceiling.
+                if (name == "TerminalWrite")
+                    delay = terminal_completion_wait_ms(response.value("pty", true), plan);
+                const auto deadline = std::chrono::steady_clock::now()
+                    + std::chrono::milliseconds(delay);
+                if (name == "TerminalWrite" && response.value("batch", false)) {
+                    // One deadline for ALL N commands, including their launch
+                    // cost. Never wait N*yield_time_ms. Each command retains
+                    // its native ID, log and completion correlation.
+                    const auto batch_deadline = batch_submitted_at + std::chrono::milliseconds(delay);
+                    // Native process creation cannot be preempted by the
+                    // completion wait deadline. Surface its actual elapsed
+                    // time so tests/UI can distinguish launch cost from the
+                    // ONE shared completion wait, not a per-command wait.
+                    response["launchElapsedMs"] = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - batch_submitted_at).count();
+                    std::size_t active = 0, errors = 0, completed = 0;
+                    for (auto& command : response.at("commands")) {
+                        if (!command.contains("commandId")) { ++errors; continue; }
+                        const auto command_id = command.at("commandId").get<std::uint64_t>();
+                        const auto terminal_id = command.at("terminalId").get<std::string>();
+                        const auto milliseconds_left = [&]() -> std::uint32_t {
+                            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                batch_deadline - std::chrono::steady_clock::now()).count();
+                            return remaining > 0 ? static_cast<std::uint32_t>(remaining) : 0u;
+                        };
+                        if (delay && command.value("running", false) && milliseconds_left()) {
+                            if (!owner_id_.empty())
+                                (void)await_remote_completion(terminal_id, command_id, batch_deadline, request_stop);
+                            else {
+                                const auto wait = nlohmann::json{{"operation", "terminal_command_await"},
+                                    {"terminalId", terminal_id}, {"commandId", command_id},
+                                    {"wait_ms", milliseconds_left()}};
+                                (void)unscoped_->execute(wait, request_stop, network, runtime_.host_loopback);
+                            }
+                        }
+                        // A status is always fetched by the *individual* native
+                        // commandId even after the shared deadline expires.
+                        const auto status_plan = nlohmann::json{{"operation", "terminal_command_status"},
+                            {"terminalId", terminal_id}, {"commandId", command_id}};
+                        const auto fresh = owner_id_.empty()
+                            ? unscoped_->execute(status_plan, request_stop, network, runtime_.host_loopback)
+                            : execute_remote(status_plan, network);
+                        if (fresh.value("commandId", std::uint64_t{0}) != command_id)
+                            throw ErrorException(Error{"sessions_v2", "terminal_batch_status", "protocol_error",
+                                "Native command status ID mismatch", {{{"commandId", command_id}}}, {}});
+                        for (const auto* field : {"running", "status", "commandStatus", "runnerExitCode",
+                            "exitCode", "error", "killed", "cursor", "output", "stdout",
+                            "stderr", "outputTruncated", "logPath", "pid"})
+                            if (fresh.contains(field)) command[field] = fresh.at(field);
+                        if (command.value("running", false)) ++active;
+                        else if (command.value("status", std::string{}) == "failed"
+                            || command.value("status", std::string{}) == "killed"
+                            || (command.contains("exitCode") && command.at("exitCode").is_number_integer()
+                                && command.at("exitCode").get<int>() != 0)) ++errors;
+                        else ++completed;
+                    }
+                    response["running"] = active > 0;
+                    response["runningCount"] = active;
+                    response["completedCount"] = completed;
+                    response["failed"] = errors;
+                    response["status"] = active ? "running" : errors ? "failed" : "completed";
+                }
+                else if (delay && !owner_id_.empty()
+                    && (name == "TerminalRun" || name == "TerminalWrite"))
+                {
+                    // TerminalProcess publishes a real completion through the
+                    // native resident stream. No polling or fixed sleep.
+                    if (response.value("running", false))
+                        (void)await_remote_completion(response.at("terminalId").get<std::string>(),
+                            response.at("commandId").get<std::uint64_t>(), deadline, request_stop);
+                    const auto status_plan = nlohmann::json{{"operation", "terminal_command_status"},
+                        {"terminalId", response.at("terminalId")}, {"commandId", response.at("commandId")}};
+                    const auto fresh = execute_remote(status_plan, network);
+                    if (fresh.value("commandId", std::uint64_t{0})
+                        == response.value("commandId", std::uint64_t{0}))
+                        for (const auto* field : {"running", "status", "commandStatus", "runnerExitCode",
+                            "exitCode", "error", "killed", "cursor", "output", "stdout",
+                            "stderr", "outputTruncated"})
+                            if (fresh.contains(field)) response[field] = fresh.at(field);
+                }
+                format_terminal_result_for_model(name, response);
                 item = {{"ok", true}, {"value", std::move(response)}, {"error", nullptr}};
             } catch (...) {
                 item = {{"ok", false}, {"value", nullptr},

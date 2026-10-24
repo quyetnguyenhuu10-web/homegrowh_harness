@@ -24,6 +24,9 @@ class LiveStream final : public std::enable_shared_from_this<LiveStream> {
         std::string tail;
         bool completed = false;
         std::shared_ptr<Subscriber> subscriber;
+        // Completion-only subscribers receive a native command-finished signal,
+        // never PTY output or synthetic timer/heartbeat events.
+        std::vector<std::weak_ptr<Subscriber>> completion_waiters;
     };
     std::mutex mutex_;
     std::shared_ptr<Subscriber> active_;
@@ -39,6 +42,9 @@ public:
     void subscribe_command(std::shared_ptr<message_hub::Client> sender,
         const std::string& terminal_id, std::uint64_t command_id,
         const std::string& stream_address);
+    void subscribe_completion(std::shared_ptr<message_hub::Client> sender,
+        const std::string& terminal_id, std::uint64_t command_id,
+        const std::string& stream_address, std::uint32_t deadline_ms);
     void close() noexcept;
 };
 }

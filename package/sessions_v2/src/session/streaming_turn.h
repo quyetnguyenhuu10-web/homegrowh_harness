@@ -30,6 +30,7 @@ namespace sessions_v2::detail
         bool compact;
         std::filesystem::path workspace_path;
         bool image_enabled = false;
+        nlohmann::json tool_origins = nlohmann::json::object();
     };
 
     class StreamingTurn final
@@ -42,7 +43,10 @@ namespace sessions_v2::detail
         StreamingTurn& operator=(const StreamingTurn&) = delete;
         StreamingRequestStatus status();
         StreamingRequestStatus wait();
+        void stage_external_result(std::uint64_t id, std::uint64_t index,
+            const std::string& call_id, const std::string& tool_name, nlohmann::json result);
         nlohmann::json reserve(std::uint64_t id, std::uint64_t index);
+        nlohmann::json consume_external_result(std::uint64_t index, const nlohmann::json& call);
         void accept(std::uint64_t index, HandledToolCall&& handled);
         void require_complete(std::uint64_t id);
         nlohmann::json request_messages();
@@ -61,6 +65,10 @@ namespace sessions_v2::detail
             nlohmann::json snapshot_call;
             nlohmann::json canonical;
             nlohmann::json result;
+            std::optional<nlohmann::json> external_result;
+            std::string external_call_id;
+            std::string external_tool_name;
+            bool external_result_staged = false;
             bool snapshot_ready = false;
             bool ready = false;
             bool running = false;
@@ -69,7 +77,8 @@ namespace sessions_v2::detail
         using Queue = std::map<std::uint64_t, Entry>;
         Queue::iterator next();
         StreamingRequestStatus locked_status();
-        void observe(const nlohmann::json& snapshot, const nlohmann::json& tool_definitions);
+        void observe(const nlohmann::json& snapshot, const nlohmann::json& tool_definitions,
+            const nlohmann::json& tool_origins);
         void run(TurnInput&& input, std::stop_token stop) noexcept;
         void check_error();
         void require_id(std::uint64_t id);

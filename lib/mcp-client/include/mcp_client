@@ -1,0 +1,172 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace mcp_client
+{
+    struct Error
+    {
+        std::string source;
+        std::string operation;
+        std::string type;
+        std::string message;
+        nlohmann::json::array_t data;
+        std::vector<Error> causes;
+    };
+
+    // The same six-field Error/HHError wire contract used at every native,
+    // TypeScript and IPC boundary. No renamed fields or flattened causes.
+    inline void to_json(nlohmann::json& json, const Error& error)
+    {
+        json = {{"source", error.source}, {"operation", error.operation},
+            {"type", error.type}, {"message", error.message},
+            {"data", error.data}, {"causes", error.causes}};
+    }
+
+    inline void from_json(const nlohmann::json& json, Error& error)
+    {
+        if (!json.is_object() || json.size() != 6)
+            throw nlohmann::json::type_error::create(302,
+                "HHError requires exactly six fields", &json);
+        error = {json.at("source").get<std::string>(),
+            json.at("operation").get<std::string>(),
+            json.at("type").get<std::string>(),
+            json.at("message").get<std::string>(),
+            json.at("data").get<nlohmann::json::array_t>(),
+            json.at("causes").get<std::vector<Error>>()};
+    }
+
+    template <typename T>
+    struct [[nodiscard]] Result
+    {
+        std::optional<T> value;
+        std::optional<Error> error;
+
+        static Result success(T value) { return {std::move(value), std::nullopt}; }
+        static Result failure(Error error) { return {std::nullopt, std::move(error)}; }
+        explicit operator bool() const noexcept { return value.has_value() && !error.has_value(); }
+    };
+
+    template <>
+    struct [[nodiscard]] Result<void>
+    {
+        std::optional<std::monostate> value;
+        std::optional<Error> error;
+        static Result success() { return {std::monostate{}, std::nullopt}; }
+        static Result failure(Error error) { return {std::nullopt, std::move(error)}; }
+        explicit operator bool() const noexcept { return value.has_value() && !error.has_value(); }
+    };
+
+    enum class Transport { stdio, streamable_http, legacy_sse };
+
+    struct ServerConfig
+    {
+        std::string server_id; // owner-assigned identity; not an MCP wire field
+        Transport transport = Transport::stdio;
+        std::string command;
+        std::vector<std::string> args;
+        std::filesystem::path cwd;
+        std::map<std::string, std::string> env;
+        std::string url;
+        // Optional tunnel endpoint address, resolved from a caller-supplied
+        // URL template with {tunnel_id} in its path. No provider is assumed.
+        std::string tunnel_id;
+        std::string tunnel_url_template;
+        // Legacy OpenAI-hosted configuration, read-only compatibility.
+        std::string hosted_tunnel_base_url;
+        std::map<std::string, std::string> headers;
+        // Explicit era choice. The caller owns discover/initialize negotiation.
+        std::string protocol_version = "2025-11-25";
+        std::uint32_t timeout_ms = 30000;
+    };
+
+    // Parse ONE entry in the widely used mcpServers map. Does not invent a
+    // Homegrowh-specific MCP wire schema or read credentials from disk.
+    Result<ServerConfig> parse_server_config(
+        const std::string& server_id, const nlohmann::json& entry);
+
+    // Read the Homegrowh TOML equivalent of the widely used mcpServers map.
+    // Validates the entire file before returning any server. No connections
+    // are made and no environment variables or credentials are expanded.
+    Result<std::map<std::string, ServerConfig>> load_server_configs(
+        const std::filesystem::path& path);
+
+    // One connection owner. No global registry, Session dependency or implicit
+    // retries. send() and receive() carry actual JSON-RPC messages unchanged.
+    // HTTP send() completes a POST and buffers JSON/SSE messages for receive().
+    // stdio send() writes a line; receive() reads one line from the server.
+    class Connection
+    {
+    public:
+        // MRTR is caller-directed: no implicit sampling, user prompts or
+        // request-ID allocation. Each input handler is responsible for
+        // authorization and returning a valid result for that input request.
+        using MrtrInputHandler = std::function<Result<nlohmann::json>(
+            const std::string& key, const nlohmann::json& input_request)>;
+        using MrtrIdFactory = std::function<nlohmann::json(
+            const nlohmann::json& previous_id, std::uint32_t round)>;
+        Connection();
+        ~Connection();
+        Connection(const Connection&) = delete;
+        Connection& operator=(const Connection&) = delete;
+        Connection(Connection&&) noexcept;
+        Connection& operator=(Connection&&) noexcept;
+
+        Result<void> connect(const ServerConfig& config);
+        // Select exactly one explicitly named server from a TOML config and
+        // open its transport. Does not initialize MCP or start other servers.
+        Result<void> connect_from_toml(
+            const std::filesystem::path& path, const std::string& server_id);
+
+        // Explicit 2025 MCP initialization handshake. No retries, version
+        // fallback, implicit request IDs, or caller-specific client metadata.
+        Result<nlohmann::json> initialize(
+            const nlohmann::json& request_id,
+            const std::string& client_name,
+            const std::string& client_version);
+        // Explicit 2026-07-28 server/discover request with per-request _meta.
+        // No legacy fallback or caller-independent negotiation policy.
+        Result<nlohmann::json> discover(
+            const nlohmann::json& request_id,
+            const std::string& client_name,
+            const std::string& client_version);
+        bool initialized() const noexcept;
+        Result<void> send(const nlohmann::json& message);
+        Result<nlohmann::json> receive();
+        // Optional long-lived GET notification stream for Streamable HTTP
+        // 2025-11-25. No GET is opened for 2026-07-28, whose notification
+        // subscriptions use a request-scoped subscriptions/listen POST.
+        Result<void> subscribe_http_notifications(const std::string& last_event_id = {});
+        Result<void> unsubscribe_http_notifications();
+        // Cursor of the current 2024 or 2025 SSE stream. The caller decides
+        // whether/when to reconnect; no implicit retry occurs.
+        std::string subscription_last_event_id() const;
+        // Perform an explicit 2026-07-28 multi-round-trip request. Each retry
+        // preserves the original method/parameters, replaces inputResponses,
+        // echoes opaque requestState, and uses a fresh caller-allocated ID.
+        // Returns the complete JSON-RPC envelope (or server JSON-RPC error).
+        Result<nlohmann::json> request_with_mrtr(
+            const nlohmann::json& request,
+            const MrtrInputHandler& answer_input,
+            const MrtrIdFactory& next_request_id,
+            std::uint32_t max_rounds = 8);
+        Result<void> disconnect();
+        bool connected() const noexcept;
+        std::string server_id() const;
+
+    private:
+        struct State;
+        std::unique_ptr<State> state_;
+    };
+}

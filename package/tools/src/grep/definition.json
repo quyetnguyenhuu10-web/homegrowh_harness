@@ -1,0 +1,31 @@
+{
+  "type": "function",
+  "function": {
+    "name": "grep",
+    "description": "Search file contents using a regular expression. Supports an include glob and returns matching file paths and line numbers.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "description": "Regex pattern to search for"
+        },
+        "path": {
+          "type": "string",
+          "description": "File or directory to search. Defaults to the active repository."
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional file globs such as [\"*.js\", \"*.{ts,tsx}\"]. A file is included when it matches any pattern."
+        }
+      },
+      "required": [
+        "pattern"
+      ]
+    }
+  }
+}

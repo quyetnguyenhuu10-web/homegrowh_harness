@@ -1,0 +1,145 @@
+.todo-progress {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: #d8dce3;
+  background: #202123;
+  border: 1px solid #383a3f;
+  border-radius: 15px;
+  box-shadow: 0 16px 44px rgba(0,0,0,.35), 0 3px 12px rgba(0,0,0,.2);
+  font: 13px/1.45 var(--hh-interface-font, "Segoe UI", sans-serif);
+}
+.todo-progress__header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 15px 16px 12px;
+}
+.todo-progress__symbol {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #cbd7ea;
+  background: #343a44;
+  border-radius: 9px;
+}
+.todo-progress__identity { flex: 1; min-width: 0; }
+.todo-progress__identity h2 {
+  margin: 0;
+  color: #e4e7ed;
+  font: 600 14px/1.4 var(--hh-interface-font, "Segoe UI", sans-serif);
+}
+.todo-progress__hint { display: block; color: #969da8; font-size: 11px; margin-top: 2px; }
+.todo-progress__count {
+  color: #b8c8dd;
+  background: #323943;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.todo-progress .todo-progress__collapse {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  color: #aeb5bf;
+  background: transparent;
+  font: 18px/1 var(--hh-interface-font, "Segoe UI", sans-serif);
+}
+.todo-progress .todo-progress__collapse:hover { color: #e4e7ed; background: #34363a; }
+.todo-progress__meter {
+  height: 4px;
+  margin: 0 16px 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #383b42;
+}
+.todo-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #9bb7d4;
+  transition: width 280ms ease;
+}
+.todo-progress__tasks {
+  margin: 0;
+  padding: 0 11px 8px;
+  list-style: none;
+}
+.todo-progress__task {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-height: 43px;
+  padding: 9px 6px;
+  border-radius: 8px;
+}
+.todo-progress__task + .todo-progress__task { border-top: 1px solid rgba(255,255,255,.045); }
+.todo-progress__state {
+  display: grid;
+  place-items: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1.5px solid #6a707b;
+  border-radius: 50%;
+  color: transparent;
+}
+.todo-progress__task[data-task-status="completed"] .todo-progress__state {
+  color: #1f3029;
+  background: #a0c9b0;
+  border-color: #a0c9b0;
+}
+.todo-progress__task[data-task-status="in_progress"] .todo-progress__state {
+  border: 2px solid #718195;
+  border-top-color: #bdcee5;
+  animation: todo-progress-spin 1s linear infinite;
+}
+.todo-progress__task-text { min-width: 0; flex: 1; }
+.todo-progress__task-title { display: block; color: #cdd1d8; overflow-wrap: anywhere; }
+.todo-progress__task-detail { display: block; color: #858b96; font-size: 11px; margin-top: 2px; }
+.todo-progress__task[data-task-status="completed"] .todo-progress__task-title { color: #959ba4; }
+.todo-progress__task[data-task-status="in_progress"] .todo-progress__task-title { color: #e0e4eb; }
+.todo-progress__working {
+  flex: none;
+  color: #a7bdda;
+  background: #303947;
+  border-radius: 5px;
+  font-size: 10px;
+  padding: 3px 6px;
+}
+.todo-progress__empty { padding: 14px 7px; color: #858b96; }
+.todo-progress__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 15px;
+  border-top: 1px solid #35373b;
+  color: #838a95;
+  font-size: 10px;
+}
+.todo-progress__actions { display: flex; align-items: center; gap: 8px; }
+.todo-progress .todo-progress__actions button {
+  border: 1px solid #464a50;
+  border-radius: 7px;
+  padding: 6px 10px;
+  font: 12px/1.3 var(--hh-interface-font, "Segoe UI", sans-serif);
+}
+.todo-progress .todo-progress__reset { background: transparent; color: #bdc2ca; }
+.todo-progress .todo-progress__reset:hover { background: #303238; }
+.todo-progress .todo-progress__next { background: #c5d1de; color: #212831; border-color: #c5d1de; }
+.todo-progress .todo-progress__next:hover:not(:disabled) { background: #e0e9f3; }
+.todo-progress .todo-progress__next:disabled { opacity: .55; cursor: default; }
+.todo-progress button:focus-visible { outline: 2px solid #a9c3e5; outline-offset: 2px; }
+.todo-progress[data-collapsed="true"] .todo-progress__meter { margin-bottom: 13px; }
+@keyframes todo-progress-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .todo-progress__fill { transition: none; }
+  .todo-progress__task[data-task-status="in_progress"] .todo-progress__state { animation: none; }
+}

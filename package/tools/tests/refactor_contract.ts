@@ -176,6 +176,7 @@ try {
 
 // Webfetch's Public operation now owns formatting selection and composes its
 // independent HTTP and HTML leaves without changing response envelopes.
+const webfetchPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64");
 globalThis.fetch = async (input) => {
   const url = String(input);
   if (url.endsWith("/large")) {
@@ -184,7 +185,7 @@ globalThis.fetch = async (input) => {
     });
   }
   if (url.endsWith(".png")) {
-    return new Response(new Uint8Array([1, 2, 3]), {
+    return new Response(webfetchPng, {
       headers: { "content-type": "image/png" },
     });
   }
@@ -200,12 +201,20 @@ try {
   assert.match(markdown.output, /# Hello/);
   assert.equal(markdown.metadata.mime, "text/html");
 
-  const image = JSON.parse((await executeWebfetchToolCall(
+  const image = (await executeWebfetchToolCall(
     call("webfetch", "image-result", { url: "https://example.com/a.png" }),
     { repositoryPath: process.cwd() },
-  )).content as string) as { output: string; metadata: { bytes: number } };
-  assert.equal(image.output, "Image fetched successfully");
-  assert.equal(image.metadata.bytes, 3);
+  )).content;
+  assert.ok(Array.isArray(image), "Fetched PNG must be provider-visible image parts");
+  if (!Array.isArray(image)) throw new Error("Webfetch image result lost its media content");
+  assert.equal(image[0]?.type, "input_text");
+  assert.equal(image[1]?.type, "input_image");
+  if (image[0]?.type !== "input_text" || image[1]?.type !== "input_image")
+    throw new Error("Webfetch image result has unexpected content parts");
+  assert.deepEqual(JSON.parse(image[0].text), {
+    url: "https://example.com/a.png", mime_type: "image/png", width: 1, height: 1,
+  });
+  assert.equal(image[1].image_url, "data:image/png;base64," + webfetchPng.toString("base64"));
   await assert.rejects(
     executeWebfetchToolCall(
       call("webfetch", "large-response", { url: "https://example.com/large" }),

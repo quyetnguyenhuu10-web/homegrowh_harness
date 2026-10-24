@@ -68,7 +68,7 @@ namespace sessions_v2::detail
             return reject("Missing tool function", {{"field", "function"}});
         const auto& function = call.at("function");
         const auto name = function.value("name", std::string());
-        if (name != "LoadTool" && name != "UnloadTool")
+        if (name != "LoadTool")
             return reject("Unsupported tool-group operation", {{"tool", name}});
         // Manager operations must themselves be advertised to this Session.
         // Never treat an unadvertised provider function name as an authority.
@@ -89,16 +89,8 @@ namespace sessions_v2::detail
         GroupChange next;
         next.group = group;
         next.enabled = enabled;
-        if (name == "LoadTool")
-        {
-            next.changed = next.enabled.insert(group).second;
-            next.status = next.changed ? "loaded" : "already_loaded";
-        }
-        else
-        {
-            next.changed = next.enabled.erase(group) != 0;
-            next.status = next.changed ? "unloaded" : "not_loaded";
-        }
+        next.changed = next.enabled.insert(group).second;
+        next.status = next.changed ? "loaded" : "already_loaded";
         next.definitions = active_group_definitions(base, groups, next.enabled);
         return Result<GroupChange>::success(std::move(next));
     }

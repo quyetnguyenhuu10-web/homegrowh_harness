@@ -1,0 +1,41 @@
+{
+  "name": "@hh/chat-workspace",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "verify:events": "npm --prefix ../../package/chat-workspace/lib/parse_token run verify && npm --prefix ../../package/chat-workspace/lib/tool_status run verify && npm --prefix ../../package/chat-workspace/internal/session run verify && npm --prefix ../../package/chat-workspace/internal/event_dispatcher test",
+    "typecheck": "tsc --noEmit",
+    "typecheck:backend": "tsc --noEmit -p tsconfig.backend.json",
+    "test": "bun test",
+    "build": "bun scripts/build.ts",
+    "build:desktop": "bun scripts/build-desktop.ts",
+    "test:startup": "node scripts/check-desktop-startup.mjs",
+    "test:model-menu": "node scripts/check-desktop-startup.mjs --model-menu",
+    "test:stream-scroll": "node scripts/check-stream-scroll.mjs",
+    "test:terminal-layout": "node scripts/check-terminal-layout.mjs",
+    "dev": "bun --hot scripts/dev.ts",
+    "demo:mcp": "bun scripts/dev-mcp.ts",
+    "demo:production-web": "bun scripts/dev-production-web.ts",
+    "demo:scroll-lab": "bun scripts/dev-scroll-lab.ts"
+  },
+  "dependencies": {
+    "@hh/error-contract": "file:../../package/error_contract",
+    "@hh/mcp-workspace": "file:../../lib/mcp-workspace",
+    "@pierre/diffs": "1.2.12",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "flowtoken": "1.0.40",
+    "markdown-it": "^15.0.3",
+    "markdown-it-ins": "^4.0.0",
+    "markdown-it-task-lists": "^2.1.1",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}

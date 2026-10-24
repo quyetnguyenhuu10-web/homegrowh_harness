@@ -98,13 +98,25 @@ int main()
             && input.at(1).at("call_id") == "call_cancelled"
             && input.at(1).at("output") == message.at("content"),
             "Responses DSL must pair cancelled function call and result");
+        const json mcp_call = {{"id", "mcp_cancelled"}, {"type", "function"},
+            {"function", {{"name", "mcp_alias_echo"}, {"arguments", "{}"}}}};
+        const json mcp_origin = {{"kind", "mcp"}, {"server_id", "fixture"},
+            {"generation", "g1"}, {"tool_name", "echo"}};
+        const auto mcp_missing = handler.unfinished(mcp_call, mcp_origin);
+        require(mcp_missing.result_message.at("tool_call_id") == "mcp_cancelled"
+            && !mcp_missing.result_message.contains("origin"),
+            "MCP cancellation must preserve canonical tool output without metadata");
         sessions_v2::detail::checked_port(event_port::Close{registration});
         reader.join();
         if (reader_error) std::rethrow_exception(reader_error);
-        require(events.size() == 2 && events.at(0)->type == "tool_call"
+        require(events.size() == 4 && events.at(0)->type == "tool_call"
             && events.at(0)->data.at("tool_call") == call
             && events.at(1)->type == "tool_result"
-            && events.at(1)->data.at("result") == message,
+            && events.at(1)->data.at("result") == message
+            && !events.at(0)->data.contains("origin") && !events.at(1)->data.contains("origin")
+            && events.at(2)->type == "tool_call" && events.at(2)->data.at("origin") == mcp_origin
+            && events.at(3)->type == "tool_result" && events.at(3)->data.at("origin") == mcp_origin
+            && events.at(3)->data.at("call_id") == "mcp_cancelled",
             "Missing result must pass through the standard Tool event stream");
         std::cout << "Cancel missing result: event stream and Responses DSL PASS\n";
         return 0;

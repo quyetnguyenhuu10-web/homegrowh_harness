@@ -1,0 +1,307 @@
+/*
+ * Layout/token adapter for the original, vendored md_ai navigation CSS.
+ * The visual selectors in reference/LeftPanel*.css are unchanged.
+ * These rules only replace the original Electron layout parent and its
+ * portaled overlay positioning; the callbacks remain HH presentation API.
+ */
+.hh-ui {
+  --ui-panel: #161616;
+  --ui-text: #ececec;
+  --ui-text-secondary: #bebebe;
+  --ui-text-muted: #989898;
+  --ui-surface-raised: #2a2a2a;
+  --ui-border: rgba(255,255,255,.095);
+  --side-panel-font-family: var(--hh-interface-font, "Segoe WPC", "Segoe UI", sans-serif);
+  --side-panel-display-font-family: var(--hh-interface-font, "Segoe WPC", "Segoe UI", sans-serif);
+  --left-panel-bg: #141414;
+  --left-panel-surface-raised: #292929;
+  --left-panel-surface-hover: #2d2d2d;
+  --left-panel-surface-active: #292929;
+  --left-panel-surface-selected: #313131;
+  --left-panel-border: rgba(255,255,255,.1);
+  --left-panel-border-strong: rgba(255,255,255,.18);
+  --left-panel-text-strong: #e3e3e3;
+  --left-panel-text-primary: #c9c9c9;
+  --left-panel-text-conversation: #c8c8c8;
+  --left-panel-text-project: #e1e1e1;
+  --left-panel-text-project-active: #e7e7e7;
+  --left-panel-text-project-conversation: #fff;
+  --left-panel-text-project-conversation-active: #fff;
+  --left-panel-text-secondary: #a8a8a8;
+  --left-panel-text-muted: #929292;
+  --left-panel-text-active: #dedede;
+  --left-panel-text-show-more: #737373;
+  --left-panel-text-show-more-hover: #a0a0a0;
+  --left-panel-focus: #d8d8d8;
+  --left-panel-scrollbar: rgba(255,255,255,.16);
+  --left-panel-scrollbar-subtle: rgba(255,255,255,.14);
+  --left-panel-font-size: 13px;
+  --left-panel-conversation-font-size: 13.5px;
+  --left-panel-line-height: 18px;
+  --left-panel-brand-font-size: 16px;
+  --left-panel-brand-line-height: 20px;
+  --left-panel-action-font-size: 14px;
+  --left-panel-action-line-height: 20px;
+  --left-panel-project-font-size: 14px;
+  --left-panel-meta-font-size: 11px;
+  --left-panel-meta-line-height: 16px;
+  --left-panel-empty-font-size: 12px;
+  --left-panel-radius-control: 8px;
+  --left-panel-radius-overlay: 10px;
+  --left-panel-transition-micro: 100ms cubic-bezier(0,0,.2,1);
+  --left-panel-transition-state: 200ms cubic-bezier(.4,0,.2,1);
+  --left-panel-shadow-overlay: 0 18px 42px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.055);
+}
+.hh-ui .left-panel-host {
+  width: 280px;
+  height: 100%;
+  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  border-right: 1px solid rgba(255,255,255,.14);
+  background: var(--left-panel-bg);
+}
+.hh-ui .left-panel {
+  overflow: visible;
+}
+.hh-ui .left-panel__brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.hh-ui .left-panel__brand-logo {
+  display: block;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.hh-ui .left-panel__scroll-region {
+  overflow: hidden;
+}
+.hh-ui .left-panel__conversation-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  width: 100%;
+  min-width: 0;
+  max-height: min(360px, calc(100vh - 72px));
+  overflow: hidden;
+}
+.hh-ui .left-panel__conversation-menu .left-panel__conversation-list {
+  overflow-y: auto;
+  max-height: 275px;
+}
+.hh-ui .left-panel__conversation-menu-toolbar > svg {
+  color: var(--left-panel-text-secondary);
+  justify-self: center;
+}
+.hh-ui .left-panel__conversation-menu-toolbar button {
+  justify-self: center;
+}
+.hh-ui .left-panel__project-conversation-title-viewport {
+  display: block;
+  text-align: left;
+}
+.hh-ui .left-panel__conversation-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.hh-ui .left-panel__conversation-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.hh-ui .left-panel__conversation-name :is(.left-panel__conversation-title, .left-panel__conversation-title-text) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.hh-ui .left-panel__activity-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 2px solid #454545;
+  border-top-color: #d1d1d1;
+  border-radius: 50%;
+  animation: hh-navigation-spin .8s linear infinite;
+}
+@keyframes hh-navigation-spin {
+  to { transform: rotate(360deg); }
+}
+.hh-ui .left-panel__project-row {
+  white-space: nowrap;
+}
+.hh-ui .left-panel__project-row svg {
+  flex: none;
+}
+.hh-ui .left-panel__project-list {
+  padding-bottom: 20px;
+}
+/* Keep project rows mounted on toggle; their own state and scroll anchors
+ * survive while the section folds to its measured content height. */
+.hh-ui .left-panel__projects-section { interpolate-size: allow-keywords; }
+.hh-ui .hh-project-list-fold {
+  height:auto; min-height:0; overflow:hidden; opacity:1;
+  transition:height 230ms cubic-bezier(.22,1,.36,1),opacity 170ms ease,padding 230ms cubic-bezier(.22,1,.36,1);
+}
+.hh-ui .hh-project-list-fold[data-expanded="false"] { height:0; padding-bottom:0; opacity:0; }
+/* Conversation/sidebar typography palette. Target text nodes only: shared
+ * navigation color tokens also drive SVG icons and must remain untouched. */
+.hh-ui .left-panel__title,
+.hh-ui .left-panel__explorer-title {
+  color: #ececec;
+}
+.hh-ui .left-panel__action-button > span,
+.hh-ui .left-panel__project-add-menu-item {
+  color: #c9c9c9;
+}
+.hh-ui .left-panel__action-button:is(:hover, [aria-expanded="true"]) > span {
+  color: #e5e5e5;
+}
+.hh-ui .left-panel__section-label {
+  color: #9d9d9d;
+}
+.hh-ui .left-panel__section-toggle:hover .left-panel__section-label {
+  color: #c7c7c7;
+}
+.hh-ui .left-panel__project-name,
+.hh-ui .left-panel__project-group.is-active .left-panel__project-name {
+  /* Keep repository labels muted regardless of the selected conversation. */
+  color: #c1c1c1;
+}
+.hh-ui .left-panel__conversation-title,
+.hh-ui .left-panel__conversation-title-text {
+  color: #dedede;
+}
+.hh-ui .left-panel__conversation:not(:hover):not(.is-active) .left-panel__conversation-title,
+.hh-ui .left-panel__conversation:not(:hover):not(.is-active) .left-panel__conversation-title-text {
+  color: #b0b0b0;
+}
+.hh-ui .left-panel__conversation.is-active .left-panel__conversation-title,
+.hh-ui .left-panel__conversation.is-active .left-panel__conversation-title-text {
+  color: #f4f4f4;
+}
+.hh-ui .left-panel__conversation-meta,
+.hh-ui .left-panel__project-status,
+.hh-ui .left-panel__conversation-empty {
+  color: #999999;
+}
+.hh-ui .left-panel__conversation-search-input {
+  color: #e0e0e0;
+}
+.hh-ui .left-panel__conversation-search-input::placeholder {
+  color: #9e9e9e;
+}
+.hh-ui .left-panel__project-show-more {
+  color: #a3a3a3;
+}
+.hh-ui .left-panel__project-show-more:is(:hover, :focus-visible) {
+  color: #cdcdcd;
+}
+.hh-ui .left-panel__conversation-menu-anchor {
+  z-index: 30;
+}
+.hh-ui .left-panel-host button:focus-visible,
+.hh-ui .left-panel-host input:focus-visible {
+  outline: 2px solid #9fb7d8;
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-ui .hh-project-list-fold { transition:none; }
+  .hh-ui .left-panel-host *,
+  .hh-ui .left-panel-host *::before,
+  .hh-ui .left-panel-host *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
+@media(max-width:760px) {
+  .hh-ui .left-panel-host { width: 220px; }
+}
+.hh-ui .left-panel__conversation-row { position: relative; min-width: 0; flex: none; }
+.hh-ui .left-panel__conversation-row > .left-panel__conversation {
+  width: 100%;
+  padding-right: 34px;
+  border-radius: var(--left-panel-radius-control);
+}
+.hh-ui .left-panel__conversation-row:hover:not(:has(.left-panel__conversation-actions-button:hover))
+  > .left-panel__conversation:not(.is-active) {
+  background: var(--left-panel-surface-hover);
+}
+.hh-ui .left-panel__conversation-actions {
+  position: absolute; top: 50%; right: 5px; z-index: 2;
+  display: flex; align-items: center; transform: translateY(-50%);
+}
+.hh-ui .left-panel__conversation-actions-button {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: #a8a8a8;
+  opacity: 0; cursor: pointer;
+}
+.hh-ui .left-panel__conversation-row:is(:hover, :focus-within) .left-panel__conversation-actions-button,
+.hh-ui .left-panel__conversation-actions-button[aria-expanded="true"] {
+  opacity: 1;
+  color: #dce3ea;
+  background: transparent;
+}
+.hh-ui .left-panel__conversation-row .left-panel__conversation-actions-button:is(:hover, :focus-visible) {
+  color: #fff;
+  background: var(--left-panel-surface-hover);
+}
+/* The action button overlays the full-width conversation hover surface. */
+.hh-ui .left-panel__conversation-actions { pointer-events: none; }
+.hh-ui .left-panel__conversation-actions-button { pointer-events: auto; }
+.left-panel__conversation-actions-menu {
+  position: fixed; z-index: 60;
+  display: flex; flex-direction: column; width: 176px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px;
+  border: 1px solid #333; border-radius: 9px; color: #bdbdbd;
+  background: #1f1f1f; box-shadow: 0 12px 32px #000a, inset 0 1px 0 #ffffff08; font-family: "Segoe WPC", "Segoe UI", sans-serif;
+}
+.left-panel__conversation-actions-menu button {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 31px;
+  box-sizing: border-box; padding: 0 8px; border: 0; border-radius: 6px;
+  color: inherit; background: transparent; font: 13px/18px "Segoe WPC", "Segoe UI", sans-serif;
+  text-align: left; cursor: pointer;
+}
+.left-panel__conversation-actions-menu button:hover,
+.left-panel__conversation-actions-menu button:focus-visible { color: #e4e4e4; background: #303030; }
+.left-panel__conversation-actions-menu button:active { background: #383838; }
+.left-panel__conversation-actions-menu button:nth-child(3) {
+  margin-top: 4px; padding-top: 4px; border-top: 1px solid #303030; border-radius: 0 0 6px 6px;
+}
+.left-panel__conversation-actions-menu button:disabled { color: #666; cursor: not-allowed; }
+.left-panel__conversation-actions-menu button:disabled:hover { background: transparent; }
+.left-panel__conversation-actions-menu svg { flex: 0 0 auto; color: currentColor; }
+.hh-ui .left-panel__rename-dialog,
+.hh-ui .left-panel__delete-dialog {
+  width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 24px;
+  border: 1px solid #454545; border-radius: 12px; background: #222; color: #ddd;
+  font: 14px/1.5 var(--side-panel-font-family); box-shadow: 0 16px 64px #0009;
+}
+.hh-ui .left-panel__rename-dialog::backdrop,
+.hh-ui .left-panel__delete-dialog::backdrop { background: #0009; }
+.hh-ui .left-panel__rename-dialog h2,
+.hh-ui .left-panel__delete-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+.hh-ui .left-panel__rename-dialog p,
+.hh-ui .left-panel__delete-dialog p { overflow-wrap: anywhere; }
+.hh-ui .left-panel__rename-dialog [role="alert"],
+.hh-ui .left-panel__delete-dialog [role="alert"] { color: #ff9a9a; }
+.hh-ui .left-panel__rename-dialog input {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #555;
+  border-radius: 6px; color: #eee; background: #171717; font: inherit;
+}
+.hh-ui .left-panel__rename-dialog-actions,
+.hh-ui .left-panel__delete-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.hh-ui .left-panel__rename-dialog button,
+.hh-ui .left-panel__delete-dialog button { border: 1px solid #555; border-radius: 6px; padding: 7px 14px; font: inherit; color: #eee; background: #333; cursor: pointer; }
+.hh-ui .left-panel__delete-dialog button.is-destructive { background: #a32929; border-color: #b43b3b; }
+.hh-ui .left-panel__rename-dialog button:disabled,
+.hh-ui .left-panel__delete-dialog button:disabled { opacity: .5; cursor: not-allowed; }
+@media (hover: none) { .hh-ui .left-panel__conversation-actions-button { opacity: 1; } }
+
+

@@ -19,21 +19,29 @@ int main(int argc, char** argv)
     const auto parent = fs::current_path();
     const auto work = parent / ("hh_native_pty_" + std::to_string(GetCurrentProcessId()));
     const auto outside = parent / (work.filename().string() + "_outside.txt");
+    const auto granted = parent / (work.filename().string() + "_granted");
     struct cleanup {
-        fs::path work, outside;
-        ~cleanup() { std::error_code code; fs::remove_all(work, code); fs::remove(outside, code); }
-    } owned{work, outside};
+        fs::path work, outside, granted;
+        ~cleanup() { std::error_code code; fs::remove_all(work, code);
+            fs::remove(outside, code); fs::remove_all(granted, code); }
+    } owned{work, outside, granted};
     try {
         fs::create_directory(work);
+        if (argc == 2) fs::create_directory(granted);
         wchar_t system[MAX_PATH]{};
         if (!GetSystemDirectoryW(system, MAX_PATH)) throw std::system_error(GetLastError(), std::system_category(), "GetSystemDirectoryW");
         input_state state;
         state.commands = "echo bad>\"" + outside.string() + "\"\r"
-            "echo INSIDE_OK>inside.txt\recho PSEC_PTY_OK\rexit\r";
+            + (argc == 2 ? "echo APPROVED>\"" + (granted / "from_terminal.txt").string() + "\"\r" : "")
+            + "echo INSIDE_OK>inside.txt\recho PSEC_PTY_OK\rexit\r";
         account_sandbox::request request;
         request.workspace = work; request.executable = fs::path(system) / "cmd.exe";
         request.arguments = {L"/D", L"/Q"};
         request.read_only_paths = {parent.root_path(), request.executable.root_path()};
+        if (argc == 2) {
+            const auto status = account_sandbox::grant_write(request, granted);
+            if (!status) throw std::runtime_error("Native ConPTY write grant preparation failed");
+        }
         request.timeout_ms = MAXDWORD;
         // Opt-in verification of the multi-call --native-terminal entrypoint.
         // Without an argument the standalone launcher path is unchanged.
@@ -72,7 +80,8 @@ int main(int argc, char** argv)
             ? account_sandbox::run_native(request)
             : account_sandbox::testing::native_terminal_probe(request);
         const bool ok = bool(result) && state.pid && state.resized && !state.resize_error
-            && result.stdout_text.find("PSEC_PTY_OK") != std::string::npos && fs::exists(work / "inside.txt") && !fs::exists(outside);
+            && result.stdout_text.find("PSEC_PTY_OK") != std::string::npos && fs::exists(work / "inside.txt")
+            && !fs::exists(outside) && (argc != 2 || fs::exists(granted / "from_terminal.txt"));
         std::cout << "NATIVE_PSEC_CONPTY=" << (ok ? "PASS" : "FAIL") << '\n';
         if (!ok) std::cout << "STDOUT=" << result.stdout_text << "\nSTDERR=" << result.stderr_text << '\n';
         if (result.error) std::cout << nlohmann::json(*result.error).dump() << '\n';

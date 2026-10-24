@@ -1,4 +1,4 @@
-import { toolDefinition } from "../tool_definitions.js";
+import definition from "./definition.json" with { type: "json" };
 import { runOpenAITypeScriptTool } from "../_shared/openai_typescript_tool.js";
 import type {
   OpenAIFunctionToolCall,
@@ -8,7 +8,8 @@ import type {
 import type { ToolExecutionContext } from "../_shared/native_tool.js";
 
 export const GREP_TOOL_NAME = "grep";
-export const grepToolDefinition = toolDefinition(GREP_TOOL_NAME);
+if (definition.type !== "function") throw new Error("Invalid grep tool definition type");
+export const grepToolDefinition: OpenAIFunctionToolDefinition = { ...definition, type: definition.type };
 
 export function executeGrepToolCall(
   toolCall: OpenAIFunctionToolCall,

@@ -45,10 +45,12 @@ namespace account_sandbox::detail
         nlohmann::json payload(const std::filesystem::path& workspace,
             const std::filesystem::path& executable, const std::vector<std::wstring>& arguments,
             const std::vector<std::filesystem::path>& read_only,
+            const std::vector<std::filesystem::path>& writes,
             const std::vector<std::filesystem::path>& carveouts,
             inspection_scope scope, const std::filesystem::path& working_directory,
             const std::wstring& executable_path, const std::wstring& executable_pathext,
-            environment_source environment, network_access network)
+            environment_source environment, network_access network,
+            bool workspace_read_only, bool host_loopback)
         {
             nlohmann::json data{{"workspace", path_string(workspace)},
                 {"executable", path_string(executable)}, {"cwd", path_string(working_directory)},
@@ -56,10 +58,14 @@ namespace account_sandbox::detail
                 {"environment_source", environment == environment_source::caller_system ? "caller_system" : "account_profile"},
                 {"scope", scope == inspection_scope::components ? "components" : "object_only"},
                 {"network", static_cast<std::uint32_t>(network)},
+                {"host_loopback", host_loopback},
+                {"workspace_read_only", workspace_read_only},
                 {"arguments", nlohmann::json::array()}, {"reads", nlohmann::json::array()},
+                {"writes", nlohmann::json::array()},
                 {"carveouts", nlohmann::json::array()}};
             for (const auto& arg : arguments) data["arguments"].push_back(utf8(arg));
             for (const auto& root : read_only) data["reads"].push_back(path_string(root));
+            for (const auto& root : writes) data["writes"].push_back(path_string(root));
             for (const auto& root : carveouts) data["carveouts"].push_back(path_string(root));
             return data;
         }
@@ -69,12 +75,14 @@ namespace account_sandbox::detail
     result spawn_native_terminal(const std::filesystem::path& workspace,
         const std::filesystem::path& executable, const std::vector<std::wstring>& arguments,
         const std::vector<std::filesystem::path>& read_only,
+        const std::vector<std::filesystem::path>& writes,
         const std::vector<std::filesystem::path>& carveouts, inspection_scope scope,
         child_stdio* stdio, const std::filesystem::path& working_directory,
         std::uint16_t columns, std::uint16_t rows,
         const std::wstring& executable_path, const std::wstring& executable_pathext,
         environment_source environment_source, std::stop_token stop_token, HANDLE io_failure,
-        network_access network, const std::filesystem::path& terminal_launcher)
+        network_access network, const std::filesystem::path& terminal_launcher,
+        bool workspace_read_only, bool host_loopback)
     {
         result output;
         try {
@@ -83,8 +91,9 @@ namespace account_sandbox::detail
             const auto& work = inspected.canonical;
             const auto cwd = working_directory.empty() ? work : working_directory;
             const auto launcher = trusted_launcher(work, terminal_launcher);
-            auto specification = payload(work, executable, arguments, read_only, carveouts,
-                scope, cwd, executable_path, executable_pathext, environment_source, network).dump();
+            auto specification = payload(work, executable, arguments, read_only, writes, carveouts,
+                scope, cwd, executable_path, executable_pathext, environment_source, network,
+                workspace_read_only, host_loopback).dump();
             if (specification.size() > maximum_request_bytes)
                 invalid("Native terminal request exceeds 16 MiB");
 

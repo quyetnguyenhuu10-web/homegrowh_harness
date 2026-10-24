@@ -1,0 +1,196 @@
+/* Stay out of flow so tool panels cannot move the menus' bottom anchor.
+ * Keep the session bar and both tool panels attached to the composer's top. */
+.hh-chat-container .composer-tool-tray {
+  position: absolute;
+  z-index: 40; /* Below input (45) and permission/+ menus (60). */
+  left: calc(var(--chat-x-padding) + 14px);
+  right: calc(var(--chat-x-padding) + 14px);
+  bottom: calc(100% - 14px);
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  animation: hh-tool-pill-arrive 200ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.hh-chat-container .composer-session-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 54px;
+  padding: 9px 14px 19px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  background: #303030;
+  box-shadow: 0 -3px 18px rgba(0, 0, 0, .22);
+  color: #c9cccf;
+  font: var(--chat-font-size)/1.4 var(--hh-interface-font);
+}
+.hh-chat-container .composer-session-bar__headline {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: 0 0 auto;
+  color: #a3a3a3;
+}
+.hh-chat-container .composer-session-bar__elapsed {
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hh-chat-container .composer-session-bar__prompt {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #f2f2f2;
+}
+.hh-chat-container .composer-reveal-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.hh-chat-container .composer-reveal-text__content {
+  display: inline-block;
+  width: max-content;
+  white-space: nowrap;
+  transform: translateX(0);
+}
+/* The project conversation title uses the same 18px edge fade and reveal. */
+.hh-chat-container .composer-reveal-text.is-overflowing {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+.hh-chat-container .composer-reveal-text.is-overflowing:hover,
+.hh-chat-container .composer-tool-pill__item:hover .composer-reveal-text.is-overflowing {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.hh-chat-container .composer-reveal-text.is-overflowing:hover .composer-reveal-text__content,
+.hh-chat-container .composer-tool-pill__item:hover .composer-reveal-text.is-overflowing .composer-reveal-text__content {
+  animation: composer-project-title-reveal var(--composer-reveal-duration, 1200ms) linear 1 forwards;
+}
+@keyframes composer-project-title-reveal {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--composer-reveal-shift, 0px)); }
+}
+.hh-chat-container .composer-tool-tray__popup {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(7px) scale(.993);
+  transform-origin: bottom center;
+  transition: grid-template-rows 220ms cubic-bezier(.22, 1, .36, 1),
+    opacity 160ms ease-out,
+    transform 220ms cubic-bezier(.22, 1, .36, 1),
+    visibility 0s linear 220ms;
+}
+.hh-chat-container .composer-tool-tray__popup[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  transition: grid-template-rows 220ms cubic-bezier(.22, 1, .36, 1),
+    opacity 160ms ease-out,
+    transform 220ms cubic-bezier(.22, 1, .36, 1),
+    visibility 0s;
+}
+/* Include an entry transition for a panel first mounted by a click. */
+@starting-style {
+  .hh-chat-container .composer-tool-tray__popup[data-open="true"] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(7px) scale(.993);
+  }
+}
+.hh-chat-container .composer-tool-tray__popup-content {
+  min-height: 0;
+  overflow: hidden;
+}
+.hh-chat-container .composer-tool-tray__popup .workspace-access-prompt,
+.hh-chat-container .composer-tool-tray__popup .todo-write-popup {
+  margin-bottom: 8px;
+}
+.hh-chat-container .composer-tool-pill {
+  display: flex;
+  width: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+}
+.hh-chat-container .composer-tool-pill:has(> .composer-tool-pill__item:only-child) {
+  /* A lone Todo/approval pill hugs its label instead of reserving 220px. */
+  flex: 0 1 auto;
+  max-width: min(220px, 42%);
+}
+.hh-chat-container .composer-tool-pill__item {
+  position: relative;
+  /* Intrinsic label width: keep the notice dot close to the last word,
+   * rather than spreading equally across all remaining bar space. */
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 14px 4px 8px;
+  border: 0;
+  color: #d6d6d6;
+  background: transparent;
+  font: 500 14px/1.35 var(--hh-interface-font);
+  text-align: left;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.hh-chat-container .composer-tool-pill__label {
+  width: auto;
+  min-width: 0;
+}
+.hh-chat-container .composer-tool-pill__notice {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, .42);
+  pointer-events: none;
+}
+.hh-chat-container .composer-tool-pill__item + .composer-tool-pill__item {
+  border-left: 1px solid rgba(255,255,255,.13);
+}
+.hh-chat-container .composer-tool-pill__item[aria-expanded="true"],
+.hh-chat-container .composer-tool-pill__item:hover {
+  background: var(--md-composer);
+  color: #fff;
+}
+.hh-chat-container .composer-tool-pill__item:focus-visible {
+  outline: 2px solid #aaa;
+  outline-offset: -3px;
+}
+@media (max-width: 760px) {
+  .hh-chat-container .composer-session-bar { gap: 7px; padding-inline: 10px; }
+  .hh-chat-container .composer-tool-pill { max-width: 50%; }
+}
+@keyframes hh-tool-pill-arrive {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .composer-tool-tray { animation: none; }
+  .hh-chat-container .composer-tool-tray__popup,
+  .hh-chat-container .composer-tool-tray__popup[data-open="true"] { transition: none; }
+  .hh-chat-container .composer-tool-pill__item { transition: none; }
+  .hh-chat-container .composer-reveal-text.is-overflowing:hover .composer-reveal-text__content,
+  .hh-chat-container .composer-tool-pill__item:hover .composer-reveal-text.is-overflowing .composer-reveal-text__content {
+    animation: none;
+    transform: translateX(var(--composer-reveal-shift, 0px));
+  }
+}

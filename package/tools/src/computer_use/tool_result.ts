@@ -63,15 +63,20 @@ export function computerUseToolResult(
     return fail(projectionError("Computer Use screenshot must contain native binary PNG bytes"));
   }
   try {
-    // Reuse view_image's magic-byte/dimension/size checks and stable SHA-256
-    // snapshot. Never trust a MIME string or encode unchecked native bytes.
-    const asset = snapshotImage(image.bytes, inspectImage(image.bytes, image.mime));
-    const { data_base64, ...metadata } = asset;
+    // Validate bytes before encoding. The model receives the original image
+    // in input_image, with only its useful dimensions/MIME in text.
+    const inspected = inspectImage(image.bytes, image.mime);
+    const asset = snapshotImage(image.bytes, inspected);
+    const metadata = {
+      mime_type: inspected.mimeType,
+      width: inspected.width,
+      height: inspected.height,
+    };
     return {
       role: "tool", tool_call_id: toolCall.id,
       content: [
         { type: "input_text", text: JSON.stringify({ ...value, image: metadata }) },
-        { type: "input_image", image_url: "data:" + asset.mime_type + ";base64," + data_base64 },
+        { type: "input_image", image_url: "data:" + asset.mime_type + ";base64," + asset.data_base64 },
       ],
     };
   } catch (cause) {

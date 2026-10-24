@@ -38,6 +38,132 @@ int main()
                 command_output[command_id].append(bytes);
                 if (completed) command_finished[command_id] = true;
             }, conversation_db);
+        // PTY=false is a real pipe-backed native process, but it still uses
+        // the same conversation-scoped registry, logs and sandbox policy.
+        const auto pipe_result = registry.execute({{"operation", "terminal_run"},
+            {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
+            {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
+            {"shell", "cmd"}, {"pty", false},
+            {"command", "echo PIPE_STDOUT & echo PIPE_STDERR 1>&2"},
+            {"yield_time_ms", 8000}});
+        if (pipe_result.at("running") != false || pipe_result.at("pty") != false
+            || pipe_result.at("interactive") != false || pipe_result.at("exitCode") != 0
+            || pipe_result.at("stdout").get<std::string>().find("PIPE_STDOUT") == std::string::npos
+            || pipe_result.at("stderr").get<std::string>().find("PIPE_STDERR") == std::string::npos)
+            throw std::runtime_error("PTY=false result did not include final stdout/stderr/exit code: "
+                + pipe_result.dump());
+        const auto pipe_id = pipe_result.at("terminalId").get<std::string>();
+        const auto nonzero = registry.execute({{"operation", "terminal_command"},
+            {"action", "write"}, {"terminalId", pipe_id}, {"command", "exit /b 9"},
+            {"yield_time_ms", 8000}});
+        if (nonzero.at("running") != false || nonzero.at("exitCode") != 9)
+            throw std::runtime_error("PTY=false discarded nonzero exit code: " + nonzero.dump());
+        const auto pipe_snapshot = registry.execute({{"operation", "terminal_snapshot"}});
+        if (pipe_snapshot.size() != 2
+            || pipe_snapshot.at(0).at("terminalId") != pipe_id
+            || pipe_snapshot.at(0).at("commandId") != "1"
+            || pipe_snapshot.at(0).at("command") != "echo PIPE_STDOUT & echo PIPE_STDERR 1>&2"
+            || pipe_snapshot.at(0).at("status") != "completed"
+            || pipe_snapshot.at(0).at("nativeStatus") != "exited"
+            || pipe_snapshot.at(0).at("running") != false
+            || pipe_snapshot.at(0).at("exitCode") != 0
+            || pipe_snapshot.at(1).at("commandId") != "2"
+            || pipe_snapshot.at(1).at("status") != "failed" || pipe_snapshot.at(1).at("exitCode") != 9)
+            throw std::runtime_error("Runtime RAM snapshot lost completed/pruned command state");
+        const auto pipe_manager = registry.execute({{"operation", "terminal_manager"},
+            {"terminalId", pipe_id}});
+        if (pipe_manager.at("commands").size() != 2)
+            throw std::runtime_error("PTY=false commands were not recorded in TerminalManager");
+        if (pipe_manager.at("commands").at(0).at("nativeStatus") != "exited"
+            || pipe_manager.at("commands").at(0).at("status") != "completed"
+            || pipe_manager.at("commands").at(0).at("exitCode") != 0
+            || pipe_manager.at("commands").at(1).at("nativeStatus") != "failed"
+            || pipe_manager.at("commands").at(1).at("status") != "failed"
+            || pipe_manager.at("commands").at(1).at("exitCode") != 9)
+            throw std::runtime_error("TerminalManager ignored native exit signals: " + pipe_manager.dump());
+        // This command-line fragment suspended powershell.exe before launch
+        // when passed via -Command on this machine. Pipe mode must avoid
+        // exposing script content in process creation arguments.
+        const auto powershell_pipe = registry.execute({{"operation", "terminal_run"},
+            {"executable", "powershell.exe"}, {"arguments", json::array({"-NoLogo", "-NoProfile"})},
+            {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
+            {"shell", "powershell"}, {"pty", false},
+            {"command", "Write-Output 'PIPE_PS_PASS'; <# python --version 2>&1 #>"},
+            {"yield_time_ms", 8000}});
+        if (powershell_pipe.at("running") != false || powershell_pipe.at("exitCode") != 0
+            || powershell_pipe.at("stdout").get<std::string>().find("PIPE_PS_PASS") == std::string::npos)
+            throw std::runtime_error("PTY=false encoded PowerShell did not finish: " + powershell_pipe.dump());
+        const auto unicode_pipe = registry.execute({{"operation", "terminal_run"},
+            {"executable", "powershell.exe"}, {"arguments", json::array({"-NoLogo", "-NoProfile"})},
+            {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
+            {"shell", "powershell"}, {"pty", false},
+            {"command", "Write-Output ([string][char]0x20AC * 20000)"},
+            {"yield_time_ms", 8000}});
+        if (unicode_pipe.at("running") != false || unicode_pipe.at("exitCode") != 0
+            || unicode_pipe.at("outputTruncated") != true
+            || unicode_pipe.at("stdout").get<std::string>().size() > 32768)
+            throw std::runtime_error("PTY=false truncated Unicode output is invalid: "
+                + unicode_pipe.dump().substr(0, 1000));
+        // JSON serialization must succeed without throwing on a clipped
+        // multibyte UTF-8 scalar, while the log retains full output.
+        (void)unicode_pipe.dump();
+        // Pipe mode ignores caller yield_time_ms altogether; the command must
+        // finish on its native completion event, even when the model asks for
+        // an immediate return. The five-minute ceiling is not a kill timeout.
+        const auto pipe_started_at = std::chrono::steady_clock::now();
+        const auto long_pipe = registry.execute({{"operation", "terminal_run"},
+            {"executable", "powershell.exe"}, {"arguments", json::array({"-NoLogo", "-NoProfile"})},
+            {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
+            {"shell", "powershell"}, {"pty", false},
+            {"command", "Start-Sleep -Milliseconds 950; Write-Output PIPE_COMPLETED"},
+            {"yield_time_ms", 0}});
+        const auto pipe_elapsed = std::chrono::steady_clock::now() - pipe_started_at;
+        if (long_pipe.at("running") != false || long_pipe.at("exitCode") != 0
+            || long_pipe.at("stdout").get<std::string>().find("PIPE_COMPLETED") == std::string::npos
+            || pipe_elapsed < std::chrono::milliseconds(800))
+            throw std::runtime_error("PTY=false ignored native completion: " + long_pipe.dump());
+        if (sessions_v2::detail::terminal_completion_wait_ms(false, {{"yield_time_ms", 0}})
+                != sessions_v2::detail::pipe_completion_wait_ms
+            || sessions_v2::detail::terminal_completion_wait_ms(false, {{"yield_time_ms", 1}}) != 300000
+            || sessions_v2::detail::terminal_completion_wait_ms(false, {{"yield_time_ms", 300000}}) != 300000
+            || sessions_v2::detail::terminal_completion_wait_ms(true, {{"yield_time_ms", 200}}) != 200
+            || sessions_v2::detail::terminal_completion_wait_ms(true, nlohmann::json::object()) != 0)
+            throw std::runtime_error("PTY/pipe wait policy does not match the tool contract");
+        const auto pipe_write_start = std::chrono::steady_clock::now();
+        const auto completed_pipe_write = registry.execute({{"operation", "terminal_command"},
+            {"action", "write"}, {"terminalId", long_pipe.at("terminalId")},
+            {"command", "Start-Sleep -Milliseconds 950; Write-Output PIPE_WRITE_COMPLETED"},
+            {"yield_time_ms", 1}});
+        if (completed_pipe_write.at("running") != false
+            || completed_pipe_write.at("exitCode") != 0
+            || completed_pipe_write.at("stdout").get<std::string>().find("PIPE_WRITE_COMPLETED") == std::string::npos
+            || std::chrono::steady_clock::now() - pipe_write_start < std::chrono::milliseconds(800))
+            throw std::runtime_error("PTY=false TerminalWrite returned before native completion");
+        // yield_time_ms is bounded by the genuine native command completion
+        // notification. Fast commands return before the deadline; long-running
+        // commands return still running when the deadline expires.
+        const auto completed_start = std::chrono::steady_clock::now();
+        const auto completed = registry.execute({{"operation", "terminal_run"},
+            {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
+            {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
+            {"shell", "cmd"}, {"command", "echo NATIVE_COMPLETION_SIGNAL"},
+            {"yield_time_ms", 8000}});
+        const auto completed_elapsed = std::chrono::steady_clock::now() - completed_start;
+        if (completed.value("running", true) || completed.at("commandStatus") != "completed"
+            || completed_elapsed >= std::chrono::seconds(8))
+            throw std::runtime_error("TerminalRun failed to return on genuine native completion");
+        const auto completed_id = completed.at("terminalId").get<std::string>();
+        const auto delayed_start = std::chrono::steady_clock::now();
+        const auto delayed = registry.execute({{"operation", "terminal_command"},
+            {"action", "write"}, {"terminalId", completed_id},
+            {"command", "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 8"},
+            {"stopBefore", false}, {"yield_time_ms", 200}});
+        const auto delayed_elapsed = std::chrono::steady_clock::now() - delayed_start;
+        if (!delayed.value("running", false) || delayed.at("commandStatus") != "running"
+            || delayed_elapsed < std::chrono::milliseconds(200))
+            throw std::runtime_error("TerminalWrite did not respect native completion/deadline");
+        (void)registry.execute({{"operation", "terminal_command"}, {"action", "kill"},
+            {"terminalId", completed_id}});
         const auto started = registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
@@ -120,12 +246,12 @@ int main()
         const auto commands = registry.execute({{"operation", "terminal_manager"}, {"terminalId", id}});
         if (commands.at("commands").size() != 3
             || commands.at("commands").at(0).at("finishReason") != nullptr
-            || commands.at("commands").at(1).at("status") != "completed"
+            || commands.at("commands").at(1).at("status") != "killed"
             || commands.at("commands").at(1).at("finishReason") != "Ctrl C")
             throw std::runtime_error("Ctrl+C command log metadata is incorrect: " + commands.dump());
         const auto& summary = commands.at("output").get_ref<const std::string&>();
         if (summary.find("commandId: 000002\ncommand: powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20\n"
-                "status: completed\nfinish reason: Ctrl C\n") == std::string::npos
+                "status: killed\nfinish reason: Ctrl C\n") == std::string::npos
             || summary.find("commandId: 000003\ncommand: echo AFTER_CTRL_C\n") == std::string::npos)
             throw std::runtime_error("TerminalManager formatted status incorrectly");
         if (WaitForSingleObject(process, 0) != WAIT_OBJECT_0)
@@ -166,6 +292,48 @@ int main()
         if (WaitForSingleObject(first_process, 0) != WAIT_OBJECT_0
             || fs::exists(conversation_db / "terminal_logs" / concurrent_id))
             throw std::runtime_error("TerminalKill failed to terminate and clean parallel command workers");
+
+        // One TerminalWrite batch must allocate independent commandIds,
+        // independent process handles, independent logs and live completion.
+        // stopBefore=false must preserve the pre-existing process as well.
+        const auto batch_owner = registry.execute({{"operation", "terminal_run"},
+            {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
+            {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
+            {"shell", "cmd"}, {"command", "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"}});
+        const auto batch_id = batch_owner.at("terminalId").get<std::string>();
+        const auto batch = registry.execute({{"operation", "terminal_command"}, {"action", "write"},
+            {"terminalId", batch_id}, {"commands", json::array({"echo BATCH_ONE", "echo BATCH_TWO", "echo BATCH_THREE"})},
+            {"stopBefore", false}, {"yield_time_ms", 1}});
+        if (!batch.value("batch", false) || batch.at("commands").size() != 3
+            || batch.at("requested") != 3 || batch.at("started") != 3)
+            throw std::runtime_error("Batch native submission lost commands: " + batch.dump());
+        std::map<std::uint64_t, DWORD> native_pids;
+        native_pids.emplace(batch_owner.at("commandId").get<std::uint64_t>(),
+            batch_owner.at("pid").get<DWORD>());
+        for (std::size_t index = 0; index < 3; ++index) {
+            const auto& command = batch.at("commands").at(index);
+            const auto command_id = command.at("commandId").get<std::uint64_t>();
+            if (command.at("index") != index || command_id != index + 2
+                || command.at("terminalId") != batch_id
+                || !fs::is_regular_file(command.at("logPath").get<std::string>())
+                || !native_pids.emplace(command_id, command.at("pid").get<DWORD>()).second)
+                throw std::runtime_error("Batch command ID/log mismatch: " + command.dump());
+        }
+        const auto original = registry.execute({{"operation", "terminal_command_status"},
+            {"terminalId", batch_id}, {"commandId", 1}});
+        if (!original.at("running").get<bool>())
+            throw std::runtime_error("Batch with stopBefore=false killed the preceding process");
+        for (std::uint64_t command_id = 2; command_id <= 4; ++command_id) {
+            const auto finished = registry.execute({{"operation", "terminal_command_await"},
+                {"terminalId", batch_id}, {"commandId", command_id}, {"wait_ms", 9000}});
+            if (finished.value("running", true) || finished.at("exitCode") != 0)
+                throw std::runtime_error("Batch command did not independently complete: " + finished.dump());
+        }
+        const auto batch_manager = registry.execute({{"operation", "terminal_manager"}, {"terminalId", batch_id}});
+        if (batch_manager.at("commands").size() != 4
+            || batch_manager.at("commands").at(3).at("command") != "echo BATCH_THREE")
+            throw std::runtime_error("TerminalManager lost native batch command logs");
+        (void)registry.execute({{"operation", "terminal_command"}, {"action", "kill"}, {"terminalId", batch_id}});
 
         // The default interactive shell is PowerShell 7 when available. Its
         // PTY control sequences differ from cmd.exe. UTF-8 bytes must survive
@@ -221,7 +389,9 @@ int main()
             while (std::chrono::steady_clock::now() < failed_deadline) {
                 const auto metadata = registry.execute({{"operation", "terminal_manager"}, {"terminalId", ps_id}});
                 const auto& command = metadata.at("commands").at(1);
-                if (command.at("status") == "completed" && command.at("finishReason").is_null()) {
+                if (command.at("status") == "failed" && command.at("exitCode").is_number_integer()
+                    && command.at("exitCode").get<int>() != 0
+                    && command.at("finishReason").is_null()) {
                     failure_completed = true;
                     break;
                 }
@@ -245,7 +415,7 @@ int main()
                 {"action", "write"}, {"terminalId", ps_id},
                 {"command", "Write-Output 'AFTER_SERVER_STOP'"}, {"stopBefore", true}});
             const auto stopped_server = registry.execute({{"operation", "terminal_manager"}, {"terminalId", ps_id}});
-            if (stopped_server.at("commands").at(2).at("status") != "completed"
+            if (stopped_server.at("commands").at(2).at("status") != "killed"
                 || stopped_server.at("commands").at(2).at("finishReason") != "Ctrl C")
                 throw std::runtime_error("Interrupted server did not record Ctrl C");
             (void)registry.execute({{"operation", "terminal_command"}, {"action", "kill"},

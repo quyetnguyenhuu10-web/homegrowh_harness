@@ -281,10 +281,29 @@ namespace
 
         requirements.native_tools.emplace("edit_file", executable_command{
             "edit_file.exe", {}});
-        auto edit_plan = dispatch_tool(call("edit_file"), requirements);
+        auto edit_call = call("edit_file");
+        const json edits = json::array({
+            {{"path", "same.txt"}, {"old_content", "a"}, {"new_content", "b"}},
+            {{"path", "same.txt"}, {"old_content", "b"}, {"new_content", "c"}},
+            {{"path", "other.txt"}, {"old_content", "x"}, {"new_content", "y"}}
+        });
+        edit_call["function"]["arguments"] = json{{"edits", edits}};
+        auto edit_plan = dispatch_tool(edit_call, requirements);
         CHECK(edit_plan.value && !edit_plan.error);
         CHECK(edit_plan.value->arguments == std::vector<std::string>({"--toolcall-stdin"}));
         CHECK(json::parse(edit_plan.value->stdin_data).at("call_id") == "test_call");
+        CHECK(json::parse(edit_plan.value->stdin_data).at("arguments").at("requests") == edits);
+        auto one_edit = edit_call;
+        one_edit["function"]["arguments"] = json{{"edits", json::array({edits[0]})}};
+        auto one_plan = dispatch_tool(one_edit, requirements);
+        CHECK(one_plan.value && !one_plan.error);
+        CHECK(json::parse(one_plan.value->stdin_data).at("arguments").at("requests").size() == 1);
+        auto old_edit = call("edit_file");
+        old_edit["function"]["arguments"] = edits[0];
+        CHECK(dispatch_tool(old_edit, requirements).error.has_value());
+        auto empty_edit = call("edit_file");
+        empty_edit["function"]["arguments"] = json{{"edits", json::array()}};
+        CHECK(dispatch_tool(empty_edit, requirements).error.has_value());
         return true;
     }
 
@@ -313,6 +332,53 @@ namespace
         const auto split_run_plan = prepare_terminal_open(*split_run.value, workspace);
         CHECK(split_run_plan.value && !split_run_plan.error);
         CHECK(!split_run_plan.value->contains("stopBefore"));
+        CHECK(!split_run_plan.value->contains("yield_time_ms"));
+        CHECK(split_run_plan.value->at("pty") == true);
+        auto pipe_run = terminal_arguments("TerminalRun", {
+            {"command", "echo PIPE_READY"}, {"pty", false}});
+        CHECK(pipe_run.value && !pipe_run.error);
+        auto pipe_plan = prepare_terminal_open(*pipe_run.value, workspace);
+        CHECK(pipe_plan.value && !pipe_plan.error && pipe_plan.value->at("pty") == false);
+        for (const auto& invalid_pty : {json(1), json("false"), json(nullptr)}) {
+            auto bad = prepare_terminal_open({
+                {"action", "run"}, {"command", "echo BAD"}, {"pty", invalid_pty}
+            }, workspace);
+            CHECK(bad.error && bad.error->type == "validation_error");
+        }
+        auto write_with_pty = prepare_terminal_open({
+            {"action", "write"}, {"terminalId", "t-0123456789abcdef_p1234"},
+            {"command", "echo BAD"}, {"pty", false}
+        }, workspace);
+        CHECK(write_with_pty.error && write_with_pty.error->type == "validation_error");
+        auto delayed_run = terminal_arguments("TerminalRun", {
+            {"command", "echo READY"}, {"yield_time_ms", 300}});
+        CHECK(delayed_run.value && !delayed_run.error);
+        const auto delayed_run_plan = prepare_terminal_open(*delayed_run.value, workspace);
+        CHECK(delayed_run_plan.value && delayed_run_plan.value->at("yield_time_ms") == 300);
+        const auto max_run_plan = prepare_terminal_open({
+            {"action", "run"}, {"command", "echo READY"}, {"yield_time_ms", 300000}
+        }, workspace);
+        CHECK(max_run_plan.value && max_run_plan.value->at("yield_time_ms") == 300000);
+        for (const auto* action : {"run", "write"}) {
+            auto legacy = prepare_terminal_open({
+                {"action", action}, {"command", "echo READY"},
+                {"terminalId", "t-0123456789abcdef_p1234"},
+                {"resume_after_ms", 300}
+            }, workspace);
+            CHECK(legacy.error && legacy.error->type == "validation_error");
+        }
+        for (const auto& invalid_delay : {json(-1), json(300001), json(1.5),
+                json("300"), json(nullptr), json(true)}) {
+            auto invalid_run = prepare_terminal_open({
+                {"action", "run"}, {"command", "echo READY"}, {"yield_time_ms", invalid_delay}
+            }, workspace);
+            CHECK(invalid_run.error && invalid_run.error->type == "validation_error");
+            auto invalid_write = prepare_terminal_open({
+                {"action", "write"}, {"terminalId", "t-0123456789abcdef_p1234"},
+                {"command", "echo NEXT"}, {"yield_time_ms", invalid_delay}
+            }, workspace);
+            CHECK(invalid_write.error && invalid_write.error->type == "validation_error");
+        }
         const auto improper_split_run = terminal_arguments("TerminalRun", {
             {"action", "run"}, {"command", "echo READY"}});
         CHECK(improper_split_run.error && !improper_split_run.value);
@@ -372,6 +438,37 @@ namespace
         const auto mapped_write_plan = prepare_terminal_open(*mapped_write.value, workspace);
         CHECK(mapped_write_plan.value && !mapped_write_plan.error);
         CHECK(mapped_write_plan.value->at("stopBefore") == true);
+        auto delayed_write = terminal_arguments("TerminalWrite", {
+            {"terminalId", terminal_id}, {"command", "echo READY"}, {"yield_time_ms", 500}});
+        CHECK(delayed_write.value && !delayed_write.error);
+        const auto delayed_write_plan = prepare_terminal_open(*delayed_write.value, workspace);
+        CHECK(delayed_write_plan.value && delayed_write_plan.value->at("yield_time_ms") == 500);
+        const auto max_write_plan = prepare_terminal_open({
+            {"action", "write"}, {"terminalId", terminal_id},
+            {"command", "echo READY"}, {"yield_time_ms", 300000}
+        }, workspace);
+        CHECK(max_write_plan.value && max_write_plan.value->at("yield_time_ms") == 300000);
+        auto batch_write_plan = prepare_terminal_open({
+            {"action", "write"}, {"terminalId", terminal_id},
+            {"commands", json::array({"echo FIRST", "echo SECOND"})},
+            {"stopBefore", false}, {"yield_time_ms", 220}
+        }, workspace);
+        CHECK(batch_write_plan.value && !batch_write_plan.error);
+        CHECK(batch_write_plan.value->at("commands") == json::array({"echo FIRST", "echo SECOND"}));
+        CHECK(batch_write_plan.value->at("yield_time_ms") == 220);
+        CHECK(batch_write_plan.value->at("stopBefore") == false);
+        CHECK(!batch_write_plan.value->contains("command"));
+        for (const auto& commands : {json::array(), json::array({""}),
+                json::array({3}), json::array({"ok", nullptr})}) {
+            auto invalid_batch = prepare_terminal_open({{"action", "write"},
+                {"terminalId", terminal_id}, {"commands", commands}}, workspace);
+            CHECK(invalid_batch.error && !invalid_batch.value);
+        }
+        auto both = prepare_terminal_open({{"action", "write"}, {"terminalId", terminal_id},
+            {"command", "echo ONE"}, {"commands", json::array({"echo TWO"})}}, workspace);
+        CHECK(both.error && !both.value);
+        auto neither = prepare_terminal_open({{"action", "write"}, {"terminalId", terminal_id}}, workspace);
+        CHECK(neither.error && !neither.value);
         auto manager = prepare_terminal_open({
             {"action", "manager"}, {"terminalId", terminal_id}
         }, workspace);

@@ -14,9 +14,23 @@ def chatSpec : Json := json% {
   "rules": {
     "user": [{"emit": {"object": {
       "role": {"const": "user"},
-      "content": {"path": ["content"]}
+      "content": {"map_if_array": {
+        "source": {"path": ["content"]},
+        "cases": [
+          {"when": {"path": ["type"], "equals": "input_text"},
+           "emit": {"object": {"type": {"const": "text"}, "text": {"path": ["text"]}}}},
+          {"when": {"path": ["type"], "equals": "input_image"},
+           "emit": {"object": {"type": {"const": "image_url"},
+                              "image_url": {"object": {"url": {"path": ["image_url"]}}}}}}
+        ],
+        "otherwise": {"path": []}
+      }}
     }}}],
-    "assistant": [{"emit": {"object": {
+    "assistant": [{"when_present": ["content"], "emit": {"object": {
+      "role": {"const": "assistant"},
+      "content": {"optional_path": ["content"]},
+      "tool_calls": {"optional_path": ["tool_calls"]}
+    }}}, {"when_present": ["tool_calls"], "when_absent": ["content"], "emit": {"object": {
       "role": {"const": "assistant"},
       "content": {"optional_path": ["content"]},
       "tool_calls": {"optional_path": ["tool_calls"]}
@@ -36,11 +50,13 @@ def responsesSpec : Json := json% {
       "content": {"path": ["content"]}
     }}}],
     "assistant": [
-      {"when_present": ["content"], "emit": {"object": {
+      {"when_present": ["response_item"], "emit": {"path": ["response_item"]}},
+      {"when_present": ["content"], "when_absent": ["response_item"], "emit": {"object": {
         "role": {"const": "assistant"},
-        "content": {"path": ["content"]}
+        "content": {"path": ["content"]},
+        "phase": {"optional_path": ["phase"]}
       }}},
-      {"each": ["tool_calls"], "emit": {"object": {
+      {"each": ["tool_calls"], "when_absent": ["response_item"], "emit": {"object": {
         "type": {"const": "function_call"},
         "call_id": {"path": ["id"]},
         "name": {"path": ["function", "name"]},
@@ -60,9 +76,24 @@ def deepSeekSpec : Json := json% {
   "rules": {
     "user": [{"emit": {"object": {
       "role": {"const": "user"},
-      "content": {"path": ["content"]}
+      "content": {"map_if_array": {
+        "source": {"path": ["content"]},
+        "cases": [
+          {"when": {"path": ["type"], "equals": "input_text"},
+           "emit": {"object": {"type": {"const": "text"}, "text": {"path": ["text"]}}}},
+          {"when": {"path": ["type"], "equals": "input_image"},
+           "emit": {"object": {"type": {"const": "image_url"},
+                              "image_url": {"object": {"url": {"path": ["image_url"]}}}}}}
+        ],
+        "otherwise": {"path": []}
+      }}
     }}}],
-    "assistant": [{"emit": {"object": {
+    "assistant": [{"when_present": ["content"], "emit": {"object": {
+      "role": {"const": "assistant"},
+      "content": {"optional_path": ["content"]},
+      "tool_calls": {"optional_path": ["tool_calls"]},
+      "reasoning_content": {"optional_path": ["reasoning_content"]}
+    }}}, {"when_present": ["tool_calls"], "when_absent": ["content"], "emit": {"object": {
       "role": {"const": "assistant"},
       "content": {"optional_path": ["content"]},
       "tool_calls": {"optional_path": ["tool_calls"]},
@@ -79,7 +110,29 @@ def deepSeekSpec : Json := json% {
 -- DeepSeek Responses currently uses the same canonical text/function-call
 -- projection as the Responses fixture. This is a deliberate rule-level
 -- equivalence, not an assertion about all future DeepSeek response metadata.
-def deepSeekResponsesSpec : Json := responsesSpec
+def genericResponsesSpec : Json := json% {
+  "rules": {
+    "user": [{"emit": {"object": {
+      "role": {"const": "user"}, "content": {"path": ["content"]}
+    }}}],
+    "tool": [{"emit": {"object": {
+      "type": {"const": "function_call_output"},
+      "call_id": {"path": ["tool_call_id"]}, "output": {"path": ["content"]}
+    }}}],
+    "assistant": [
+      {"when_present": ["content"], "emit": {"object": {
+        "role": {"const": "assistant"}, "content": {"path": ["content"]}
+      }}},
+      {"each": ["tool_calls"], "emit": {"object": {
+        "type": {"const": "function_call"},
+        "call_id": {"path": ["id"]},
+        "name": {"path": ["function", "name"]},
+        "arguments": {"path": ["function", "arguments"]}
+      }}}
+    ]
+  }
+}
+def deepSeekResponsesSpec : Json := genericResponsesSpec
 
 def userRow : Json := json% {"role": "user", "content": "hello"}
 def callA : Json := json% {
@@ -125,6 +178,38 @@ def responsesExpected : List Json := [
 #guard (convertHistory deepSeekSpec [assistantRow]).toOption == some [assistantRow]
 #guard (convertHistory deepSeekResponsesSpec conversation).toOption == some responsesExpected
 
+def multimodalRow : Json := json% {"role": "user", "content": [
+  {"type": "input_text", "text": "See this"},
+  {"type": "input_image", "image_url": "data:image/png;base64,AQIDBA=="},
+  {"type": "input_text", "text": "Describe it"}
+]}
+def multimodalChatRow : Json := json% {"role": "user", "content": [
+  {"type": "text", "text": "See this"},
+  {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}},
+  {"type": "text", "text": "Describe it"}
+]}
+def readyChatRow : Json := json% {"role": "user", "content": [
+  {"type": "text", "text": "Ready"},
+  {"type": "image_url", "image_url": {
+    "url": "data:image/png;base64,AQIDBA==", "detail": "high"}}
+]}
+-- All three configurations map canonical image/text parts, preserve chat parts,
+-- retain ordinary text strings, and leave Responses arrays unchanged.
+#guard (convertHistory chatSpec [multimodalRow]).toOption == some [multimodalChatRow]
+#guard (convertHistory deepSeekSpec [multimodalRow]).toOption == some [multimodalChatRow]
+#guard (convertHistory chatSpec [readyChatRow]).toOption == some [readyChatRow]
+#guard (convertHistory deepSeekSpec [readyChatRow]).toOption == some [readyChatRow]
+#guard (convertHistory responsesSpec [multimodalRow]).toOption == some [multimodalRow]
+#guard (convertHistory genericResponsesSpec [multimodalRow]).toOption == some [multimodalRow]
+#guard (convertHistory chatSpec [json% {"role": "user", "content": [
+  {"type": "input_image"}
+]}]).isOk == false
+#guard (convertHistory chatSpec [json% {"role": "user", "content": [
+  {"type": "unknown"}
+]}]).toOption == some [json% {"role": "user", "content": [
+  {"type": "unknown"}
+]}]
+
 -- The same claims hold for ALL strings, not just a canned conversation.
 theorem response_user_all (s : String) :
     convertRow responsesSpec (Json.mkObj [("role", .str "user"), ("content", .str s)]) =
@@ -164,6 +249,45 @@ theorem deepseek_responses_two_calls_all
       ("tool_calls", .arr #[canonicalCall id₁ name₁ arg₁, canonicalCall id₂ name₂ arg₂])]) =
     .ok [responseCall id₁ name₁ arg₁, responseCall id₂ name₂ arg₂] := by
   exact responses_two_calls_all id₁ name₁ arg₁ id₂ name₂ arg₂
+
+-- For EVERY JSON value (including opaque encrypted reasoning) the Responses
+-- DSL replays the exact original item. No field whitelist can erase metadata.
+theorem native_responses_item_all (item : Json) :
+    convertRow responsesSpec (Json.mkObj [
+      ("role", .str "assistant"), ("response_item", item)]) = .ok [item] := by
+  rfl
+
+theorem native_responses_items_all (items : List Json) :
+    convertHistory responsesSpec (items.map (fun item => Json.mkObj [
+      ("role", .str "assistant"), ("response_item", item)])) = .ok items := by
+  induction items with
+  | nil => rfl
+  | cons item rest ih =>
+      simp only [List.map_cons]
+      unfold convertHistory
+      rw [native_responses_item_all item, ih]
+      rfl
+
+-- Optional reasoning is truly optional. Other providers do not create a
+-- synthetic reasoning item from a missing property.
+theorem optional_reasoning_absent_deepseek :
+    convertRow deepSeekSpec (json% {"role": "assistant", "response_item": {
+      "type": "reasoning", "encrypted_content": "opaque"
+    }}) = .ok [] := by
+  rfl
+
+theorem optional_reasoning_absent_responses :
+    convertRow responsesSpec (json% {"role": "assistant"}) = .ok [] := by
+  rfl
+
+-- Phase is kept when present and omitted when the provider never supplied it.
+theorem commentary_phase_retained (content : String) :
+    convertRow responsesSpec (Json.mkObj [
+      ("role", .str "assistant"), ("content", .str content),
+      ("phase", .str "commentary")]) =
+      .ok [Json.mkObj [("role", .str "assistant"),
+        ("content", .str content), ("phase", .str "commentary")]] := by
+  rfl
 
 -- Missing call IDs are failures; they are not silently synthesized.
 #guard (convertRow responsesSpec (json% {"role": "tool", "content": "orphan"})).isOk == false

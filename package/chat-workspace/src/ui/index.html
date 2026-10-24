@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="UTF-8"/>
+<!-- Host validates each localhost plugin entry before mounting it. A plugin's
+     private localhost server supplies its own script, stylesheet and API;
+     Git additionally authorizes this renderer's exact Origin for CORS. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' http://127.0.0.1:*; style-src 'self' 'unsafe-inline' http://127.0.0.1:*; img-src 'self' data: blob: http://127.0.0.1:*; font-src 'self' data: http://127.0.0.1:*; connect-src 'self' http://127.0.0.1:*; object-src 'none'; frame-src 'none'; base-uri 'none'"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Homegrowth Harness</title><link rel="stylesheet" href="./app.css"/></head>
+<body>
+<div id="desktop-startup" class="desktop-startup" role="status" aria-label="Đang khởi động Homegrowth Harness"><!--desktop-skeleton--></div>
+<div class="desktop-titlebar"></div>
+<div id="root"></div><script type="module" src="./app.js"></script></body></html>

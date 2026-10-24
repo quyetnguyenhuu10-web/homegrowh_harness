@@ -52,13 +52,17 @@ jobs:
         run: |
           npm ci --prefix package/plugin_loader --ignore-scripts --no-audit
           npm run build --prefix package/plugin_loader
-      - name: Build Session API V2
+      - name: Build Session Runtime V2
         run: |
-          npm ci --prefix plugins/session-api-v2 --ignore-scripts --no-audit
-          npm run build --prefix plugins/session-api-v2
+          npm ci --prefix plugins/session-runtime-v2 --ignore-scripts --no-audit
+          npm run build --prefix plugins/session-runtime-v2
+      - name: Build MCP Workspace
+        run: |
+          npm ci --prefix plugins/mcp-workspace --ignore-scripts --no-audit
+          npm run build --prefix plugins/mcp-workspace
       - name: Install database and checker dependencies
         run: |
-          npm ci --prefix plugins/database --ignore-scripts --no-audit
+          npm ci --prefix plugins/conversation-store --ignore-scripts --no-audit
           npm ci --ignore-scripts --no-audit
       - name: Install TUI
         working-directory: plugins/tui

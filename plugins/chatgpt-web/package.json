@@ -1,0 +1,24 @@
+{
+  "name": "@hh/chatgpt-web",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepare": "node src/prepare.mjs install",
+    "login": "node src/prepare.mjs login",
+    "start": "node src/cli.mjs --managed-engine",
+    "start:mcp": "node src/cli.mjs --managed-engine --mcp-relay",
+    "start:cos": "node src/cos-cli.mjs",
+    "start:cos-native": "node src/cos-cli.mjs --native-mcp",
+    "start:owned": "node src/owned-cli.mjs",
+    "setup:connect": "node src/setup-cli.mjs connect",
+    "setup:status": "node src/setup-cli.mjs status",
+    "setup:disconnect": "node src/setup-cli.mjs disconnect",
+    "start:owned:alternate": "node src/owned-cli.mjs --alternate",
+    "tunnel:status": "node src/tunnel.mjs status",
+    "tunnel:install": "node src/tunnel.mjs install",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

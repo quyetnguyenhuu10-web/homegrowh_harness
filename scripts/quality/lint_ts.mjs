@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
+const root = fileURLToPath(new URL("../..", import.meta.url));
 const runner = join(root, "node_modules", "oxlint", "bin", "oxlint");
 const debtPath = join(root, "scripts", "quality", "lint-ts-debt.json");
 const mode = process.argv[2] || "gate";
@@ -16,12 +16,16 @@ if (!["gate", "syntax", "audit", "update-baseline"].includes(mode)) {
 const groups = [
   ["Host", "host/cli/src"],
   ["Host tests", "host/cli/test", false],
-  ["TUI", "plugins/tui/src"],
-  ["TUI tests", "plugins/tui/test", false],
-  ["Database", "plugins/database/src"],
-  ["Database tests", "plugins/database/tests", false],
-  ["Session API", "plugins/session-api/src"],
-  ["Session API tests", "plugins/session-api/test", false],
+  ["Chat Workspace TUI", "plugins/chat-workspace/cli/tui/src"],
+  ["Chat Workspace TUI tests", "plugins/chat-workspace/cli/tui/test", false],
+  ["Chat Workspace CLI", "plugins/chat-workspace/cli/runtime/src"],
+  ["Chat Workspace CLI tests", "plugins/chat-workspace/cli/runtime/test", false],
+  ["MCP Workspace", "lib/mcp-workspace/src"],
+  ["MCP Workspace tests", "lib/mcp-workspace/tests", false],
+  ["Conversation Store", "lib/conversation-store/src"],
+  ["Conversation Store tests", "lib/conversation-store/tests", false],
+  ["Session Runtime library", "lib/session-runtime-v2/src"],
+  ["Session Runtime library tests", "lib/session-runtime-v2/tests", false],
   ["Plugin loader", "package/plugin/src"],
   ["Plugin loader tests", "package/plugin/tests", false],
   ["Tools", "package/tools/src"],
@@ -33,7 +37,10 @@ const groups = [
 function fingerprint(diagnostic) {
   const actualName = diagnostic.filename.replaceAll("\\", "/");
   // Retain previously approved diagnostic identities after the directory move.
-  const name = actualName.replace(/^package\/tools\//, "lib/tools/");
+  const name = actualName.replace(/^package\/tools\//, "lib/tools/")
+    .replace(/^plugins\/chat-workspace\/private\/database\//, "plugins/database/")
+    .replace(/^plugins\/chat-workspace\/cli\/tui\//, "plugins/tui/")
+    .replace(/^plugins\/chat-workspace\/cli\/runtime\//, "host/cliV2/");
   const file = resolve(root, actualName);
   const line = diagnostic.labels?.[0]?.span?.line;
   let sourceLine = "";

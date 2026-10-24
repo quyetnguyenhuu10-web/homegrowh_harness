@@ -61,7 +61,8 @@ namespace sessions_v2::detail
     }
     void StreamingTurn::observe(
         const nlohmann::json& snapshot,
-        const nlohmann::json& tool_definitions)
+        const nlohmann::json& tool_definitions,
+        const nlohmann::json& tool_origins)
     {
         std::lock_guard lock(mutex_);
         for (const auto& item : snapshot)
@@ -77,19 +78,33 @@ namespace sessions_v2::detail
             }
 
             const auto projected = parse_tool_snapshot(entry.call, tool_definitions, index);
+            const auto event_origin = [&](const nlohmann::json& tool_call) -> nlohmann::json {
+                if (!tool_call.is_object() || !tool_call.contains("function")
+                    || !tool_call.at("function").is_object()) return nullptr;
+                const auto& function = tool_call.at("function");
+                if (!function.contains("name") || !function.at("name").is_string()) return nullptr;
+                const auto it = tool_origins.find(function.at("name").get_ref<const std::string&>());
+                return it == tool_origins.end() ? nlohmann::json(nullptr) : *it;
+            };
             if (projected && (entry.snapshot_call != *projected || entry.snapshot_ready != next_ready))
             {
                 entry.snapshot_call = *projected;
                 entry.snapshot_ready = next_ready;
+                nlohmann::json data{{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.snapshot_call},
+                    {"ready", next_ready}};
+                const auto origin = event_origin(entry.snapshot_call);
+                if (!origin.is_null()) data["origin"] = origin;
                 checked_port(event_port::Emit{"sessions_v2", event_port::Level::info, "tool_snapshot", {},
-                    {{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.snapshot_call},
-                        {"ready", next_ready}}});
+                    std::move(data)});
             }
             if (!entry.ready && next_ready)
             {
                 entry.ready = true;
+                nlohmann::json data{{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.call}};
+                const auto origin = event_origin(entry.call);
+                if (!origin.is_null()) data["origin"] = origin;
                 checked_port(event_port::Emit{"sessions_v2", event_port::Level::info, "tool_ready", {},
-                    {{"turn_id", id_}, {"tool_index", index}, {"tool_call", entry.call}}});
+                    std::move(data)});
             }
         }
         changed_.notify_all();
@@ -111,7 +126,9 @@ namespace sessions_v2::detail
             auto turn = run_turn(input.credential_signature, input.endpoint, input.model_id,
                 input.selected_provider, input.compaction_prompt, input.context_prompt, input.session_current,
                 input.tool_definitions, input.compact, input.history,
-                [this, &input](const nlohmann::json& snapshot) { observe(snapshot, input.tool_definitions); },
+                [this, &input](const nlohmann::json& snapshot) {
+                    observe(snapshot, input.tool_definitions, input.tool_origins);
+                },
                 [this](const nlohmann::json& messages)
                 {
                     std::lock_guard lock(mutex_);
@@ -183,6 +200,54 @@ namespace sessions_v2::detail
         status.checkpoint_exact = exact_;
         return status;
     }
+    void StreamingTurn::stage_external_result(std::uint64_t id, std::uint64_t index,
+        const std::string& call_id, const std::string& tool_name, nlohmann::json result)
+    {
+        std::lock_guard lock(mutex_);
+        check_error();
+        require_id(id);
+        auto head = next();
+        if (head == queue_.end() || head->first != index || !head->second.ready
+            || head->second.running || head->second.completed)
+            reject("External result requires the next ready tool", {{"turn_id", id}, {"tool_index", index}});
+        auto& entry = head->second;
+        const auto& call = entry.call;
+        if (!call.is_object() || !call.contains("id") || !call.at("id").is_string()
+            || call.at("id") != call_id || call_id.empty()
+            || !call.contains("function") || !call.at("function").is_object()
+            || !call.at("function").contains("name")
+            || !call.at("function").at("name").is_string()
+            || call.at("function").at("name") != tool_name)
+            reject("External result identity does not match ready tool call",
+                {{"turn_id", id}, {"tool_index", index}, {"tool_call_id", call_id}, {"tool_name", tool_name}});
+        if (tool_name != "ExtensionDeploy" && tool_name != "ExtensionList" && tool_name != "ExtensionOpen")
+            reject("Only extension tools accept trusted external results", {{"tool_name", tool_name}});
+        if (entry.external_result_staged)
+            reject("External tool result has already been submitted", {{"tool_call_id", call_id}});
+        if (!result.is_object() || result.size() != 2 || !result.contains("value")
+            || !result.contains("error") || (result.at("value").is_null() == result.at("error").is_null()))
+            reject("External result must have exactly one non-null value or error",
+                {{"tool_call_id", call_id}});
+        // Validate the full error tree now, before approve_tool can reserve this call.
+        const auto valid_error = [&](const auto& self, const nlohmann::json& e) -> bool
+        {
+            if (!e.is_object() || e.size() != 6 || !e.contains("source") || !e.at("source").is_string()
+                || !e.contains("operation") || !e.at("operation").is_string()
+                || !e.contains("type") || !e.at("type").is_string()
+                || !e.contains("message") || !e.at("message").is_string()
+                || !e.contains("data") || !e.at("data").is_array()
+                || !e.contains("causes") || !e.at("causes").is_array()) return false;
+            for (const auto& cause : e.at("causes")) if (!self(self, cause)) return false;
+            return true;
+        };
+        if (!result.at("error").is_null() && !valid_error(valid_error, result.at("error")))
+            reject("External result error must preserve the six-field error contract",
+                {{"tool_call_id", call_id}});
+        entry.external_call_id = call_id;
+        entry.external_tool_name = tool_name;
+        entry.external_result = std::move(result);
+        entry.external_result_staged = true;
+    }
     nlohmann::json StreamingTurn::reserve(std::uint64_t id, std::uint64_t index)
     {
         std::lock_guard lock(mutex_);
@@ -192,8 +257,31 @@ namespace sessions_v2::detail
         if (head == queue_.end() || head->first != index || !head->second.ready || head->second.running)
             reject("Only the next ready tool can be approved", {{"turn_id", id}, {"tool_index", index}});
         auto call = head->second.call;
+        const auto& function = call.at("function");
+        const auto& name = function.at("name").get_ref<const std::string&>();
+        if (name == "ExtensionDeploy" || name == "ExtensionList" || name == "ExtensionOpen")
+        {
+            if (!head->second.external_result
+                || head->second.external_call_id != call.at("id").get<std::string>()
+                || head->second.external_tool_name != name)
+                reject("Extension tool requires its matching trusted result before approval",
+                    {{"turn_id", id}, {"tool_index", index}, {"tool_call_id", call.at("id")}});
+        }
         head->second.running = true;
         return call;
+    }
+    nlohmann::json StreamingTurn::consume_external_result(std::uint64_t index, const nlohmann::json& call)
+    {
+        std::lock_guard lock(mutex_);
+        auto& entry = queue_.at(index);
+        if (!entry.running || !entry.external_result
+            || entry.external_call_id != call.at("id").get<std::string>()
+            || entry.external_tool_name != call.at("function").at("name").get<std::string>())
+            reject("External result cannot be consumed by a different tool call",
+                {{"turn_id", id_}, {"tool_index", index}});
+        auto result = std::move(*entry.external_result);
+        entry.external_result.reset();
+        return result;
     }
     void StreamingTurn::accept(std::uint64_t index, HandledToolCall&& handled)
     {

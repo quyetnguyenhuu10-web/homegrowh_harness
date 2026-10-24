@@ -38,6 +38,10 @@ namespace sessions_v2_runtime
                 case 11:
                 case 12:
                 case 13:
+                case 14:
+                case 15:
+                case 16:
+                case 17:
                     return static_cast<CommandOpcode>(value);
                 default:
                     throw sessions_v2::ErrorException(sessions_v2::Error{
@@ -71,6 +75,9 @@ namespace sessions_v2_runtime
 
         if (command.opcode == CommandOpcode::register_session
             || command.opcode == CommandOpcode::approve_tool
+            || command.opcode == CommandOpcode::grant_sandbox_write
+            || command.opcode == CommandOpcode::set_runtime_context
+            || command.opcode == CommandOpcode::external_tool_result
             || command.opcode == CommandOpcode::complete_request)
         {
             if (decoded.size() != 3)
@@ -79,7 +86,37 @@ namespace sessions_v2_runtime
                     "command requires a payload");
             }
             command.payload = std::move(decoded.at(2));
-            if (command.opcode != CommandOpcode::register_session)
+            if (command.opcode == CommandOpcode::grant_sandbox_write)
+            {
+                const auto& payload = command.payload;
+                if (!payload.is_object() || payload.size() != 1
+                    || !payload.contains("path") || !payload.at("path").is_string()
+                    || payload.at("path").get_ref<const std::string&>().empty()
+                    || payload.at("path").get_ref<const std::string&>().find('\0') != std::string::npos)
+                    throw std::invalid_argument("grant_sandbox_write requires an explicit path");
+            }
+            else if (command.opcode == CommandOpcode::set_runtime_context)
+            {
+                const auto& payload = command.payload;
+                if (!payload.is_object() || payload.size() != 1
+                    || !payload.contains("runtime_context") || !payload.at("runtime_context").is_string())
+                    throw std::invalid_argument("set_runtime_context requires runtime_context string");
+            }
+            else if (command.opcode == CommandOpcode::external_tool_result)
+            {
+                const auto& payload = command.payload;
+                if (!payload.is_object() || payload.size() != 5
+                    || !payload.contains("turn_id") || !payload.contains("tool_index")
+                    || !payload.contains("tool_call_id") || !payload.at("tool_call_id").is_string()
+                    || payload.at("tool_call_id").get_ref<const std::string&>().empty()
+                    || !payload.contains("tool_name") || !payload.at("tool_name").is_string()
+                    || !payload.contains("result") || !payload.at("result").is_object())
+                    throw std::invalid_argument("external_tool_result payload is invalid");
+                if (unsigned_integer(payload.at("turn_id"), "turn_id") == 0)
+                    throw std::invalid_argument("turn_id must be positive");
+                (void)unsigned_integer(payload.at("tool_index"), "tool_index");
+            }
+            else if (command.opcode != CommandOpcode::register_session)
             {
                 const auto& payload = command.payload;
                 const bool approve = command.opcode == CommandOpcode::approve_tool;
@@ -113,7 +150,11 @@ namespace sessions_v2_runtime
             case CommandOpcode::start_request: return "start_request";
             case CommandOpcode::request_status: return "request_status";
             case CommandOpcode::approve_tool: return "approve_tool";
+            case CommandOpcode::grant_sandbox_write: return "grant_sandbox_write";
             case CommandOpcode::complete_request: return "complete_request";
+            case CommandOpcode::set_runtime_context: return "set_runtime_context";
+            case CommandOpcode::runtime_terminals: return "runtime_terminals";
+            case CommandOpcode::external_tool_result: return "external_tool_result";
             case CommandOpcode::cancel_session: return "cancel_session";
         }
         return "unknown";

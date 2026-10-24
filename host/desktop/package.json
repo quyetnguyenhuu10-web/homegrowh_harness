@@ -12,11 +12,12 @@
     "dev": "npm run build && npm start",
     "typecheck": "tsc --noEmit",
     "test": "bun test ./test/",
-    "verify:events": "npm --prefix lib/parse_token run verify && npm --prefix lib/tool_status run verify && npm --prefix package/session run verify && npm --prefix package/event_dispatcher test",
+    "verify:events": "npm --prefix ../../plugins/chat-workspace run verify:events",
     "smoke": "node scripts/smoke.mjs",
     "test:clipboard": "node scripts/smoke.mjs --clipboard",
     "test:e2e": "node scripts/e2e.mjs",
-    "test:terminal": "node scripts/e2e.mjs --terminal"
+    "test:terminal": "node scripts/e2e.mjs --terminal",
+    "test:mcp": "node scripts/mcp-smoke.mjs"
   },
   "dependencies": {
     "@hh/error-contract": "file:../../package/error_contract",

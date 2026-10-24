@@ -1,0 +1,119 @@
+.hh-chat-container .error-banner-stack {
+  position: absolute;
+  top: 22px;
+  right: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(734px, calc(100% - 32px));
+  max-height: calc(100% - 44px);
+  overflow: auto;
+  pointer-events: none;
+}
+
+.hh-chat-container .error-banner {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 28px 28px 28px;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 5px 7px 5px 10px;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 5px;
+  background: #d65b63;
+  box-shadow: 0 4px 14px rgba(0,0,0,.22);
+  color: #fff;
+  pointer-events: auto;
+}
+.hh-chat-container .error-banner.warning,
+.hh-chat-container .error-banner.waring { background: #c48b35; }
+.hh-chat-container .error-banner.persistence-warning {
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+.hh-chat-container .error-banner.success { background: #32956c; }
+.hh-chat-container .error-banner__status-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: #fff;
+}
+.hh-chat-container .error-banner__body {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+}
+.hh-chat-container .error-banner__summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hh-chat-container .error-banner__details {
+  max-height: 240px;
+  margin: 7px 0 2px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid rgba(255,255,255,.24);
+  border-radius: 4px;
+  background: rgba(0,0,0,.16);
+  color: #fff;
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.hh-chat-container .error-banner.error .error-banner__details {
+  border-color: rgba(255,190,195,.48);
+  background: rgba(112,0,10,.34);
+  color: #fff5f5;
+  scrollbar-color: #f08a91 rgba(92,0,8,.28);
+}
+.hh-chat-container .error-banner.error .error-banner__details::-webkit-scrollbar { width: 8px; height: 8px; }
+.hh-chat-container .error-banner.error .error-banner__details::-webkit-scrollbar-track { background: rgba(92,0,8,.28); }
+.hh-chat-container .error-banner.error .error-banner__details::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #f08a91;
+  background-clip: padding-box;
+}
+.hh-chat-container .error-banner__copy-status {
+  display: block;
+  margin-top: 3px;
+  color: rgba(255,255,255,.88);
+  font-size: 11px;
+  line-height: 15px;
+}
+.hh-chat-container .error-banner__copy-button.is-copied { color: #e5ffe9; }
+.hh-chat-container .error-banner button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: rgba(255,255,255,.9);
+  background: transparent;
+  cursor: pointer;
+}
+.hh-chat-container .error-banner button:hover,
+.hh-chat-container .error-banner button:focus-visible {
+  background: rgba(0,0,0,.16);
+  color: #fff;
+}
+.hh-chat-container .error-banner button:active { background: rgba(0,0,0,.24); }
+.hh-chat-container .error-banner button:disabled { cursor: wait; opacity: .7; }
+.hh-chat-container .error-banner__detail-button svg { transition: transform 120ms ease; }
+.hh-chat-container .error-banner__detail-button[aria-expanded="true"] svg { transform: rotate(0); }
+
+@media (max-width: 620px) {
+  .hh-chat-container .error-banner-stack {
+    top: 10px;
+    right: 10px;
+    width: calc(100% - 20px);
+    max-height: calc(100% - 20px);
+  }
+}

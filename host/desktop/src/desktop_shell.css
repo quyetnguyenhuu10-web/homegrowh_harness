@@ -1,0 +1,31 @@
+/* Host owns the document, native topbar and generic panel allocation. */
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #101010; color: #ececec; }
+body > #root { position: absolute; inset: 32px 0 0; width: auto; height: auto; min-height: 0; }
+.desktop-titlebar { box-sizing: border-box; height: 32px; background: #181818; user-select: none; -webkit-app-region: drag; }
+#hh-host-shell { position:absolute; inset:0; display:block; min-width:0; min-height:0; overflow:hidden; }
+/* Animate only the Host-owned allocation token. The chat and the clipped
+ * extension outlet consume the same interpolated value. */
+@property --hh-right-panel-visible-width { syntax:"<length>"; inherits:true; initial-value:0px; }
+#hh-host-shell { --hh-panel-motion:280ms; --hh-panel-ease:cubic-bezier(.2,.8,.2,1); transition:--hh-right-panel-visible-width var(--hh-panel-motion) var(--hh-panel-ease); }
+#hh-host-shell[data-panel-resizing="true"] { transition:none; }
+.hh-workspace-outlet { position:absolute; inset:0; display:flex; min-width:0; min-height:0; overflow:hidden; background:#101010; }
+/* The chat header spans the center and right panel. The right outlet starts
+ * below that fixed 53px header, matching the desktop demo geometry. */
+.hh-right-panel-slot { position:absolute; z-index:30; top:53px; right:0; bottom:0; display:flex; width:var(--hh-right-panel-visible-width,0px); min-width:0; min-height:0; overflow:hidden; box-sizing:border-box; border-left:1px solid #242424; background:#101010; transition:border-color 120ms ease,visibility 0s linear; }
+.hh-right-panel-split { position:absolute; z-index:31; top:53px; bottom:0; right:var(--hh-right-panel-visible-width,0px); width:12px; cursor:col-resize; touch-action:none; user-select:none; background:transparent; }
+.hh-right-panel-split-line { position:absolute; top:0; bottom:0; left:100%; width:1px; transform:translateX(-50%); background:#242424; pointer-events:none; transition:background 120ms ease,width 120ms ease; }
+.hh-right-panel-split:hover .hh-right-panel-split-line,
+.hh-right-panel-split:focus-visible .hh-right-panel-split-line,
+#hh-host-panel-split:hover > .hh-right-panel-split-line,
+#hh-host-panel-split:focus-visible > .hh-right-panel-split-line,
+#hh-host-panel-split:active > .hh-right-panel-split-line { background:#383838 !important; width:2px; }
+.hh-right-panel-split:focus-visible { outline:1px solid #888; outline-offset:-2px; }
+/* The drag handle is a sibling of the clipped panel, so it remains hittable
+ * just to the left of the panel during resizing and animated width changes. */
+#hh-host-panel[data-panel-phase="closed"] + .hh-right-panel-split { display:none; }
+#hh-host-panel[data-shell-open="false"] { visibility:hidden; pointer-events:none; border-left-color:transparent; transition: border-color 120ms ease,visibility 0s linear var(--hh-panel-motion); }
+@media (prefers-reduced-motion:reduce) {
+  #hh-host-shell { transition:none; }
+  #hh-host-panel[data-shell-open="false"] { transition:none; }
+}
+.hh-workspace-topbar-outlet { position:absolute; left:72px; top:0; height:32px; display:flex; align-items:center; -webkit-app-region:no-drag; }

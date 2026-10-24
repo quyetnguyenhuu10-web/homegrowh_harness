@@ -88,6 +88,24 @@ conformance verification before claiming production end-to-end correctness.
 
 ## JSON-driven history conversion (added)
 
+### Stateless Responses item replay (2026-10-20)
+
+The JSON history DSL now includes `when_absent`. OpenAI Responses prefers
+`assistant.response_item` (the unmodified completed item) and suppresses the
+fallback text/function-call projection of the same item. This includes
+`phase` and opaque `encrypted_content` without inventing reasoning when
+the vendor omitted it. Other configured providers keep their independent
+text/tool-call rules; a native-only reasoning row emits zero items for
+DeepSeek/NanoGPT rather than an empty assistant.
+
+`HistoryRuleJsonCases.native_responses_item_all` and
+`native_responses_items_all` are universal kernel-checked proofs for every
+JSON item and every finite list, including order and identity. The optional
+reasoning and commentary-phase cases are also checked. These theorems concern
+the Lean JSON evaluator, **not** a formal refinement of the native C++ stream
+collector or SQLite projection; the latter are covered by independent
+conformance/regression tests.
+
 `src/experment_1/HistoryRuleJson.lean` implements a single provider-agnostic
 interpreter of *actual JSON* rule values. It reads `rules[role]` and executes
 ordered `emit` actions. Expressions use `const`, `path`, `optional_path`, and

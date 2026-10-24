@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { TERMINAL_TOOL_NAMES } from "../src/terminal/index.js";
 import { toolDefinition } from "../src/tool_definitions.js";
+import { readFileSync } from "node:fs";
 
 const publicImport = "@hh/tools";
 const tools = await import(publicImport);
@@ -28,18 +29,50 @@ assert.deepEqual(
 assert.equal(tools.read.definition.function.name, "read");
 assert.equal(tools.view_image.definition.function.name, "view_image");
 assert.equal(tools.write.definition.function.name, "write");
+const writeParameters = tools.write.definition.function.parameters;
+assert.deepEqual(writeParameters.required, ["writes"]);
+assert.deepEqual(Object.keys(writeParameters.properties), ["writes"]);
+assert.equal(writeParameters.properties.writes.type, "array");
+assert.equal(writeParameters.properties.writes.minItems, 1);
+assert.equal(writeParameters.properties.writes.maxItems, 20);
+assert.deepEqual(writeParameters.properties.writes.items.required, ["filePath", "content"]);
 assert.equal(tools.edit_file.definition.function.name, "edit_file");
+const editParameters = tools.edit_file.definition.function.parameters;
+assert.deepEqual(editParameters.required, ["edits"]);
+assert.deepEqual(Object.keys(editParameters.properties), ["edits"]);
+assert.equal(editParameters.properties.edits.type, "array");
+assert.equal(editParameters.properties.edits.minItems, 1);
+assert.deepEqual(editParameters.properties.edits.items.required, ["path", "old_content", "new_content"]);
 assert.equal(tools.Shell.definition.function.name, "Shell");
+const registered = JSON.parse(readFileSync(new URL("../src/tool_groups/standard.json", import.meta.url), "utf8")) as
+  { function: { name: string } }[];
+assert(!registered.some(tool => tool.function.name === "Shell"),
+  "Shell remains available as an executor but is not registered in standard");
+assert.throws(() => toolDefinition("Shell"), /Tool definition not found/);
 assert.equal(tools.TerminalRun.definition.function.name, "TerminalRun");
 assert.equal("TerminalRead" in tools, false);
 assert.deepEqual(tools.TerminalRun.definition.function.parameters.required, ["command"]);
-assert.deepEqual(tools.TerminalWrite.definition.function.parameters.required, ["terminalId", "command"]);
+assert.deepEqual(tools.TerminalWrite.definition.function.parameters.required, ["terminalId"]);
+assert.deepEqual(tools.TerminalWrite.definition.function.parameters.properties.commands, {
+  type: "array", items: { type: "string", minLength: 1 }, minItems: 1, maxItems: 32,
+  description: tools.TerminalWrite.definition.function.parameters.properties.commands.description,
+});
 assert.deepEqual(tools.TerminalManager.definition.function.parameters.required, ["terminalId"]);
 const terminalNames: readonly string[] = TERMINAL_TOOL_NAMES;
 assert.equal(terminalNames.includes("TerminalRead"), false);
 assert.throws(() => toolDefinition("TerminalRead"), /Tool definition not found/);
 assert.equal(tools.TerminalRun.definition.function.parameters.properties.stopBefore, undefined);
 assert.equal(tools.TerminalWrite.definition.function.parameters.properties.stopBefore?.type, "boolean");
+for (const terminal of [tools.TerminalRun, tools.TerminalWrite]) {
+  const delay = terminal.definition.function.parameters.properties.yield_time_ms;
+  assert.equal(delay?.type, "integer");
+  assert.equal(delay?.minimum, 0);
+  assert.equal(delay?.maximum, 300000);
+  assert.match(delay?.description ?? "", /pty=false/i,
+    "Model-facing yield_time_ms must say that pipes ignore the argument");
+  assert.match(delay?.description ?? "", /300000/,
+    "Model-facing pipe mode must advertise its fixed five-minute ceiling");
+}
 assert.equal(tools.TerminalWrite.definition.function.strict, false);
 assert.equal("TerminalClose" in tools, false);
 assert.equal(terminalNames.includes("TerminalClose"), false);

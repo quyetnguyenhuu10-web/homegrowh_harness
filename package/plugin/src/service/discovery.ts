@@ -19,7 +19,10 @@ export type CapabilityProvider = {
 export type Discovery = {
     /** Dependencies appear before their consumers. */
     plugins: DiscoveredPlugin[];
+    /** Unambiguous capabilities that can be resolved by Plugin Service. */
     providers: Map<string, CapabilityProvider>;
+    /** Host-routed permissions may have several owners and are not service-resolvable. */
+    hostProviders: Map<string, CapabilityProvider[]>;
 };
 
 function error(operation: string, type: string, message: string, detail: unknown): ServiceResult<never> {
@@ -40,9 +43,10 @@ function isCapability(value: unknown): value is PluginCapability {
 
 function isProvidedCapability(value: unknown): value is PluginCapabilities["provides"][number] {
     return isRecord(value)
-        && Object.keys(value).every((key) => key === "capability" || key === "version" || key === "apis")
+        && Object.keys(value).every((key) => key === "capability" || key === "version" || key === "apis" || key === "routing")
         && typeof value.capability === "string" && value.capability.length > 0
         && (value.version === undefined || (typeof value.version === "string" && value.version.length > 0))
+        && (value.routing === undefined || value.routing === "plugin_service" || value.routing === "host")
         && Array.isArray(value.apis) && value.apis.length > 0
         && value.apis.every((api: unknown) => typeof api === "string" && api.length > 0)
         && new Set(value.apis).size === value.apis.length;
@@ -154,6 +158,7 @@ export async function discoverCapabilityPlugins(directory: string): Promise<Serv
 
     const ids = new Set<string>();
     const providers = new Map<string, CapabilityProvider>();
+    const hostProviders = new Map<string, CapabilityProvider[]>();
     for (const plugin of plugins) {
         if (ids.has(plugin.id)) {
             return error("capability_validate", "protocol_error", "Duplicate plugin ID",
@@ -161,14 +166,27 @@ export async function discoverCapabilityPlugins(directory: string): Promise<Serv
         }
         ids.add(plugin.id);
         for (const provided of plugin.capabilities.provides) {
-            const existing = providers.get(provided.capability);
-            if (existing) {
-                return error("capability_validate", "protocol_error", "Capability has multiple providers",
-                    { capability: provided.capability, providers: [existing.owner.id, plugin.id] });
+            const provider = { owner: plugin, version: provided.version ?? plugin.version };
+            const host = hostProviders.get(provided.capability);
+            const singleton = providers.get(provided.capability);
+            if (provided.routing === "host") {
+                if (singleton) {
+                    return error("capability_validate", "protocol_error", "Capability has conflicting routing",
+                        { capability: provided.capability, providers: [singleton.owner.id, plugin.id] });
+                }
+                if (host) host.push(provider);
+                else hostProviders.set(provided.capability, [provider]);
+                continue;
             }
-            providers.set(provided.capability, {
-                owner: plugin, version: provided.version ?? plugin.version,
-            });
+            if (host) {
+                return error("capability_validate", "protocol_error", "Capability has conflicting routing",
+                    { capability: provided.capability, providers: [...host.map(item => item.owner.id), plugin.id] });
+            }
+            if (singleton) {
+                return error("capability_validate", "protocol_error", "Capability has multiple providers",
+                    { capability: provided.capability, providers: [singleton.owner.id, plugin.id] });
+            }
+            providers.set(provided.capability, provider);
         }
     }
 
@@ -185,6 +203,13 @@ export async function discoverCapabilityPlugins(directory: string): Promise<Serv
         visiting.add(plugin.id);
         chain.push(plugin.id);
         for (const required of plugin.capabilities.requires ?? []) {
+            const host = hostProviders.get(required.capability);
+            if (host) {
+                return error("dependency_validate", "dependency_error",
+                    "Required capability is host-mediated",
+                    { plugin_id: plugin.id, capability: required.capability,
+                        providers: host.map(provider => provider.owner.id) });
+            }
             const provider = providers.get(required.capability);
             if (!provider) {
                 return error("dependency_validate", "dependency_error", "Required capability is missing",
@@ -209,5 +234,5 @@ export async function discoverCapabilityPlugins(directory: string): Promise<Serv
         const checked = validate(plugin);
         if (checked.error !== null) return checked;
     }
-    return { value: { plugins: ordered, providers }, error: null };
+    return { value: { plugins: ordered, providers, hostProviders }, error: null };
 }

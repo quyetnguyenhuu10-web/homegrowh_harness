@@ -82,7 +82,14 @@ export function toCodexRequest(request) {
     if (typeof item === "string") return !SERVER_ITEM_ID.test(item);
     if (!item || typeof item !== "object" || Array.isArray(item)) return true;
     if (item.type === "item_reference") return false;
-    if (typeof item.id === "string" && SERVER_ITEM_ID.test(item.id)) delete item.id;
+    // Stateless reasoning requires the *original* output item, including its
+    // server ID and opaque encrypted_content. Only local input messages should
+    // have borrowed server IDs stripped, never replayed provider output.
+    const nativeResponseItem = item.type === "reasoning"
+      || item.type === "function_call"
+      || (item.type === "message" && item.role === "assistant");
+    if (!nativeResponseItem && typeof item.id === "string"
+        && SERVER_ITEM_ID.test(item.id)) delete item.id;
     if (item.role === "system") item.role = "developer";
     return true;
   });

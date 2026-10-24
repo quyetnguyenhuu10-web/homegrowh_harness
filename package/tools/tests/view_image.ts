@@ -19,15 +19,12 @@ function call(args: Record<string, unknown>): OpenAIFunctionToolCall {
 // Genuine 1x1 PNG. Persist image bytes in the ordinary tool result, not a file.
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64");
 const hash = createHash("sha256").update(png).digest("hex");
-const expected = {
-  kind: "image_asset", asset_id: `sha256:${hash}`, sha256: hash,
-  mime_type: "image/png", size_bytes: png.length,
-  data_base64: png.toString("base64"),
+const metadata = {
+  path: "source/image.png", mime_type: "image/png", width: 1, height: 1,
 };
-const { data_base64, ...metadata } = expected;
 const expectedContent = [
   { type: "input_text", text: JSON.stringify(metadata) },
-  { type: "input_image", image_url: "data:image/png;base64," + data_base64 },
+  { type: "input_image", image_url: "data:image/png;base64," + png.toString("base64") },
 ];
 const hostResult = { ok: true, result: { role: "tool", tool_call_id: "image-test", content: expectedContent },
   readFiles: ["source/image.png"] };
@@ -83,13 +80,20 @@ try {
   const direct = await executeViewImageToolCall(call({ path: "source/image.png" }), { repositoryPath: workspace });
   assert.equal(direct.tool_call_id, "image-test");
   assert.deepEqual(direct.content, expectedContent);
+  assert.ok(!JSON.stringify(direct.content[0]).includes(png.toString("base64")),
+    "Image bytes must appear only in input_image");
   assert.equal(Buffer.from(((direct.content as typeof expectedContent)[1] as {image_url:string}).image_url.split(",")[1]!, "base64").equals(png), true);
   const duplicates = await Promise.all(Array.from({ length: 4 }, () =>
     executeViewImageToolCall(call({ path: "source/image.png" }), { repositoryPath: workspace })));
   assert.deepEqual(duplicates.map(result => result.content),
     [expectedContent, expectedContent, expectedContent, expectedContent]);
-  assert.deepEqual((await executeViewImageToolCall(
-    call({ path: resolve(workspace, "source", "image.png") }), { repositoryPath: workspace })).content, expectedContent);
+  const absolutePath = resolve(workspace, "source", "image.png");
+  const absolute = await executeViewImageToolCall(
+    call({ path: absolutePath }), { repositoryPath: workspace });
+  assert.deepEqual(absolute.content, [
+    { type: "input_text", text: JSON.stringify({ ...metadata, path: absolutePath }) },
+    expectedContent[1],
+  ]);
 
   const inChild = await runOpenAITypeScriptTool({
     toolName: "view_image", toolCall: call({ path: "source/image.png" }),

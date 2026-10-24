@@ -1,0 +1,27 @@
+.desktop-titlebar .hh-titlebar-history {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 12px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  -webkit-app-region: no-drag;
+}
+.hh-titlebar-history__button {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: #d0d0d0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.hh-titlebar-history__button:not(:disabled):hover { background: #303030; color: #f3f3f3; }
+.hh-titlebar-history__button:focus-visible { outline: 1px solid #888; outline-offset: -1px; }
+.hh-titlebar-history__button:disabled { color: #626262; cursor: default; }

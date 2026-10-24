@@ -93,8 +93,11 @@ namespace
     }
     json tool_call(std::string id, std::string command)
     {
+        const bool powershell_repro =
+            GetEnvironmentVariableW(L"HH_SESSION_POWERSHELL_REPRO", nullptr, 0) != 0;
         return {{"id", std::move(id)}, {"type", "function"}, {"function", {{"name", "Shell"},
-            {"arguments", json{{"command", std::move(command)}, {"description", "Session V2 permission test"}, {"shell", "cmd"}}.dump()}}}};
+            {"arguments", json{{"command", std::move(command)}, {"description", "Session V2 permission test"},
+                {"shell", powershell_repro ? "powershell" : "cmd"}}.dump()}}}};
     }
     void await_fixture(const std::function<bool()>& ready, const char* message)
     {
@@ -119,7 +122,8 @@ namespace sessions_v2
         std::string_view, std::string_view, const nlohmann::json&, const nlohmann::json&, bool,
         const nlohmann::json&, EventSink response, EventSink, CompactionResponse*,
         const std::function<void(const nlohmann::json&)>& on_messages,
-        const nlohmann::json&, const nlohmann::json&)
+        const nlohmann::json&, const nlohmann::json&,
+        const std::filesystem::path&, bool)
     {
         if (on_messages) on_messages(json::array({{{"role", "user"}, {"content", "permission fixture"}}}));
         json calls = model_calls;
@@ -154,6 +158,10 @@ bool native_session_fixture(const std::filesystem::path& root, const std::filesy
         script << R"JS(const fs=require('fs'),p=require('path'),cp=require('child_process'),assert=require('assert');
 const outside=process.argv[2],policy=process.argv[3];
 assert.equal(fs.readFileSync(p.join(outside,'normal_control.txt'),'utf8'),'NORMAL_ACCOUNT_WRITE_OK');
+// Session's generic native grant applies to a narrowly selected directory,
+// without depending on the next model tool name or tool index.
+fs.writeFileSync(p.join(outside,'approved','session-grant.txt'),'WRITE_GRANT_PASS');
+assert.equal(fs.readFileSync(p.join(outside,'approved','session-grant.txt'),'utf8'),'WRITE_GRANT_PASS');
 for(const action of [
 ()=>fs.writeFileSync(p.join(outside,'v2-created.txt'),'bad'),
 ()=>fs.writeFileSync(p.join(outside,'normal_control.txt'),'bad'),
@@ -176,12 +184,63 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
 )JS";
         script.close(); require(bool(script), "Cannot write permission script");
         const auto quote = [](const fs::path& path) { return "\"" + utf8(path) + "\""; };
+        const bool access_tool_test =
+            GetEnvironmentVariableW(L"HH_SESSION_ACCESS_TOOL_TEST", nullptr, 0) != 0;
+        if (access_tool_test)
+        {
+            std::ofstream before(workspace / "before-grant.cjs");
+            before << R"JS(const fs=require('fs'),p=require('path'),dir=process.argv[2];
+try{fs.writeFileSync(p.join(dir,'before.txt'),'UNEXPECTED_WRITE');process.exit(3)}
+catch(e){if(e.code!=='EACCES'&&e.code!=='EPERM')throw e;
+fs.writeFileSync('before-denied.txt','BEFORE_DENIED');})JS";
+            std::ofstream after(workspace / "after-grant.cjs");
+            after << R"JS(const fs=require('fs'),p=require('path'),dir=process.argv[2];
+fs.writeFileSync(p.join(dir,'after.txt'),'AFTER_GRANTED');
+fs.writeFileSync('after-pass.txt','AFTER_GRANTED');)JS";
+            before.close(); after.close();
+        }
         model_calls = json::array({
             tool_call("v2-first", "node probe.cjs " + quote(outside) + " " + quote(policy)),
             tool_call("v2-second", "echo SECOND>v2-second.txt")});
+        const bool powershell_repro =
+            GetEnvironmentVariableW(L"HH_SESSION_POWERSHELL_REPRO", nullptr, 0) != 0;
+        if (powershell_repro) {
+            const std::string original = R"PS(Write-Output 'PYTHON'; py -0p 2>&1; python --version 2>&1; Write-Output 'REPO_DATA'; Get-ChildItem -LiteralPath 'D:\pdsprj-auto' -Directory | Select-Object -ExpandProperty Name; Get-ChildItem -LiteralPath 'D:\pdsprj-auto\tools\library' -Force | Select-Object Name,Length; Write-Output 'PROGRAM REGISTRY'; foreach($p in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')) {Get-ItemProperty $p -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Proteus|Labcenter' } | Select-Object DisplayName,DisplayVersion,InstallLocation} ; Write-Output 'PDS CANDIDATES'; Get-ChildItem -Path 'C:\Program Files','C:\Program Files (x86)','D:\' -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Proteus|Labcenter' } | Select-Object FullName; Write-Output 'PWSH'; Get-Command pwsh -ErrorAction SilentlyContinue | Select-Object Source)PS";
+            std::string command = original;
+            if (GetEnvironmentVariableW(L"HH_SESSION_POWERSHELL_PAD", nullptr, 0) != 0)
+                command = "Write-Output '" + std::string(original.size() - 15, 'x') + "'";
+            wchar_t override_command[8192]{};
+            const DWORD override_length = GetEnvironmentVariableW(L"HH_SESSION_POWERSHELL_COMMAND",
+                override_command, static_cast<DWORD>(std::size(override_command)));
+            if (override_length > 0 && override_length < std::size(override_command)) {
+                command.clear();
+                for (DWORD i = 0; i < override_length; ++i)
+                    command.push_back(static_cast<char>(override_command[i]));
+            }
+            model_calls = json::array({tool_call("v2-first",
+                command + "; node probe.cjs " + quote(outside) + " " + quote(policy))});
+        }
+        if (access_tool_test) {
+            const auto access_call = [&](std::string id) {
+                return json{{"id", std::move(id)}, {"type", "function"},
+                    {"function", {{"name", "RequestWorkspaceAccess"},
+                        {"arguments", json{{"path", utf8(outside / "approved")}}.dump()}}}};
+            };
+            model_calls = json::array({
+                tool_call("before-grant", "node before-grant.cjs " + quote(outside)),
+                access_call("permission-denied"), access_call("permission-approved"),
+                tool_call("after-grant", "node after-grant.cjs " + quote(outside / "approved"))});
+        }
         json definitions = json::array();
         for (const auto& tool : read_json(HH_TOOL_DEFINITIONS))
             if (tool.at("function").at("name") == "Shell") definitions.push_back(tool);
+        if (definitions.empty()) definitions.push_back(read_json("package/tools/src/shell/definition.json"));
+        if (access_tool_test) definitions.push_back({
+            {"type", "function"}, {"function", {
+                {"name", "RequestWorkspaceAccess"},
+                {"parameters", {{"type", "object"}, {"properties", {{"path", {{"type", "string"}}}}},
+                    {"required", {"path"}}}}
+            }}});
         const auto owner_id = "native-fixture-" + std::to_string(GetCurrentProcessId());
         json input{
             {"protocol", {{"registry_path", HH_PROTOCOL_REGISTRY}}},
@@ -192,10 +251,64 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
             {"context", {{"limit_tokens", 1000000}, {"compact_threshold_tokens", 1000000}}},
             {"runtime", {{"workspace_path", utf8(workspace)}, {"runtime_path", utf8(policy)},
                 {"session_timeout_ms", -1}, {"network_access", "none"}}}};
+        // The renderer always supplies workspace_read_only (false in RW modes).
+        // Validate that BOTH values survive the strict native runtime parser
+        // without allowing arbitrary new permission fields.
+        input["runtime"]["workspace_read_only"] = false;
+        auto read_only_input = input;
+        read_only_input["runtime"]["workspace_read_only"] = true;
+        const auto read_only_config = sessions_v2_runtime::parse_session_config(std::move(read_only_input));
+        require(read_only_config.workspace_read_only,
+            "Native parser discarded the read-only workspace setting");
+        auto invalid_runtime = input;
+        invalid_runtime["runtime"]["write_anywhere"] = true;
+        bool rejected_unknown_permission = false;
+        try { (void)sessions_v2_runtime::parse_session_config(std::move(invalid_runtime)); }
+        catch (const sessions_v2::ErrorException& cause) {
+            rejected_unknown_permission = cause.error().type == "configuration_error";
+        }
+        require(rejected_unknown_permission, "Native parser accepted an unknown runtime permission field");
         Collector session_events("sessions_v2"), provider_events("provider");
         auto config = sessions_v2_runtime::parse_session_config(std::move(input));
+        require(!config.workspace_read_only, "Native parser rejected workspace_read_only=false");
         auto session = sessions_v2::register_session(std::move(config));
         require(worker_pids().empty(), "Registration launched a tool");
+        if (access_tool_test) {
+            auto stage = sessions_v2::declare_request(session);
+            const auto turn = sessions_v2::start_request(session, std::move(stage));
+            (void)sessions_v2::wait_request(session);
+            sessions_v2::approve_tool(session, turn, 0);
+            require(fs::exists(workspace / "before-denied.txt")
+                && !fs::exists(outside / "before.txt"),
+                "Tool before consent wrote outside workspace");
+            // Denied model tool cannot imply a grant by itself.
+            sessions_v2::approve_tool(session, turn, 1);
+            require(!fs::exists(outside / "approved" / "after.txt"),
+                "Denied access executed a later command");
+            // Trusted Session API has no tool-index or name argument.
+            sessions_v2::grant_sandbox_write(session, outside / "approved");
+            sessions_v2::approve_tool(session, turn, 2);
+            sessions_v2::approve_tool(session, turn, 3);
+            require(fs::exists(workspace / "after-pass.txt")
+                && fs::exists(outside / "approved" / "after.txt"),
+                "Tool after grant did not acquire PSEC access");
+            sessions_v2::complete_request(session, turn);
+            (void)sessions_v2::close_session(std::move(session));
+            session_events.finish(); provider_events.finish();
+            bool denied = false, approved = false;
+            for (const auto& event : session_events.events)
+                if (event->type == "tool_result") {
+                    const auto content = json::parse(event->data.at("result").at("content").get<std::string>());
+                    if (content.value("status", std::string{}) == "denied") denied = true;
+                    if (content.value("status", std::string{}) == "approved") approved = true;
+                }
+            require(denied && approved, "Permission tool did not return both decisions to model");
+            std::cout << "SESSION_V2_WORKSPACE_ACCESS_TOOL_ORDER=PASS\n";
+            return true;
+        }
+        sessions_v2::grant_sandbox_write(session, outside / "approved");
+        // Idempotent; a duplicated grant is not a second policy root.
+        sessions_v2::grant_sandbox_write(session, outside / "approved");
         auto stage = sessions_v2::declare_request(session);
         auto turn = sessions_v2::start_request(session, std::move(stage));
         auto status = sessions_v2::wait_request(session);
@@ -211,6 +324,14 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
             for (const auto& event : session_events.events)
                 if (event->type == "tool_result") std::cout << "SESSION_V2_TOOL_RESULT=" << event->data.dump() << '\n';
             throw std::runtime_error("First approval scope failed");
+        }
+        if (powershell_repro) {
+            (void)sessions_v2::wait_request(session);
+            sessions_v2::complete_request(session, turn);
+            (void)sessions_v2::close_session(std::move(session));
+            session_events.finish(); provider_events.finish();
+            std::cout << "SESSION_V2_POWERSHELL_ORIGINAL_COMMAND_PASS\n";
+            return true;
         }
         const auto first_worker = worker_pids();
         require(first_worker.size() == 1, "Persistent worker did not remain alive");
@@ -231,6 +352,17 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
             "Mock final provider Request was not tool-free");
         sessions_v2::complete_request(session, last_turn);
         require(worker_pids().empty(), "Worker did not close at Session finish");
+        if (GetEnvironmentVariableW(L"HH_SESSION_GRANT_ONLY", nullptr, 0) != 0)
+        {
+            (void)sessions_v2::close_session(std::move(session));
+            session_events.finish(); provider_events.finish();
+            require(fs::exists(outside / "approved" / "session-grant.txt"),
+                "Generic Session API did not grant the selected external path");
+            require(!fs::exists(outside / "v2-created.txt"),
+                "Grant unexpectedly allowed writing outside the selected directory");
+            std::cout << "SESSION_V2_DYNAMIC_WRITE_GRANT=PASS\n";
+            return true;
+        }
         // A real native ConPTY must use PATH and the SAME policy, and remain
         // alive when its Session releases the persistent conversation owner.
         const auto native_runtime = sessions_v2::detail::load_runtime_requirements(policy);
@@ -327,11 +459,13 @@ fs.writeFileSync('v2-first.txt','PASS');console.log('V2_PERMISSIONS_PASS');
                 require(body.at("results").at(0).at("ok").get<bool>(), "Tool result was an error");
             }
         require(results == 2, "Missing tool result events");
+        require(fs::exists(outside / "approved" / "session-grant.txt"),
+            "Session API grant was not applied to the next PSEC ToolWorker");
         require(std::any_of(session_events.events.begin(), session_events.events.end(),
             [](const auto& event) { return event->type == "terminal_output_delta"; }), "Missing live Terminal output events");
         std::cout << "SESSION_V2_APPROVAL_FIFO=PASS\nSESSION_V2_PERSISTENT_WORKER=PASS\n"
             << "SESSION_V2_C_D_READ_EXECUTE=PASS\nSESSION_V2_WORKSPACE_MUTATION=PASS\n"
-            << "SESSION_V2_OUTSIDE_AND_CONFIG_MUTATION_DENIED=PASS\nSESSION_V2_TERMINAL_SURVIVES_SESSION_CLOSE=PASS\n"
+            << "SESSION_V2_OUTSIDE_AND_CONFIG_MUTATION_DENIED=PASS\nSESSION_V2_DYNAMIC_WRITE_GRANT=PASS\nSESSION_V2_TERMINAL_SURVIVES_SESSION_CLOSE=PASS\n"
             << "SESSION_V2_TERMINAL_POLICY_AND_STREAMING=PASS\nSESSION_V2_NATIVE_INTEGRATION=PASS\n";
         return true;
     }
@@ -360,6 +494,7 @@ int main()
         require(fs::create_directory(root), "Fixture already exists"); owned.created = true;
         const auto outside = root / "outside";
         require(fs::create_directory(outside), "Cannot create owned outside fixture");
+        require(fs::create_directory(outside / "approved"), "Cannot create approved write fixture");
         std::ofstream control(outside / "normal_control.txt"); control << "NORMAL_ACCOUNT_WRITE_OK";
         control.close(); require(bool(control), "Cannot seed outside control");
         return native_session_fixture(root, outside) ? 0 : 1;

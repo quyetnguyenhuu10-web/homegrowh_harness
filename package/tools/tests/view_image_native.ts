@@ -41,15 +41,14 @@ try {
   assert.equal(parts.length, 2);
   assert.equal(parts[0].type, "input_text");
   assert.equal(parts[1].type, "input_image");
-  const value = JSON.parse(parts[0].text);
-  assert.equal(value.kind, "image_asset");
-  assert.equal(value.asset_id, `sha256:${sha256}`);
-  assert.equal(value.sha256, sha256);
-  assert.equal(value.mime_type, "image/png");
-  assert.equal(value.size_bytes, png.length);
-  assert.equal(parts[1].image_url, "data:image/png;base64," + png.toString("base64"));
+  const value: Record<string, unknown> = JSON.parse(parts[0].text);
   assert.equal(value.value, undefined, "Native normalization must not add a second value envelope");
   assert.equal(value.relative_path, undefined);
+  assert.deepEqual(value, {
+    path: "picture.png", mime_type: "image/png", width: 1, height: 1,
+  });
+  assert.ok(!parts[0].text.includes(sha256), "Hash metadata is not useful model text");
+  assert.equal(parts[1].image_url, "data:image/png;base64," + png.toString("base64"));
   console.log("Native view_image: dispatcher -> Node worker -> in-row image snapshot passed");
 } finally {
   await rm(workspace, { recursive: true, force: true });

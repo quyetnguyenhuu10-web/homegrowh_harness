@@ -24,6 +24,23 @@ const executorLoaders: Record<string, () => Promise<ToolExecutor>> = {
   Shell: async () => (await import("../shell/logic.js")).executeShellToolCall,
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isToolHostRequest(value: unknown): value is TypeScriptToolHostRequest {
+  if (!isRecord(value) || value.version !== 1 || typeof value.tool !== "string"
+    || !isRecord(value.context) || typeof value.context.repositoryPath !== "string"
+    || (value.context.conversationId !== undefined && typeof value.context.conversationId !== "string")
+    || (value.context.requestId !== undefined && typeof value.context.requestId !== "string")
+    || !Array.isArray(value.readFiles) || !value.readFiles.every(item => typeof item === "string")
+    || !isRecord(value.toolCall) || typeof value.toolCall.id !== "string"
+    || value.toolCall.type !== "function" || !isRecord(value.toolCall.function)
+    || typeof value.toolCall.function.name !== "string") return false;
+  const args = value.toolCall.function.arguments;
+  return isRecord(args) || Array.isArray(args) && args.every(isRecord);
+}
+
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) {
@@ -93,8 +110,20 @@ async function main(): Promise<void> {
   let response: TypeScriptToolHostResponse;
   try {
     const raw = await readStdin();
-    const request = JSON.parse(raw) as TypeScriptToolHostRequest;
-    response = await executeRequest(request);
+    const payload: unknown = JSON.parse(raw);
+    if (isRecord(payload) && payload.version !== 1) {
+      response = {
+        ok: false,
+        error: {
+          source: "tool_host", operation: "execute_request", type: "protocol_error",
+          message: `Unsupported tool host version: ${String(payload.version)}`,
+          data: [{ version: payload.version }], causes: [],
+        },
+      };
+    } else {
+      if (!isToolHostRequest(payload)) throw new Error("Invalid TypeScript tool host request");
+      response = await executeRequest(payload);
+    }
   } catch (error) {
     response = {
       ok: false,

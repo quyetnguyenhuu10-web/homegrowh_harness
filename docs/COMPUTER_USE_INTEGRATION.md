@@ -4,7 +4,7 @@
 
 | Boundary | Nơi sở hữu / thay đổi | Hiện trạng |
 | --- | --- | --- |
-| Model-visible API | `package/tools/src/tool_definitions.json` | Chỉ có `LoadTool` và `UnloadTool`; không sao chép vào Session V2 |
+| Model-visible API | `package/tools/src/tool_definitions.json` | Bootstrap gồm `RequestWorkspaceAccess`, `LoadTool`, `ListMcp`, `LoadMcp`; không sao chép vào Session V2 |
 | Typed tool definitions | `package/tools/src/tool_groups/{standard,computer_use}.json` và `package/tools/src/registry/index.ts` | Cùng một nguồn schemas cho runtime TypeScript và Session V2; ComputerUse executor chưa đăng ký |
 | Session tool approval/result | `package/sessions_v2/src/tool/tool_call.cpp` | Đã có cơ chế chung; chưa dispatch Computer Use |
 | Tool execution route | `package/tool_runtime/src/tool_runtime/runtime/execution.dispatch.support_public.cpp` | TypeScript/native executor; không được dùng child sandbox để vượt quyền GUI |
@@ -84,7 +84,7 @@ workspace của Agent khác thư mục repo Harness, vì cấu hình sandbox V2 
 phép read/execute bên ngoài workspace theo `permissions.read_execute_roots`.
 
 `GUIDE_TOOL.md` chỉ liệt kê ngắn gọn các tool có trong từng nhóm, cách dùng
-`LoadTool`/`UnloadTool` và đường dẫn để Agent tự đọc hướng dẫn Computer Use
+`LoadTool` và đường dẫn để Agent tự đọc hướng dẫn Computer Use
 khi cần. Không có tài liệu hướng dẫn `standard` bắt buộc phải đọc trước.
 
 Kết quả `read` được đưa vào tool result/history thông thường, có thể bị

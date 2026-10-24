@@ -8,6 +8,8 @@
 #include <event_port>
 #include <model_protocol>
 #include <tool/tool_groups.h>
+#include <tool/mcp_catalog.h>
+#include <util/native_response_replay.h>
 
 namespace sessions_v2
 {
@@ -61,24 +63,29 @@ namespace sessions_v2
             detail::require_not_cancelled(data, "complete_request");
             auto turn = data.streaming_turn->take_result();
             data.last_usage = std::move(turn.request.usage);
-            if (data.pending_tool_groups)
+            const bool groups_changed = data.pending_tool_groups && *data.pending_tool_groups != data.enabled_tool_groups;
+            const bool mcp_changed = data.pending_mcp_tools && *data.pending_mcp_tools != data.mcp_tools;
+            if (groups_changed || mcp_changed) {
+                const auto& groups = data.pending_tool_groups ? *data.pending_tool_groups : data.enabled_tool_groups;
+                auto definitions = detail::active_group_definitions(data.base_tool_definitions, data.tool_groups, groups);
+                const auto& mcp = data.pending_mcp_tools ? *data.pending_mcp_tools : data.mcp_tools;
+                for (const auto& definition : detail::mcp_definitions(mcp)) definitions.push_back(definition);
+                const auto fixed = detail::fixed_context_estimate(definitions, data.runtime_context.empty()
+                     ? data.context_prompt : data.context_prompt + "\n\n" + data.runtime_context);
+                const auto checkpoint = detail::checked_add(model_protocol::context_usage::estimate(data.history), fixed);
+                if (groups_changed) data.tool_handler.finish_worker();
+                data.tool_definitions = std::move(definitions);
+                data.enabled_tool_groups = groups;
+                data.mcp_tools = mcp;
+                data.fixed_context_estimate = fixed;
+                data.usage_checkpoint = checkpoint;
+            }
+            data.pending_tool_groups.reset();
+            data.pending_mcp_tools.reset();
+            if (has_tools && turn.response_output.is_array() && !turn.response_output.empty())
             {
-                if (*data.pending_tool_groups != data.enabled_tool_groups)
-                {
-                    auto definitions = detail::active_group_definitions(
-                        data.base_tool_definitions, data.tool_groups, *data.pending_tool_groups);
-                    const auto fixed = detail::fixed_context_estimate(definitions, data.context_prompt);
-                    const auto checkpoint = detail::checked_add(
-                        model_protocol::context_usage::estimate(data.history), fixed);
-                    // Worker was bootstrapped with previous definitions. Drain it
-                    // only after every tool of the old provider request completed.
-                    data.tool_handler.finish_worker();
-                    data.tool_definitions = std::move(definitions);
-                    data.enabled_tool_groups = std::move(*data.pending_tool_groups);
-                    data.fixed_context_estimate = fixed;
-                    data.usage_checkpoint = checkpoint;
-                }
-                data.pending_tool_groups.reset();
+                data.session_current["messages"] = detail::native_response_replay(
+                    turn.response_output, data.session_current.at("messages"));
             }
             if (!has_tools)
             {

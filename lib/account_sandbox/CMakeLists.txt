@@ -10,6 +10,7 @@ endif()
 add_library(account_sandbox STATIC
     src/run.public.cpp
     src/run_native.public.cpp
+    src/grant_write.public.cpp
     src/worker_main.public.cpp
     src/native_filesystem_probe.public.cpp
     src/roundtrip_runner_arguments.public.cpp
@@ -181,10 +182,14 @@ target_link_libraries(account_sandbox_network_policy_test PRIVATE account_sandbo
 add_executable(account_sandbox_native_network_test tests/native_network_test.cpp)
 target_include_directories(account_sandbox_native_network_test PRIVATE src)
 target_link_libraries(account_sandbox_native_network_test PRIVATE account_sandbox Ws2_32)
+add_executable(account_sandbox_write_grant_test tests/grant_write_test.cpp)
+target_link_libraries(account_sandbox_write_grant_test PRIVATE account_sandbox)
 
 enable_testing()
 add_test(NAME account_sandbox_flat_leaf_includes
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/flat_leaf_includes.cmake)
+add_test(NAME account_sandbox_write_grant COMMAND account_sandbox_write_grant_test)
+set_tests_properties(account_sandbox_write_grant PROPERTIES TIMEOUT 20)
 add_test(NAME account_sandbox_terminal_kill COMMAND account_sandbox_terminal_kill_test)
 set_tests_properties(account_sandbox_terminal_kill PROPERTIES TIMEOUT 25)
 add_executable(account_sandbox_error_schema_test tests/error_schema_test.cpp)
@@ -230,6 +235,9 @@ add_test(NAME account_sandbox_network_policy_contract COMMAND account_sandbox_ne
 set_tests_properties(account_sandbox_network_policy_contract PROPERTIES TIMEOUT 10)
 add_test(NAME account_sandbox_native_network_wire COMMAND account_sandbox_native_network_test)
 set_tests_properties(account_sandbox_native_network_wire PROPERTIES TIMEOUT 10)
+add_test(NAME account_sandbox_native_network_live
+    COMMAND account_sandbox_native_network_test --live)
+set_tests_properties(account_sandbox_native_network_live PROPERTIES TIMEOUT 90 LABELS "native;network")
 
 add_executable(account_sandbox_command_discovery_test tests/command_discovery_test.cpp)
 target_include_directories(account_sandbox_command_discovery_test PRIVATE src)

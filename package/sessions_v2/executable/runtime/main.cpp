@@ -216,7 +216,12 @@ int main(int argc, char** argv)
                 // These receipts correlate EventForwarder's outgoing message_id;
                 // they must never be decoded as Session commands.
                 const auto& status = read.value->status;
-                if (status == "accepted" || status == "delivered")
+                if (status == "delivered")
+                {
+                    forwarder.delivered(read.value->message_id);
+                    continue;
+                }
+                if (status == "accepted")
                     continue;
                 const auto type = status == "failed" || status == "unconfirmed"
                     ? "dependency_error" : "protocol_error";

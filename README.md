@@ -36,7 +36,7 @@ cmake --workflow --preset setup
 
 CMake đọc phiên bản Node.js **24.19.0** và SHA-256 từ
 `configs/node-runtime.json`, tải archive chính thức, xác minh checksum và giải
-nén vào `executable/node/` trước khi cài dependency hoặc build TypeScript.
+nén vào thư mục cài đặt production trước khi cài dependency hoặc build TypeScript.
 Chạy lại setup dùng bản đã cài nếu đúng phiên bản và checksum archive đã ghim.
 
 CMake cấu hình và build tất cả package C++, dependency bên thứ ba, công cụ
@@ -50,20 +50,31 @@ Sau khi sửa source, build lại bằng:
 cmake --build build --config Release --target harness_all
 ```
 
-Các executable dùng để chạy local được sao chép vào `executable/`:
+Trên Windows, output production được build thẳng vào thư mục cài đặt per-user
+`%LOCALAPPDATA%\Programs\Homegrowh Harness\`. Không cần Administrator.
+Thư mục `build/` trong repo vẫn dành cho object, thư viện và cache CMake;
+`Debug/` vẫn dành cho các executable test độc lập. Layout production:
 
 ```text
-executable/
-├── credential.exe
-├── sessions_loop.exe
-├── session_runtime.exe
-├── tool_runtime.exe
-├── terminal_session.exe
-├── edit_file.exe
-└── node/
-    ├── node.exe
-    └── node_modules/npm/
+%LOCALAPPDATA%/Programs/Homegrowh Harness/
+├── bin/
+│   ├── homegrowth_harness.exe
+│   ├── job_owner.exe
+│   ├── node/node.exe
+│   ├── tool_runtime_tools/
+│   ├── computer_use_overlay/
+│   └── cursors/
+└── configs/
+    ├── runtimev2.toml
+    ├── settings.toml
+    └── COMPACTION.md
 ```
+
+Host Desktop và CLI gọi executable, Node và runtime TOML tại thư mục cài đặt
+trên. Nếu cần cài vào thư mục khác, cấu hình CMake với `-DHH_EXECUTABLE_DIR=...`
+và đặt biến môi trường `HH_EXECUTABLE_DIR` cùng giá trị khi chạy launcher.
+`settings.toml` được khởi tạo khi cài lần đầu và giữ nguyên qua các lần build
+tiếp theo để không ghi đè lựa chọn model đã lưu trong ứng dụng.
 
 Để chỉ chuẩn bị Node, chạy `cmake -P cmake/setup_node.cmake`.
 Trên Linux, Node nằm ở `executable/node/bin/node`. Khi đổi phiên bản, cập nhật

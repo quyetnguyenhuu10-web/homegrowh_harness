@@ -75,6 +75,44 @@ namespace model_protocol::history
                     validate_expr(it.value(), depth + 1, location + "." + it.key());
                 return;
             }
+            if (op == "map_if_array")
+            {
+                expect_object(value, location);
+                for (auto it = value.begin(); it != value.end(); ++it)
+                    if (it.key() != "source" && it.key() != "cases"
+                        && it.key() != "otherwise")
+                        reject("Unknown history array mapping option",
+                               {{"location", location}, {"option", it.key()}});
+                validate_expr(required(value, "source", location), depth + 1,
+                              location + ".source");
+                const auto& cases = required(value, "cases", location);
+                if (!cases.is_array() || cases.empty())
+                    reject("History array mapping requires nonempty cases",
+                           {{"location", location}});
+                for (std::size_t i = 0; i < cases.size(); ++i)
+                {
+                    const auto case_location = location + ".cases[" + std::to_string(i) + "]";
+                    const auto& mapping = cases[i];
+                    expect_object(mapping, case_location);
+                    if (mapping.size() != 2 || !mapping.contains("when")
+                        || !mapping.contains("emit"))
+                        reject("History mapping case requires when and emit",
+                               {{"location", case_location}});
+                    const auto& predicate = required(mapping, "when", case_location);
+                    expect_object(predicate, case_location + ".when");
+                    if (predicate.size() != 2 || !predicate.contains("path")
+                        || !predicate.contains("equals"))
+                        reject("History mapping predicate requires path and equals",
+                               {{"location", case_location}});
+                    validate_path(predicate.at("path"), case_location + ".when.path");
+                    validate_expr(mapping.at("emit"), depth + 1,
+                                  case_location + ".emit");
+                }
+                if (value.contains("otherwise"))
+                    validate_expr(value.at("otherwise"), depth + 1,
+                                  location + ".otherwise");
+                return;
+            }
             reject("Unknown history expression operator",
                    {{"location", location}, {"operator", op}});
         }
@@ -84,17 +122,19 @@ namespace model_protocol::history
             expect_object(action, location);
             for (auto it = action.begin(); it != action.end(); ++it)
                 if (it.key() != "emit" && it.key() != "each"
-                    && it.key() != "when_present")
+                    && it.key() != "when_present" && it.key() != "when_absent")
                     reject("Unknown history action option",
                            {{"location", location}, {"option", it.key()}});
             if (action.contains("each") && action.contains("when_present"))
-                reject("History action cannot combine each and when_present",
+                reject("History action cannot combine each and conditional selectors",
                        {{"location", location}});
             validate_expr(required(action, "emit", location), 0, location + ".emit");
             if (action.contains("each"))
                 validate_path(action.at("each"), location + ".each");
             if (action.contains("when_present"))
                 validate_path(action.at("when_present"), location + ".when_present");
+            if (action.contains("when_absent"))
+                validate_path(action.at("when_absent"), location + ".when_absent");
         }
 
         const json& rules_for_endpoint_impl(const json& configuration,
@@ -161,6 +201,39 @@ namespace model_protocol::history
                 if (!found) return std::nullopt;
                 return *found;
             }
+            if (op == "map_if_array")
+            {
+                auto source = expression(value.at("source"), input, location + ".source");
+                if (!source || !source->is_array()) return source;
+                json mapped = json::array();
+                for (std::size_t i = 0; i < source->size(); ++i)
+                {
+                    const auto& item = (*source)[i];
+                    const std::string item_location = location + "[" + std::to_string(i) + "]";
+                    const json* rule = nullptr;
+                    for (const auto& mapping : value.at("cases"))
+                    {
+                        const auto& predicate = mapping.at("when");
+                        const json* found = selected(item, predicate.at("path"));
+                        if (found && *found == predicate.at("equals"))
+                        {
+                            rule = &mapping.at("emit");
+                            break;
+                        }
+                    }
+                    if (!rule && value.contains("otherwise"))
+                        rule = &value.at("otherwise");
+                    if (!rule)
+                        reject("History array item has no matching mapping case",
+                               {{"location", item_location}, {"item", item}});
+                    auto result = expression(*rule, item, item_location);
+                    if (!result)
+                        reject("History array mapping cannot omit an item",
+                               {{"location", item_location}});
+                    mapped.push_back(std::move(*result));
+                }
+                return mapped;
+            }
             json output = json::object();
             for (auto it = value.begin(); it != value.end(); ++it)
             {
@@ -183,6 +256,8 @@ namespace model_protocol::history
         void execute(const json& action, const json& row,
                      const std::string& location, json& output)
         {
+            if (action.contains("when_absent")
+                && selected(row, action.at("when_absent"))) return;
             if (action.contains("each"))
             {
                 const json* items = selected(row, action.at("each"));
@@ -194,8 +269,10 @@ namespace model_protocol::history
                     output.push_back(emit(action, (*items)[j],
                         location + ".each[" + std::to_string(j) + "]"));
             }
-            else if (!action.contains("when_present")
-                     || selected(row, action.at("when_present")))
+            else if ((!action.contains("when_present")
+                      || selected(row, action.at("when_present")))
+                     && (!action.contains("when_absent")
+                         || !selected(row, action.at("when_absent"))))
                 output.push_back(emit(action, row, location));
         }
     }

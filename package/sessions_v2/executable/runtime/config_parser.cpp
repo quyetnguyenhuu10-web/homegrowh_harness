@@ -329,6 +329,8 @@ namespace sessions_v2_runtime
                     (config.conversation_id.empty() || config.conversation_id != config.terminal_owner_id
                      || config.terminal_delta_address.size() > 128)))
                 throw std::invalid_argument("Invalid trusted terminal delta route or conversation identity");
+            if (conversation.contains("mcp_endpoint")) config.mcp_endpoint = required_string(conversation, "mcp_endpoint");
+            if (conversation.contains("mcp_address")) config.mcp_address = required_string(conversation, "mcp_address");
             config.tool_definitions = required_array(tools, "definitions");
             if (tools.contains("groups")) {
                 if (!tools.at("groups").is_object())
@@ -340,6 +342,16 @@ namespace sessions_v2_runtime
             config.compact_threshold = required_uint64(context, "compact_threshold_tokens");
             config.session_timeout_ms = required_int(runtime, "session_timeout_ms");
             config.workspace_path = required_string(runtime, "workspace_path");
+            if (runtime.contains("host_loopback")) {
+                if (!runtime.at("host_loopback").is_boolean())
+                    throw std::invalid_argument("runtime.host_loopback must be boolean");
+                config.host_loopback = runtime.at("host_loopback").get<bool>();
+            }
+            if (runtime.contains("workspace_read_only")) {
+                if (!runtime.at("workspace_read_only").is_boolean())
+                    throw std::invalid_argument("runtime.workspace_read_only must be boolean");
+                config.workspace_read_only = runtime.at("workspace_read_only").get<bool>();
+            }
             const auto network = required_string(runtime, "network_access");
             if (network == "none") config.network = account_sandbox::network_access::none;
             else if (network == "internet_client")
@@ -350,7 +362,8 @@ namespace sessions_v2_runtime
                     {"value", network}}}, {}});
             for (const auto& field : runtime.items())
                 if (field.key() != "workspace_path" && field.key() != "runtime_path" && field.key() != "session_timeout_ms"
-                    && field.key() != "network_access")
+                    && field.key() != "network_access" && field.key() != "workspace_read_only"
+                    && field.key() != "host_loopback")
                     throw sessions_v2::ErrorException(sessions_v2::Error{"sessions_v2", "parse_session_config",
                         "configuration_error", "Unsupported runtime permission field",
                         {{{"field", field.key()}}}, {}});

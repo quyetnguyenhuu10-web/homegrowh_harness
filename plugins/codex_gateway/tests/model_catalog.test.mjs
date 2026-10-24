@@ -2,38 +2,57 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parse } from "smol-toml";
 import { upstreamModelId, isResponsesLiteModel } from "../src/request.mjs";
+import { extensionModels, CODEX_MODEL_SELECTION } from "../src/models.mjs";
 
-// LLM entries in 9Router's Codex registry as checked on 2026-10-11.
-// Image-service entries intentionally do not belong in the HH chat model picker.
-const registryIds = [
-  "gpt-6.1-sol", "gpt-6-astra", "gpt-6-astra[1m]",
-  "gpt-6-sol", "gpt-6-sol[1m]", "gpt-6-luna", "gpt-6-luna[1m]",
-  "gpt-5.6-sol", "gpt-5.6-sol[1m]", "gpt-5.6-sol-review",
-  "gpt-5.6-terra", "gpt-5.6-terra[1m]", "gpt-5.6-terra-review",
-  "gpt-5.6-luna", "gpt-5.6-luna[1m]", "gpt-5.6-luna-review",
-  "gpt-5.5", "gpt-5.5-review", "gpt-daybreak-blue-latest",
-  "gpt-reserve", "codex-auto-review",
+// Curated user-facing selection, matching the seven models in the Desktop picker.
+// This is NOT the authenticated Codex App Server's supported-model guarantee.
+const pickerModels = [
+  ["gpt-6.1-sol", "GPT-6.1 Sol"],
+  ["gpt-6-astra", "GPT-6 Astra"],
+  ["gpt-6-sol", "GPT-6 Sol"],
+  ["gpt-6-luna", "GPT-6 Luna"],
+  ["gpt-5.6-sol", "GPT-5.6 Sol"],
+  ["gpt-5.6-terra", "GPT-5.6 Terra"],
+  ["gpt-5.6-luna", "GPT-5.6 Luna"],
 ];
 
-test("Every Codex LLM registry entry has one HH model using one URL and key", () => {
-  const settings = readFileSync(
-    fileURLToPath(new URL("../../../configs/settings.toml", import.meta.url)), "utf8",
-  );
-  const codexModels = settings.split("[[model]]").slice(1)
-    .filter((block) => block.includes('credential_id = "codex-gateway/local"'));
-  assert.equal(codexModels.length, registryIds.length);
-  const found = codexModels.map((block) => {
-    assert.match(block, /active_endpoint = "http:\/\/127\.0\.0\.1:20128\/v1\/responses"/);
-    assert.match(block, /credential_id = "codex-gateway\/local"/);
-    const id = block.match(/^model_id = "codex\/([^"]+)"$/m)?.[1];
-    assert.ok(id, "Expected one Codex model id");
-    assert.ok(upstreamModelId("codex/" + id));
-    const limit = Number(block.match(/^context_limit = (\d+)$/m)?.[1]);
-    const threshold = Number(block.match(/^compact_threshold = (\d+)$/m)?.[1]);
-    assert.ok(limit > threshold && threshold > 0);
-    return id;
+test("GPT-6.1 Sol reasoning choices pass the selected localhost protocol", () => {
+  const registry = JSON.parse(readFileSync(new URL("../../../configs/model_protocol.json", import.meta.url), "utf8"));
+  const model = extensionModels().find(item => item.model_id === "codex/gpt-6.1-sol");
+  const endpoint = new URL(model.active_endpoint);
+  const routes = registry.routes.filter(route => route.url === endpoint.href
+    || route.host === endpoint.hostname && endpoint.pathname.endsWith(route.suffix));
+  assert.equal(routes.length, 1);
+  const mapping = registry.protocols[routes[0].protocol].reasoning_effort;
+  assert.deepEqual(mapping.path, ["reasoning", "effort"]);
+  assert.deepEqual(model.reasoning_efforts, ["low", "medium", "high", "xhigh", "max", "ultra"]);
+  for (const effort of model.reasoning_efforts) {
+    assert.ok(mapping.allowed.includes(effort), `native protocol must admit ${effort}`);
+  }
+});
+
+test("Codex extension itself owns exactly seven requested model definitions in RAM", () => {
+  const codexModels = extensionModels();
+  assert.equal(codexModels.length, pickerModels.length);
+  const found = codexModels.map(model => {
+    assert.equal(model.active_endpoint, "http://127.0.0.1:20128/v1/responses");
+    assert.equal(model.credential_id, "codex-gateway/local");
+    const id = model.model_id.slice("codex/".length);
+    assert.ok(upstreamModelId(model.model_id));
+    // Codex Desktop's max-context budget; API's full 1.05M capability is separate.
+    assert.equal(model.context_limit, 872000, `${id} must expose the selected Codex 872K ceiling`);
+    assert.equal(model.compact_threshold, 697600, `${id} must reserve 20% before compaction`);
+    const name = model.name;
+    assert.ok(name, "Model display name must be present");
+    assert.ok(!id.includes("[1m]") && !id.includes("-review"), "No synthetic gateway aliases in the picker");
+    return [id, name];
   });
-  assert.deepEqual(new Set(found), new Set(registryIds));
-  assert.ok(registryIds.filter((id) => isResponsesLiteModel(id)).length >= 3);
+  assert.deepEqual(found, pickerModels);
+  assert.deepEqual(CODEX_MODEL_SELECTION.map(model => [model.model_id.slice(6), model.name]), pickerModels);
+  const settings = parse(readFileSync(new URL("../../../configs/settings.toml", import.meta.url), "utf8"));
+  assert.equal(settings.model.filter(item => item.model_id.startsWith("codex/")).length, 0);
+  assert.equal(settings.active_model, "gpt-5.6-sol");
+  assert.ok(pickerModels.filter(([id]) => isResponsesLiteModel(id)).length >= 3);
 });

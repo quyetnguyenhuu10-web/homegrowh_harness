@@ -15,6 +15,10 @@ interface TodoItem {
   priority: string;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export const TODOWRITE_TOOL_NAME = "todowrite";
 
 export async function executeTodowriteToolCall(
@@ -24,15 +28,15 @@ export async function executeTodowriteToolCall(
   const args = requireArguments(toolCall, TODOWRITE_TOOL_NAME);
   if (!Array.isArray(args.todos)) throw new Error("todos is required");
 
-  const next: TodoItem[] = args.todos.map((todo) => {
-    if (!todo || typeof todo !== "object" || Array.isArray(todo)) {
+  const entries: unknown[] = args.todos;
+  const next: TodoItem[] = entries.map((todo) => {
+    if (!isRecord(todo)) {
       throw new Error("Each todo must be an object.");
     }
-    const record = todo as Record<string, unknown>;
     return {
-      content: requireString(record.content, "todo.content"),
-      status: requireString(record.status, "todo.status"),
-      priority: requireString(record.priority, "todo.priority"),
+      content: requireString(todo.content, "todo.content"),
+      status: requireString(todo.status, "todo.status"),
+      priority: requireString(todo.priority, "todo.priority"),
     };
   });
 
@@ -40,5 +44,8 @@ export async function executeTodowriteToolCall(
     title: `${next.filter((todo) => todo.status !== "completed").length} todos`,
     output: JSON.stringify(next, null, 2),
     metadata: { todos: next },
+    modelText: next.length ? next.map((todo, index) =>
+      `${index + 1}. [${todo.status}] [${todo.priority}] ${todo.content}`).join("\n")
+      : "Todo list cleared.",
   });
 }

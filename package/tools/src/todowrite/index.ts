@@ -2,7 +2,6 @@ import { toolDefinition } from "../tool_definitions.js";
 import { runOpenAITypeScriptTool } from "../_shared/openai_typescript_tool.js";
 import type {
   OpenAIFunctionToolCall,
-  OpenAIFunctionToolDefinition,
   OpenAIToolResultMessage,
 } from "../_shared/openai_executable_tool.js";
 import type { ToolExecutionContext } from "../_shared/native_tool.js";

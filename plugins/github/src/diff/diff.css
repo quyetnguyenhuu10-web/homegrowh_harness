@@ -1,0 +1,82 @@
+.github-diff-view {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  background: #101010;
+  color: #d4d4d4;
+  font: 12px/18px "Segoe UI", sans-serif;
+}
+.github-diff-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 37px;
+  min-height: 37px;
+  padding: 0 11px;
+  border-bottom: 1px solid #292929;
+  background: #101010;
+}
+.github-diff-header img { width: 16px; height: 16px; flex: none; }
+.github-diff-name { overflow: hidden; flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.github-diff-header-stats { display: flex; gap: 5px; flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+.github-diff-add { color: #31c987; }
+.github-diff-delete { color: #df666e; }
+.github-diff-unchanged { margin-left: auto; color: #878787; white-space: nowrap; font-size: 11px; }
+.github-diff-content {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: #101010;
+}
+/* One scroll root: the Pierre custom element, never a second wrapper scrollbar. */
+.github-diff-code {
+  /* The Pierre renderer has its own shadow-root background; synchronize it
+     without overriding Git's addition/deletion highlighting. */
+  --diffs-dark-bg: #101010;
+  --diffs-bg: #101010;
+  /* Pierre's host paints its own dark theme surface (#0a0a0a), which remains
+     visible beneath short files. Match the surrounding ChatContainer instead. */
+  background-color: #101010;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #414141 transparent;
+}
+.github-diff-error { padding: 12px; color: #e9a5a5; overflow-wrap: anywhere; }
+.github-diff-binary { padding: 14px; color: #9a9a9a; text-align: center; background: #202020; }
+.github-diff-skeleton {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 17px 15px 24px 12px;
+  overflow: hidden;
+}
+.github-diff-skeleton-row { display: flex; align-items: center; gap: 15px; height: 18px; }
+.github-diff-skeleton-row > span {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: #252525;
+  animation: github-diff-skeleton-pulse 1.8s ease-in-out infinite;
+}
+.github-diff-skeleton-gutter { flex: 0 0 22px; }
+.github-diff-skeleton-line { width: 66%; max-width: 640px; }
+.github-diff-skeleton-row:nth-child(4n + 1) .github-diff-skeleton-line { width: 45%; }
+.github-diff-skeleton-row:nth-child(4n + 2) .github-diff-skeleton-line { width: 77%; }
+.github-diff-skeleton-row:nth-child(4n + 3) .github-diff-skeleton-line { width: 32%; }
+@keyframes github-diff-skeleton-pulse {
+  0%, 100% { opacity: .5; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .github-diff-skeleton-row > span { animation: none; }
+}

@@ -1,0 +1,47 @@
+/* Same neutral tool surface and running heading sweep as the other tool rows. */
+.hh-chat-container .extension-tool__result {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #484848;
+  border-radius: 8px;
+  background: #242424;
+}
+.hh-chat-container .extension-tool__result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 31px;
+  padding: 4px 8px 4px 11px;
+  border-bottom: 1px solid rgba(255,255,255,.1);
+  color: #949494;
+  font: 12px/1.4 var(--hh-interface-font);
+}
+.hh-chat-container .extension-tool__result-header button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: #aaa;
+  background: transparent;
+  cursor: pointer;
+}
+.hh-chat-container .extension-tool__result-header button:hover {
+  background: #343434;
+  color: #fff;
+}
+.hh-chat-container .extension-tool__json {
+  max-height: 360px;
+  margin: 0;
+  padding: 10px 11px;
+  overflow: auto;
+  color: #b8b8b8;
+  font: var(--tool-text-size)/1.55 var(--hh-interface-font);
+  white-space: pre;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+}
+.hh-chat-container .extension-tool__json code { color: inherit; font: inherit; }

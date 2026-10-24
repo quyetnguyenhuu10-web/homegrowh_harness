@@ -17,12 +17,32 @@ namespace sessions_v2::detail
             || role->get_ref<const std::string&>() != "tool")
             return;
         const auto content = message.find("content");
-        if (content == message.end() || !content->is_string())
+        if (content == message.end()) return;
+        const auto project_text = [&](nlohmann::json& text) {
+            auto projected = model_protocol::tool_results::project(
+                rules, text.get_ref<const std::string&>());
+            if (!projected)
+                throw ErrorException(convert_error<Error>(std::move(*projected.error)));
+            text = std::move(*projected.value);
+        };
+        if (content->is_string())
+        {
+            project_text(*content);
             return;
-        auto projected = model_protocol::tool_results::project(
-            rules, content->get_ref<const std::string&>());
-        if (!projected)
-            throw ErrorException(convert_error<Error>(std::move(*projected.error)));
-        *content = std::move(*projected.value);
+        }
+        if (!content->is_array()) return;
+        // Multimodal tool content is a mixed array. Project its textual JSON
+        // metadata with the same DSL, but never stringify input_image: the
+        // provider still needs real image bytes to perform visual reasoning.
+        for (auto& part : *content)
+        {
+            if (!part.is_object()) continue;
+            const auto kind = part.find("type");
+            if (kind == part.end() || !kind->is_string()
+                || (*kind != "input_text" && *kind != "text")) continue;
+            auto text = part.find("text");
+            if (text != part.end() && text->is_string())
+                project_text(*text);
+        }
     }
 }

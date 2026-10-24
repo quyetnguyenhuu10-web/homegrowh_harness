@@ -1,0 +1,17 @@
+{
+  "type": "function",
+  "function": {
+    "name": "Shell",
+    "description": "Execute a terminal command with an optional shell. shell=auto (default) selects the first installed shell on Windows: pwsh, powershell, cmd; on Linux: bash, sh. Set a specific shell to use exactly that shell, without fallback. An unavailable shell returns a structured tool error; a failed command is never retried in another shell. Use syntax for the selected shell; use workdir instead of changing directories. Prefer dedicated read/write/edit/glob/grep tools for file operations. Execution timeout is controlled by Session tool_result_timeout_ms (-1 means no deadline), not by a Shell parameter. Output is limited to the most recent 2000 lines or 30 KiB. Do not commit or push unless the user explicitly requests it.",
+    "parameters": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string", "description": "Exact command to run through the selected shell." },
+        "shell": { "type": "string", "enum": ["auto", "pwsh", "powershell", "cmd", "bash", "sh"], "description": "Optional shell interpreter; default auto. Windows: pwsh/powershell/cmd. Linux: bash/sh. Explicit selection never falls back; missing/unsupported returns a tool error." },
+        "description": { "type": "string", "description": "Concise description of the command, about 5-10 words." },
+        "workdir": { "type": "string", "description": "Working directory, defaults to the active repository." }
+      },
+      "required": ["command", "description"]
+    }
+  }
+}

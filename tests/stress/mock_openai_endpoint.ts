@@ -258,7 +258,8 @@ export async function startMockOpenAIEndpoint(options: MockEndpointOptions = {})
             }
 
             let toolIndex = 0;
-            while (!response.destroyed && (caseLimit === 0 || cases < caseLimit)) {
+            const hasMoreCases = () => caseLimit === 0 || cases < caseLimit;
+            while (!response.destroyed && hasMoreCases()) {
                 const testCase = stressCaseForSequence(++cases);
                 const nameSplit = Math.max(1, Math.floor(testCase.tool.length / 2));
                 writeSse(response, jsonChunk(streamId, model, {

@@ -10,7 +10,7 @@ import { checkManifests } from "../../contracts/check_manifests.mjs";
 import { checkConfig } from "../../contracts/check_config.mjs";
 import { checkSecrets } from "../../quality/check_secrets.mjs";
 
-const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const repo = fileURLToPath(new URL("../../..", import.meta.url));
 function fixture(fn) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "hh-guard-"));
   const write = (name, value) => {
@@ -126,8 +126,8 @@ test("config checker catches semantic errors but treats credential signatures as
 }));
 
 test("secret scanner catches key patterns without revealing values or reading outside repo", () => fixture(({ root, write }) => {
-  write("src/clean.ts", "export const api = 'external';\n");
-  write("src/token.ts", 'const credential = "' + "sk-" + "X".repeat(40) + '";\n');
+ write("src/clean.ts", "export const api = 'external';\n");
+  write("src/token.ts", `const credential = "sk-${"X".repeat(40)}";\n`);
   write(".env", "foo=bar\n");
   const result = checkSecrets(root, ["src/clean.ts", "src/token.ts", ".env"]);
   assert.deepEqual(result.violations.map((v) => v.code).sort(),

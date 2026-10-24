@@ -146,6 +146,10 @@ namespace sessions_v2
         std::filesystem::path workspace_path;
         std::filesystem::path runtime_path;
         account_sandbox::network_access network = account_sandbox::network_access::none;
+        bool host_loopback = false;
+        // Host-selected filesystem mode for this Send: the sandbox kernel
+        // policy, not renderer checks, enforces workspace write denial.
+        bool workspace_read_only = false;
         // SESSION_V2_TERMINAL_NOTE(2026-10-12): A trusted host-provided
         // conversation identity. Equal nonempty IDs may reuse the native
         // TerminalRegistry within one long-lived runtime process. The ID is
@@ -156,6 +160,9 @@ namespace sessions_v2
         std::string conversation_id;
         std::string terminal_delta_endpoint;
         std::string terminal_delta_address;
+        // Host-owned MCP service route. Model input cannot select a Hub route.
+        std::string mcp_endpoint;
+        std::string mcp_address;
         std::stop_token close_token;
     };
 
@@ -188,11 +195,17 @@ namespace sessions_v2
         friend bool cancel_session(Session& session) noexcept;
         friend std::uint64_t finalize_cancelled_tool_results(Session& session);
         friend SessionResult close_session(Session&& session);
+        friend void set_runtime_context(Session& session, std::string context);
+        friend nlohmann::json runtime_terminals(Session& session);
         friend RequestStage declare_request(Session& session);
         friend std::uint64_t start_request(Session& session, RequestStage&& stage);
         friend StreamingRequestStatus request_status(Session& session);
         friend StreamingRequestStatus wait_request(Session& session);
         friend void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+        friend void submit_external_tool_result(Session& session, std::uint64_t turn_id,
+            std::uint64_t tool_index, const std::string& tool_call_id,
+            const std::string& tool_name, nlohmann::json result);
+        friend void grant_sandbox_write(Session& session, const std::filesystem::path& path);
         friend void complete_request(Session& session, std::uint64_t turn_id);
     };
 
@@ -244,6 +257,11 @@ namespace sessions_v2
     std::uint64_t finalize_cancelled_tool_results(Session& session);
     SessionResult close_session(Session&& session);
 
+    // Trusted caller replaces per-Request context only before declare_request.
+    // Value is copied into the provider turn; never stored/compacted as history.
+    void set_runtime_context(Session& session, std::string context);
+    // Read authoritative conversation-owned RAM without starting a terminal daemon.
+    nlohmann::json runtime_terminals(Session& session);
     RequestStage declare_request(Session& session);
 
     struct StreamingRequestStatus
@@ -263,6 +281,16 @@ namespace sessions_v2
     // Blocks until the next tool is ready, the model finishes, or the request fails.
     StreamingRequestStatus wait_request(Session& session);
     void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+    // Host hands off the result of the exact ready extension tool call before
+    // approve_tool. One handoff is accepted per call; no external tool runs in ToolWorker.
+    // result is {value: JSON|null, error: HHError|null} with exactly one non-null branch.
+    void submit_external_tool_result(Session& session, std::uint64_t turn_id,
+        std::uint64_t tool_index, const std::string& tool_call_id,
+        const std::string& tool_name, nlohmann::json result);
+    // Trusted Session caller adds a validated read/write path for subsequent
+    // sandbox process launches. This is independent of model tool/index/turn,
+    // has no UI, and never changes the PSEC policy of an existing process.
+    void grant_sandbox_write(Session& session, const std::filesystem::path& path);
     void complete_request(Session& session, std::uint64_t turn_id);
 
 }

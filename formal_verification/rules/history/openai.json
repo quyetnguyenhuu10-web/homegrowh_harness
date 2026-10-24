@@ -11,11 +11,16 @@
        "output": {"path": ["content"]},
        "call_id": {"path": ["tool_call_id"]}}}}],
    "assistant":
-   [{"when_present": ["content"],
+   [{"when_present": ["response_item"], "emit": {"path": ["response_item"]}},
+    {"when_present": ["content"],
+     "when_absent": ["response_item"],
      "emit":
      {"object":
-      {"role": {"const": "assistant"}, "content": {"path": ["content"]}}}},
-    {"emit":
+      {"role": {"const": "assistant"},
+       "phase": {"optional_path": ["phase"]},
+       "content": {"path": ["content"]}}}},
+    {"when_absent": ["response_item"],
+     "emit":
      {"object":
       {"type": {"const": "function_call"},
        "name": {"path": ["function", "name"]},
@@ -27,7 +32,18 @@
   {"user":
    [{"emit":
      {"object":
-      {"role": {"const": "user"}, "content": {"path": ["content"]}}}}],
+      {"role": {"const": "user"},
+       "content":
+       {"map_if_array":
+        {"source": {"path": ["content"]},
+         "cases":
+         [{"when": {"path": ["type"], "equals": "input_text"},
+           "emit": {"object": {"type": {"const": "text"}, "text": {"path": ["text"]}}}},
+          {"when": {"path": ["type"], "equals": "input_image"},
+           "emit": {"object": {"type": {"const": "image_url"},
+                               "image_url": {"object": {"url": {"path": ["image_url"]}}}}}}
+         ],
+         "otherwise": {"path": []}}}}}}],
    "tool":
    [{"emit":
      {"object":
@@ -35,7 +51,15 @@
        "role": {"const": "tool"},
        "content": {"path": ["content"]}}}}],
    "assistant":
-   [{"emit":
+   [{"when_present": ["content"],
+     "emit":
+     {"object":
+      {"tool_calls": {"optional_path": ["tool_calls"]},
+       "role": {"const": "assistant"},
+       "content": {"optional_path": ["content"]}}}},
+    {"when_present": ["tool_calls"],
+     "when_absent": ["content"],
+     "emit":
      {"object":
       {"tool_calls": {"optional_path": ["tool_calls"]},
        "role": {"const": "assistant"},

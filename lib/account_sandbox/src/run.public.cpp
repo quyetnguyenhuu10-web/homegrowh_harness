@@ -47,6 +47,12 @@ using namespace detail;
         try
         {
             validate_account_run_request(req);
+            // The separate-account ACL bootstrap grants only workspace writes.
+            // Never silently promise external write access through this API.
+            if (!req.write_paths.empty())
+                invalid("External write grants require run_native(); separate-account run cannot provision them");
+            if (req.workspace_read_only)
+                invalid("Read-only workspace requires run_native(); separate-account run provisions writable workspace ACLs");
             handle caller(current_token());
             const auto user_sid = lookup_account_sid(req.identity.name, req.identity.domain);
             if (token_user_sid(caller.get()) == user_sid)

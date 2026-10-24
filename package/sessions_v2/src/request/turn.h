@@ -18,6 +18,8 @@ namespace sessions_v2::detail
     {
         CompactionResult request;
         nlohmann::json tool_calls = nlohmann::json::array();
+        // Exact stateless Responses output, including commentary phase and opaque reasoning.
+        nlohmann::json response_output = nlohmann::json::array();
     };
 
     TurnResult run_turn(

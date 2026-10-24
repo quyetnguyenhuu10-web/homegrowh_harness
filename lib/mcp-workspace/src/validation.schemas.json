@@ -1,0 +1,229 @@
+{
+  "open": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "path",
+      "endpoint",
+      "executable"
+    ],
+    "properties": {
+      "path": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "endpoint": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "executable": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "hubExecutable": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "arguments": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "sandbox": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workspace",
+          "read_execute_roots",
+          "network"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "read_execute_roots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "network": {
+            "enum": [
+              "none",
+              "internet_client"
+            ]
+          },
+          "deny_write_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "list": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "create": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "server"
+    ],
+    "properties": {
+      "server": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "description",
+          "authentication",
+          "protocolVersion",
+          "connection"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string"
+          },
+          "authentication": {
+            "const": "none"
+          },
+          "protocolVersion": {
+            "enum": [
+              "2025-11-25",
+              "2026-07-28"
+            ]
+          },
+          "connection": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "url"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "server_url"
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "tunnelId",
+                  "endpointUrlTemplate"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "tunnel"
+                  },
+                  "tunnelId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,159}$"
+                  },
+                  "endpointUrlTemplate": {
+                    "type": "string",
+                    "pattern": "^https://[^\\s]+$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "command",
+                  "args"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "stdio"
+                  },
+                  "command": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "cwd": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "env": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "connect": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "mcpId",
+      "connected"
+    ],
+    "properties": {
+      "mcpId": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "connected": {
+        "type": "boolean"
+      }
+    }
+  },
+  "restore": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "close": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  }
+}

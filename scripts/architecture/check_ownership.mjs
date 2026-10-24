@@ -10,14 +10,14 @@ let babel;
 try { babel = requireFromRoot("@babel/parser"); }
 catch { babel = createRequire(new URL("../../host/cli/package.json", import.meta.url))("@babel/parser"); }
 const { parse } = babel;
-const DEFAULT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const DEFAULT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".cpp", ".cc", ".c", ".h", ".hpp"]);
 const EXCLUDES = new Set(["node_modules", "dist", "build", ".git", "out", ".deps"]);
 const PACKAGE_ALIASES = new Map([
   ["@hh/tools", "package/tools"],
   ["@hh/plugin", "package/plugin"],
-  ["@hh/tui", "plugins/tui"],
-  ["@hh/database-plugin", "plugins/database"],
+  ["@hh/chat-workspace-cli-tui", "plugins/chat-workspace/cli/tui"],
+  ["@hh/conversation-store", "lib/conversation-store"],
   ["@hh/session-api", "plugins/session-api"],
 ]);
 

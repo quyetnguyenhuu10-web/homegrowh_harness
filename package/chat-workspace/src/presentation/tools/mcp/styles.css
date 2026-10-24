@@ -1,0 +1,35 @@
+.hh-chat-container .mcp-tool { width: 100%; min-width: 0; }
+.hh-chat-container .mcp-tool__summary { cursor: pointer; }
+.hh-chat-container .mcp-tool__chevron {
+  flex: none;
+  margin-left: 4px;
+  color: #a2a2a2;
+  transition: transform 120ms ease;
+}
+.hh-chat-container .mcp-tool__chevron.is-open { transform: rotate(90deg); }
+.hh-chat-container .mcp-tool__bubble {
+  min-width: 0;
+  width: 100%;
+  margin: 5px 0 6px;
+  border: 1px solid #484848;
+  border-radius: 8px;
+  background: #242424;
+  overflow: hidden;
+}
+.hh-chat-container .mcp-tool__json {
+  margin: 0;
+  max-height: 360px;
+  padding: 12px;
+  overflow: auto;
+  color: #b8b8b8;
+  font: var(--chat-font-size)/1.55 var(--hh-interface-font);
+  white-space: pre;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+}
+.hh-chat-container .mcp-tool__pending {
+  display: block;
+  padding: 12px;
+  color: #929292;
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+}

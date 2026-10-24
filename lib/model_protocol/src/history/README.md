@@ -72,17 +72,41 @@ An expression is exactly one of:
   nonnegative integer indexes).
 - optional_path: omit an output *field* if missing. A present null stays null.
 - object: recursively construct fields from expressions.
+- map_if_array: evaluate `source` as an expression, pass it through unchanged
+  when the result is not an array, or map each array element using ordered
+  `cases`. Each case has `when: {path: [...], equals: <JSON value>}` and an
+  `emit` expression evaluated against that element. The first matching case
+  wins. An optional `otherwise` expression handles unmatched array elements;
+  without it, unmatched elements produce a validation error. The vendor chat
+  rules use `otherwise: {"path": []}` to preserve already formatted Chat
+  Completions content parts and additional part types. Required paths in
+  explicitly mapped parts remain required, with no implicit value repair.
 
-A role maps to an ordered array of actions. Each action has emit plus at
-most one of:
+For example, `chat_completions.rules.user[0].emit.object.content` in each
+vendor history config uses `map_if_array` to convert canonical
+`{type:"input_text",text:"..."}` into `{type:"text",text:"..."}` and
+`{type:"input_image",image_url:"data:..."}` into
+`{type:"image_url",image_url:{url:"data:..."}}`. Image data URLs remain
+unchanged. The corresponding Responses rule keeps `{"path":["content"]}`,
+so the original canonical array passes through byte-for-byte at the string
+level. Ordinary text strings are unchanged on both endpoints.
+
+A role maps to an ordered array of actions. Each action has `emit` and
+an optional `when_absent` guard, plus at most one of:
 
 - when_present: emit once if the path exists in the history message, including
   when the selected value is null.
 - each: the selected history array is mapped to zero or more items in order;
   each item becomes the root for evaluating emit. Missing arrays emit nothing,
   but present non-array values are errors.
+- when_absent: skip the action when its path exists (even if the value is
+  explicit null). Works with `when_present` or `each`; never manufactures
+  optional provider data. On OpenAI Responses, `response_item` preserves
+  original phase, encrypted reasoning and tool call metadata as one opaque
+  item. DeepSeek and NanoGPT rules intentionally project only fields they
+  support, and omit native-only reasoning when no matching rule exists.
 
-Actions without either condition emit once. Missing required paths, malformed
+Actions without conditions emit once. Missing required paths, malformed
 rules, unrecognized roles, nonarray history, and ambiguous action options
 produce structured errors. The entire configuration for the chosen endpoint
 is validated before processing history; a failure returns no partial output.
@@ -96,6 +120,7 @@ abstract JSON interpreter and two-tool-call mappings. Neither constitutes
 a formal refinement proof of the C++ implementation against Lean.
 
 Converting history is separate from request-envelope construction and cannot
-invent missing original provider state. In particular, Responses reasoning
-items, multimodal content, encrypted state, and future protocol variations
-need explicit additional rules and verification before claiming compatibility.
+invent missing original provider state. OpenAI Responses replays native
+reasoning and encrypted state only when these items were actually collected
+from the upstream completed response. New multimodal part types and additional
+protocol variations still require explicit rules and conformance verification.

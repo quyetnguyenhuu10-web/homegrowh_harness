@@ -108,6 +108,23 @@ int main(int argc, char** argv)
                     hub->subscribe_command(sender, terminal_id, command_id, stream_address);
                 continue;
             }
+            if (request.value("operation", std::string{}) == "subscribe_completion") {
+                const auto terminal_id = request.at("terminalId").get<std::string>();
+                const auto command_id = request.at("commandId").get<std::uint64_t>();
+                const auto deadline_ms = request.at("deadline_ms").get<std::uint32_t>();
+                const auto address = request.at("stream_address").get<std::string>();
+                const auto prefix = "terminal." + stream_owner + ".c.";
+                if (terminal_id.rfind("term-", 0) != 0 || !command_id || deadline_ms > 300000
+                    || address.rfind(prefix, 0) != 0 || address.size() > 128
+                    || address.size() <= prefix.size())
+                    throw ErrorException(Error{"terminal_runtime", "subscribe_completion",
+                        "permission_denied", "Invalid native completion subscription", {}, {}});
+                result = {{"ok", true}, {"value", {{"subscribed", true}}}, {"error", nullptr}};
+                result["request_id"] = request_id;
+                if (sender->send(reply_address, json::to_cbor(result)).ok())
+                    hub->subscribe_completion(sender, terminal_id, command_id, address, deadline_ms);
+                continue;
+            }
             // Session::create already canonicalizes workspace; a Host can
             // open the same directory through a symlink or lexical alias.
             const auto workspace = std::filesystem::canonical(
@@ -138,6 +155,10 @@ int main(int argc, char** argv)
                 == runtime.allowed_network_access.end())
                 throw ErrorException(Error{"terminal_runtime", "network", "permission_denied",
                     "Network policy is not allowed by runtimev2.toml", {}, {}});
+            if (request.contains("host_loopback") && !request.at("host_loopback").is_boolean())
+                throw ErrorException(Error{"terminal_runtime", "host_loopback", "validation_error",
+                    "host_loopback must be boolean", {}, {}});
+            const bool host_loopback = request.value("host_loopback", false);
             const auto& plan = request.at("plan");
             const auto operation = plan.at("operation").get<std::string>();
             if (registry) {
@@ -171,7 +192,7 @@ int main(int argc, char** argv)
                         if (desktop_deltas) desktop_deltas->publish(id, command_id, bytes, completed);
                     }, conversation_db_path);
                 owner = claimed_owner;
-            } else if (operation != "terminal_list" && operation != "terminal_shutdown") {
+            } else if (operation != "terminal_list" && operation != "terminal_snapshot" && operation != "terminal_shutdown") {
                 throw ErrorException(Error{"terminal_runtime", "terminal_command", "validation_error",
                     "No terminal is owned by this conversation runtime", {}, {}});
             }
@@ -194,10 +215,12 @@ int main(int argc, char** argv)
                 else
                     result = {{"ok", true}, {"value", {{"stopped", true}}}, {"error", nullptr}};
                 shutting_down = true;
+            } else if (operation == "terminal_snapshot" && !registry) {
+                result = {{"ok", true}, {"value", json::array()}, {"error", nullptr}};
             } else if (operation == "terminal_list" && !registry) {
                 result = {{"ok", true}, {"value", {{"terminals", json::array()}}}, {"error", nullptr}};
             } else {
-                result = {{"ok", true}, {"value", registry->execute(plan, {}, network)},
+                result = {{"ok", true}, {"value", registry->execute(plan, {}, network, host_loopback)},
                     {"error", nullptr}};
             }
         } catch (...) {

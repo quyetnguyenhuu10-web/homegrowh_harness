@@ -3,6 +3,7 @@
 #include "streaming_turn.h"
 #include <context/tool_result_projection.h>
 #include <util/history.h>
+#include <tool/mcp_catalog.h>
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -38,7 +39,8 @@ namespace sessions_v2
             if (!visited.insert(id).second || data.tool_handler.has_result(id))
                 continue;
             // Tool owns result construction and standard event emission.
-            auto handled = data.tool_handler.unfinished(call);
+            const auto name = call.at("function").at("name").get<std::string>();
+            auto handled = data.tool_handler.unfinished(call, detail::mcp_event_origin(data.mcp_tools, name));
             detail::project_tool_result_for_model(
                 handled.result_message, data.request_protocol.at("tool_result_rules"));
             ++added;

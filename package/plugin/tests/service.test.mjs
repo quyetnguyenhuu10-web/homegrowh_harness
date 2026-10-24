@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -197,17 +197,15 @@ test("invoke flattens strict plugin Result and preserves native errors and domai
     });
 });
 
-test("real manifests map every declared API to exactly one capability", async () => {
+test("remaining plugin manifests exclude direct Session and Conversation Store libraries", async () => {
     const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-    for (const directory of ["session-api-v2", "database"]) {
-        const manifest = JSON.parse(await readFile(path.join(repoRoot, "plugins", directory, "plugin.json"), "utf8"));
-        const mapped = manifest.capabilities.provides.flatMap(entry => entry.apis);
-        assert.deepEqual(mapped.toSorted(), manifest.apis.map(api => api.name).toSorted());
-        assert.equal(new Set(mapped).size, mapped.length);
-    }
     const found = await discoverCapabilityPlugins(path.join(repoRoot, "plugins"));
     assert.equal(found.error, null);
-    assert.equal(found.value.providers.has("session.model"), true);
-    assert.equal(found.value.providers.has("session.runtime"), true);
-    assert.equal(found.value.providers.has("database.events"), true);
+    assert.equal(found.value.providers.has("workspace.chat"), true);
+    assert.equal(found.value.providers.has("session.model"), false,
+        "Session model is a library, not a discoverable Plugin Service provider");
+    assert.equal(found.value.providers.has("session.runtime"), false,
+        "Session runtime is a library, not a discoverable Plugin Service provider");
+    assert.equal(found.value.providers.has("database.events"), false,
+        "Conversation Store is a library, not a discoverable Plugin Service provider");
 });

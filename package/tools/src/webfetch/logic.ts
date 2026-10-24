@@ -11,6 +11,7 @@ import {
 } from "../_shared/native_tool.js";
 import { extractTextFromHtml, convertHtmlToMarkdown } from "./html.js";
 import { fetchWebfetchBytes, type WebfetchFormat } from "./http.js";
+import { webfetchImageResult } from "./image_result.js";
 
 export const WEBFETCH_TOOL_NAME = "webfetch";
 
@@ -46,11 +47,7 @@ export async function executeWebfetchToolCall(
   const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
   const title = `${url} (${contentType})`;
   if (mime.startsWith("image/")) {
-    return resultMessage(toolCall, {
-      title,
-      output: "Image fetched successfully",
-      metadata: { mime, bytes: buffer.byteLength },
-    });
+    return webfetchImageResult(toolCall.id, url, mime, new Uint8Array(buffer));
   }
 
   const content = new TextDecoder().decode(buffer);
@@ -66,5 +63,6 @@ export async function executeWebfetchToolCall(
     title,
     output,
     metadata: { mime, bytes: buffer.byteLength },
+    modelText: `URL: ${response.url || url}\n\n${output}`,
   });
 }

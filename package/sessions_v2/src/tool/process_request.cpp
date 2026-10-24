@@ -39,7 +39,10 @@ namespace sessions_v2::detail
         request.executable = executable;
         request.terminal_launcher = runtime.terminal_launcher_executable;
         request.read_only_paths = runtime.read_execute_roots;
+        request.write_paths = runtime.write_paths;
+        request.workspace_read_only = runtime.workspace_read_only;
         request.network = runtime.network;
+        request.host_loopback = runtime.host_loopback;
         request.deny_write_paths.push_back(runtime.runtime_path);
         for (const auto& argument : arguments) request.arguments.push_back(wide(argument));
         request.stdin_data = std::move(initial_input);

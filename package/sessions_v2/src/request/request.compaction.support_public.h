@@ -16,7 +16,8 @@ namespace sessions_v2::detail
         const nlohmann::json& history,
         sessions_v2::EventSink summary_sink,
         const nlohmann::json& request_options = nlohmann::json::object(),
-        const nlohmann::json& request_protocol = nlohmann::json::object());
+        const nlohmann::json& request_protocol = nlohmann::json::object(),
+        bool image_enabled = false);
 
     sessions_v2::Result<CompactionResult> request_with_key(
         sessions_v2::TransportProvider selected_provider,

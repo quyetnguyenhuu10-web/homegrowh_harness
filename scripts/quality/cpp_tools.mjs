@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
+const root = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const mode = process.argv[2] ?? "format-changed";
 const modes = ["configure", "format-changed", "format-all", "tidy-changed", "tidy-all"];
 if (!modes.includes(mode)) {
@@ -75,7 +75,8 @@ function findTool(name) {
   for (const candidate of candidateTools(name)) {
     if (!candidate.includes(path.sep) || fs.existsSync(candidate)) {
       const run = command(candidate, ["--version"], root, { timeout: 10000 });
-      const version = (run.stdout + run.stderr).match(/(?:version|LLVM version)\s*(\d+)\./i);
+      const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+      const version = output.match(/(?:version|LLVM version)\s*(\d+)\./i);
       if (run.status === 0 && Number(version?.[1]) >= 19) return candidate;
     }
   }
