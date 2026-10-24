@@ -22,6 +22,8 @@ export type AttachmentAsset = { id: string; mime: string; size: number }
 export type ImageAttachment = AttachmentAsset & { kind?: "image" }
 export type ChatInput = { type: "send"; id: string; text: string; items: Record<string, unknown>;
   images?: ImageAttachment[]; conversationId?: string }
+/** Chat Workspace backend owns draft ordering and status until native request proof. */
+export type QueuedUserMessage = ChatInput & { conversationId: string; status: "queued" | "submitting" }
 export type FilesystemMode = "workspace_rw_deny" | "workspace_rw_ask" | "workspace_rw_auto" | "workspace_ro_ask"
 export const filesystemModes: readonly FilesystemMode[] = [
   "workspace_rw_deny", "workspace_rw_ask", "workspace_rw_auto", "workspace_ro_ask",
@@ -108,7 +110,9 @@ export type DesktopRequest =
   | { method: "shutdown" }
   | { method: "models_reserve"; namespaces: { extensionId: string; prefixes: string[] }[];
     hostAuthorization?: string }
-  | { method: "models_register"; extensionId: string; models: ExtensionModelRegistration[]; hostAuthorization?: string }
+  | { method: "models_register"; extensionId: string; models: ExtensionModelRegistration[];
+    /** Host-declared namespace for a newly published extension. Atomically claimed with models. */
+    prefixes?: string[]; hostAuthorization?: string }
   | { method: "models_unregister"; extensionId: string; hostAuthorization?: string }
   | { method: "models_refresh"; hostAuthorization?: string }
   | { method: "mcp_list" }
@@ -135,6 +139,9 @@ export type DesktopRequest =
   /** Permanently remove one idle conversation; never remove its workspace. */
   | { method: "delete_conversation"; conversationId: string }
   | { method: "send"; input: ChatInput }
+  | { method: "queue_draft"; input: ChatInput }
+  | { method: "draft_queue_list"; conversationId: string }
+  | { method: "remove_draft" | "confirm_draft"; conversationId: string; draftId: string }
   | { method: "cancel"; conversationId: string }
   | { method: "page"; conversationId: string; viewId: string; page: ChatPageRequest }
 export type HostEvent =
@@ -143,6 +150,7 @@ export type HostEvent =
   | { type: "render"; conversationId: string; viewId: string; change: ChatRenderBufferChange }
   | { type: "image_send_rejected"; conversationId: string; sendId: string; message: string }
   | { type: "activity"; activity: ConversationActivityEvent }
+  | { type: "draft_queue"; conversationId: string; drafts: QueuedUserMessage[] }
   | { type: "status"; conversationId: string; text: string }
   | { type: "persistence"; conversationId: string; issue: PersistenceIssue | null }
   | { type: "context_usage"; conversationId: string; usage: ContextUsage }
@@ -192,6 +200,9 @@ export function isRequest(value: unknown): value is DesktopRequest {
   if (value.method === "models_register") return typeof value.extensionId === "string"
     && /^[a-z][a-z0-9-]{0,79}$/.test(value.extensionId)
     && typeof value.hostAuthorization === "string" && /^[a-f0-9-]{72}$/.test(value.hostAuthorization)
+    && (value.prefixes === undefined || Array.isArray(value.prefixes) && value.prefixes.length > 0
+      && value.prefixes.length <= 16 && value.prefixes.every((prefix: unknown) =>
+        typeof prefix === "string" && /^[a-z0-9-]+\/$/.test(prefix)))
     && Array.isArray(value.models) && value.models.length > 0 && value.models.length <= 32
     && value.models.every((entry: unknown) => object(entry)
       && typeof entry.model_id === "string" && typeof entry.name === "string"
@@ -253,6 +264,10 @@ export function isRequest(value: unknown): value is DesktopRequest {
   if (value.method === "delete_conversation") return typeof value.conversationId === "string"
     && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(value.conversationId)
   if (value.method === "cancel") return typeof value.conversationId === "string" && !!value.conversationId
+  if (value.method === "draft_queue_list") return typeof value.conversationId === "string" && !!value.conversationId
+  if (value.method === "remove_draft" || value.method === "confirm_draft")
+    return typeof value.conversationId === "string" && !!value.conversationId
+      && typeof value.draftId === "string" && !!value.draftId
   if (value.method === "set_model") return typeof value.conversationId === "string" && !!value.conversationId
     && object(value.selection) && typeof value.selection.model_id === "string" && !!value.selection.model_id
     && (value.selection.reasoning_effort === undefined || typeof value.selection.reasoning_effort === "string")
@@ -265,7 +280,7 @@ export function isRequest(value: unknown): value is DesktopRequest {
   if (value.method === "get_host_loopback") return typeof value.conversationId === "string" && !!value.conversationId
   if (value.method === "set_host_loopback") return typeof value.conversationId === "string" && !!value.conversationId
     && typeof value.enabled === "boolean"
-  if (value.method === "send") {
+  if (value.method === "send" || value.method === "queue_draft") {
     const input = value.input
     return object(input) && input.type === "send" && typeof input.id === "string" && !!input.id
       && typeof input.conversationId === "string" && !!input.conversationId

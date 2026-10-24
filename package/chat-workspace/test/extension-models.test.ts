@@ -65,12 +65,40 @@ test("untrusted malformed model definitions are rejected without overwriting the
   }
 })
 
+test("Host-authenticated late extension registration atomically claims a fresh namespace without resetting installed models", () => {
+  const store = registry()
+  store.reserve(namespaces)
+  store.register("chatgpt-web", [model])
+  const microtalk = { ...model, model_id: "microtalk/vi-1m", name: "MicroTalk 1M" }
+  expect(() => store.register("microtalk", [microtalk])).toThrow("no authorized model namespace")
+  expect(() => store.register("microtalk", [{ ...microtalk, context_limit: 0 }], ["microtalk/"]))
+    .toThrow("Invalid owned model definition")
+  expect(store.owns("microtalk/vi-1m")).toBe(false)
+  expect(store.register("microtalk", [microtalk], ["microtalk/"]))
+    .toEqual({ extensionId: "microtalk", models: 1 })
+  expect(store.get(microtalk.model_id)).toMatchObject(microtalk)
+  expect(store.get(model.model_id)).toMatchObject(model)
+  expect(() => store.register("other", [{ ...microtalk, model_id: "microtalk/other" }], ["microtalk/"]))
+    .toThrow("Conflicting or invalid model namespace ownership")
+  expect(() => store.register("microtalk", [microtalk], ["other/"]))
+    .toThrow("cannot change an authorized model namespace")
+  expect(store.entries()).toHaveLength(2)
+  expect(store.unregister("microtalk")).toBe(true)
+  expect(store.get(model.model_id)).toMatchObject(model)
+})
+
 test("Host-authenticated cross-process request cannot be spoofed without its capability", () => {
   expect(isRequest({ method: "models_reserve", namespaces })).toBe(false)
   expect(isRequest({ method: "models_reserve", namespaces, hostAuthorization: grant })).toBe(true)
   expect(isRequest({ method: "models_register", extensionId: "chatgpt-web", models: [model] })).toBe(false)
   expect(isRequest({ method: "models_register", extensionId: "chatgpt-web", models: [model],
     hostAuthorization: grant })).toBe(true)
+  expect(isRequest({ method: "models_register", extensionId: "microtalk", models: [model],
+    prefixes: ["microtalk/"], hostAuthorization: grant })).toBe(true)
+  expect(isRequest({ method: "models_register", extensionId: "microtalk", models: [model],
+    prefixes: ["microtalk/"], hostAuthorization: "invalid" })).toBe(false)
+  expect(isRequest({ method: "models_register", extensionId: "microtalk", models: [model],
+    prefixes: ["../"], hostAuthorization: grant })).toBe(false)
   expect(isRequest({ method: "models_refresh" })).toBe(false)
   expect(isRequest({ method: "models_refresh", hostAuthorization: grant })).toBe(true)
 })

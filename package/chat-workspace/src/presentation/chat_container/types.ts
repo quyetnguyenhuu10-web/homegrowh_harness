@@ -3,7 +3,7 @@ import type { RenderToolName, RenderToolPayloadMap } from "../tool_renderer.type
 import type { IconName } from "../icons.js"
 import type { ActiveConversationSession } from "../navigation/activity.public.js"
 import type { ReactNode } from "react"
-import type { ImageAttachment } from "../../protocol.public.js"
+import type { ImageAttachment, QueuedUserMessage } from "../../protocol.public.js"
 export type { CancelRenderPayload, TerminalRenderPayload } from "../tool_renderer.types.js"
 export type ChatContextUsage = { used: number | null; limit: number }
 export type Subscription = () => void
@@ -97,6 +97,12 @@ export type { AttachmentAsset, ImageAttachment } from "../../protocol.public.js"
 export type ChatInput = { type: "send"; id: string; text: string; items: Record<string, unknown>;
   images?: ImageAttachment[]; conversationId?: string }
 export type ChatInputBuffer = { push(input: ChatInput): void | boolean | Promise<boolean> }
+/** Presentation only. Queue ownership, ordering and native submission stay in the caller. */
+export type ChatQueuedDrafts = {
+  drafts: readonly QueuedUserMessage[]
+  onRemove(draftId: string): void | Promise<void>
+  onConfirm(draftId: string): void | Promise<void>
+}
 export type ChatComposerOption<T = unknown> = { label: string; description?: string; value: T; icon?: IconName }
 export type ChatComposerSelectItem<T = unknown> = {
   kind?: "select"; id: string; label: string; options: readonly ChatComposerOption<T>[]
@@ -164,6 +170,7 @@ export type ChatContainerOptions = {
   monotonicMinHeight?: boolean
   terminalRequestBuffer?: TerminalRequestBuffer
   inputBuffer: ChatInputBuffer
+  queuedDrafts?: ChatQueuedDrafts
   /** Base directory only for displaying absolute tool-path tooltips; no filesystem access. */
   workspacePath?: string
   /** Caller-owned action for the repository link on an empty conversation. */

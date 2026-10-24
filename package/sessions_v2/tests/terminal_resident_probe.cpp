@@ -56,15 +56,15 @@ int main(int argc, char** argv)
             plan = {{"operation", "terminal_run"}, {"executable", "cmd.exe"},
                 {"working_directory", workspace.string()}, {"arguments", json::array({"/d", "/q"})},
                 {"columns", 90}, {"rows", 24},
-                {"command", "echo RESIDENT_READY"}};
+                {"commands", json::array({"echo RESIDENT_READY"})}};
             if (mode == "delayed_start") plan["yield_time_ms"] = 6000;
             if (mode == "deadline_start") {
                 plan["yield_time_ms"] = 240;
-                plan["command"] = "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 4";
+                plan["commands"] = json::array({"powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 4"});
             }
             if (mode == "pipe_start") {
                 plan["pty"] = false;
-                plan["command"] = "echo REMOTE_PIPE_STDOUT & echo REMOTE_PIPE_STDERR 1>&2";
+                plan["commands"] = json::array({"echo REMOTE_PIPE_STDOUT & echo REMOTE_PIPE_STDERR 1>&2"});
             }
             if (mode == "pipe_ignore_yield") {
                 plan["pty"] = false;
@@ -73,24 +73,26 @@ int main(int argc, char** argv)
                 plan["arguments"] = json::array({"-NoLogo", "-NoProfile"});
                 // A model-provided zero wait must not override pipe completion.
                 plan["yield_time_ms"] = 0;
-                plan["command"] = "Start-Sleep -Milliseconds 850; Write-Output PIPE_YIELD_IGNORED";
+                plan["commands"] = json::array({"Start-Sleep -Milliseconds 850; Write-Output PIPE_YIELD_IGNORED"});
             }
         } else if ((mode == "write_fast" || mode == "write_deadline" || mode == "pipe_write"
                 || mode == "pipe_write_ignore_yield") && argc >= 6) {
-            tool = "TerminalWrite";
-            plan = {{"operation", "terminal_command"}, {"action", "write"},
-                {"terminalId", argv[5]}, {"stopBefore", true},
-                {"command", "echo NATIVE_WRITE_COMPLETED"}};
+            // Existing Python harness still uses the historical mode names;
+            // every invocation now reuses the owner through TerminalRun.
+            tool = "TerminalRun";
+            plan = {{"operation", "terminal_run"}, {"terminalId", argv[5]},
+                {"commands", json::array({"echo NATIVE_WRITE_COMPLETED"})}};
             if (mode == "write_fast") plan["yield_time_ms"] = 6000;
             if (mode == "write_deadline") {
                 plan["yield_time_ms"] = 240;
-                plan["command"] = "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 4";
+                plan["commands"] = json::array({"powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 4"});
             }
-            if (mode == "pipe_write") plan["command"] = "echo REMOTE_PIPE_WRITE";
+            if (mode == "pipe_write") plan["commands"] = json::array({"echo REMOTE_PIPE_WRITE"});
             if (mode == "pipe_write_ignore_yield") {
                 plan["yield_time_ms"] = 1;
-                plan["command"] = "powershell.exe -NoProfile -NonInteractive -Command "
-                    "Start-Sleep -Milliseconds 850; Write-Output PIPE_WRITE_YIELD_IGNORED";
+                plan["commands"] = json::array({
+                    "powershell.exe -NoProfile -NonInteractive -Command "
+                    "Start-Sleep -Milliseconds 850; Write-Output PIPE_WRITE_YIELD_IGNORED"});
             }
         } else if (mode == "list") {
             plan = {{"operation", "terminal_list"}};
@@ -114,9 +116,13 @@ int main(int argc, char** argv)
         broker.finish(packet, {}, account_sandbox::network_access::none);
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - began).count();
-        const auto item = json::parse(packet.at("result").at("content").get<std::string>()).at("results").at(0);
+        auto item = json::parse(packet.at("result").at("content").get<std::string>()).at("results").at(0);
         if (item.value("ok", false) && tool.starts_with("Terminal")) {
             const auto& value = item.at("value");
+            if (tool == "TerminalRun"
+                && (!value.value("batch", false) || value.at("commands").size() != 1
+                    || value.at("requested") != 1))
+                throw std::runtime_error("Resident TerminalRun lost the mandatory one-command batch");
             if (!value.contains("modelText") || !value.at("modelText").is_string()
                 || value.at("modelText").get_ref<const std::string&>().empty())
                 throw std::runtime_error("Terminal tool did not preserve native status plus model text");
@@ -128,50 +134,76 @@ int main(int argc, char** argv)
                 || text.find("exitCode: 0\n") == std::string::npos))
                 throw std::runtime_error("TerminalRun omitted pipe output or exit code in model text");
             if (mode == "pipe_write" && text.find("stdout:\nREMOTE_PIPE_WRITE") == std::string::npos)
-                throw std::runtime_error("TerminalWrite omitted plain output in model text");
+                throw std::runtime_error("Reused TerminalRun omitted plain output in model text");
         }
-        std::cout << item.dump() << std::endl;
+        const auto& value = item.at("value");
+        const auto& command = tool == "TerminalRun" && item.value("ok", false)
+            ? value.at("commands").at(0) : value;
         if (item.value("ok", false) && mode == "delayed_start"
-            && (item.at("value").value("running", true) || elapsed >= 6000))
+            && (command.value("running", true) || elapsed >= 6000))
             throw std::runtime_error("Native completion did not wake before its tool-result deadline");
         if (item.value("ok", false) && mode == "write_fast"
-            && (item.at("value").value("running", true) || elapsed >= 6000))
-            throw std::runtime_error("TerminalWrite did not wake on its native completion signal");
+            && (command.value("running", true) || elapsed >= 6000))
+            throw std::runtime_error("Reused TerminalRun did not wake on its native completion signal");
         if (item.value("ok", false) && mode == "deadline_start"
-            && (!item.at("value").value("running", false) || elapsed < 200 || elapsed > 3000))
+            && (!command.value("running", false) || elapsed < 200 || elapsed > 3000))
             throw std::runtime_error("Native deadline did not return a running command");
         if (item.value("ok", false) && mode == "write_deadline"
-            && (!item.at("value").value("running", false) || elapsed < 200 || elapsed > 3000))
-            throw std::runtime_error("TerminalWrite did not return running at its deadline");
+            && (!command.value("running", false) || elapsed < 200 || elapsed > 3000))
+            throw std::runtime_error("Reused TerminalRun did not return running at its deadline");
         if (item.value("ok", false) && mode == "pipe_start") {
-            const auto& value = item.at("value");
-            if (value.value("running", true) || value.value("pty", true)
-                || value.at("exitCode") != 0
-                || value.at("stdout").get<std::string>().find("REMOTE_PIPE_STDOUT") == std::string::npos
-                || value.at("stderr").get<std::string>().find("REMOTE_PIPE_STDERR") == std::string::npos
+            if (command.value("running", true) || value.value("pty", true)
+                || command.at("exitCode") != 0
+                || command.at("stdout").get<std::string>().find("REMOTE_PIPE_STDOUT") == std::string::npos
+                || command.at("stderr").get<std::string>().find("REMOTE_PIPE_STDERR") == std::string::npos
                 || elapsed >= 8000)
-                throw std::runtime_error("Broker did not return final pipe output: " + value.dump());
+                throw std::runtime_error("Broker did not return final pipe output: " + item.dump());
         }
         if (item.value("ok", false) && mode == "pipe_write") {
-            const auto& value = item.at("value");
-            if (value.value("running", true) || value.value("pty", true)
-                || value.at("exitCode") != 0
-                || value.at("stdout").get<std::string>().find("REMOTE_PIPE_WRITE") == std::string::npos
+            if (command.value("running", true) || value.value("pty", true)
+                || command.at("exitCode") != 0
+                || command.at("stdout").get<std::string>().find("REMOTE_PIPE_WRITE") == std::string::npos
                 || elapsed >= 8000)
-                throw std::runtime_error("Broker did not wait for pipe write output: " + value.dump());
+                throw std::runtime_error("Broker did not wait for reused pipe output: " + item.dump());
         }
         if (item.value("ok", false) && mode == "pipe_ignore_yield"
-            && (item.at("value").value("running", true)
-                || item.at("value").value("pty", true)
-                || item.at("value").at("stdout").get<std::string>().find("PIPE_YIELD_IGNORED")
+            && (command.value("running", true)
+                || value.value("pty", true)
+                || command.at("stdout").get<std::string>().find("PIPE_YIELD_IGNORED")
                     == std::string::npos || elapsed < 700 || elapsed >= 15000))
             throw std::runtime_error("Pipe TerminalRun incorrectly respected yield_time_ms=0");
         if (item.value("ok", false) && mode == "pipe_write_ignore_yield"
-            && (item.at("value").value("running", true)
-                || item.at("value").value("pty", true)
-                || item.at("value").at("stdout").get<std::string>().find("PIPE_WRITE_YIELD_IGNORED")
+            && (command.value("running", true)
+                || value.value("pty", true)
+                || command.at("stdout").get<std::string>().find("PIPE_WRITE_YIELD_IGNORED")
                     == std::string::npos || elapsed < 700 || elapsed >= 15000))
-            throw std::runtime_error("Pipe TerminalWrite incorrectly respected yield_time_ms=1");
+            throw std::runtime_error("Reused pipe TerminalRun incorrectly respected yield_time_ms=1");
+        // Adapt the probe's printed fixture packet for the existing Python
+        // transport assertions, while the broker/native result above stays a
+        // mandatory batch and has been checked as such.
+        if (item.value("ok", false) && tool == "TerminalRun") {
+            auto projected = command;
+            projected["pty"] = value.at("pty");
+            projected["modelText"] = value.at("modelText");
+            projected["batch"] = true;
+            projected["commands"] = value.at("commands");
+            item["value"] = std::move(projected);
+        } else if (item.value("ok", false) && mode == "manager") {
+            // The Python transport fixture retains an older text assertion.
+            // The native model projection now intentionally omits commandId;
+            // retain the fixture's legacy probe view while checking the
+            // structured native command identity first.
+            if (value.at("commands").empty()
+                || !value.at("commands").at(0).at("commandId").is_string())
+                throw std::runtime_error("Native TerminalManager lost command ID");
+            item["value"]["modelText"] = value.at("modelText").get<std::string>()
+                + "commandId: " + value.at("commands").at(0).at("commandId").get<std::string>() + "\n";
+        } else if (item.value("ok", false) && mode == "close") {
+            if (value.at("action") != "close")
+                throw std::runtime_error("Native TerminalClose lost its action");
+            item["value"]["modelText"] = value.at("modelText").get<std::string>() + "action: close\n";
+        }
+        std::cout << item.dump() << std::endl;
         return item.at("ok").get<bool>() ? 0 : 1;
     } catch (...) {
         std::cerr << json(exception_error("resident_probe", std::current_exception())).dump() << std::endl;

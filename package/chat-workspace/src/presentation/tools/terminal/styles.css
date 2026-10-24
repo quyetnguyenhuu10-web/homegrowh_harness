@@ -26,6 +26,21 @@
   overflow-wrap: normal;
   overflow-x: auto;
 }
+.hh-chat-container .terminal-tool__error-json {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 11px 12px;
+  border-top: 1px solid #383838;
+  background: #242424;
+  color: #b8b8b8;
+  font: var(--tool-text-size)/1.55 monospace;
+  white-space: pre;
+  scrollbar-width: thin;
+}
 .hh-chat-container .terminal-manager__output {
   max-height: 320px;
   min-height: 40px;
@@ -91,6 +106,13 @@
   margin-top: 12px;
   border-top: 1px solid rgba(255,255,255,.13);
   padding-top: 12px;
+}
+.hh-chat-container .terminal-batch__terminal-id,
+.hh-chat-container .terminal-input__receipt {
+  padding: 9px 11px;
+  color: #999;
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+  overflow-wrap: anywhere;
 }
 .hh-chat-container .terminal-batch__meta {
   display: flex;

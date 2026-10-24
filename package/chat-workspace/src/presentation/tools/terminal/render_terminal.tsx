@@ -13,6 +13,11 @@ import "./styles.css"
 
 const str = (v: unknown): string => typeof v === "string" ? v : ""
 const int = (v: unknown): string => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? String(v) : "?"
+/** Use the unmodified structured error, not modelText or a synthetic wrapper. */
+export const terminalErrorJson = (payload: TerminalRenderPayload): string | null => {
+  const raw: unknown = payload.error ?? payload.result?.error
+  return raw !== undefined && raw !== null ? JSON.stringify(raw, null, 2) : null
+}
 const MAX_EMBEDDED_TERMINAL_ROWS = 14
 const MAX_EMBEDDED_TERMINAL_COLUMNS = 1024
 const FALLBACK_CELL_HEIGHT = 14 * 1.42
@@ -329,6 +334,7 @@ type BatchCommandView = {
   index: number; command: string; commandId: number | null; terminalId: string; status: string
   pid: number | null; exitCode: number | null; logPath: string; done: boolean
   stream?: { ansiBase64: string; completed: boolean }; output: string; pipe: boolean
+  error?: unknown
 }
 
 /** Correlate each output by native command identity; array order is only for pending rows. */
@@ -342,9 +348,12 @@ export function terminalBatchCommands(payload: TerminalRenderPayload): BatchComm
       ? entry as Record<string, unknown> : {}
     const id = record.commandId ?? record.command_id
     const commandId = typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null
-    const stream = payload.streams?.find(value => value.commandId === commandId
-      && (value.terminalId === (str(record.terminalId) || str(record.terminal_id) || str(payload.result?.terminalId))))
-      ?? payload.streams?.find(value => value.index === index && (commandId === null || value.commandId === commandId))
+    const terminalId = str(record.terminalId) || str(record.terminal_id)
+      || str(payload.result?.terminalId) || str(payload.arguments.terminalId)
+    // Failed process creation has no native identity. Never attach an adjacent
+    // stream solely because its index matches a submitted command.
+    const stream = commandId === null ? undefined : payload.streams?.find(value =>
+      value.commandId === commandId && value.terminalId === terminalId)
     const pid = typeof record.pid === "number" && Number.isSafeInteger(record.pid) ? record.pid : null
     const code = record.exitCode ?? record.exit_code
     const exitCode = typeof code === "number" && Number.isSafeInteger(code) ? code : null
@@ -354,21 +363,21 @@ export function terminalBatchCommands(payload: TerminalRenderPayload): BatchComm
       || (exitCode !== null && exitCode !== 0 && (completed || record.running === false))
     const status = failed ? nativeStatus === "killed" ? "killed" : "failed"
       : completed ? "completed" : nativeStatus || (record.running === false ? "completed" : "running")
+    // Terminal completion follows the final native stream delivery receipt.
     const done = completed || (commandId === null && failed)
-      || (record.running === false && ["completed", "failed", "killed", "exited"].includes(nativeStatus))
     const nativeError = record.error
     const errorText = typeof nativeError === "string" ? nativeError
       : nativeError && typeof nativeError === "object" && "message" in nativeError
         ? str(nativeError.message) : ""
     return {
       index, command: str(record.command) || str(requests[index]), commandId,
-      terminalId: str(record.terminalId) || str(record.terminal_id) || str(payload.result?.terminalId)
-        || str(payload.arguments.terminalId),
+      terminalId,
       status, done, pid, exitCode, logPath: str(record.logPath) || str(record.log_path),
+      ...(nativeError === undefined || nativeError === null ? {} : { error: nativeError }),
       pipe: record.pty === false || payload.arguments.pty === false || payload.result?.pty === false,
       stream, output: str(record.ansiOutput) || str(record.output)
         || [str(record.stdout), str(record.stderr)].filter(Boolean).join("\n")
-        || str(record.modelText) || errorText,
+        || errorText,
     }
   })
 }
@@ -378,6 +387,25 @@ function TerminalBatch({ payload, copyText }: {
 }) {
   const [expanded, setExpanded] = useState(false)
   const commands = terminalBatchCommands(payload)
+  if (payload.action === "run") {
+    // Standalone renderTool callers also get one familiar terminal bubble per
+    // command; the live ChatContainer splits these at its row boundary.
+    return <div className="terminal-command-list">{commands.map(entry =>
+      <TerminalCommand key={entry.index} copyText={copyText} payload={{
+        action: "run",
+        arguments: { command: entry.command, terminalId: entry.terminalId, pty: !entry.pipe },
+        result: { terminalId: entry.terminalId, output: entry.output,
+          ...(entry.error === undefined ? {} : { error: entry.error }) },
+        stream: entry.stream,
+        success: payload.success && entry.status !== "failed" && entry.status !== "killed",
+        error: payload.result === null ? payload.error : undefined,
+        failureMessage: payload.failureMessage,
+        status: payload.success === false && payload.result === null || entry.done
+          ? "completed" : "running",
+        commandView: true,
+        seconds: payload.seconds,
+      }}/>)}</div>
+  }
   const completed = commands.filter(command => command.done).length
   const failed = commands.filter(command => command.status === "failed" || command.status === "killed").length
   const duration = typeof payload.seconds === "number" && Number.isFinite(payload.seconds)
@@ -418,22 +446,26 @@ function TerminalBatch({ payload, copyText }: {
   </section>
 }
 
-/** TerminalRun and TerminalWrite share one compact command/result presentation. */
+/** Original single-command presentation, also used by display-only batch children. */
 function TerminalCommand({ payload, requests, copyText }: {
   payload: TerminalRenderPayload; requests?: TerminalRequestBuffer; copyText?: (text: string) => Promise<void>
 }) {
   const [expanded, setExpanded] = useState(false)
-  const command = str(payload.arguments.command)
+  const command = str(payload.arguments.command) ||
+    (Array.isArray(payload.arguments.commands)
+      ? payload.arguments.commands.filter((value): value is string => typeof value === "string").join("\n") : "")
   const result = payload.result ?? {}
+  const errorJson = terminalErrorJson(payload)
   const output = str(result.ansiOutput) || str(result.output)
+    || [str(result.stdout), str(result.stderr)].filter(Boolean).join("\n")
+    || str(payload.failureMessage)
   const stream = payload.stream
-  const copyOutput = stream ? new TextDecoder().decode(decodeTerminalStream(stream.ansiBase64)) : output
+  const copyOutput = errorJson ?? (stream ? new TextDecoder().decode(decodeTerminalStream(stream.ansiBase64)) : output)
   const terminalId = str(result.terminalId) || str(payload.arguments.terminalId)
   const elapsed = payload.seconds
   const duration = typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed >= 0
     ? `${payload.status === "running" ? "Running" : "Ran"} for ${elapsed}s` : "Ran"
-  return <section className="tool-row shell-tool terminal-run-tool"
-    data-expanded={expanded}>
+  return <section className="tool-row shell-tool terminal-run-tool" data-expanded={expanded}>
     <button type="button" className="tool-header shell-tool__summary"
       aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
       title={command}>
@@ -453,9 +485,53 @@ function TerminalCommand({ payload, requests, copyText }: {
       </div>
       <div className="shell-tool__output-area">
         <CopyTerminalText value={copyOutput} label="Sao chép đầu ra" copyText={copyText}/>
-        <EmbeddedTerminal stream={stream} fallback={output} terminalId={terminalId} requests={requests}
-          pipe={payload.arguments.pty === false || result.pty === false}/>
+        {errorJson !== null
+          ? <pre className="terminal-tool__error-json">{errorJson}</pre>
+          : <EmbeddedTerminal stream={stream} fallback={output} terminalId={terminalId}
+            requests={payload.commandView ? undefined : requests}
+            pipe={payload.arguments.pty === false || result.pty === false}/>}
       </div>
+    </div>}
+  </section>
+}
+
+/** TerminalInput targets one exact native command. The result only acknowledges
+ * queueing bytes; the submitted text is displayed from the original arguments.
+ */
+function TerminalInput({ payload, copyText }: {
+  payload: TerminalRenderPayload; copyText?: (text: string) => Promise<void>
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const terminalId = str(payload.arguments.terminalId) || str(payload.result?.terminalId)
+  const rawId = payload.arguments.commandId ?? payload.result?.commandId
+  const commandId = typeof rawId === "number" && Number.isSafeInteger(rawId) && rawId > 0
+    ? String(rawId) : str(rawId)
+  const text = str(payload.arguments.text)
+  const errorJson = terminalErrorJson(payload)
+  const queuedBytes = payload.result?.queuedBytes
+  const bytes = typeof queuedBytes === "number" && Number.isSafeInteger(queuedBytes) && queuedBytes >= 0
+    ? `${queuedBytes} bytes queued` : ""
+  const target = [terminalId, commandId ? `#${commandId}` : ""].filter(Boolean).join(" · ")
+  return <section className="tool-row shell-tool terminal-input-tool" data-expanded={expanded}>
+    <button type="button" className="tool-header shell-tool__summary" aria-expanded={expanded}
+      onClick={() => setExpanded(value => !value)} title={target}>
+      <span className="tool-indicator" data-tool-icon="keyboard"><Icon name="keyboard" size={15}/></span>
+      <span className="shell-tool__heading">
+        <span className="tool-title shell-tool__name">Input terminal</span>
+        <span className="shell-tool__detail" title={target}>{target || "(no command ID)"}</span>
+      </span>
+      <Icon name="chevron" size={14} className={`shell-tool__chevron${expanded ? " is-open" : ""}`}/>
+    </button>
+    {expanded && <div className="shell-tool__bubble">
+      <div className="shell-tool__command-area">
+        <CopyTerminalText value={text} label="Sao chép đầu vào" copyText={copyText}/>
+        <pre className="shell-tool__command"><code>{text || "(empty input)"}</code></pre>
+      </div>
+      {errorJson !== null && <div className="shell-tool__output-area">
+        <CopyTerminalText value={errorJson} label="Sao chép lỗi" copyText={copyText}/>
+        <pre className="terminal-tool__error-json">{errorJson}</pre>
+      </div>}
+      {bytes && <div className="terminal-input__receipt">{bytes}</div>}
     </div>}
   </section>
 }
@@ -463,7 +539,9 @@ function TerminalCommand({ payload, requests, copyText }: {
 /** Terminal renders its remaining actions; transport/IPC are never accessed here. */
 export function terminal(payload: TerminalRenderPayload, requests?: TerminalRequestBuffer,
   copyText?: (text: string) => Promise<void>) {
-  if (payload.action === "write" && (payload.result?.batch === true || Array.isArray(payload.arguments.commands)))
+  if (payload.action === "input") return <TerminalInput payload={payload} copyText={copyText}/>
+  if ((payload.action === "run" || payload.action === "write")
+    && (payload.result?.batch === true || Array.isArray(payload.arguments.commands)))
     return <TerminalBatch payload={payload} copyText={copyText}/>
   if (payload.action === "run" || payload.action === "write")
     return <TerminalCommand payload={payload} requests={requests} copyText={copyText}/>

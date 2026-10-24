@@ -188,6 +188,36 @@ test("native terminal and edit results keep actionable output and drop technical
   }
 });
 
+test("TerminalRun batch projection keeps terminal and per-command IDs while native event data remains raw", () => {
+  const visible = "terminalId: term-456\ncommandId: 10\nstatus: completed\nexitCode: 0\n"
+    + "commandId: 11\nstatus: running\nlogPath: D:/workspace/.homegrowh/11.log";
+  const native = { call_id: "hidden-terminal-request", results: [{ ok: true, error: null,
+    value: { terminalId: "term-456", commands: [
+      { commandId: 10, status: "completed", exitCode: 0,
+        stdout: "\u001b[32mready\u001b[0m", ansiOutput: "\u001b[32mready\u001b[0m" },
+      { commandId: 11, status: "running", logPath: "D:/workspace/.homegrowh/11.log" },
+    ], modelText: visible } }] };
+  const unchanged = structuredClone(native);
+  assert.equal(projectRawToolResultText(JSON.stringify(native)), visible,
+    "MCP should use the compact native model projection, including IDs needed for TerminalInput");
+  assert.ok(!visible.includes("\u001b"), "Raw ANSI from the event must not reach model text");
+  assert.deepEqual(native, unchanged, "Projection must never mutate raw event or DB data");
+});
+
+test("TerminalInput projection is an acknowledgement without echoing stdin content", () => {
+  const secretInput = "private-interactive-stdin-783";
+  const native = { call_id: "hidden-stdin-request", results: [{ ok: true, error: null,
+    value: { terminalId: "term-456", commandId: 11,
+      text: secretInput, queuedBytes: secretInput.length,
+      modelText: "terminalId: term-456\ncommandId: 11\nstdin: queued" } }] };
+  const projected = projectRawToolResultText(JSON.stringify(native));
+  assert.match(projected, /terminalId: term-456/);
+  assert.match(projected, /commandId: 11/);
+  assert.match(projected, /stdin: queued/);
+  assert.ok(!projected.includes(secretInput), "MCP must not re-echo queued stdin bytes");
+  assert.equal(native.results[0].value.text, secretInput, "Native event remains complete");
+});
+
 test("failed native tool result keeps diagnostic cause and file path", () => {
   const payload = { call_id: "hidden-failing-call", results: [{ ok: false, value: null,
     error: { source: "tools", operation: "write", type: "io_error",

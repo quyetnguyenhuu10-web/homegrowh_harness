@@ -20,6 +20,9 @@ namespace sessions_v2::detail
         nlohmann::json tool_calls = nlohmann::json::array();
         // Exact stateless Responses output, including commentary phase and opaque reasoning.
         nlohmann::json response_output = nlohmann::json::array();
+        // Provider-normalized visible assistant text. Used only when a
+        // non-tool Request must continue because a user message was queued.
+        std::string response_content;
     };
 
     TurnResult run_turn(
@@ -39,7 +42,8 @@ namespace sessions_v2::detail
         const nlohmann::json& request_options = nlohmann::json::object(),
         const nlohmann::json& request_protocol = nlohmann::json::object(),
         const std::filesystem::path& workspace_path = {},
-        bool image_enabled = false);
+        bool image_enabled = false,
+        const std::function<void()>& on_provider_response = {});
 
     CompactionResult compact_turn_history(
         const std::string& credential_signature,

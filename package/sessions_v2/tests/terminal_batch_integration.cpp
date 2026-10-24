@@ -34,22 +34,23 @@ int main()
                 if (done) completed[id] = true;
                 else raw_streams[{terminal_id, id}].append(bytes);
             }, conversation_db);
-        const auto original = registry.execute({{"operation", "terminal_run"},
+        const auto original_batch = registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
-            {"shell", "cmd"}, {"command", "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"}});
-        const auto terminal_id = original.at("terminalId").get<std::string>();
-        const auto batch = registry.execute({{"operation", "terminal_command"},
-            {"action", "write"}, {"terminalId", terminal_id},
-            {"commands", json::array({"echo BATCH_A", "echo BATCH_B", "echo BATCH_C"})},
-            {"stopBefore", false}, {"yield_time_ms", 0}});
+            {"shell", "cmd"}, {"commands", json::array({
+                "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"})}});
+        const auto original = original_batch.at("commands").at(0);
+        const auto terminal_id = original_batch.at("terminalId").get<std::string>();
+        const auto batch = registry.execute({{"operation", "terminal_run"},
+            {"terminalId", terminal_id},
+            {"commands", json::array({"echo BATCH_A", "echo BATCH_B", "echo BATCH_C"})}});
         if (!batch.value("batch", false) || batch.at("commands").size() != 3
             || batch.at("started") != 3 || batch.at("requested") != 3)
             throw std::runtime_error("Batch didn't start all native commands");
         const auto old_status = registry.execute({{"operation", "terminal_command_status"},
             {"terminalId", terminal_id}, {"commandId", 1}});
         if (!old_status.value("running", false))
-            throw std::runtime_error("Batch interrupted an earlier command despite stopBefore=false");
+            throw std::runtime_error("TerminalRun reuse interrupted an earlier command");
         // The .log header is not a native process completion receipt.
         // Simulate a stale/early "completed" header while the native Job is
         // still running. Manager must report the worker's actual signal.
@@ -116,12 +117,11 @@ int main()
             || !manager.at("commands").at(1).at("finishReason").is_null()
             || manager.at("commands").at(1).at("exitCode") != 0)
             throw std::runtime_error("Manager trusted stale running log rather than native completion");
-        // Another TerminalWrite prunes finished process objects. The native
+        // Another TerminalRun prunes finished process objects. The native
         // commandId must still correlate to its retained status after pruning.
-        const auto followup = registry.execute({{"operation", "terminal_command"},
-            {"action", "write"}, {"terminalId", terminal_id},
-            {"command", "echo FOLLOWUP"}, {"stopBefore", false}, {"yield_time_ms", 0}});
-        if (followup.at("commandId") != 5)
+        const auto followup = registry.execute({{"operation", "terminal_run"},
+            {"terminalId", terminal_id}, {"commands", json::array({"echo FOLLOWUP"})}});
+        if (followup.at("commands").at(0).at("commandId") != 5)
             throw std::runtime_error("Follow-up changed the original native command ID allocation");
         for (std::uint64_t id = 2; id <= 3; ++id) {
             const auto retained = registry.execute({{"operation", "terminal_command_status"},
@@ -140,20 +140,50 @@ int main()
         registry.execute({{"operation", "terminal_command"}, {"action", "kill"}, {"terminalId", terminal_id}});
 
         // The first command's *existing* log must be a readable transcript;
-        // TerminalWrite logs, native output callbacks and event/DB deltas
+        // Later TerminalRun command logs, native output callbacks and event/DB deltas
         // still contain the exact ANSI bytes from the child process.
         // Use the native PowerShell shell's encoded command argument; passing
         // this script via nested cmd.exe quotes expands '$e' incorrectly.
         const auto colored_command = "$e=[char]27; "
             "[Console]::Out.Write($e+'[31mRED'+$e+'[0m'+[char]13+'DONE'+[char]10)";
-        const auto clean_run = registry.execute({{"operation", "terminal_run"},
+        const auto clean_batch = registry.execute({{"operation", "terminal_run"},
             {"executable", "powershell.exe"}, {"arguments", json::array({"-NoProfile"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
-            {"shell", "powershell"}, {"pty", false}, {"command", colored_command}});
-        const auto clean_terminal_id = clean_run.at("terminalId").get<std::string>();
-        const auto raw_write = registry.execute({{"operation", "terminal_command"},
-            {"action", "write"}, {"terminalId", clean_terminal_id},
-            {"command", colored_command}, {"stopBefore", false}});
+            {"shell", "powershell"}, {"pty", false}, {"commands", json::array({colored_command})}});
+        const auto clean_run = registry.execute({{"operation", "terminal_command_await"},
+            {"terminalId", clean_batch.at("terminalId")}, {"commandId", 1}, {"wait_ms", 10000}});
+        const auto clean_terminal_id = clean_batch.at("terminalId").get<std::string>();
+        const auto selected_manager = registry.execute({{"operation", "terminal_manager"},
+            {"terminalIds", json::array({terminal_id, clean_terminal_id})}});
+        if (selected_manager.at("terminalIds").size() != 2
+            || selected_manager.at("terminals").size() != 2
+            || selected_manager.at("metadata").at("scope") != "selected"
+            || selected_manager.at("output").get<std::string>().find("terminals: 2\n") != 0
+            || selected_manager.at("commands").empty())
+            throw std::runtime_error("TerminalManager cannot query multiple selected owners");
+        for (const auto& command : selected_manager.at("commands"))
+            if (!command.contains("terminalId") || !command.contains("commandId")
+                || !command.contains("nativeStatus"))
+                throw std::runtime_error("TerminalManager multi result lost owner or native state");
+        const auto all_manager = registry.execute({{"operation", "terminal_manager"}});
+        if (all_manager.at("terminalIds").size() != 2
+            || all_manager.at("terminals").size() != 2
+            || all_manager.at("metadata").at("scope") != "all"
+            || all_manager.at("commands").size() != selected_manager.at("commands").size())
+            throw std::runtime_error("TerminalManager without IDs did not list all conversation terminals");
+        bool rejected_foreign = false;
+        try {
+            (void)registry.execute({{"operation", "terminal_manager"},
+                {"terminalIds", json::array({clean_terminal_id, "term-foreign-12345678"})}});
+        } catch (const sessions_v2::ErrorException& issue) {
+            rejected_foreign = issue.error().type == "validation_error";
+        }
+        if (!rejected_foreign) throw std::runtime_error("TerminalManager accepted foreign ID in a batch");
+        const auto raw_batch = registry.execute({{"operation", "terminal_run"},
+            {"terminalId", clean_terminal_id}, {"commands", json::array({colored_command})}});
+        const auto raw_write = registry.execute({{"operation", "terminal_command_await"},
+            {"terminalId", clean_terminal_id}, {"commandId", raw_batch.at("commands").at(0).at("commandId")},
+            {"wait_ms", 10000}});
         if (clean_run.at("exitCode") != 0 || raw_write.at("exitCode") != 0)
             throw std::runtime_error("Colored pipe fixtures did not complete: run="
                 + clean_run.dump().substr(0, 1500) + "; write=" + raw_write.dump().substr(0, 1500));
@@ -177,7 +207,7 @@ int main()
             || filtered_output.find(escape) != std::string::npos
             || original_output.find("RED") == std::string::npos
             || original_output.find(escape) == std::string::npos)
-            throw std::runtime_error("TerminalRun/TerminalWrite logs did not follow separate filter rules: run="
+            throw std::runtime_error("First/next TerminalRun logs did not follow separate filter rules: run="
                 + std::string(filtered_output) + "; write=" + std::string(original_output));
         {
             std::lock_guard lock(mutex);
@@ -188,6 +218,61 @@ int main()
                 throw std::runtime_error("Log filtering corrupted raw live output needed by UI/DB/events");
         }
         registry.execute({{"operation", "terminal_command"}, {"action", "kill"}, {"terminalId", clean_terminal_id}});
+
+        // Two simultaneous PTYs must keep their own stdin queues. Input into
+        // commandId=2 may not be delivered to commandId=1 (or latest by guess).
+        const auto input_owner = registry.execute({{"operation", "terminal_run"},
+            {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
+            {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
+            {"shell", "cmd"}, {"commands", json::array({
+                "set /p ANSWER=FIRST? & echo FIRST_DONE",
+                "set /p ANSWER=SECOND? & echo SECOND_DONE"})}});
+        const auto input_id = input_owner.at("terminalId").get<std::string>();
+        if (input_owner.at("commands").size() != 2
+            || input_owner.at("commands").at(0).at("commandId") != 1
+            || input_owner.at("commands").at(1).at("commandId") != 2)
+            throw std::runtime_error("Interactive TerminalRun did not allocate distinct command IDs");
+        bool rejected_wrong_id = false;
+        try {
+            registry.execute({{"operation", "terminal_command"}, {"action", "input"},
+                {"terminalId", input_id}, {"commandId", 999},
+                {"bytes", json::array({89, 13})}});
+        } catch (const sessions_v2::ErrorException& issue) {
+            rejected_wrong_id = issue.error().type == "state_error";
+        }
+        if (!rejected_wrong_id) throw std::runtime_error("TerminalInput accepted unknown commandId");
+        const auto second_input = registry.execute({{"operation", "terminal_command"}, {"action", "input"},
+            {"terminalId", input_id}, {"commandId", 2},
+            {"bytes", json::array({89, 69, 83, 13})}});
+        if (second_input.at("status") != "queued" || second_input.at("commandId") != 2
+            || second_input.at("queuedBytes") != 4)
+            throw std::runtime_error("TerminalInput did not acknowledge exact command queueing");
+        const auto second_done = registry.execute({{"operation", "terminal_command_await"},
+            {"terminalId", input_id}, {"commandId", 2}, {"wait_ms", 10000}});
+        if (second_done.value("running", true) || second_done.at("exitCode") != 0)
+            throw std::runtime_error("Targeted PTY did not exit after input: " + second_done.dump());
+        const auto first_pending = registry.execute({{"operation", "terminal_command_status"},
+            {"terminalId", input_id}, {"commandId", 1}});
+        if (!first_pending.value("running", false))
+            throw std::runtime_error("Input for commandId=2 was routed into another PTY");
+        registry.execute({{"operation", "terminal_command"}, {"action", "input"},
+            {"terminalId", input_id}, {"commandId", 1},
+            {"bytes", json::array({89, 69, 83, 13})}});
+        const auto first_done = registry.execute({{"operation", "terminal_command_await"},
+            {"terminalId", input_id}, {"commandId", 1}, {"wait_ms", 10000}});
+        if (first_done.value("running", true) || first_done.at("exitCode") != 0)
+            throw std::runtime_error("First PTY did not exit after targeted input");
+        bool rejected_completed = false;
+        try {
+            registry.execute({{"operation", "terminal_command"}, {"action", "input"},
+                {"terminalId", input_id}, {"commandId", 1},
+                {"bytes", json::array({89, 13})}});
+        } catch (const sessions_v2::ErrorException& issue) {
+            rejected_completed = issue.error().type == "state_error";
+        }
+        if (!rejected_completed)
+            throw std::runtime_error("TerminalInput accepted stdin after native completion");
+        registry.execute({{"operation", "terminal_command"}, {"action", "kill"}, {"terminalId", input_id}});
 
         // Exercise the actual broker's TOOL RESULT deadline rather than just
         // registry launch. Three long commands must share ONE 600ms wait,
@@ -208,16 +293,16 @@ int main()
         const auto created = invoke("TerminalRun", {{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
-            {"shell", "cmd"}, {"command", "echo BROKER_STARTED"}, {"yield_time_ms", 0}});
+            {"shell", "cmd"}, {"commands", json::array({"echo BROKER_STARTED"})}, {"yield_time_ms", 0}});
         const auto broker_id = created.at("terminalId").get<std::string>();
         const auto began = std::chrono::steady_clock::now();
-        const auto waited = invoke("TerminalWrite", {{"operation", "terminal_command"},
-            {"action", "write"}, {"terminalId", broker_id},
+        const auto waited = invoke("TerminalRun", {{"operation", "terminal_run"},
+            {"terminalId", broker_id},
             {"commands", json::array({
                 "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 5",
                 "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 5",
                 "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 5"
-            })}, {"stopBefore", false}, {"yield_time_ms", 600}});
+            })}, {"yield_time_ms", 600}});
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - began).count();
         const auto launch_ms = waited.at("launchElapsedMs").get<std::int64_t>();

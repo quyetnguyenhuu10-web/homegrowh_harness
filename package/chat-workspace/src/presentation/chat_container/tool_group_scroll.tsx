@@ -18,14 +18,70 @@ export function groupToolRuns(rows: readonly ChatRenderItem[]): readonly (readon
   return groups
 }
 
-/** One native read call can render several independent file bubbles. Expand
- * only at the presentation boundary: the durable tool still has one call ID.
+/** One native tool call can render several independent file/terminal bubbles.
+ * Expand only at the presentation boundary: the durable tool still has one
+ * call ID. Native terminal events continue to target terminalId+commandId.
  * Cache by immutable source row so unrelated streams do not remount bubbles. */
 const readBubbleCache = new WeakMap<Extract<ChatRenderItem, { type: "tool" }>, readonly ChatRenderItem[]>()
 
 export function expandReadToolRows(items: readonly ChatRenderItem[]): readonly ChatRenderItem[] {
   const expanded: ChatRenderItem[] = []
   for (const item of items) {
+    if (item.type === "tool" && item.name === "TerminalRun"
+      && item.payload.action === "run" && Array.isArray(item.payload.arguments.commands)
+      && item.payload.arguments.commands.length > 0) {
+      // Keep one presentation row per command, just as separate TerminalRun
+      // calls did previously. Even if the entire call was rejected before
+      // process creation, keep every requested command visible with the
+      // original error JSON from the parent payload. These children are
+      // display-only, never native processes or new durable tool calls.
+      const commands = item.payload.arguments.commands
+      const native = Array.isArray(item.payload.result?.commands) ? item.payload.result.commands : []
+      const count = Math.max(commands.length, native.length)
+      for (let index = 0; index < count; index++) {
+        const record = native[index] && typeof native[index] === "object" && !Array.isArray(native[index])
+          ? native[index] as Record<string, unknown> : null
+        const rawId = record?.commandId ?? record?.command_id
+        const commandId = typeof rawId === "number" && Number.isSafeInteger(rawId) && rawId > 0
+          ? rawId : null
+        const terminalId = [record?.terminalId, record?.terminal_id,
+          item.payload.result?.terminalId, item.payload.arguments.terminalId]
+          .find(value => typeof value === "string")
+        const command = typeof record?.command === "string" ? record.command
+          : typeof commands[index] === "string" ? commands[index] : ""
+        // Stream index is not a process identity: only match the native pair.
+        const stream = commandId === null ? undefined : item.payload.streams?.find(value =>
+          value.terminalId === terminalId && value.commandId === commandId)
+        const failedStart = commandId === null && record?.status === "failed"
+        const finished = failedStart || stream?.completed === true
+          || item.payload.success === false && item.payload.result?.batch !== true
+        const lifecycle = item.lifecycle ? {
+          ...item.lifecycle,
+          // UI rows stay neutral even when a native command failed. The full
+          // error belongs inside the command bubble, not on the row/header.
+          status: finished ? "completed" as const : "running" as const,
+          ...(!finished ? { finishedAtMs: undefined } : {}),
+        } : undefined
+        const result = record ? { ...record, terminalId, commandId,
+          ...(record.command === undefined ? { command } : {}) } : null
+        expanded.push({
+          ...item,
+          ...(item.id === undefined ? {} : { id: `${item.id}:command:${index}` }),
+          // A display-only child is NOT a new executable tool call.
+          payload: {
+            ...item.payload,
+            arguments: { command, terminalId, pty: item.payload.result?.pty ?? item.payload.arguments.pty },
+            result,
+            stream: stream && { ansiBase64: stream.ansiBase64, completed: stream.completed },
+            streams: undefined,
+            status: finished ? "completed" : "running",
+            commandView: true,
+          },
+          ...(lifecycle ? { lifecycle } : {}),
+        })
+      }
+      continue
+    }
     if (item.type !== "tool" || item.name !== "read"
       || !Array.isArray(item.payload.reads) || item.payload.reads.length === 0) {
       expanded.push(item)
@@ -56,8 +112,8 @@ export function expandReadToolRows(items: readonly ChatRenderItem[]): readonly C
   return expanded
 }
 
-/** Count file operations, not native invocations or lifecycle updates.
- * Read expands one display row per item; Edit/Write retain a batch row. */
+/** Count visible operations, not native invocations or lifecycle updates.
+ * Read and TerminalRun expand one display row per item. */
 export function summarizeToolRun(items: readonly ChatRenderItem[]) {
   const counts = new Map<string, number>()
   for (const item of items) {

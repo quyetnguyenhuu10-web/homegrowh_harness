@@ -14,6 +14,10 @@
 #include <stop_token>
 #include <utility>
 #include <set>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <atomic>
 
 #include <nlohmann/json.hpp>
 
@@ -91,7 +95,10 @@ namespace sessions_v2::detail
                 std::function<void()>([this] { session_timeout.cancel(); }));
         }
 
-        SessionState state = SessionState::request;
+        // The native reader may acknowledge a new user message while the
+        // executor is committing a Request boundary. Read-only state reports
+        // must not race that transition.
+        std::atomic<SessionState> state{SessionState::request};
         std::uint64_t generation = 0;
         std::uint64_t next_stage_token = 1;
         std::uint64_t active_stage_token = 0;
@@ -132,6 +139,17 @@ namespace sessions_v2::detail
         sessions_v2::RequestUsage last_usage = {{"state", "unavailable"}};
         std::stop_source cancel_source;
         std::stop_token close_token;
+
+        // A Session-owned mailbox, independent of the Request's provider and
+        // ToolWorker locks. Never directly mutate history/current from ingress.
+        std::mutex intervention_mutex;
+        std::deque<std::pair<std::string, std::string>> pending_user_messages;
+        std::map<std::string, std::string> accepted_user_messages;
+        // Successfully applied at the previous Request boundary, but not yet
+        // witnessed on the next provider Request. Only a native provider
+        // response can confirm inclusion for presentation/DB consumers.
+        std::vector<std::pair<std::string, std::string>> applied_user_messages;
+        bool intervention_accepting = true; // closed atomically at terminal Request EOF
 
         ToolCallHandler tool_handler;
         std::optional<SessionFailure> failure;

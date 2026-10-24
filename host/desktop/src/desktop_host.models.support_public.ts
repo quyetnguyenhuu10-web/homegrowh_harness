@@ -23,7 +23,7 @@ export function createDesktopModelRegistrationSupport(deps: {
   async function registerOwnedModels(spec: ExtensionSpec, stagedHandle?: PluginHandle) {
     const models = await modelsFromExtension(spec, stagedHandle)
     const registered = await sendChat({ method: "models_register",
-      extensionId: spec.id, models } as DesktopRequest)
+      extensionId: spec.id, prefixes: spec.modelPrefixes, models } as DesktopRequest)
     if (registered.error) throw registered.error
   }
   /** Startup reconstructs volatile model ownership from installed extensions.

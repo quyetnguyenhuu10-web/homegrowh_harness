@@ -364,6 +364,89 @@ test("silent SQLite hang produces a visible timeout while live tools keep updati
   }
 })
 
+test("automatic DB rejection after native events are queued leaves completed RAM and retries the original receipts", async () => {
+  let failOnce = true
+  const states = []
+  let failed
+  const failedSignal = new Promise(resolve => { failed = resolve })
+  const f = await fixture({ autoDispatch: true, onPersistence(owner, pending, failure) {
+    states.push({ owner, pending, failure })
+    if (failure) failed()
+  }, database: { async invoke(name, input) {
+    if (name === "append_delivery" && failOnce) {
+      failOnce = false
+      return { value: null, error: nativeError }
+    }
+    return store.invoke(name, input)
+  } } })
+  try {
+    const q = f.dispatcher.sessionBuffer("a", "run-failing-db")
+    q.push(snapshot(1), result(2))
+    assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "completed",
+      "native tool result projects before SQLite attempts to commit")
+    await failedSignal
+    assert.equal(q.pending(), 2, "failed DB receipt must not be acknowledged")
+    assert.equal(f.errors[0], nativeError, "the original six-field DB error is retained")
+    assert.equal(states.at(-1).failure, nativeError)
+    await f.dispatcher.flush("a")
+    assert.equal(q.pending(), 0)
+    assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "completed")
+    assert.equal((await readAllEvents(join(f.root, "a"), "conversation.db")).length, 2)
+    assert.deepEqual(states.at(-1), { owner: "a", pending: 0, failure: null })
+  } finally { await f.close() }
+})
+
+test("a never-resolving SQLite append cannot stop native terminal completion, grow the pending queue, or hang dispose", async () => {
+  const rows = buffer(), failures = []
+  const acks = []
+  let appendCalled
+  const begun = new Promise(resolve => { appendCalled = resolve })
+  const blocked = new Promise(() => {})
+  const dispatcher = createToolEventDispatcher({ document, maxPendingDeliveries: 4,
+    locateConversation: () => ({ directory: "unused", file: "conversation.db" }),
+    database: { invoke(name) { if (name === "append_delivery") appendCalled(); return blocked } },
+    ui: { bufferFor: () => rows, onToolReady: (_owner, row) => rows.append(row) },
+    onPersistence: (_owner, _pending, issue) => { if (issue) failures.push(issue) },
+  })
+  try {
+    const q = dispatcher.sessionBuffer("a", "run-forever")
+    q.push(snapshot(1, "TerminalRun", { command: "echo hello" }))
+    await begun
+    q.push(result(2, { terminal_id: "term-a", command_id: 1 }))
+    assert.equal(dispatcher.rows("a")[0].lifecycle.status, "running")
+    await dispatcher.dispatchTerminal("a", {
+      async readBatch() { return { streamId: "stream-a", after: 0, through: 2, frames: [
+        { conversationId: "a", terminalId: "term-a", commandId: 1,
+          kind: "output", bytesBase64: b64("done") },
+        { conversationId: "a", terminalId: "term-a", commandId: 1,
+          kind: "completed", bytesBase64: "" },
+      ] } },
+      async ack(_owner, cursor) { acks.push(cursor) },
+    })
+    assert.deepEqual(acks, [1, 2], "terminal acknowledgements are independent of the blocked DB")
+    assert.equal(rows.snapshot()[0].lifecycle.status, "completed")
+    assert.equal(dispatcher.rows("a")[0].payload.stream.ansiBase64, b64("done"))
+    for (let sequence = 3; sequence < 100; sequence++)
+      q.push(raw(sequence, "command_finished", { command: "request_status", command_id: sequence }))
+    assert.equal(q.pending(), 2, "Session queue stays bounded under a permanently stalled DB")
+    assert.equal(failures.filter(issue => issue.type === "resource_exhausted").length, 1)
+    assert.deepEqual(failures.find(issue => issue.type === "resource_exhausted").data,
+      [{ conversationId: "a", maxPendingDeliveries: 4, pending: 4 }])
+    assert.equal(rows.snapshot()[0].lifecycle.status, "completed")
+    q.push(snapshot(101, "read", { filePath: "after-overflow.ts" }, 1, "after-overflow"),
+      result(102, { output: "still running" }, true, "after-overflow"))
+    assert.equal(dispatcher.rows("a").length, 2)
+    assert.equal(rows.snapshot().at(-1).lifecycle.status, "completed",
+      "a full DB queue must not kill the next native tool lifecycle")
+    assert.equal(q.pending(), 2)
+    const closed = await Promise.race([
+      dispatcher.dispose().then(() => true),
+      new Promise(resolve => setTimeout(() => resolve(false), 150)),
+    ])
+    assert.equal(closed, true, "a hung SQLite invoke cannot hold dispatcher shutdown")
+  } finally { await dispatcher.dispose() }
+})
+
 test("UI failure cannot prevent DB persistence or processed acknowledgement", async () => {
   const f = await fixture()
   try {
@@ -416,7 +499,11 @@ for (const early of [true, false]) test(`real workers + SQLite: PTY ${early ? "b
   } finally { await inbox.close(); await f.close() }
 })
 
-test("TerminalWrite batch keeps two command streams independent and completes after the last native receipt", async () => {
+for (const { toolName, reuse } of [
+  { toolName: "TerminalRun", reuse: false },
+  { toolName: "TerminalRun", reuse: true },
+  { toolName: "TerminalWrite", reuse: true },
+]) test(`${toolName} ${reuse ? "reused" : "new"} terminal batch keeps command streams independent until the final receipt`, async () => {
   const f = await fixture(), hub = fakeHub(), inbox = createTerminalDeltaInbox(hub, { workerCount: 4 })
   try {
     await inbox.start()
@@ -425,8 +512,10 @@ test("TerminalWrite batch keeps two command streams independent and completes af
       { index: 0, terminalId: "term-a", commandId: 10, command: "echo first", status: "running", logPath: "first.log" },
       { index: 1, terminalId: "term-a", commandId: 11, command: "echo second", status: "running", logPath: "second.log" },
     ]
-    q.push(snapshot(1, "TerminalWrite", { terminalId: "term-a", commands: ["echo first", "echo second"] }, 1, "batch-call"),
-      result(2, { terminalId: "term-a", action: "write", batch: true, commands: entries }, true, "batch-call"))
+    q.push(snapshot(1, toolName, { commands: ["echo first", "echo second"],
+      ...(reuse ? { terminalId: "term-a" } : {}) }, 1, "batch-call"),
+      result(2, { terminalId: "term-a", action: toolName === "TerminalRun" ? "run" : "write",
+        batch: true, commands: entries }, true, "batch-call"))
     await f.dispatcher.flush("a")
     assert.deepEqual(f.dispatcher.nativeCommands("a", "batch-run").map(entry => entry.commandId), [10, 11])
     hub.send({ conversationId: "a", terminalId: "term-a", commandId: 11, kind: "output", bytesBase64: b64("SECOND") })
@@ -457,7 +546,7 @@ test("TerminalWrite batch keeps two command streams independent and completes af
   } finally { await inbox.close(); await f.close() }
 })
 
-test("TerminalWrite mixed launch failure keeps result index and finishes only the started native command", async () => {
+for (const toolName of ["TerminalRun", "TerminalWrite"]) test(`${toolName} mixed launch failure keeps result index and finishes only the started native command`, async () => {
   const f = await fixture(), hub = fakeHub(), inbox = createTerminalDeltaInbox(hub, { workerCount: 2 })
   try {
     await inbox.start()
@@ -466,7 +555,8 @@ test("TerminalWrite mixed launch failure keeps result index and finishes only th
       error: nativeError }
     const started = { index: 1, command: "echo success", terminalId: "term-a",
       commandId: 22, status: "running", logPath: "22.log" }
-    q.push(snapshot(1, "TerminalWrite", { terminalId: "term-a", commands: ["missing.exe", "echo success"] }, 1, "partial"),
+    q.push(snapshot(1, toolName, { commands: ["missing.exe", "echo success"],
+      ...(toolName === "TerminalWrite" ? { terminalId: "term-a" } : {}) }, 1, "partial"),
       result(2, { terminalId: "term-a", batch: true, commands: [failed, started] }, true, "partial"))
     await f.dispatcher.flush("a")
     assert.deepEqual(f.dispatcher.nativeCommands("a", "run-partial-batch"), [
@@ -494,11 +584,12 @@ test("TerminalWrite mixed launch failure keeps result index and finishes only th
   } finally { await inbox.close(); await f.close() }
 })
 
-test("TerminalWrite all-failed batch completes without a PTY native command", async () => {
+for (const toolName of ["TerminalRun", "TerminalWrite"]) test(`${toolName} all-failed batch completes without a PTY native command`, async () => {
   const f = await fixture()
   try {
     const q = f.dispatcher.sessionBuffer("a", "run-no-start")
-    q.push(snapshot(1, "TerminalWrite", { terminalId: "term-a", commands: ["not-found"] }, 1, "failed-batch"),
+    q.push(snapshot(1, toolName, { commands: ["not-found"],
+      ...(toolName === "TerminalWrite" ? { terminalId: "term-a" } : {}) }, 1, "failed-batch"),
       result(2, { terminalId: "term-a", batch: true, commands: [
         { index: 0, command: "not-found", status: "failed", error: nativeError },
       ] }, true, "failed-batch"))

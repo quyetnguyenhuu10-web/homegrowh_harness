@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util"
 import type { HHError } from "@hh/error-contract"
 import type {
   PluginHandle, PluginRegistry, SessionEvent, SessionEventBuffer, SessionOptions, SessionSend,
+  SessionControl, SessionInterventionReceipt,
 } from "./session.types.js"
 import { checkAccess, error, validateInput } from "./session.validate.js"
 import { bindCosEndpoint } from "./session.cos_endpoint.js"
@@ -18,6 +19,7 @@ export type {
   SessionOptions, SessionSend, SessionEvent, SessionEventBuffer,
   PluginRegistry, PluginHandle, AccessSelection, AccessLease, FilesystemMode, WorkspaceAccessRequest,
   ExtensionDeployRequest, ExtensionControlRequest,
+  SessionControl, SessionInterventionReceipt,
 } from "./session.types.js"
 
 type ObjectValue = Record<string, unknown>
@@ -112,12 +114,11 @@ export function createSessionApi(options: SessionOptions) {
     || typeof options.mcp.address !== "string" || !options.mcp.address || Buffer.byteLength(options.mcp.address) > 128))
     throw error("create_session", "configuration_error", "Invalid trusted MCP Message Hub route")
   const active = new Set<string>()
-  const runtimeStates = options.runtime_states ?? new Map<string, RuntimeState>()
   let userSequence = 0n
-
+  const runtimeStates = options.runtime_states ?? new Map<string, RuntimeState>()
   return {
     async send(input: SessionSend, buffer: SessionEventBuffer,
-      onControl?: (control: { conversationId: string; cancel(onAllocated?: (commandId: bigint) => void): Promise<void> }) => void): Promise<void> {
+      onControl?: (control: SessionControl) => void): Promise<void> {
       const validated = validateInput(input, options)
       if (!buffer || typeof buffer.push !== "function")
         throw error("send", "validation_error", "Session requires a writable event buffer")
@@ -159,6 +160,10 @@ export function createSessionApi(options: SessionOptions) {
           : input.items.reasoning_effort !== undefined)
           throw error("send", "validation_error", "Reasoning effort is not supported by the selected model")
 
+        // Restored from D:\homegrowth-harness: canonical model context belongs
+        // to the normalized Conversation Store APIs, not renderer row RAM.
+        // These DB calls happen BEFORE native Session starts. The active
+        // provider/tool loop and render RAM never await storage acknowledgements.
         const databaseFile = await checkAccess(validated.repositoryFile, options.workspace_path, validated.access)
         const dbArgs = {
           directory: validated.directory,
@@ -187,15 +192,20 @@ export function createSessionApi(options: SessionOptions) {
           || !Number.isSafeInteger(checkpoint.message_count))
           throw error("materialize_normalized_history", "protocol_error",
             "Canonical history checkpoint does not match the user Send")
-        const [history, current] = await Promise.all([
-          invoke(database, "read_normalized_history", dbArgs),
-          invoke(database, "get_session_current", dbArgs),
-        ])
+        const history = await invoke(database, "read_normalized_history", dbArgs)
         if (!object(history) || !Array.isArray(history.messages)
-          || history.messages.length !== checkpoint.message_count
-          || !object(current) || !Array.isArray(current.messages))
+          || history.messages.length !== checkpoint.message_count)
           throw error("read_normalized_history", "protocol_error",
             "Database returned an inconsistent canonical Session history")
+        // The canonical history is DB-owned. The current user input is NOT:
+        // Chat Workspace supplies it directly from the incoming UI request.
+        const current = options.session_current
+        if (!object(current) || !Array.isArray(current.messages)
+          || current.messages.length !== 1 || !object(current.messages[0])
+          || current.messages[0].role !== "user"
+          || current.model_id !== input.items.model_id)
+          throw error("session_current", "configuration_error",
+            "Chat Workspace must supply the current user message for this Send")
 
         const config = await invoke(session, "build_session_config", {
           workspace_path: options.workspace_path,
@@ -283,7 +293,7 @@ export function createSessionApi(options: SessionOptions) {
  */
 async function runSession(session: PluginHandle, owner: string, sendId: string, options: SessionOptions,
   config: ObjectValue, buffer: SessionEventBuffer, runtimeState: RuntimeState,
-  onControl?: (control: { conversationId: string; cancel(onAllocated?: (commandId: bigint) => void): Promise<void> }) => void): Promise<void> {
+  onControl?: (control: SessionControl) => void): Promise<void> {
   const opened = await invoke(session, "open_persistent_runtime", {
     settings_path: options.runtime_config_path, terminal_owner_id: owner,
   })
@@ -345,6 +355,28 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
     }
     signal()
   }
+  const enqueueUserMessage = async (inputId: string, content: string): Promise<SessionInterventionReceipt> => {
+    if (cancelIssued || cancelFinished || completed || !registered)
+      throw error("enqueue_user_message", "state_error", "Session is not accepting intervention messages")
+    if (typeof inputId !== "string" || !inputId || Buffer.byteLength(inputId) > 256 || inputId.includes("\0")
+      || typeof content !== "string" || !content || Buffer.byteLength(content) > 65536 || content.includes("\0"))
+      throw error("enqueue_user_message", "validation_error", "Invalid intervention ID or content")
+    const response = await command("enqueue_user_message", { input_id: inputId, content })
+    const value = response.result
+    // command_finished itself confirms the native execution succeeded. Its
+    // `state` is the *Session state* (e.g. "request"/"tools"), NOT a
+    // completed/failed command status. Do not reject an accepted native
+    // mailbox input just because its Session is still running.
+    if (!object(value) || value.input_id !== inputId
+      || (value.status !== "queued" && value.status !== "duplicate")
+      || !uint64(value.queue_depth)
+      || BigInt(value.queue_depth as number | bigint) > 128n)
+      throw error("enqueue_user_message", "protocol_error", "Native intervention receipt is invalid", [
+        { command_id: String(response.command_id), native_session_state: response.state,
+          input_id: inputId, receipt: value ?? null },
+      ])
+    return { input_id: inputId, status: value.status, queue_depth: Number(value.queue_depth) }
+  }
   const pendingTodos = new Set<string>()
   const readEvents = async () => {
     try {
@@ -353,6 +385,19 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
         if (raw === null) throw error("stream_event", "protocol_error",
           "Session runtime closed its event stream before close")
         const event = sessionEvent(await invoke(session, "parse_event", { raw }))
+        if (event.source === "sessions_v2" && event.type === "user_message_request_accepted") {
+          const proof = event.data
+          if (!object(proof) || typeof proof.input_id !== "string" || !proof.input_id
+            || !uint64(proof.turn_id) || same(proof.turn_id, 0n)
+            || event.references.some(ref => ref.type === "input_id" && ref.value !== proof.input_id))
+            throw error("user_message_request_accepted", "protocol_error", "Invalid native Request inclusion proof")
+          if (!options.on_user_message_request_accepted)
+            throw error("user_message_request_accepted", "configuration_error", "Backend inclusion-proof owner is missing")
+          // This await is a deliberate, ordered durable handoff. No provider
+          // delta from the newly accepted Request can overtake its user bubble.
+          await options.on_user_message_request_accepted({ conversationId: owner, sendId,
+            inputId: proof.input_id, turnId: proof.turn_id })
+        }
         // Live successful tool results update domain RAM, before UI handoff.
         // The next snapshot waits for this handoff, not for transcript replay.
         if (event.source === "sessions_v2" && event.type === "tool_result" && object(event.data)
@@ -392,7 +437,7 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
     await command("register_session", { config })
     registered = true
     reader = readEvents()
-    onControl?.({ conversationId: owner, cancel })
+    onControl?.({ conversationId: owner, cancel, enqueueUserMessage })
     for (;;) {
       if (readerError !== null) throw readerError
       if (cancelError !== null) throw cancelError

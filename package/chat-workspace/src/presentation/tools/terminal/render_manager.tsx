@@ -6,6 +6,7 @@ import type { TerminalRenderPayload } from "./types.js"
 import "./styles.css"
 
 type ManagedCommand = {
+  terminalId?: string
   commandId: string
   command: string
   status: string
@@ -21,6 +22,7 @@ function commandsFrom(value: unknown): ManagedCommand[] {
   return value.flatMap((entry: unknown): ManagedCommand[] => {
     if (typeof entry !== "object" || entry === null) return []
     return [{
+      terminalId: string("terminalId" in entry ? entry.terminalId : undefined),
       commandId: string("commandId" in entry ? entry.commandId : undefined),
       command: string("command" in entry ? entry.command : undefined),
       status: string("status" in entry ? entry.status : undefined),
@@ -35,6 +37,7 @@ function commandsFrom(value: unknown): ManagedCommand[] {
 export function formatTerminalManagerText(commands: readonly ManagedCommand[]): string {
   if (commands.length === 0) return "No commands"
   return commands.map(entry => [
+    ...(entry.terminalId ? [`Terminal: ${entry.terminalId}`] : []),
     `Command ${entry.commandId || "?"} · ${entry.status || "unknown"}`,
     entry.command || "(no command)",
     ...(entry.exitCode === undefined ? [] : [`Exit code: ${entry.exitCode ?? "null"}`]),
@@ -73,33 +76,41 @@ function TerminalManagerView({ payload, copyText }: {
   const [expanded, setExpanded] = useState(false)
   const result = payload.result
   const id = string(payload.arguments.terminalId) || string(result?.terminalId)
+  const selectedIds = Array.isArray(result?.terminalIds) ? result.terminalIds.filter(
+    (item): item is string => typeof item === "string") : Array.isArray(payload.arguments.terminalIds)
+    ? payload.arguments.terminalIds.filter((item): item is string => typeof item === "string") : []
+  const label = id || (selectedIds.length ? selectedIds.join(", ") : "All terminals")
+  const multiple = !id
   const commands = commandsFrom(result?.commands)
   const output = formatTerminalManagerText(commands)
 
   return <section className="tool-row shell-tool terminal-manager"
     data-expanded={expanded}>
     <button type="button" className="tool-header shell-tool__summary"
-      aria-expanded={expanded} onClick={() => setExpanded(value => !value)} title={id}>
+      aria-expanded={expanded} onClick={() => setExpanded(value => !value)} title={label}>
       <span className="tool-indicator" data-tool-icon="scroll-text">
         <Icon name="scroll-text" size={15}/>
       </span>
       <span className="shell-tool__heading">
         <span className="tool-title shell-tool__name">Manager terminal</span>
-        <span className="shell-tool__detail" title={id}>{id || "(no terminal ID)"}</span>
+        <span className="shell-tool__detail" title={label}>{label}</span>
       </span>
       <Icon name="chevron" size={14} className={`shell-tool__chevron${expanded ? " is-open" : ""}`}/>
     </button>
     {expanded && <div className="shell-tool__bubble">
       <div className="shell-tool__command-area">
-        <CopyManagerText text={id} label="Sao chép terminal ID" copyText={copyText}/>
-        <pre className="shell-tool__command"><code>{id || "(no terminal ID)"}</code></pre>
+        <CopyManagerText text={selectedIds.length ? selectedIds.join("\n") : label}
+          label="Sao chép terminal ID" copyText={copyText}/>
+        <pre className="shell-tool__command"><code>{label}</code></pre>
       </div>
       <div className="shell-tool__output-area">
         <CopyManagerText text={output} label="Sao chép danh sách command" copyText={copyText}/>
         <div className="terminal-manager__output" role="region" aria-label="Terminal commands">
           {commands.length === 0 ? <span className="shell-tool__empty">No commands</span>
-              : commands.map((entry, index) => <div className="terminal-manager__entry" key={entry.commandId || index}>
+              : commands.map((entry, index) => <div className="terminal-manager__entry"
+                key={`${entry.terminalId ?? id}:${entry.commandId}:${index}`}>
                 <div className="terminal-manager__entry-heading">
+                  {multiple && <span className="terminal-manager__command-id">{entry.terminalId || "?"}</span>}
                   <span className="terminal-manager__command-id">#{entry.commandId || "?"}</span>
                   <span className={`terminal-manager__status${entry.status === "running" ? " is-running" : ""}`}>
                     {entry.status || "unknown"}

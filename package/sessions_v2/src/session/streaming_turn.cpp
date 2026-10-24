@@ -129,13 +129,42 @@ namespace sessions_v2::detail
                 [this, &input](const nlohmann::json& snapshot) {
                     observe(snapshot, input.tool_definitions, input.tool_origins);
                 },
-                [this](const nlohmann::json& messages)
+                [this, &input](const nlohmann::json& messages)
                 {
                     std::lock_guard lock(mutex_);
+                    if (!input.intervention_messages.empty())
+                    {
+                        const auto count = input.intervention_messages.size();
+                        if (!messages.is_array() || messages.size() < count)
+                            throw ErrorException(Error{"sessions_v2", "start_request", "protocol_error",
+                                "Provider Request omitted the Session's applied user inputs", {}, {}});
+                        for (std::size_t index = 0; index < count; ++index)
+                        {
+                            const auto& expected = input.intervention_messages[index];
+                            const auto& actual = messages.at(messages.size() - count + index);
+                            if (!actual.is_object() || actual.value("role", "") != "user"
+                                || !actual.contains("content") || actual.at("content") != expected.second)
+                                throw ErrorException(Error{"sessions_v2", "start_request", "protocol_error",
+                                    "Provider Request user input does not match the native Session FIFO",
+                                    {{{"input_id", expected.first}}}, {}});
+                        }
+                    }
                     request_messages_ = messages;
                 },
                 stop, input.request_options, input.request_protocol,
-                input.workspace_path, input.image_enabled);
+                input.workspace_path, input.image_enabled,
+                [this, &input]()
+                {
+                    for (const auto& [input_id, content] : input.intervention_messages)
+                    {
+                        (void)content;
+                        event_port::References refs;
+                        refs.emplace_back(std::string("input_id"), std::string(input_id));
+                        checked_port(event_port::Emit{"sessions_v2", event_port::Level::info,
+                            "user_message_request_accepted", std::move(refs),
+                            {{"input_id", input_id}, {"turn_id", id_}}});
+                    }
+                });
             std::lock_guard lock(mutex_);
             if (completed_ == 0)
             {

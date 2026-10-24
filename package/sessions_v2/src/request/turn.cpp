@@ -52,6 +52,8 @@ namespace sessions_v2::detail
             ToolStreamParser* tool_parser = nullptr;
             std::uint64_t delta_sequence = 0;
             const std::function<void(const nlohmann::json&)>* on_tools = nullptr;
+            const std::function<void()>* on_provider_response = nullptr;
+            bool provider_response_observed = false;
             ResponseAccumulator response;
             const nlohmann::json* request_protocol = nullptr;
         };
@@ -285,6 +287,23 @@ namespace sessions_v2::detail
             {
                 auto* context = static_cast<PortSinkContext*>(raw_context);
 
+                // An actual response callback from the provider proves the
+                // assembled Request was submitted. Notify BEFORE forwarding
+                // its first delta so a consumer can place its user bubble
+                // ahead of all model rows. This is not an ingress/queue ACK.
+                const auto received = nlohmann::json::parse(raw, nullptr, false);
+                const bool error_event = received.is_object()
+                    && (received.value("type", "") == "error"
+                        || received.value("type", "") == "response.error"
+                        || received.value("type", "") == "response.failed"
+                        || (received.contains("error") && !received.at("error").is_null()));
+                if (!context->provider_response_observed && context->on_provider_response
+                    && raw != "[DONE]" && !error_event)
+                {
+                    context->provider_response_observed = true;
+                    (*context->on_provider_response)();
+                }
+
                 const ResponseCheckpoint next = collect_response_delta(*context, raw);
                 if (std::string_view(context->phase) != "summary"
                     && next != ResponseCheckpoint::none
@@ -353,6 +372,15 @@ namespace sessions_v2::detail
             try
             {
                 auto* context = static_cast<PortSinkContext*>(raw_context);
+
+                // Some successful provider streams carry no output delta.
+                // Native completion still proves delivery of the Request;
+                // callback runs before the stream completion event.
+                if (!context->provider_response_observed && context->on_provider_response)
+                {
+                    context->provider_response_observed = true;
+                    (*context->on_provider_response)();
+                }
 
                 flush_response_snapshot(*context);
 
@@ -481,7 +509,8 @@ namespace sessions_v2::detail
         const nlohmann::json& request_options,
         const nlohmann::json& request_protocol,
         const std::filesystem::path& workspace_path,
-        bool image_enabled)
+        bool image_enabled,
+        const std::function<void()>& on_provider_response)
     {
         if (stop.stop_requested())
             throw ErrorException(Error{"sessions_v2", "request", "cancelled",
@@ -509,6 +538,7 @@ namespace sessions_v2::detail
         request_context.request_protocol = &request_protocol;
         summary_context.request_protocol = &request_protocol;
         request_context.on_tools = &on_tools;
+        request_context.on_provider_response = &on_provider_response;
 
         if (has_summary)
         {
@@ -591,7 +621,8 @@ namespace sessions_v2::detail
         return TurnResult{
             std::move(request_result),
             tool_parser.finish(),
-            std::move(request_context.response.output_items)
+            std::move(request_context.response.output_items),
+            std::move(request_context.response.content)
         };
     }
 }

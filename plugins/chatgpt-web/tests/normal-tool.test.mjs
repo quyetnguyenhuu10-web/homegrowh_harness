@@ -42,7 +42,7 @@ test("normal via harness_call routes to the same executor; write and Session too
   assert.equal(writeResult.result.isError, true);
   assert.match(writeResult.result.content[0].text, /writes are disabled/);
   const terminalResult = await handle(req(3, "harness_call", { turn_token: "normal",
-    tool_name: "TerminalRun", arguments: {} }));
+    tool_name: "TerminalRun", arguments: { commands: ["echo blocked"] } }));
   assert.equal(terminalResult.result.isError, true);
   assert.match(terminalResult.result.content[0].text, /Session-owned runtime/);
 });

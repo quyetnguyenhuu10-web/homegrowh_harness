@@ -310,261 +310,139 @@ namespace
     bool terminal_prepare_is_pure_and_validated()
     {
         const auto workspace = std::filesystem::current_path();
-        for (const auto* name : {"TerminalRun", "TerminalWrite", "TerminalManager",
-                                  "TerminalStatus", "TerminalList", "TerminalKill"})
+        const std::string terminal_id = "term-0123456789abcdef";
+        for (const auto* name : {"TerminalRun", "TerminalInput", "TerminalManager",
+                                 "TerminalStatus", "TerminalList", "TerminalKill"})
             CHECK(is_terminal_tool(name));
+        CHECK(!is_terminal_tool("TerminalWrite"));
         CHECK(!is_terminal_tool("TerminalResize"));
         CHECK(!is_terminal_tool("TerminalFake"));
-        auto terminal_list = terminal_arguments("TerminalList", json::object());
-        CHECK(terminal_list.value && !terminal_list.error && terminal_list.value->at("action") == "list");
-        auto terminal_list_plan = prepare_terminal_open(*terminal_list.value, workspace);
-        CHECK(terminal_list_plan.value && !terminal_list_plan.error
-            && terminal_list_plan.value->at("operation") == "terminal_list");
-        CHECK(!terminal_list_plan.value->contains("terminalId"));
-        auto foreign_scope = terminal_arguments("TerminalList", {{"conversationId", "another-conversation"}});
-        CHECK(foreign_scope.value && !foreign_scope.error);
-        auto rejected_scope = prepare_terminal_open(*foreign_scope.value, workspace);
-        CHECK(rejected_scope.error && !rejected_scope.value
-            && rejected_scope.error->type == "validation_error");
-        const auto split_run = terminal_arguments("TerminalRun", {{"command", "echo READY"}});
-        CHECK(split_run.value && !split_run.error && split_run.value->at("action") == "run");
-        CHECK(!split_run.value->contains("stopBefore"));
-        const auto split_run_plan = prepare_terminal_open(*split_run.value, workspace);
-        CHECK(split_run_plan.value && !split_run_plan.error);
-        CHECK(!split_run_plan.value->contains("stopBefore"));
-        CHECK(!split_run_plan.value->contains("yield_time_ms"));
-        CHECK(split_run_plan.value->at("pty") == true);
-        auto pipe_run = terminal_arguments("TerminalRun", {
-            {"command", "echo PIPE_READY"}, {"pty", false}});
-        CHECK(pipe_run.value && !pipe_run.error);
-        auto pipe_plan = prepare_terminal_open(*pipe_run.value, workspace);
-        CHECK(pipe_plan.value && !pipe_plan.error && pipe_plan.value->at("pty") == false);
-        for (const auto& invalid_pty : {json(1), json("false"), json(nullptr)}) {
-            auto bad = prepare_terminal_open({
-                {"action", "run"}, {"command", "echo BAD"}, {"pty", invalid_pty}
-            }, workspace);
-            CHECK(bad.error && bad.error->type == "validation_error");
-        }
-        auto write_with_pty = prepare_terminal_open({
-            {"action", "write"}, {"terminalId", "t-0123456789abcdef_p1234"},
-            {"command", "echo BAD"}, {"pty", false}
-        }, workspace);
-        CHECK(write_with_pty.error && write_with_pty.error->type == "validation_error");
-        auto delayed_run = terminal_arguments("TerminalRun", {
-            {"command", "echo READY"}, {"yield_time_ms", 300}});
-        CHECK(delayed_run.value && !delayed_run.error);
-        const auto delayed_run_plan = prepare_terminal_open(*delayed_run.value, workspace);
-        CHECK(delayed_run_plan.value && delayed_run_plan.value->at("yield_time_ms") == 300);
-        const auto max_run_plan = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"yield_time_ms", 300000}
-        }, workspace);
-        CHECK(max_run_plan.value && max_run_plan.value->at("yield_time_ms") == 300000);
-        for (const auto* action : {"run", "write"}) {
-            auto legacy = prepare_terminal_open({
-                {"action", action}, {"command", "echo READY"},
-                {"terminalId", "t-0123456789abcdef_p1234"},
-                {"resume_after_ms", 300}
-            }, workspace);
-            CHECK(legacy.error && legacy.error->type == "validation_error");
-        }
-        for (const auto& invalid_delay : {json(-1), json(300001), json(1.5),
-                json("300"), json(nullptr), json(true)}) {
-            auto invalid_run = prepare_terminal_open({
-                {"action", "run"}, {"command", "echo READY"}, {"yield_time_ms", invalid_delay}
-            }, workspace);
-            CHECK(invalid_run.error && invalid_run.error->type == "validation_error");
-            auto invalid_write = prepare_terminal_open({
-                {"action", "write"}, {"terminalId", "t-0123456789abcdef_p1234"},
-                {"command", "echo NEXT"}, {"yield_time_ms", invalid_delay}
-            }, workspace);
-            CHECK(invalid_write.error && invalid_write.error->type == "validation_error");
-        }
-        const auto improper_split_run = terminal_arguments("TerminalRun", {
-            {"action", "run"}, {"command", "echo READY"}});
-        CHECK(improper_split_run.error && !improper_split_run.value);
+        auto list = terminal_arguments("TerminalList", json::object());
+        CHECK(list.value && !list.error && list.value->at("action") == "list");
+        auto list_plan = prepare_terminal_open(*list.value, workspace);
+        CHECK(list_plan.value && !list_plan.error
+            && list_plan.value->at("operation") == "terminal_list");
+        CHECK(!prepare_terminal_open({{"action", "list"},
+            {"conversationId", "foreign"}}, workspace).value);
+        auto run = terminal_arguments("TerminalRun", {{"commands", json::array({"echo READY"})}});
+        CHECK(run.value && !run.error && run.value->at("action") == "run");
+        auto created = prepare_terminal_open(*run.value, workspace);
+        CHECK(created.value && !created.error);
+        CHECK(created.value->at("operation") == "terminal_run");
+        CHECK(created.value->at("commands") == json::array({"echo READY"}));
+        CHECK(!created.value->contains("terminalId") && !created.value->contains("stopBefore"));
+        CHECK(created.value->at("pty") == true);
+        CHECK(created.value->at("columns") == 120 && created.value->at("rows") == 30);
+        CHECK(created.value->at("working_directory") == path_text(workspace));
+        CHECK(!created.value->at("executable").get<std::string>().empty());
+        CHECK(created.value->at("arguments").is_array());
+        auto pipe = prepare_terminal_open({{"action", "run"},
+            {"commands", json::array({"echo PIPE"})}, {"pty", false}}, workspace);
+        CHECK(pipe.value && !pipe.error && pipe.value->at("pty") == false);
 
-        auto prepared = prepare_terminal_open({
-            {"action", "run"}, {"shell", "auto"}, {"command", "echo READY"}
-        }, workspace);
-        CHECK(prepared.value && !prepared.error);
-        CHECK(prepared.value->at("operation") == "terminal_run");
-        CHECK(prepared.value->at("command") == "echo READY");
-        CHECK(!prepared.value->at("executable").get<std::string>().empty());
-        CHECK(prepared.value->at("arguments").is_array());
-#ifdef _WIN32
-        CHECK(prepared.value->at("shell") == "pwsh" || prepared.value->at("shell") == "powershell"
-            || prepared.value->at("shell") == "cmd");
-#else
-        CHECK(prepared.value->at("shell") == "bash" || prepared.value->at("shell") == "sh");
-#endif
-        CHECK(prepared.value->at("working_directory") == path_text(workspace));
-        CHECK(prepared.value->at("columns") == 120);
-        CHECK(prepared.value->at("rows") == 30);
-        CHECK(!prepared.value->contains("stopBefore"));
-
-        // stopBefore only controls an existing terminal. A first command
-        // started with run must neither inherit the write default nor accept
-        // a model-supplied stopBefore argument.
-        auto misplaced_run_stop = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"stopBefore", true}
-        }, workspace);
-        CHECK(misplaced_run_stop.error && !misplaced_run_stop.value);
-        CHECK(misplaced_run_stop.error->type == "validation_error");
-
-        auto custom_argv = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"shell", prepared.value->at("shell")},
-            {"argv", json::array({"--custom", "hello world"})}
-        }, workspace);
-        CHECK(custom_argv.value && !custom_argv.error);
-        CHECK(custom_argv.value->at("arguments") == json::array({"--custom", "hello world"}));
-        auto empty_argv = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"argv", json::array()}
-        }, workspace);
-        CHECK(empty_argv.value && !empty_argv.error);
-        CHECK(empty_argv.value->at("arguments") == json::array());
-
-        const std::string terminal_id = "t-0123456789abcdef_p1234";
-        for (const auto& [name, action] : std::vector<std::pair<std::string, std::string>>{
-            {"TerminalWrite", "write"}, {"TerminalManager", "manager"},
-            {"TerminalStatus", "status"},
-            {"TerminalKill", "kill"}})
-        {
-            auto mapped = terminal_arguments(name, {{"terminalId", terminal_id}});
-            CHECK(mapped.value && !mapped.error && mapped.value->at("action") == action);
+        const auto batch = json::array({"echo FIRST", "echo SECOND", "echo THIRD"});
+        auto new_batch = prepare_terminal_open({{"action", "run"},
+            {"commands", batch}, {"yield_time_ms", 220}}, workspace);
+        CHECK(new_batch.value && new_batch.value->at("commands") == batch
+            && new_batch.value->at("yield_time_ms") == 220);
+        auto reused = terminal_arguments("TerminalRun", {{"terminalId", terminal_id},
+            {"commands", batch}, {"yield_time_ms", 300000}});
+        CHECK(reused.value && !reused.error);
+        auto reused_plan = prepare_terminal_open(*reused.value, workspace);
+        CHECK(reused_plan.value && !reused_plan.error);
+        CHECK(reused_plan.value->at("operation") == "terminal_run");
+        CHECK(reused_plan.value->at("terminalId") == terminal_id);
+        CHECK(reused_plan.value->at("commands") == batch);
+        CHECK(!reused_plan.value->contains("shell") && !reused_plan.value->contains("pty")
+            && !reused_plan.value->contains("working_directory"));
+        CHECK(reused_plan.value->at("yield_time_ms") == 300000);
+        for (const char* forbidden : {"shell", "argv", "workdir", "pty"}) {
+            auto args = json{{"action", "run"}, {"terminalId", terminal_id},
+                {"commands", json::array({"echo NEXT"})}};
+            args[forbidden] = forbidden == std::string("pty") ? json(false) : json("cmd");
+            CHECK(prepare_terminal_open(args, workspace).error.has_value());
         }
-        const auto mapped_write = terminal_arguments("TerminalWrite", {
-            {"terminalId", terminal_id}, {"command", "echo READY"}});
-        CHECK(mapped_write.value && !mapped_write.error);
-        const auto mapped_write_plan = prepare_terminal_open(*mapped_write.value, workspace);
-        CHECK(mapped_write_plan.value && !mapped_write_plan.error);
-        CHECK(mapped_write_plan.value->at("stopBefore") == true);
-        auto delayed_write = terminal_arguments("TerminalWrite", {
-            {"terminalId", terminal_id}, {"command", "echo READY"}, {"yield_time_ms", 500}});
-        CHECK(delayed_write.value && !delayed_write.error);
-        const auto delayed_write_plan = prepare_terminal_open(*delayed_write.value, workspace);
-        CHECK(delayed_write_plan.value && delayed_write_plan.value->at("yield_time_ms") == 500);
-        const auto max_write_plan = prepare_terminal_open({
-            {"action", "write"}, {"terminalId", terminal_id},
-            {"command", "echo READY"}, {"yield_time_ms", 300000}
-        }, workspace);
-        CHECK(max_write_plan.value && max_write_plan.value->at("yield_time_ms") == 300000);
-        auto batch_write_plan = prepare_terminal_open({
-            {"action", "write"}, {"terminalId", terminal_id},
-            {"commands", json::array({"echo FIRST", "echo SECOND"})},
-            {"stopBefore", false}, {"yield_time_ms", 220}
-        }, workspace);
-        CHECK(batch_write_plan.value && !batch_write_plan.error);
-        CHECK(batch_write_plan.value->at("commands") == json::array({"echo FIRST", "echo SECOND"}));
-        CHECK(batch_write_plan.value->at("yield_time_ms") == 220);
-        CHECK(batch_write_plan.value->at("stopBefore") == false);
-        CHECK(!batch_write_plan.value->contains("command"));
-        for (const auto& commands : {json::array(), json::array({""}),
-                json::array({3}), json::array({"ok", nullptr})}) {
-            auto invalid_batch = prepare_terminal_open({{"action", "write"},
-                {"terminalId", terminal_id}, {"commands", commands}}, workspace);
-            CHECK(invalid_batch.error && !invalid_batch.value);
+        for (const char* forbidden : {"command", "stopBefore", "rows", "columns",
+                                     "executable", "arguments"}) {
+            auto args = json{{"action", "run"},
+                {"commands", json::array({"echo NEXT"})}};
+            args[forbidden] = "bad";
+            CHECK(prepare_terminal_open(args, workspace).error.has_value());
         }
-        auto both = prepare_terminal_open({{"action", "write"}, {"terminalId", terminal_id},
-            {"command", "echo ONE"}, {"commands", json::array({"echo TWO"})}}, workspace);
-        CHECK(both.error && !both.value);
-        auto neither = prepare_terminal_open({{"action", "write"}, {"terminalId", terminal_id}}, workspace);
-        CHECK(neither.error && !neither.value);
-        auto manager = prepare_terminal_open({
-            {"action", "manager"}, {"terminalId", terminal_id}
-        }, workspace);
-        CHECK(manager.value && !manager.error);
-        CHECK(manager.value->at("operation") == "terminal_manager");
-        auto invalid_manager = prepare_terminal_open({
-            {"action", "manager"}, {"terminalId", terminal_id}, {"limit", 1024}
-        }, workspace);
-        CHECK(invalid_manager.error && invalid_manager.error->type == "validation_error");
-        auto removed_read = prepare_terminal_open({
-            {"action", "read"}, {"terminalId", terminal_id}, {"limit", 0}
-        }, workspace);
-        CHECK(removed_read.error && removed_read.error->type == "validation_error");
-        auto send = prepare_terminal_open({
-            {"action", "write"}, {"terminalId", terminal_id}, {"command", "echo READY"}
-        }, workspace);
-        CHECK(send.value && !send.error && send.value->at("command") == "echo READY");
-        CHECK(send.value->at("stopBefore") == true);
-        auto continue_without_stop = prepare_terminal_open({
-            {"action", "write"}, {"terminalId", terminal_id}, {"command", "echo NEXT"}, {"stopBefore", false}
-        }, workspace);
-        CHECK(continue_without_stop.value && !continue_without_stop.error
-            && continue_without_stop.value->at("stopBefore") == false);
-        auto stop = prepare_terminal_open({
-            {"action", "write"}, {"terminalId", terminal_id}, {"command", "echo NEXT"}, {"stopBefore", true}
-        }, workspace);
-        CHECK(stop.value && !stop.error && stop.value->at("stopBefore") == true);
-        auto bad_stop = prepare_terminal_open({
-            {"action", "write"}, {"terminalId", terminal_id}, {"command", "echo NEXT"}, {"stopBefore", "true"}
-        }, workspace);
-        CHECK(bad_stop.error && !bad_stop.value);
-        auto misplaced_stop = prepare_terminal_open({
-            {"action", "status"}, {"terminalId", terminal_id}, {"stopBefore", true}
-        }, workspace);
-        CHECK(misplaced_stop.error && !misplaced_stop.value);
+        for (const auto& invalid : {json::array(), json::array({""}),
+                                    json::array({3}), json::array({"ok", nullptr})}) {
+            CHECK(prepare_terminal_open({{"action", "run"}, {"commands", invalid}},
+                workspace).error.has_value());
+        }
+        auto large = json::array();
+        for (int i = 0; i < 33; ++i) large.push_back("echo MORE");
+        CHECK(prepare_terminal_open({{"action", "run"}, {"commands", large}},
+            workspace).error.has_value());
+        for (const auto& invalid : {json(-1), json(300001), json(1.5),
+                                   json("300"), json(nullptr), json(true)}) {
+            CHECK(prepare_terminal_open({{"action", "run"},
+                {"commands", json::array({"echo RUN"})}, {"yield_time_ms", invalid}},
+                workspace).error.has_value());
+        }
+        CHECK(prepare_terminal_open({{"action", "run"}, {"commands",
+            json::array({"echo RUN"})}, {"resume_after_ms", 100}}, workspace).error.has_value());
+        CHECK(terminal_arguments("TerminalRun",
+            {{"action", "run"}, {"commands", batch}}).error.has_value());
+
+        auto mapped_input = terminal_arguments("TerminalInput", {
+            {"terminalId", terminal_id}, {"commandId", 5}, {"text", "Y\n"}});
+        CHECK(mapped_input.value && !mapped_input.error && mapped_input.value->at("action") == "input");
+        auto input = prepare_terminal_open(*mapped_input.value, workspace);
+        CHECK(input.value && !input.error);
+        CHECK(input.value->at("terminalId") == terminal_id);
+        CHECK(input.value->at("action") == "input" && input.value->at("commandId") == 5);
+        CHECK(input.value->at("bytes") == json::array({89, 10}));
+        CHECK(!input.value->contains("text"));
+        for (const auto& invalid : {json(0), json(-1), json("1"), json(1.4)}) {
+            CHECK(prepare_terminal_open({{"action", "input"},
+                {"terminalId", terminal_id}, {"commandId", invalid}, {"text", "OK"}},
+                workspace).error.has_value());
+        }
+        for (const auto& invalid : {json(""), json(nullptr), json(10)}) {
+            CHECK(prepare_terminal_open({{"action", "input"},
+                {"terminalId", terminal_id}, {"commandId", 1}, {"text", invalid}},
+                workspace).error.has_value());
+        }
+        CHECK(prepare_terminal_open({{"action", "input"},
+            {"terminalId", terminal_id}, {"commandId", 1},
+            {"text", std::string(65537, 'a')}}, workspace).error.has_value());
+        CHECK(prepare_terminal_open({{"action", "input"},
+            {"terminalId", terminal_id}, {"commandId", 1},
+            {"text", "OK"}, {"yield_time_ms", 2}}, workspace).error.has_value());
+        CHECK(prepare_terminal_open({{"action", "write"}, {"terminalId", terminal_id},
+            {"commands", batch}}, workspace).error.has_value());
+
+        auto manager = prepare_terminal_open({{"action", "manager"},
+            {"terminalId", terminal_id}}, workspace);
+        CHECK(manager.value && !manager.error && manager.value->at("operation") == "terminal_manager");
+        CHECK(prepare_terminal_open({{"action", "manager"}}, workspace).value.has_value());
+        CHECK(prepare_terminal_open({{"action", "manager"},
+            {"terminalIds", json::array({terminal_id, "term-12345678"})}}, workspace).value.has_value());
+        CHECK(prepare_terminal_open({{"action", "manager"},
+            {"terminalId", terminal_id}, {"terminalIds", json::array({terminal_id})}},
+            workspace).error.has_value());
+        CHECK(prepare_terminal_open({{"action", "manager"},
+            {"terminalIds", json::array({terminal_id, terminal_id})}},
+            workspace).error.has_value());
+        CHECK(prepare_terminal_open({{"action", "manager"},
+            {"terminalIds", json::array()}}, workspace).error.has_value());
         auto kill = prepare_terminal_open({{"action", "kill"}, {"terminalId", terminal_id}}, workspace);
         CHECK(kill.value && !kill.error && kill.value->at("action") == "kill");
-        auto old_interrupt = prepare_terminal_open({{"action", "interrupt"}, {"terminalId", terminal_id}}, workspace);
-        CHECK(old_interrupt.error && !old_interrupt.value);
-        // SESSION_V2_TERMINAL_NOTE(2026-10-12): TerminalClose is now a
-        // first-class cooperative action. Keep this test aligned with the
-        // Session V2 registry; only legacy "interrupt" stays unsupported.
+        CHECK(prepare_terminal_open({{"action", "interrupt"},
+            {"terminalId", terminal_id}}, workspace).error.has_value());
         auto close = prepare_terminal_open({{"action", "close"}, {"terminalId", terminal_id}}, workspace);
         CHECK(close.value && !close.error && close.value->at("action") == "close");
-        CHECK(!send.value->contains("enter") && !send.value->contains("ctrlC"));
-        for (const char* option : {"ctrlC", "enter", "text"})
-        {
-            auto invalid_option = prepare_terminal_open({
-                {"action", "write"}, {"terminalId", terminal_id}, {"command", "echo READY"},
-                {option, "yes"}
-            }, workspace);
-            CHECK(invalid_option.error && invalid_option.error->type == "validation_error");
-        }
-        auto option_on_other_action = prepare_terminal_open({
-            {"action", "status"}, {"terminalId", terminal_id}, {"enter", true}
-        }, workspace);
-        CHECK(option_on_other_action.error && !option_on_other_action.value);
-        auto no_deadline = prepare_terminal_open({
-            {"action", "status"}, {"terminalId", terminal_id}
-        }, workspace);
-        CHECK(no_deadline.value && !no_deadline.value->contains("timeout"));
-
-        auto invalid_action = prepare_terminal_open({{"action", "stop"}}, workspace);
-        CHECK(invalid_action.error && !invalid_action.value);
-        CHECK(invalid_action.error->type == "validation_error");
-
-        auto invalid_argument = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"executable", "bin/worker"}
-        }, workspace);
-        CHECK(invalid_argument.error && !invalid_argument.value);
-        auto bypass = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"arguments", {"--serve"}}
-        }, workspace);
-        CHECK(bypass.error && !bypass.value);
-        auto invalid_argv = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"argv", "--serve"}
-        }, workspace);
-        CHECK(invalid_argv.error && !invalid_argv.value);
-        auto invalid_argv_element = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"argv", json::array({1})}
-        }, workspace);
-        CHECK(invalid_argv_element.error && !invalid_argv_element.value);
-        auto nul_argv = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"argv", json::array({std::string("a\0b", 3)})}
-        }, workspace);
-        CHECK(nul_argv.error && !nul_argv.value);
-        auto invalid_shell = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"}, {"shell", "arbitrary-executable"}
-        }, workspace);
-        CHECK(invalid_shell.error && !invalid_shell.value);
-
-        auto invalid_directory = prepare_terminal_open({
-            {"action", "run"}, {"command", "echo READY"},
-            {"workdir", "nonexistent-directory-72639"}
-        }, workspace);
-        CHECK(invalid_directory.error && !invalid_directory.value);
+        CHECK(prepare_terminal_open({{"action", "run"},
+            {"commands", json::array({"echo TEST"})}, {"shell", "arbitrary"}},
+            workspace).error.has_value());
+        CHECK(prepare_terminal_open({{"action", "run"},
+            {"commands", json::array({"echo TEST"})},
+            {"workdir", "nonexistent-directory-72639"}}, workspace).error.has_value());
         return true;
     }
 

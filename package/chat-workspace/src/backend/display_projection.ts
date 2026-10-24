@@ -115,7 +115,10 @@ export function createDisplayProjection(owner: string, document: unknown, access
     if (!parser.hasTool(tool.name, origin)) return
     const previous = await currentRow(tool.id)
     const result = resultView(tool.result)
-    const batchValue = tool.name === "TerminalWrite" && object(result?.value) && result.value.batch === true
+    // Native TerminalRun now owns command batches for both new and existing
+    // terminals. Historical TerminalWrite rows retain their old batch format.
+    const batchValue = (tool.name === "TerminalRun" || tool.name === "TerminalWrite")
+      && object(result?.value) && result.value.batch === true
       ? result.value : null
     const history = !batchValue && tool.terminal_id && tool.command_id
       ? await access.terminal(tool.terminal_id, tool.command_id) : undefined
@@ -220,7 +223,7 @@ export function createDisplayProjection(owner: string, document: unknown, access
           const native = parsed.result.value
           const terminalId = native.terminal_id ?? native.terminalId
           const commandId = native.command_id ?? native.commandId
-          if (tool.name === "TerminalWrite" && native.batch === true) {
+          if ((tool.name === "TerminalRun" || tool.name === "TerminalWrite") && native.batch === true) {
             if (!Array.isArray(native.commands) || !native.commands.length)
               throw error("display_projection", "Terminal batch lacks native commands")
             const first = native.commands.find((entry: unknown) => object(entry)

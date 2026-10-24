@@ -321,7 +321,7 @@ Luật:
 ### Terminal completion không tự sinh tool result mới
 
 - **Tool call, native terminal command và provider Request là ba vòng đời khác nhau.**
-  `TerminalRun`/`TerminalWrite` trả kết quả cho **tool call đã cấp phép** theo đúng
+  `TerminalRun`/`TerminalInput` trả kết quả cho **tool call đã cấp phép** theo đúng
   `tool_call_id`; một command có thể tiếp tục chạy sau khi tool result ấy được trả,
   sau khi model đã gọi nhiều tool khác, thậm chí sau khi Session kết thúc.
 - **Cấm tự chèn kết quả PTY đến muộn vào model history.** Terminal output hoặc
@@ -335,7 +335,15 @@ Luật:
   `terminalId`/`commandId`, để agent chọn phần cần đọc. `pty: false` dùng pipes,
   chờ native completion tối đa 300000 ms (quá hạn trả `running` nhưng không kill);
   `pty: true` trả theo `yield_time_ms` (mặc định 0) và cho phép quan sát tiếp.
-  Batch `TerminalWrite` dùng **một** ngân sách chờ chung, không nhân theo số lệnh.
+  `TerminalRun` bắt buộc nhận `commands` gồm 1–32 lệnh, kể cả khi chỉ chạy
+  một lệnh; có `terminalId` thì tái dùng chính sách/shell/workdir/PTY của owner,
+  không có thì tạo owner mới. Mỗi command luôn có tiến trình, `commandId`,
+  completion, log riêng. Không có `command`, `stopBefore`, `rows` hay
+  `columns` trong public schema. Không tự kill command cũ khi chạy batch mới;
+  batch dùng **một** ngân sách chờ chung, không nhân theo số lệnh.
+  `TerminalInput` yêu cầu `terminalId`, `commandId` và `text`; chỉ
+  đưa bytes vào hàng đợi stdin của **chính command PTY còn sống** đó. ACK
+  chỉ xác nhận đã enqueue, không khẳng định chương trình đã xử lý input.
 
 Lý do, ví dụ tool-loop và quy tắc thực thi: [`docs/TERMINAL_TOOL_RESULT_LIFECYCLE.md`](docs/TERMINAL_TOOL_RESULT_LIFECYCLE.md).
 
@@ -517,7 +525,7 @@ Nếu chỉ sửa implementation mà semantic public không đổi, **không s�
 - Host giữ liên kết conversation/run/turn/call tới row ID ổn định. Run identity
   phân biệt các Session khởi tạo lại bộ đếm turn. Terminal gắn thêm đúng
   conversation/terminal/command; PTY có thể đến trước result.
-- Tool thường hoàn tất theo matching result. TerminalRun/TerminalWrite chỉ bind
+- Tool thường hoàn tất theo matching result. TerminalRun chỉ bind
   ID khi result đến; hoàn tất sau final frame và ACK/cursor đã xử lý đúng command.
   Failure không tạo native command có nhánh kết thúc riêng.
 - Session buffer và worker PTY chỉ bỏ dữ liệu sau ACK xử lý của Host. Message Hub

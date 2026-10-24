@@ -34,7 +34,7 @@ test("a read batch renders one transcript tool bubble per entry, with the origin
       { filePath: "src/one.ts", offset: 11, limit: 10 },
       { filePath: "src/two.ts", offset: 1, limit: 20 },
     ] },
-    lifecycle: { status: "running", startedAtMs: 100 },
+    lifecycle: { status: "running", startedAtMs: Date.now() - 1000 },
   }
   const rows = expandReadToolRows([batch])
   expect(rows).toHaveLength(3)
@@ -86,6 +86,122 @@ test("single-entry read batch creates exactly one bubble; historical one-file ro
     payload: { filePath: "src/only.ts" } })
   const legacy = tool("legacy")
   expect(expandReadToolRows([legacy])[0]).toBe(legacy)
+})
+
+test("TerminalRun batch creates one normal bubble per command without changing native stream routing", () => {
+  const commands = ["echo FIRST", "echo SECOND"]
+  const parent: ChatRenderItem = {
+    type: "tool", id: "native-run", callId: "tool-call-42", name: "TerminalRun",
+    payload: { action: "run", arguments: { commands }, result: null, success: true },
+    lifecycle: { status: "running", startedAtMs: 100 },
+  }
+  const pending = expandReadToolRows([parent])
+  expect(pending).toHaveLength(2)
+  expect(pending.map(item => item.id)).toEqual(["native-run:command:0", "native-run:command:1"])
+  expect(pending.map(item => item.type === "tool" ? item.callId : null))
+    .toEqual(["tool-call-42", "tool-call-42"])
+  expect(pending.map(item => item.type === "tool" ? item.payload.arguments.command : null))
+    .toEqual(commands)
+  expect(summarizeToolRun(pending)).toEqual({
+    total: 2, tools: [{ name: "TerminalRun", count: 2 }],
+  })
+  const buffer = createChatRenderBuffer([parent])
+  const render = () => renderToStaticMarkup(createElement(ChatContainer, {
+    renderBuffer: buffer, inputBuffer: { push() {} },
+  }))
+  const before = render()
+  expect(before.match(/class="tool-row shell-tool terminal-run-tool"/g)).toHaveLength(2)
+  expect(before).toContain('data-row-id="native-run:command:0"')
+  expect(before).toContain('data-row-id="native-run:command:1"')
+  expect(before).not.toContain("terminal-batch-tool")
+  expect(before).toContain("TerminalRuns")
+
+  const updated: ChatRenderItem = {
+    ...parent, payload: { ...parent.payload,
+      result: { batch: true, terminalId: "term-test", pty: true, commands: [
+        { index: 0, terminalId: "term-test", commandId: 17, command: commands[0],
+          logPath: "17.log", status: "running",
+          modelText: "terminalId: term-test\ncommandId: 17\nlogPath: 17.log" },
+        { index: 1, terminalId: "term-test", commandId: 18, command: commands[1],
+          logPath: "18.log", status: "running" },
+      ] },
+      streams: [
+        { index: 1, terminalId: "term-test", commandId: 18,
+          ansiBase64: btoa("SECOND OUTPUT"), completed: true },
+        { index: 0, terminalId: "term-test", commandId: 17,
+          ansiBase64: btoa("FIRST OUTPUT"), completed: false },
+      ],
+    },
+  }
+  const split = expandReadToolRows([updated])
+  expect(split.map(item => item.id)).toEqual(pending.map(item => item.id))
+  if (split[0]?.type !== "tool" || split[1]?.type !== "tool") throw Error("Missing terminal command")
+  expect(split[0].payload.stream?.ansiBase64).toBe(btoa("FIRST OUTPUT"))
+  expect(split[1].payload.stream?.ansiBase64).toBe(btoa("SECOND OUTPUT"))
+  expect(split.map(item => item.type === "tool" ? item.lifecycle?.status : null))
+    .toEqual(["running", "completed"])
+  expect(split.every(item => item.type === "tool" && item.payload.commandView === true)).toBe(true)
+  buffer.update("native-run", updated)
+  const after = render()
+  expect(after.match(/class="tool-row shell-tool terminal-run-tool"/g)).toHaveLength(2)
+  expect(after).not.toContain('data-command-id="17"')
+  expect(after).not.toContain('data-command-id="18"')
+  expect(after).not.toContain('PID 17')
+  expect(after).not.toContain('Log: 17.log')
+  expect(after).not.toContain('Log: 18.log')
+  expect(after).not.toContain('commandId:')
+  expect(after).not.toContain('logPath:')
+  expect(after).not.toContain('term-test')
+  expect(after).toContain('data-row-id="native-run:command:0" data-tool-status="running"')
+  expect(after).toContain('data-row-id="native-run:command:1" data-tool-status="completed"')
+  expect(after).not.toContain("terminal-batch-tool")
+
+  const foreign = { ...updated, payload: { ...updated.payload,
+    streams: [{ index: 0, terminalId: "term-other", commandId: 17,
+      ansiBase64: btoa("WRONG"), completed: true }],
+  } }
+  const unmatched = expandReadToolRows([foreign])
+  if (unmatched[0]?.type !== "tool") throw Error("Missing command")
+  expect(unmatched[0].payload.stream).toBeUndefined()
+  expect(unmatched[0].lifecycle?.status).toBe("running")
+})
+
+test("rejected TerminalRun restores a neutral bubble per requested command with the exact original error", () => {
+  const document: unknown = JSON.parse(readFileSync(new URL(
+    "../../../package/chat-workspace/lib/tool_status/tool_status.json", import.meta.url), "utf8"))
+  const parser = createToolStatusParser(document)
+  const error = {
+    source: "sessions_v2", operation: "terminal_run", type: "permission_denied",
+    message: "Terminal is not owned by this conversation",
+    data: [{ terminalId: "term-expired" }], causes: [],
+  }
+  const projected = parser.project("TerminalRun", {
+    commands: ["Get-Location", "Get-ChildItem -Force"], terminalId: "term-expired",
+  }, { success: false, value: null, error, failureMessage: error.message })
+  expect(projected.payload.error).toEqual(error)
+  const source: ChatRenderItem = {
+    id: "rejected-run", callId: "call-rejected", type: "tool", name: "TerminalRun",
+    payload: projected.payload,
+    lifecycle: { status: "completed", startedAtMs: 1000, finishedAtMs: 1001 },
+  }
+  const result = expandReadToolRows([source])
+  expect(result).toHaveLength(2)
+  expect(result.map(row => row.id)).toEqual(["rejected-run:command:0", "rejected-run:command:1"])
+  expect(result.map(row => row.type === "tool" ? row.payload.arguments.command : ""))
+    .toEqual(["Get-Location", "Get-ChildItem -Force"])
+  expect(result.every(row => row.type === "tool" && row.payload.error === error
+    && row.payload.result === null && row.lifecycle?.status === "completed")).toBe(true)
+  expect(summarizeToolRun(result)).toEqual({ total: 2,
+    tools: [{ name: "TerminalRun", count: 2 }] })
+  const html = renderToStaticMarkup(createElement(ChatContainer, {
+    renderBuffer: createChatRenderBuffer([source]), inputBuffer: { push() {} },
+  }))
+  expect(html.match(/class="tool-row shell-tool terminal-run-tool"/g)).toHaveLength(2)
+  expect(html).toContain('data-row-id="rejected-run:command:0" data-tool-status="completed"')
+  expect(html).toContain('data-row-id="rejected-run:command:1" data-tool-status="completed"')
+  expect(html).not.toContain('data-tool-status="failed"')
+  expect(html).not.toContain("permission_denied")
+  expect(html).not.toContain("terminal-batch-tool")
 })
 
 test("live tool-status DSL projects read batches and preserves historical read rows", () => {

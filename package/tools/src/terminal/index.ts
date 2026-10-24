@@ -4,7 +4,7 @@ import type { OpenAIFunctionToolCall, OpenAIToolResultMessage } from "../_shared
 import type { ToolExecutionContext } from "../_shared/native_tool.js";
 
 export const TERMINAL_TOOL_NAMES = [
-  "TerminalRun", "TerminalWrite", "TerminalManager", "TerminalList", "TerminalKill",
+  "TerminalRun", "TerminalInput", "TerminalManager", "TerminalList", "TerminalKill",
 ] as const;
 export const terminalToolDefinitions = TERMINAL_TOOL_NAMES.map((name) => toolDefinition(name));
 

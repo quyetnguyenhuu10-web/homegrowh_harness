@@ -14,7 +14,7 @@ namespace sessions_v2
 
     SessionState Session::state() const noexcept
     {
-        return data_ == nullptr ? SessionState::closed : data_->state;
+        return data_ == nullptr ? SessionState::closed : data_->state.load();
     }
 
     bool Session::finished() const noexcept

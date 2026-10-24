@@ -18,12 +18,15 @@ import { cancelRow, pendingCancelRow, summaryRow } from "./history.js"
 import { createDisplayProjection, displayPayloadTypes, isDisplayTool, isDisplayEvent, type DisplayTerminalChange } from "./display_projection.js"
 import { terminalCommand } from "./terminal.js"
 import { restoreRuntimeState } from "./runtime_state_restore.js"
+import { sessionCurrentFromInput } from "./session_current_from_input.js"
 import { contextUsageFromEvent } from "./context_usage.js"
 import { readActiveModel, validateActiveModel, writeActiveModel } from "./active_model.js"
 import { createExtensionModelRegistry } from "./model_registration.public.js"
 import { createCachedModelHandle } from "./model_catalog_cache.js"
 import { uploadImage, readImageAsset, checkSendImages } from "./image_assets.js"
 import { extensionControl } from "./extension_control.js"
+import { createInterventionQueue } from "./intervention_queue.js"
+import { commitInterventionProof } from "./intervention_proof.js"
 import type { McpManager } from "../../../../lib/mcp-workspace/index.js"
 
 export async function invoke(plugin: PluginHandle, name: string, input: Record<string, unknown>) {
@@ -126,7 +129,18 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
   }
   const active = new Map<string, string>()
   const runtimeStates = new Map<string, RuntimeState>()
-  const controls = new Map<string, { sendId: string; requested: boolean; cancel?: () => Promise<void> }>()
+  type ActiveControl = { sendId: string; requested: boolean; cancel?: () => Promise<void>;
+    enqueueUserMessage?: (inputId: string, content: string) => Promise<unknown>;
+    ready: Promise<void>; resolveReady(): void }
+  const controls = new Map<string, ActiveControl>()
+  const interventionQueue = createInterventionQueue((conversationId, drafts) =>
+    emit({ type: "draft_queue", conversationId, drafts }))
+  let interventionEventSequence = 0n
+  const nextInterventionEventSequence = () => {
+    const now = BigInt(Date.now())
+    interventionEventSequence = now > interventionEventSequence ? now : interventionEventSequence + 1n
+    return interventionEventSequence
+  }
   const workspaceApprovals = new Map<string, {
     approval: WorkspaceAccessApproval; rowId: string; resolve(allow: boolean): void; signal: AbortSignal;
     abort(): void
@@ -562,9 +576,9 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       ...(override ? { model_override: override } : {}) })
     if (!object(mapped) || !object(mapped.model) || typeof mapped.model.url !== "string") throw error("send", "Session model has no URL")
     const profile = tokenProfile(protocols, mapped.model.url)
-    // Per-Send facades must share the backend's conversation-owned RAM. Only
-    // a cold owner reads durable tool results; never overwrite live RAM with
-    // a DB lane that may still be catching up with the preceding Send.
+    const current = sessionCurrentFromInput(input, profile.vendor)
+    // Restore cold tool state from canonical stored events only; never
+    // reconstruct provider history from UI rows or replace active RAM.
     if (!runtimeStates.has(owner.id)) runtimeStates.set(owner.id, await restoreRuntimeState(
       cursor => invoke(database, "read_event_page", { ...locationFor(owner.id), ...cursor }),
     ))
@@ -575,8 +589,17 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
     const api = createSessionApi({ registry: registryWithOwnership, runtime_states: runtimeStates, workspace_path: owner.repositoryPath,
       runtime_config_path: config.runtimePath, conversation_db_directory: config.databaseRoot,
       protocol_registry_path: config.protocolPath, access_options: choices,
+      session_current: current,
       filesystem_mode: mode,
       host_loopback: hostLoopback,
+      on_user_message_request_accepted: proof => commitInterventionProof(interventionQueue, proof,
+        { conversationId: owner.id, sendId: input.id, modelId: input.items.model_id as string,
+          provider: profile.vendor }, {
+          render: (conversationId, row) => render(conversationId, row, true),
+          follow: event => { buffer.push(event) },
+          persistenceError: cause => { report(cause, owner.id) },
+          nextSequence: nextInterventionEventSequence,
+        }),
       request_workspace_access: async request => {
         const control = controls.get(owner.id)
         if (closing || !control || control.sendId !== input.id || control.requested || request.signal.aborted)
@@ -699,6 +722,8 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
           render(owner.id, row, true)
           publishStatus(owner.id, "Đang đóng phiên")
         })
+        control.enqueueUserMessage = sessionControl.enqueueUserMessage
+        control.resolveReady()
         // Cancel may be requested before native control registration. Always
         // use the owner wrapper so the allocated native command ID receives
         // the same visible Cancel row as an ordinary Stop click.
@@ -728,6 +753,7 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
     if (!control) throw error("cancel", "No active Session for this conversation", [{ conversationId }])
     if (!control.requested) {
       control.requested = true
+      control.resolveReady()
       rejectWorkspaceApprovals(conversationId, control.sendId)
       rejectExtensionApprovals(conversationId, control.sendId)
       if (control.cancel) void control.cancel().catch(cause => report(cause, conversationId))
@@ -736,6 +762,49 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
   }
   const handleRequest = async (request: DesktopRequest): Promise<unknown> => {
       if (closing) throw error("request", "Desktop is closing")
+      if (request.method === "draft_queue_list") {
+        ownerFor(request.conversationId)
+        return interventionQueue.list(request.conversationId)
+      }
+      if (request.method === "queue_draft") {
+        const owner = ownerFor(request.input.conversationId ?? "")
+        const sendId = active.get(owner.id)
+        if (!sendId || controls.get(owner.id)?.requested)
+          throw error("queue_draft", "Conversation has no active Session accepting drafts")
+        return interventionQueue.add(request.input, owner.id, sendId)
+      }
+      if (request.method === "remove_draft") {
+        ownerFor(request.conversationId)
+        const sendId = active.get(request.conversationId)
+        if (!sendId) throw error("remove_draft", "Draft Session has finished")
+        return { removed: interventionQueue.remove(request.conversationId, request.draftId, sendId) }
+      }
+      if (request.method === "confirm_draft") {
+        ownerFor(request.conversationId)
+        const control = controls.get(request.conversationId)
+        if (!control || control.requested || active.get(request.conversationId) !== control.sendId)
+          throw error("confirm_draft", "Conversation has no active native Session")
+        const confirmed = interventionQueue.beginConfirm(request.conversationId, request.draftId, control.sendId)
+        if (confirmed.alreadySubmitting) return { accepted: true, draftId: confirmed.draft.id }
+        try {
+          await control.ready
+          if (controls.get(request.conversationId) !== control || control.requested || !control.enqueueUserMessage)
+            throw error("confirm_draft", "Native Session is no longer accepting the draft")
+          await control.enqueueUserMessage(confirmed.draft.id, confirmed.draft.text)
+          return { accepted: true, draftId: confirmed.draft.id }
+        } catch (cause) {
+          // A transport/receipt error is ambiguous: native may already have
+          // accepted this exact input and can still emit Request inclusion
+          // proof. Never put it back into a removable draft on ambiguity.
+          // Only an authoritative native rejection releases the draft.
+          if (object(cause) && cause.source === "sessions_v2"
+            && cause.operation === "enqueue_user_message"
+            && (cause.type === "validation_error" || cause.type === "state_error"
+              || cause.type === "capacity_error"))
+            interventionQueue.confirmFailed(request.conversationId, confirmed.draft.id, control.sendId)
+          throw cause
+        }
+      }
       if (request.method === "workspace_access_pending")
         return [...workspaceApprovals.values()].map(item => item.approval)
       if (request.method === "extension_deploy_pending")
@@ -797,6 +866,7 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
           await removeConversation(config.databaseRoot, owner, config.nativeExecutable)
           owners.delete(owner.id)
           runtimeStates.delete(owner.id)
+          interventionQueue.clear(owner.id)
           await sessionRows.forget(owner.id)
           knownRowIds.delete(owner.id)
           selectedNetworks.delete(owner.id)
@@ -824,7 +894,7 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         return { reserved: request.namespaces.length }
       })
       if (request.method === "models_register") return modelConfig(async () => {
-        const result = extensionModels.register(request.extensionId, request.models)
+        const result = extensionModels.register(request.extensionId, request.models, request.prefixes)
         await reloadModels()
         return result
       })
@@ -979,7 +1049,9 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       active.set(owner.id, input.id)
       try { await sessionRows.begin(owner.id, input.id) }
       catch (cause) { active.delete(owner.id); sends.delete(input.id); throw cause }
-      controls.set(owner.id, { sendId: input.id, requested: false })
+      let resolveReady!: () => void
+      const ready = new Promise<void>(resolve => { resolveReady = resolve })
+      controls.set(owner.id, { sendId: input.id, requested: false, ready, resolveReady })
       activity(owner.id, input.id, "running")
       publishStatus(owner.id, "Đang gọi mô hình")
       const handoff = async () => {
@@ -1002,10 +1074,12 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         }
         await handoff(); activity(owner.id, input.id, "failed")
       }).finally(() => {
+        controls.get(owner.id)?.resolveReady()
         if (!sessionRows.isActive(owner.id)) {
           rejectWorkspaceApprovals(owner.id, input.id)
           rejectExtensionApprovals(owner.id, input.id)
           if (controls.get(owner.id)?.sendId === input.id) controls.delete(owner.id)
+          interventionQueue.clear(owner.id)
           for (const id of cancelRows.keys()) if (id.startsWith(`cancel:${owner.id}:${input.id}:`)) cancelRows.delete(id)
           active.delete(owner.id)
           publishStatus(owner.id, "")
@@ -1037,7 +1111,7 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       return { bytes, mime }
     },
     request(request: DesktopRequest): Promise<unknown> {
-      const id = request.method === "send" ? request.input.conversationId
+      const id = request.method === "send" || request.method === "queue_draft" ? request.input.conversationId
         : "conversationId" in request ? request.conversationId : undefined
       if (id && deleting.has(id)) return Promise.reject(error("request", "Hội thoại đang được xóa.", [{ conversationId: id }]))
       const tracked = id && request.method !== "delete_conversation" ? id : undefined
@@ -1068,6 +1142,7 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         catch (cause) { failures.push(normalize_error(cause, { source: "desktop", operation: "shutdown_cancel" })) }
       }
       await Promise.allSettled(tasks)
+      for (const owner of controls.keys()) interventionQueue.clear(owner)
       const writes = await Promise.allSettled(modelWrites.values())
       for (const write of writes) if (write.status === "rejected")
         failures.push(normalize_error(write.reason, { source: "desktop", operation: "model_active" }))

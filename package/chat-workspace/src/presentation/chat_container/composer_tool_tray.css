@@ -1,6 +1,8 @@
 /* Stay out of flow so tool panels cannot move the menus' bottom anchor.
  * Keep the session bar and both tool panels attached to the composer's top. */
 .hh-chat-container .composer-tool-tray {
+  /* One shared surface color for the session bar and every expanded pill panel. */
+  --composer-session-surface: #303030;
   position: absolute;
   z-index: 40; /* Below input (45) and permission/+ menus (60). */
   left: calc(var(--chat-x-padding) + 14px);
@@ -22,7 +24,7 @@
   border: 1px solid rgba(255, 255, 255, .09);
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
-  background: #303030;
+  background: var(--composer-session-surface);
   box-shadow: 0 -3px 18px rgba(0, 0, 0, .22);
   color: #c9cccf;
   font: var(--chat-font-size)/1.4 var(--hh-interface-font);
@@ -66,8 +68,13 @@
   -webkit-mask-image: none;
   mask-image: none;
 }
+.hh-chat-container .composer-draft-queue__item:hover .composer-reveal-text.is-overflowing {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
 .hh-chat-container .composer-reveal-text.is-overflowing:hover .composer-reveal-text__content,
-.hh-chat-container .composer-tool-pill__item:hover .composer-reveal-text.is-overflowing .composer-reveal-text__content {
+.hh-chat-container .composer-tool-pill__item:hover .composer-reveal-text.is-overflowing .composer-reveal-text__content,
+.hh-chat-container .composer-draft-queue__item:hover .composer-reveal-text.is-overflowing .composer-reveal-text__content {
   animation: composer-project-title-reveal var(--composer-reveal-duration, 1200ms) linear 1 forwards;
 }
 @keyframes composer-project-title-reveal {
@@ -76,6 +83,11 @@
 }
 .hh-chat-container .composer-tool-tray__popup {
   display: grid;
+  /* Align ALL three panels to the session status bar directly below them,
+   * not to the wider chat input composer (which extends 14px on each side). */
+  box-sizing: border-box;
+  width: 100%;
+  margin-left: 0;
   grid-template-rows: 0fr;
   opacity: 0;
   visibility: hidden;
@@ -88,6 +100,8 @@
     visibility 0s linear 220ms;
 }
 .hh-chat-container .composer-tool-tray__popup[data-open="true"] {
+  /* The same 8px gap for Todo, Approval and Waiting Messages. */
+  margin-bottom: 8px;
   grid-template-rows: 1fr;
   opacity: 1;
   visibility: visible;
@@ -110,29 +124,60 @@
   min-height: 0;
   overflow: hidden;
 }
+/* Drafts have their own session-bar-width popup, independent from the
+ * Todo/approval panels. Only the list scrolls; the composer never grows. */
+.hh-chat-container .composer-tool-tray__popup--queue {
+  border: 0;
+  border-radius: 14px;
+  background: var(--composer-session-surface);
+  box-shadow: 0 12px 30px rgba(0,0,0,.24);
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-tool-tray__popup-content {
+  max-height: min(360px, 45vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.2) transparent;
+  /* A collapsed 0fr grid row cannot shrink its child's padding: leave the
+   * animation owner unpadded so a closed queue never leaves a phantom gap. */
+  padding: 0;
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue {
+  margin: 0;
+  padding: 10px;
+}
+.hh-chat-container .composer-draft-queue__empty {
+  margin: 0;
+  padding: 10px 6px;
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+  color: #a5a5a5;
+}
 .hh-chat-container .composer-tool-tray__popup .workspace-access-prompt,
 .hh-chat-container .composer-tool-tray__popup .todo-write-popup {
-  margin-bottom: 8px;
+  /* Popup-to-bar spacing belongs to the wrapper, not the inner content. */
+  margin: 0;
+  background: var(--composer-session-surface);
 }
 .hh-chat-container .composer-tool-pill {
-  display: flex;
-  width: auto;
+  display: inline-flex;
+  /* Size to the visible labels, not a reserved 220px slot per notification.
+   * Remaining notifications keep the same right edge when one disappears. */
+  width: max-content;
+  max-width: 72%;
   min-width: 0;
   flex: 0 1 auto;
+  margin-left: auto;
   overflow: hidden;
   border-radius: 999px;
   background: transparent;
   box-shadow: none;
 }
-.hh-chat-container .composer-tool-pill:has(> .composer-tool-pill__item:only-child) {
-  /* A lone Todo/approval pill hugs its label instead of reserving 220px. */
-  flex: 0 1 auto;
-  max-width: min(220px, 42%);
-}
 .hh-chat-container .composer-tool-pill__item {
   position: relative;
-  /* Intrinsic label width: keep the notice dot close to the last word,
-   * rather than spreading equally across all remaining bar space. */
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* Each segment only needs its label and dot, and may shrink on narrow bars. */
   flex: 0 1 auto;
   min-width: 0;
   min-height: 28px;
@@ -150,12 +195,13 @@
 }
 .hh-chat-container .composer-tool-pill__label {
   width: auto;
+  flex: 0 1 auto;
   min-width: 0;
 }
 .hh-chat-container .composer-tool-pill__notice {
-  position: absolute;
-  top: 3px;
-  right: 4px;
+  position: static;
+  flex: 0 0 6px;
+  align-self: flex-start;
   width: 6px;
   height: 6px;
   border-radius: 50%;

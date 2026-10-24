@@ -8,6 +8,7 @@ import hostCss from "./desktop_shell.css"
 import navigationCss from "./navigation_history.css"
 import panelCss from "./extension_panel.css"
 import extensionCss from "./extension_workspace.css"
+import extensionNotificationCss from "./extension_notifications.css"
 import { createViewContributionOwner } from "./view_contributions.owner.js"
 import { createExtensionWorkspace } from "./extension_workspace.owner.js"
 import { createActiveRepositoryBuffer, type ActiveRepository } from "./active_repository_buffer.owner.js"
@@ -75,7 +76,7 @@ function createHostShell(): void {
   if (!root || document.getElementById("hh-host-shell")) return
   const styles = document.createElement("style")
   styles.id = "hh-host-layout-styles"
-  styles.textContent = hostCss + "\n" + panelCss + "\n" + extensionCss + "\n" + navigationCss
+  styles.textContent = hostCss + "\n" + panelCss + "\n" + extensionCss + "\n" + extensionNotificationCss + "\n" + navigationCss
   document.head.append(styles)
   const titlebar = document.querySelector<HTMLElement>(".desktop-titlebar")
   if (!titlebar) throw error("navigation_history", "Desktop titlebar is missing")
@@ -107,9 +108,14 @@ function createHostShell(): void {
   root.append(shell)
   const dispose = installHostLayoutOwner(shell)
   extensionUi = createExtensionWorkspace(async request =>
-    ipcRenderer.invoke("desktop:extension-command", request), contributions)
+    ipcRenderer.invoke("desktop:extension-command", request), contributions,
+    async raw => {
+      const response: Result = await ipcRenderer.invoke("desktop:copy-text", raw)
+      if (response.error) throw response.error
+      if (response.value !== true) throw error("extension_error_copy", "Clipboard did not confirm copy")
+    })
   window.addEventListener("unload", () => {
-    dispose(); contributions.clear(); contributions.disposeRetained()
+    extensionUi?.dispose(); dispose(); contributions.clear(); contributions.disposeRetained()
     workspaceContributions.clear(); history?.dispose(); topbar.remove()
   }, { once: true })
   resolveShell()

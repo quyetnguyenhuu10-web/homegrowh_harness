@@ -37,7 +37,7 @@ namespace sessions_v2::detail
     {
         if (!value.is_object()) return;
 
-        if (tool == "TerminalWrite" && value.value("batch", false)) {
+        if (tool == "TerminalRun" && value.value("batch", false)) {
             std::ostringstream text;
             line(text, "terminalId", value, "terminalId");
             line(text, "status", value, "status");
@@ -76,6 +76,16 @@ namespace sessions_v2::detail
             value["modelText"] = strip_terminal_ansi(text.str());
             return;
         }
+        if (tool == "TerminalInput") {
+            std::ostringstream text;
+            line(text, "terminalId", value, "terminalId");
+            line(text, "commandId", value, "commandId");
+            line(text, "status", value, "status");
+            line(text, "queuedBytes", value, "queuedBytes");
+            // Do not echo stdin payload; it may contain secret or control bytes.
+            value["modelText"] = text.str();
+            return;
+        }
 
         // A command's location and state matter. Its transport identifiers,
         // polling internals and redundant null fields do not. Keep the full
@@ -83,12 +93,16 @@ namespace sessions_v2::detail
         if (tool == "TerminalManager") {
             std::ostringstream text;
             line(text, "terminalId", value, "terminalId");
+            const auto selected = value.find("terminalIds");
+            if (selected != value.end() && selected->is_array())
+                text << "terminals: " << selected->size() << '\n';
             const auto found = value.find("commands");
             if (found != value.end() && found->is_array()) {
                 text << "commands: " << found->size() << '\n';
                 for (const auto& item : *found) {
                     if (!item.is_object()) continue;
                     text << '\n';
+                    if (selected != value.end()) line(text, "terminalId", item, "terminalId");
                     line(text, "command", item, "command");
                     line(text, "status", item, "status");
                     line(text, "exitCode", item, "exitCode");

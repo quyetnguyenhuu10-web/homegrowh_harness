@@ -67,7 +67,8 @@ export type SessionCommand =
     | readonly [bigint, 16]
     | readonly [bigint, 17, { turn_id: bigint; tool_index: bigint;
         tool_call_id: string; tool_name: string;
-        result: { value: unknown; error: unknown } }];
+        result: { value: unknown; error: unknown } }]
+    | readonly [bigint, 18, { input_id: string; content: string }];
 
 export function uint64(value: UInt64, operation = "uint64", field = "value", positive = false): Result<bigint> {
     if (!isUInt64(value) || (positive && value === (typeof value === "bigint" ? 0n : 0))) {
@@ -181,6 +182,23 @@ export function closeSession(id: CommandId): Result<SessionCommand> { return com
 export function cancelSession(id: CommandId): Result<SessionCommand> { return command(id, 13, "cancel_session"); }
 export function startRequest(id: CommandId): Result<SessionCommand> { return command(id, 9, "start_request"); }
 export function requestStatus(id: CommandId): Result<SessionCommand> { return command(id, 10, "request_status"); }
+
+/** Send an intervention to the native Session mailbox, NOT a new Send and
+ * NOT a cancellation. Native accepts this opcode at reader priority even
+ * while a tool is executing. The receipt only means queued, never that the
+ * next provider Request accepted it; wait for native Session EventPort proof.
+ */
+export function enqueueUserMessage(id: CommandId, inputId: string, content: string): Result<SessionCommand> {
+    const commandId = uint64(id, "enqueue_user_message", "command_id", true);
+    if (commandId.error !== null) return failure(commandId.error);
+    if (typeof inputId !== "string" || !inputId || Buffer.byteLength(inputId, "utf8") > 256 || inputId.includes("\0")
+        || typeof content !== "string" || !content || Buffer.byteLength(content, "utf8") > 65536
+        || content.includes("\0")) {
+        return failure(makeError("enqueue_user_message", "validation_error",
+            "input_id and content must be nonempty bounded strings without NUL"));
+    }
+    return success([commandId.value, 18, { input_id: inputId, content }]);
+}
 
 export function approveTool(id: CommandId, turnId: UInt64, toolIndex: UInt64): Result<SessionCommand> {
     const commandId = uint64(id, "approve_tool", "command_id", true);

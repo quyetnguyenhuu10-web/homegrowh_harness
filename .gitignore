@@ -11,6 +11,8 @@ node_modules/
 **/.parcel-cache/
 **/.pytest_cache/
 **/__pycache__/
+**/.venv/
+/plugins/microtalk/state/
 *.tsbuildinfo
 
 # Build directories

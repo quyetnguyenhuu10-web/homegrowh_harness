@@ -62,6 +62,46 @@ int main()
         rejects("status", "validation_error");
         rejects("close", "validation_error");
         rejects("kill", "validation_error");
+        // TerminalRun's input shape is uniform for new/reused terminals.
+        // Reject legacy single-command and implicit-stop fields before any
+        // native launcher can start.
+        const auto rejects_run = [&](const json& plan) {
+            try { (void)terminals.execute(plan); }
+            catch (const sessions_v2::ErrorException& issue) {
+                if (issue.error().operation != "terminal_run" || issue.error().type != "validation_error")
+                    throw std::runtime_error("TerminalRun returned the wrong input-validation error");
+                return;
+            }
+            throw std::runtime_error("TerminalRun accepted a retired input shape");
+        };
+        rejects_run({{"operation", "terminal_run"}, {"command", "echo obsolete"}});
+        rejects_run({{"operation", "terminal_run"}, {"commands", json::array()}});
+        rejects_run({{"operation", "terminal_run"}, {"commands", json::array({
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+            "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+            "seventeen", "eighteen", "nineteen", "twenty", "twenty-one", "twenty-two",
+            "twenty-three", "twenty-four", "twenty-five", "twenty-six", "twenty-seven",
+            "twenty-eight", "twenty-nine", "thirty", "thirty-one", "thirty-two", "thirty-three"})}});
+        rejects_run({{"operation", "terminal_run"}, {"commands", json::array({"echo ok"})},
+            {"stopBefore", false}});
+        rejects_run({{"operation", "terminal_run"}, {"commands", json::array({""})}});
+        try {
+            (void)terminals.execute({{"operation", "terminal_run"},
+                {"terminalId", "term-unknown"}, {"commands", json::array({"echo ok"})}});
+            throw std::runtime_error("TerminalRun accepted a foreign terminalId");
+        } catch (const sessions_v2::ErrorException& issue) {
+            if (issue.error().type != "permission_denied")
+                throw std::runtime_error("Foreign TerminalRun returned the wrong error");
+        }
+        try {
+            (void)terminals.execute({{"operation", "terminal_command"}, {"action", "input"},
+                {"terminalId", "term-unknown"}, {"commandId", 1},
+                {"bytes", json::array({89, 69, 83, 13})}});
+            throw std::runtime_error("TerminalInput accepted a foreign command owner");
+        } catch (const sessions_v2::ErrorException& issue) {
+            if (issue.error().type != "validation_error")
+                throw std::runtime_error("Foreign TerminalInput returned the wrong error");
+        }
         const json original{{"source", "tool_runtime"}, {"operation", "prepare_terminal_open"}, {"type", "validation_error"},
             {"message", "fixture"}, {"data", json::array({{{"code", 17}}})}, {"causes", json::array()}};
         json body{{"results", json::array({{{"ok", false}, {"value", nullptr}, {"error", original}}})}};
@@ -74,7 +114,10 @@ int main()
             {"result", {{"content", json{{"results", json::array({{{"ok", true}, {"value", list_plan}, {"error", nullptr}}})}}.dump()}}}};
         later->finish(list_packet);
         const auto list_result = json::parse(list_packet["result"]["content"].get<std::string>())["results"][0];
-        if (!list_result.at("ok").get<bool>() || list_result.at("value") != empty_list)
+        if (!list_result.at("ok").get<bool>()
+            || list_result.at("value").at("terminals") != empty_list.at("terminals")
+            || !list_result.at("value").contains("modelText")
+            || list_result.at("value").at("modelText") != "terminals: 0\n")
             throw std::runtime_error("TerminalList did not finalize the tool runtime plan");
         if (sessions_v2::detail::terminal_base64(std::string("\xf0\x9f", 2)) != "8J8="
             || sessions_v2::detail::terminal_base64(std::string("\x98\x80", 2)) != "mIA=")

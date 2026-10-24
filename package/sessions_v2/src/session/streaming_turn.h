@@ -31,6 +31,9 @@ namespace sessions_v2::detail
         std::filesystem::path workspace_path;
         bool image_enabled = false;
         nlohmann::json tool_origins = nlohmann::json::object();
+        // Native Session-owned inputs correlated to this exact provider
+        // Request. The Request body must include them in original FIFO order.
+        std::vector<std::pair<std::string, std::string>> intervention_messages;
     };
 
     class StreamingTurn final

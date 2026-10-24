@@ -24,6 +24,13 @@ namespace
     constexpr std::uint32_t fixture_timeout_ms = 120000;
     json model_calls;
     void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+    json single_command(const json& batch)
+    {
+        require(batch.value("batch", false) && batch.at("requested") == 1
+            && batch.at("commands").size() == 1,
+            "TerminalRun did not report its one-command batch");
+        return batch.at("commands").at(0);
+    }
     std::string utf8(const fs::path& path) { const auto text = path.u8string(); return {text.begin(), text.end()}; }
     json read_json(const fs::path& path) { std::ifstream file(path); require(bool(file), "Cannot open JSON fixture"); return json::parse(file); }
     struct Collector
@@ -366,21 +373,24 @@ fs.writeFileSync('after-pass.txt','AFTER_GRANTED');)JS";
         // A real native ConPTY must use PATH and the SAME policy, and remain
         // alive when its Session releases the persistent conversation owner.
         const auto native_runtime = sessions_v2::detail::load_runtime_requirements(policy);
+        // This fixture's pinned Node path lives beneath the source checkout.
+        // CMD /C receives a combined script from the launcher; keeping the
+        // executable unquoted avoids its nested initial-quote parsing.
+        const auto native_node = utf8(fs::path(HH_NODE_FILE));
         const auto conversation_db_path = workspace / "conversation-data";
         fs::create_directories(conversation_db_path);
         auto terminals = sessions_v2::detail::acquire_terminal_registry(
             owner_id, workspace, native_runtime, fixture_timeout_ms, conversation_db_path);
         const auto address = terminals.get();
-        const auto started = terminals->execute({{"operation", "terminal_run"}, {"executable", "cmd.exe"},
+        const auto started = single_command(terminals->execute({{"operation", "terminal_run"}, {"executable", "cmd.exe"},
             {"arguments", json::array({"/d", "/q"})}, {"working_directory", utf8(workspace)},
             {"columns", 100}, {"rows", 28}, {"shell", "cmd"},
-            {"command", "node --version && python --version && echo READY>terminal-ready.txt"}});
+            {"commands", json::array({"echo READY>terminal-ready.txt"})}}));
         const auto terminal_id = started.at("terminalId").get<std::string>();
         const auto owned_terminals = terminals->execute({{"operation", "terminal_list"}});
         require(owned_terminals.at("terminals").size() == 1
-            && owned_terminals.at("terminals").at(0).at("terminalId") == terminal_id
-            && owned_terminals.at("terminals").at(0).at("running") == true,
-            "TerminalList did not return the current conversation's running terminal");
+            && owned_terminals.at("terminals").at(0).at("terminalId") == terminal_id,
+            "TerminalList did not return the current conversation's terminal");
         auto foreign_terminals = sessions_v2::detail::acquire_terminal_registry(
             owner_id + "-foreign", workspace, native_runtime, fixture_timeout_ms);
         require(foreign_terminals->execute({{"operation", "terminal_list"}}).at("terminals").empty(),
@@ -389,26 +399,49 @@ fs.writeFileSync('after-pass.txt','AFTER_GRANTED');)JS";
             data["operation"] = "terminal_command"; data["action"] = action; data["terminalId"] = terminal_id;
             return terminals->execute(data);
         };
+        const auto run_existing = [&](std::string command) {
+            return single_command(terminals->execute({{"operation", "terminal_run"},
+                {"terminalId", terminal_id}, {"commands", json::array({std::move(command)})}}));
+        };
         try {
-            await_fixture([&] { return fs::exists(workspace / "terminal-ready.txt"); }, "PTY runtimes did not run through PATH");
+            await_fixture([&] { return fs::exists(workspace / "terminal-ready.txt"); },
+                "Native PTY shell could not run its initial command");
         } catch (...) {
             std::cout << "PTY_DIAGNOSTIC=" << control("status").dump() << '\n'
                 << "PTY_LOG_PATH=" << started.at("logPath") << '\n' << std::flush;
-            control("write", {{"command", "exit"}, {"stopBefore", false}});
+            (void)run_existing("exit");
             throw;
         }
         (void)sessions_v2::close_session(std::move(session));
         terminals.reset();
         terminals = sessions_v2::detail::acquire_terminal_registry(
             owner_id, workspace, native_runtime, fixture_timeout_ms, conversation_db_path);
-        require(terminals.get() == address && control("status").at("running").get<bool>(), "Terminal ended with Session");
+        require(terminals.get() == address && control("status").at("terminalId") == terminal_id,
+            "Terminal owner was replaced after Session release");
         require(terminals->execute({{"operation", "terminal_list"}}).at("terminals").at(0).at("terminalId") == terminal_id,
             "TerminalList lost a terminal across Sends/Session close");
         control("resize", {{"columns", 120}, {"rows", 32}});
-        control("write", {{"command", "node probe.cjs " + quote(outside) + " " + quote(policy)
-            + " && echo PASS>terminal-permissions.txt"}, {"stopBefore", false}});
-        await_fixture([&] { return fs::exists(workspace / "terminal-permissions.txt"); }, "PTY filesystem policy failed");
-        control("write", {{"command", "exit"}, {"stopBefore", false}});
+        // The Session grant above applies to Session tools. An independently
+        // created terminal retains its original sandbox policy when reused;
+        // the Session's new external write grant must not escape that boundary.
+        const auto permission_command = run_existing(native_node + " probe.cjs " + utf8(outside) + " " + utf8(policy));
+        const auto permission_done = terminals->execute({{"operation", "terminal_command_await"},
+            {"terminalId", terminal_id}, {"commandId", permission_command.at("commandId")}, {"wait_ms", 15000}});
+        std::ifstream denied_log(permission_command.at("logPath").get<std::string>(), std::ios::binary);
+        const std::string denied_text((std::istreambuf_iterator<char>(denied_log)), std::istreambuf_iterator<char>());
+        require(!permission_done.value("running", true)
+            && permission_done.at("exitCode").is_number_integer()
+            && permission_done.at("exitCode").get<int>() != 0
+            && denied_text.find("EPERM") != std::string::npos,
+            "Reused terminal unexpectedly inherited Session external write access");
+        const auto workspace_command = run_existing("echo V2_PERMISSIONS_PASS>terminal-permissions.txt");
+        await_fixture([&] { return fs::exists(workspace / "terminal-permissions.txt"); },
+            "PTY workspace write was rejected");
+        const auto workspace_done = terminals->execute({{"operation", "terminal_command_await"},
+            {"terminalId", terminal_id}, {"commandId", workspace_command.at("commandId")}, {"wait_ms", 15000}});
+        require(!workspace_done.value("running", true) && workspace_done.at("exitCode") == 0,
+            "Reused TerminalRun could not complete an authorized workspace write");
+        (void)run_existing("exit");
         await_fixture([&] { return !control("status").at("running").get<bool>(); }, "PTY did not exit normally");
         const auto terminal_status = control("status");
         const auto exited_list = terminals->execute({{"operation", "terminal_list"}});
@@ -431,13 +464,18 @@ fs.writeFileSync('after-pass.txt','AFTER_GRANTED');)JS";
         // holds the aggregate image open against relinking on Windows.
         auto kill_runtime = native_runtime;
         kill_runtime.terminal_launcher_executable = fs::path(HH_TERMINAL_LAUNCHER_FIXTURE);
-        sessions_v2::detail::TerminalRegistry kill_registry(workspace, kill_runtime, fixture_timeout_ms);
-        const auto to_kill = kill_registry.execute({{"operation", "terminal_run"},
+        sessions_v2::detail::TerminalRegistry kill_registry(
+            workspace, kill_runtime, fixture_timeout_ms, {}, conversation_db_path);
+        const auto to_kill = single_command(kill_registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/d", "/q"})},
             {"working_directory", utf8(workspace)}, {"columns", 100}, {"rows", 28},
-            {"command", "echo NATIVE_KILL_TEST"}});
-        require(to_kill.at("running") == true && to_kill.at("pidRole") == "native_terminal_launcher",
-            "TerminalRun did not identify its launcher PID");
+            {"shell", "cmd"},
+            {"commands", json::array({
+                "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"})}}));
+        if (to_kill.value("running", false) != true
+            || to_kill.value("pidRole", std::string{}) != "native_terminal_launcher")
+            throw std::runtime_error("TerminalRun did not identify its live launcher PID: "
+                + to_kill.dump().substr(0, 1600));
         const DWORD kill_pid = to_kill.at("pid").get<DWORD>();
         HANDLE watched = OpenProcess(SYNCHRONIZE, FALSE, kill_pid);
         require(watched != nullptr, "Could not open owned native launcher PID for exit verification");

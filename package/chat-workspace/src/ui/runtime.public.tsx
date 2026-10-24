@@ -12,7 +12,8 @@ import type { ConversationNavigationItem, ConversationNavigationRequest } from "
 import type { ChatInput } from "../presentation/chat_container/types.js"
 import { error, object, type ActiveModelSelection, type Bootstrap, type Conversation, type DesktopNavigationLocation,
   type DesktopBridge, type DesktopRequest, type DesktopResync, type HostEvent,
-  type FilesystemMode, type WorkspaceAccessApproval, type ExtensionDeployApproval, type PersistenceIssue } from "../../../desktop_protocol/src/protocol.public.js"
+  type FilesystemMode, type WorkspaceAccessApproval, type ExtensionDeployApproval, type PersistenceIssue,
+  type QueuedUserMessage } from "../../../desktop_protocol/src/protocol.public.js"
 import { createDesktopUiState } from "./state.js"
 import { createResyncController } from "./resync_controller.js"
 import { McpWorkspace, type McpWorkspaceRequest } from "../presentation/panel_mcp/workspace.public.js"
@@ -42,6 +43,13 @@ function isResync(value: unknown): value is DesktopResync {
     && Array.isArray(value.activities) && typeof value.status === "string"
     && Array.isArray(value.conversations)
 }
+function isDraftQueue(value: unknown, owner: string): value is QueuedUserMessage[] {
+  return Array.isArray(value) && value.every(item => object(item) && item.type === "send"
+    && typeof item.id === "string" && !!item.id && item.conversationId === owner
+    && typeof item.text === "string" && object(item.items)
+    && (item.status === "queued" || item.status === "submitting")
+    && (item.images === undefined || Array.isArray(item.images)))
+}
 async function copyText(text: string) {
   const result: unknown = await window.desktop.copyText(text)
   if (!object(result)) throw error("clipboard", "Clipboard returned an invalid result")
@@ -63,6 +71,8 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
   const [openedHostLoopback, setOpenedHostLoopback] = useState<{ viewId: string; enabled: boolean } | null>(null)
   const [pendingWorkspaceAccess, setPendingWorkspaceAccess] = useState<WorkspaceAccessApproval[]>([])
   const [pendingExtensionDeploy, setPendingExtensionDeploy] = useState<ExtensionDeployApproval[]>([])
+  const [draftQueues, setDraftQueues] = useState<Record<string, QueuedUserMessage[]>>({})
+  const draftRevisions = useRef(new Map<string, number>())
   const [persistenceWarning, setPersistenceWarning] = useState<PersistenceIssue | null>(null)
   const persistenceEventsSeen = useRef(new Set<string>())
   const [decidingWorkspaceAccess, setDecidingWorkspaceAccess] = useState<Set<string>>(() => new Set())
@@ -104,6 +114,17 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
     const result = await window.desktop.request(request)
     if (result.error) { banner.show(result.error.message, JSON.stringify(result.error, null, 2), "error"); throw result.error }
     return result.value
+  }
+  const acceptDrafts = (owner: string, incoming: unknown) => {
+    if (!isDraftQueue(incoming, owner)) throw error("draft_queue", "Invalid backend draft queue snapshot")
+    draftRevisions.current.set(owner, (draftRevisions.current.get(owner) ?? 0) + 1)
+    setDraftQueues(current => ({ ...current, [owner]: incoming }))
+  }
+  const refreshDrafts = async (owner: string) => {
+    const previous = draftRevisions.current.get(owner) ?? 0
+    const drafts = await call({ method: "draft_queue_list", conversationId: owner })
+    // Events received while the HTTP read was pending are newer than its snapshot.
+    if ((draftRevisions.current.get(owner) ?? 0) === previous) acceptDrafts(owner, drafts)
   }
   const report = (cause: unknown) => { banner.show(object(cause) && typeof cause.message === "string"
     ? cause.message : "Desktop request failed", JSON.stringify(cause, null, 2), "error") }
@@ -169,6 +190,7 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
         window.desktopNative?.extensionConversation(conversation.id)
         if (recordHistory) window.desktopNative.navigationVisit({ view: "home", conversationId: conversation.id })
       }
+      void refreshDrafts(conversation.id).catch(report)
     } finally {
       // A slower, older open must never clear the loading state of a newer view.
       setLoading(current => current?.viewId === next.viewId ? { ...current, historyReady: true } : current)
@@ -179,6 +201,9 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
     let initialView: string | undefined
     const receive = (event: HostEvent) => {
       ui.receive(event)
+      if (event.type === "draft_queue") {
+        try { acceptDrafts(event.conversationId, event.drafts) } catch (cause) { report(cause) }
+      }
       if (event.type === "image_send_rejected" && ui.current()?.owner === event.conversationId)
         banner.show(event.message, event.message, "error")
       if (event.type === "persistence") {
@@ -222,6 +247,7 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
       },
       apply(snapshot, changes) {
         if (!ui.resync(snapshot, changes)) return
+        void refreshDrafts(snapshot.conversationId).catch(report)
         if (!changes.catalog) setConversations(previous => previous.length === snapshot.conversations.length
           && previous.every((item, index) => item.id === snapshot.conversations[index]?.id
             && item.title === snapshot.conversations[index]?.title
@@ -259,7 +285,11 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
         setPendingExtensionDeploy(deployments as ExtensionDeployApproval[])
       } catch (cause) { if (live && revision === approvalRevision) report(cause) }
     }
-    const onFocus = () => { resync.resync(); void refreshApprovals() }
+    const onFocus = () => {
+      resync.resync(); void refreshApprovals()
+      const active = ui.current()
+      if (active) void refreshDrafts(active.owner).catch(report)
+    }
     const onVisible = () => { if (document.visibilityState === "visible") onFocus() }
     window.addEventListener("focus", onFocus)
     window.addEventListener("pageshow", onFocus)
@@ -335,6 +365,9 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
       setConversations(remaining)
       const wasCurrent = ui.current()?.owner === request.conversationId
       ui.forget(request.conversationId)
+      setDraftQueues(current => {
+        const next = { ...current }; delete next[request.conversationId]; return next
+      })
       window.desktopNative.navigationForgetConversation(request.conversationId)
       if (wasCurrent) {
         setView(null); setOpenedModel(null); setOpenedAccess(null); setOpenedHostLoopback(null); setLoading(null)
@@ -366,6 +399,17 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
     if (input.text.trim() === "/cancel") {
       void call({ method: "cancel", conversationId: input.conversationId }).catch(report)
       return true
+    }
+    if (ui.activity.isRunning(current.owner)) {
+      // A running Session owns incoming user turns. The renderer only requests
+      // a backend draft; confirmation/native proof decides when a bubble exists.
+      return (async () => {
+        try {
+          await accessWrites.current.get(current.owner)
+          await call({ method: "queue_draft", input })
+          return true
+        } catch (cause) { report(cause); return false }
+      })()
     }
     // Start bottom status with the complete local Send; sidebar activity still
     // waits for the Host's running event.
@@ -496,7 +540,17 @@ function App({ topbarSlotId, onInitialFrame }: { topbarSlotId: string; onInitial
     onReady={onChatReady} onLoadError={report}
     composerSelectionKey={restoredSelection && restoredPermission !== null && restoredFilesystem !== null
       && restoredHostLoopback !== null ? "restored" : "pending"}
-    inputBuffer={{ push: send }} canSend={!!restoredSelection && restoredPermission !== null
+    inputBuffer={{ push: send }} queuedDrafts={{
+      drafts: draftQueues[view.owner] ?? [],
+      onRemove: async draftId => {
+        try { await call({ method: "remove_draft", conversationId: view.owner, draftId }) }
+        catch (cause) { report(cause) }
+      },
+      onConfirm: async draftId => {
+        try { await call({ method: "confirm_draft", conversationId: view.owner, draftId }) }
+        catch (cause) { report(cause) }
+      },
+    }} canSend={!!restoredSelection && restoredPermission !== null
       && restoredFilesystem !== null && restoredHostLoopback !== null}
     canCancel={ui.activity.isRunning(view.owner)}
     uploadImage={window.desktop.uploadImage

@@ -30,10 +30,12 @@ export type DispatcherOptions = {
   onError?(error: HHError, conversationId?: string): void
   /** Host notification for a stalled/recovered durable event lane, not a transport ACK. */
   onPersistence?(conversationId: string, pending: number, failure: HHError | null): void
-  /** Live tool state may precede durable acknowledgement. The caller must expose DB failure state. */
+  /** Legacy option, retained for callers; projection always follows native RAM. */
   liveProjection?: boolean
   /** Time without a durable cursor advance before showing a nonterminal DB backlog warning. */
   persistenceStallMs?: number
+  /** Maximum unsaved Session events and PTY frames per conversation. */
+  maxPendingDeliveries?: number
   now?(): number
   /** Disable wake-driven processing when a caller explicitly owns the pump. */
   autoDispatch?: boolean
@@ -71,12 +73,24 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
   const terminalPending = new Map<string, { streamId: string; cursor: number; frame: TerminalFrame }[]>()
   const terminalPersistenceScheduled = new Set<string>()
   const lanes = new Map<string, Promise<void>>()
+  const scheduledEvents = new Set<string>()
+  const scheduledFlushes = new Map<string, Promise<void>>()
   const queues = new Map<string, { conversationId: string; runId: string; queue: ReturnType<typeof createSessionEventQueue> }>()
   const suspended = new Map<string, HHError>()
+  const overflows = new Map<string, HHError>()
   const stallTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const stalled = new Set<string>()
   const failures: HHError[] = []
   const applied = new Set<string>()
+  const rememberApplied = (identity: string) => {
+    applied.add(identity)
+    // Delivery receipts are owned by the existing bounded persistence queue.
+    // Old tool snapshots/results are idempotent if replayed after this window.
+    if (applied.size > 16384) {
+      const oldest = applied.values().next().value
+      if (oldest !== undefined) applied.delete(oldest)
+    }
+  }
   const pendingResults = new Map<string, { runId: string; conversationId: string; event: ObjectValue }[]>()
   const subscriptions = new Set<() => void>()
   let disposed = false
@@ -99,16 +113,30 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     .reduce((total, entry) => total + entry.queue.pending(), terminalPending.get(owner)?.length ?? 0)
   const stallMs = options.persistenceStallMs ?? 3000
   if (!Number.isSafeInteger(stallMs) || stallMs < 1) reject("Invalid persistence stall timeout")
+  const maxPending = options.maxPendingDeliveries ?? 4096
+  if (!Number.isSafeInteger(maxPending) || maxPending < 1) reject("Invalid maximum pending deliveries")
+  const overflow = (owner: string, operation: "append_delivery" | "append_terminal_delta") => {
+    if (overflows.has(owner)) return
+    const failure: HHError = { source: "desktop_dispatcher", operation,
+      type: "resource_exhausted", message: "Database backlog limit reached; later events and terminal frames cannot be persisted",
+      data: [{ conversationId: owner, maxPendingDeliveries: maxPending, pending: pendingCount(owner) }], causes: [] }
+    overflows.set(owner, failure)
+    const timer = stallTimers.get(owner)
+    if (timer) clearTimeout(timer)
+    stallTimers.delete(owner)
+    report(failure, owner)
+    persistence(owner, failure)
+  }
   const disarmStall = (owner: string) => {
     const timer = stallTimers.get(owner)
     if (timer) clearTimeout(timer)
     stallTimers.delete(owner)
   }
   const watchPending = (owner: string) => {
-    if (disposed || pendingCount(owner) === 0 || stallTimers.has(owner) || stalled.has(owner)) return
+    if (disposed || overflows.has(owner) || pendingCount(owner) === 0 || stallTimers.has(owner) || stalled.has(owner)) return
     stallTimers.set(owner, setTimeout(() => {
       stallTimers.delete(owner)
-      if (disposed || pendingCount(owner) === 0 || stalled.has(owner) || suspended.has(owner)) return
+      if (disposed || overflows.has(owner) || pendingCount(owner) === 0 || stalled.has(owner) || suspended.has(owner)) return
       stalled.add(owner)
       persistence(owner, { source: "desktop_dispatcher", operation: "append_delivery",
         type: "timeout", message: "Events are still waiting for an SQLite commit",
@@ -122,7 +150,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     }
     disarmStall(owner)
     const wasStalled = stalled.delete(owner)
-    if (wasStalled && !suspended.has(owner)) persistence(owner, null)
+    if (wasStalled && !suspended.has(owner) && !overflows.has(owner)) persistence(owner, null)
   }
   const location = (owner: string): ObjectValue => {
     identity(owner)
@@ -191,7 +219,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     return { conversationId: call.conversationId, terminalId, commandId }
   }
   const bindBatchNatives = (call: Call, result: ResultView): (NativeCommand & { index: number })[] | null => {
-    if (call.snapshot.name !== "TerminalWrite" || !object(result.value)
+    if ((call.snapshot.name !== "TerminalRun" && call.snapshot.name !== "TerminalWrite") || !object(result.value)
       || result.value.batch !== true) return null
     if (!Array.isArray(result.value.commands) || !result.value.commands.length)
       reject("Native terminal batch lacks commands")
@@ -307,6 +335,9 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
       }
     })
     lanes.set(owner, next)
+    // A failed explicit flush still rejects to its caller. The detached lane
+    // reference must not become an unhandled rejection during shutdown.
+    void next.catch(() => {})
     return next
   }
   const processQueue = async (owner: string, runId: string, queue: ReturnType<typeof createSessionEventQueue>) => {
@@ -323,21 +354,45 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
           commandId === undefined || commandId === null ? null : uint64(commandId))
         await invoke("append_delivery", owner, { delivery_id: createHash("sha256").update(delivery).digest("hex"), event,
           ...(options.protocolRegistryPath ? { protocol_registry_path: options.protocolRegistryPath } : {}) })
-        if (!applied.has(key(owner, delivery))) { applySession(owner, runId, raw); applied.add(key(owner, delivery)) }
         queue.ack(batch.after + index + 1)
         settled(owner)
       }
     }
   }
+  const queueWake = (owner: string) => {
+    if (disposed || options.autoDispatch === false || suspended.has(owner) || scheduledEvents.has(owner)) return
+    scheduledEvents.add(owner)
+    void runLane(owner, async () => {
+      for (const entry of queues.values()) if (entry.conversationId === owner)
+        await processQueue(owner, entry.runId, entry.queue)
+    }).catch(() => {}).finally(() => {
+      scheduledEvents.delete(owner)
+      if (!disposed && !suspended.has(owner) && pendingCount(owner)) {
+        if ([...queues.values()].some(entry => entry.conversationId === owner && entry.queue.pending())) queueWake(owner)
+        else persistInBackground(owner)
+      }
+    })
+  }
   const flush = (owner: string): Promise<void> => {
     identity(owner)
-    return runLane(owner, async () => {
+    const existing = scheduledFlushes.get(owner)
+    if (existing) return existing
+    const running = runLane(owner, async () => {
       const recovering = suspended.has(owner)
       suspended.delete(owner)
       for (const entry of queues.values()) if (entry.conversationId === owner) await processQueue(owner, entry.runId, entry.queue)
       await persistTerminal(owner)
-      if (recovering) { stalled.delete(owner); persistence(owner, null) }
+      if (recovering) {
+        stalled.delete(owner)
+        if (!overflows.has(owner)) persistence(owner, null)
+      }
     })
+    const result = running.then(() => {
+      if (overflows.has(owner)) throw overflows.get(owner)!
+    }).finally(() => { scheduledFlushes.delete(owner) })
+    scheduledFlushes.set(owner, result)
+    void result.catch(() => {})
+    return result
   }
   const completeCommand = (native: NativeCommand) => {
     const id = nativeKey(native), history = commands.get(id)
@@ -409,9 +464,14 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
               else for (const call of calls.values())
                 if (call.native && nativeKey(call.native) === id
                   || call.natives.some(item => nativeKey(item) === id)) update(call)
-              const pending = terminalPending.get(conversationId) ?? []
-              pending.push({ streamId: batch.streamId, cursor, frame })
-              terminalPending.set(conversationId, pending)
+              if (!overflows.has(conversationId)) {
+                if (pendingCount(conversationId) >= maxPending) overflow(conversationId, "append_terminal_delta")
+                else {
+                  const pending = terminalPending.get(conversationId) ?? []
+                  pending.push({ streamId: batch.streamId, cursor, frame })
+                  terminalPending.set(conversationId, pending)
+                }
+              }
               processedTerminalCursors.set(streamKey, cursor)
               watchPending(conversationId)
             }
@@ -434,9 +494,9 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
       const queue = entry.queue
       return { push(...events: unknown[]) {
         if (disposed) reject("Dispatcher is disposed")
-        const cursor = queue.push(...events)
-        watchPending(conversationId)
-        if (options.liveProjection) for (const raw of events) {
+        // The Session's RAM/projection advances before any asynchronous DB
+        // operation. SQLite can fail or never answer after native completion.
+        for (const raw of events) {
           if (!object(raw)) continue
           try {
             const commandId = raw.command_id ?? (object(raw.data) ? raw.data.command_id : undefined)
@@ -445,17 +505,19 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
             const identity = key(conversationId, delivery)
             if (!applied.has(identity)) {
               applySession(conversationId, runId, raw)
-              applied.add(identity)
+              rememberApplied(identity)
             }
           } catch (cause) {
             // The original raw event remains in the persistence queue even if
-            // the optional presentation projection fails.
+            // this presentation projection fails.
             report(cause, conversationId)
           }
         }
-        if (options.autoDispatch !== false && !suspended.has(conversationId)) void runLane(conversationId, async () => {
-          if (!suspended.has(conversationId)) await processQueue(conversationId, runId, queue)
-        }).catch(() => {})
+        const available = overflows.has(conversationId) ? 0 : Math.max(0, maxPending - pendingCount(conversationId))
+        const cursor = available > 0 ? queue.push(...events.slice(0, available)) : queue.push()
+        if (events.length > available) overflow(conversationId, "append_delivery")
+        watchPending(conversationId)
+        if (queue.pending()) queueWake(conversationId)
         return cursor
       }, readBatch: queue.readBatch, ack: queue.ack, pending: queue.pending }
     },
@@ -509,8 +571,8 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
       subscriptions.clear()
       disposed = true
       for (const owner of stallTimers.keys()) disarmStall(owner)
-      await Promise.allSettled(lanes.values())
-      await Promise.allSettled(terminalLanes.values())
+      // DB and inbox owners may have unresolved Promises. Disconnecting this
+      // dispatcher never waits for external services to settle.
     },
   }
 }

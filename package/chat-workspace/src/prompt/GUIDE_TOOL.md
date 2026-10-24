@@ -19,30 +19,34 @@ The tool result returns status only; definitions change in the next provider req
 The `computer_use` group is separately loadable for native Computer Use V2 operations.
 
 - `standard`: `read`, `write`, `edit_file`, `web`,
-  `view_image` (image-capable models only), `TerminalRun`, `TerminalWrite`,
+  `view_image` (image-capable models only), `TerminalRun`, `TerminalInput`,
   `TerminalManager`, `TerminalList`, `TerminalKill`, `todowrite`.
 
 Terminal output is stored in command logs under
 `<conversation_db_path>/terminal_logs/<terminalId>/<commandId>.log`.
-TerminalRun and TerminalWrite return a logPath immediately by default. With
-`yield_time_ms` (0–300000), they wait at most that many milliseconds for
-native command completion and may return sooner when the command finishes.
-TerminalWrite accepts either one `command` string or `commands` array of
-1–32 independent parallel commands (never both). Each command has its own
-native commandId, process, command log and completion signal. `stopBefore`
-interrupts earlier running commands only ONCE before starting a batch; batch
-members do not interrupt each other. `yield_time_ms` is a single wall-clock
-completion budget for the whole batch, never multiplied by command count.
+TerminalRun ALWAYS takes `commands`, an array of 1–32 independent commands.
+Without `terminalId` it creates a terminal; with `terminalId` it reuses that
+conversation-owned terminal's shell, workdir, PTY and security policy.
+Do not use `command`, `stopBefore`, `rows` or `columns`: these parameters
+are not supported. Each command has its own native commandId, process,
+command log and completion signal; new commands never interrupt existing ones.
+`yield_time_ms` (0–300000) is a single wall-clock completion budget for the
+whole PTY batch, never multiplied by command count, default 0 for immediate
+results. A one-command call still uses `commands: ["..."]`.
 When pty=false, the entire batch has one fixed 300000ms completion deadline.
 Commands still running after the deadline keep running. Read each command's
 `logPath` to inspect later output without changing native commandId routing.
 Use the
 ordinary `read` tool to inspect output, including output still being appended.
-`TerminalManager` takes terminalId only and lists commands, running/completed
-status and finish reason from the log headers. `TerminalKill` also deletes
+`TerminalInput({"terminalId":"...","commandId":1,"text":"Y\n"})` sends exact
+UTF-8 bytes to ONE running PTY command; it only acknowledges queuing input,
+not that the command consumed it. Pipe and completed commands reject input.
+`TerminalManager` accepts `terminalId`, `terminalIds` or no ID for all;
+it uses trusted native state (not log headers) and shows command IDs, statuses
+and log paths. `TerminalKill` also deletes
 that terminal's log directory. Use `read` for command output.
 Each terminal keeps the filesystem and network permissions selected when
-`TerminalRun` created it, across all `TerminalWrite` calls and Sends.
+`TerminalRun` created it, across later `TerminalRun` calls and Sends.
 Changing access later does NOT update existing terminals. If a command needs
 the new permissions, `TerminalKill` the old terminal and create a new one
 with `TerminalRun` (read important logs before killing).
@@ -75,5 +79,6 @@ with `TerminalRun` (read important logs before killing).
 2. batch reads để đọc
 3. batch edits để sửa gọn 1 lần
 Lưu ý:
-- Lệnh chạy ngắn (dưới 2 phút) ưu tiên Terminal Run/Write với pty: false
+- Lệnh chạy ngắn (dưới 2 phút) ưu tiên TerminalRun với pty: false
 - Nếu chạy pty: true có thể dẫn tới tại thời điểm bạn được gọi(nhưng provider chưa cho bạn nhận request) terminal chưa xong, sau đó lúc provider gửi đến bạn thì đã hoàn thành. nên context lúc đó có thể phản ánh sai
+- Ưu tiên dùng TerminalRun với terminalId có sẵn để chạy thêm commands mà không ngắt các tiến trình khác

@@ -8,15 +8,16 @@ export function createExtensionModelRegistry(validateEndpoint: (url: string) => 
   const validId = (id: string) => /^[a-z][a-z0-9-]{0,79}$/.test(id)
   const claimedBy = (modelId: string) => [...claims].find(([, prefixes]) =>
     prefixes.some(prefix => modelId.startsWith(prefix)))?.[0]
+  const validPrefixes = (prefixes: unknown): prefixes is string[] =>
+    Array.isArray(prefixes) && prefixes.length > 0 && prefixes.length <= 16
+    && prefixes.every(prefix => typeof prefix === "string" && /^[a-z0-9-]+\/$/.test(prefix))
   return {
     reserve(declarations: readonly { extensionId: string; prefixes: string[] }[]) {
       const next = new Map<string, readonly string[]>()
       for (const declaration of declarations) {
         if (!object(declaration) || typeof declaration.extensionId !== "string"
           || !validId(declaration.extensionId) || next.has(declaration.extensionId)
-          || !Array.isArray(declaration.prefixes) || !declaration.prefixes.length
-          || declaration.prefixes.length > 16 || !declaration.prefixes.every(prefix =>
-            typeof prefix === "string" && /^[a-z0-9-]+\/$/.test(prefix)))
+          || !validPrefixes(declaration.prefixes))
           throw error("models_reserve", "Invalid model namespace declaration")
         next.set(declaration.extensionId, [...declaration.prefixes])
       }
@@ -29,14 +30,32 @@ export function createExtensionModelRegistry(validateEndpoint: (url: string) => 
       for (const [id, prefixes] of next) claims.set(id, prefixes)
       owners.clear()
     },
-    register(extensionId: string, definitions: readonly ExtensionModelRegistration[]) {
-      if (!claims.has(extensionId) || !Array.isArray(definitions) || !definitions.length || definitions.length > 32)
+    register(extensionId: string, definitions: readonly ExtensionModelRegistration[], namespacePrefixes?: string[]) {
+      // The Host is the only caller of this endpoint (capability-gated in
+      // host.public). An extension published AFTER startup is not in the
+      // original reserve snapshot: authorize its declared prefixes atomically
+      // with registration, without clearing existing owners or granting a
+      // namespace when its model definitions fail validation.
+      const existing = claims.get(extensionId)
+      const newClaim = existing === undefined && namespacePrefixes !== undefined
+      if (newClaim && (!validId(extensionId) || !validPrefixes(namespacePrefixes)
+        || new Set(namespacePrefixes).size !== namespacePrefixes.length
+        || [...claims.values()].some(current => current.some(a =>
+          namespacePrefixes.some(b => a.startsWith(b) || b.startsWith(a))))))
+        throw error("models_register", "Conflicting or invalid model namespace ownership")
+      if (existing && namespacePrefixes !== undefined &&
+        (!validPrefixes(namespacePrefixes) || existing.length !== namespacePrefixes.length
+          || !existing.every(prefix => namespacePrefixes.includes(prefix))))
+        throw error("models_register", "Extension cannot change an authorized model namespace")
+      if ((!existing && !newClaim) || !Array.isArray(definitions)
+        || !definitions.length || definitions.length > 32)
         throw error("models_register", "Extension has no authorized model namespace")
       const staged = new Map<string, ExtensionModelRegistration>()
       for (const model of definitions) {
         if (model === null || typeof model !== "object" || Array.isArray(model)
           || typeof model.model_id !== "string"
-          || claimedBy(model.model_id) !== extensionId
+          || (existing ? claimedBy(model.model_id) !== extensionId
+            : !namespacePrefixes!.some(prefix => model.model_id.startsWith(prefix)))
           || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}$/.test(model.model_id)
           || staged.has(model.model_id) || typeof model.name !== "string" || !model.name.trim()
           || typeof model.credential_id !== "string" || !/^[\w./-]+$/.test(model.credential_id)
@@ -56,6 +75,7 @@ export function createExtensionModelRegistry(validateEndpoint: (url: string) => 
         staged.set(model.model_id, { ...model, reasoning_efforts: [...model.reasoning_efforts],
           ...(model.multimodal ? { multimodal: [...model.multimodal] } : {}) })
       }
+      if (newClaim) claims.set(extensionId, [...namespacePrefixes!])
       owners.set(extensionId, staged)
       return { extensionId, models: staged.size }
     },

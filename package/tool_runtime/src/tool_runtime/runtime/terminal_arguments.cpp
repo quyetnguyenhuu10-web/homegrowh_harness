@@ -5,7 +5,7 @@
 namespace tool_runtime::detail {
     bool is_terminal_tool(std::string_view name)
     {
-        return name == "Terminal" || name == "TerminalRun" || name == "TerminalWrite"
+        return name == "Terminal" || name == "TerminalRun" || name == "TerminalInput"
             || name == "TerminalManager" || name == "TerminalStatus" || name == "TerminalList"
             || name == "TerminalKill" || name == "TerminalClose";
     }

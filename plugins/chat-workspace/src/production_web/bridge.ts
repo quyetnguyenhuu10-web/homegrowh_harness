@@ -1,6 +1,6 @@
 import type {
   ActiveModelSelection, Bootstrap, ChatRenderItem, Conversation, DesktopBridge,
-  DesktopRequest, HostEvent, Result, McpServer,
+  DesktopRequest, HostEvent, Result, McpServer, QueuedUserMessage,
 } from "../../../../package/desktop_protocol/src/protocol.public.js"
 
 /** Browser-only imitation of the Electron boundary. Never used by the Desktop application. */
@@ -123,6 +123,24 @@ const running = new Map<string, { sendId: string; timers: number[] }>()
 let conversationSequence = 0
 const mockMcpServers: McpServer[] = []
 let mockMcpRevision = 0
+/** Demo-only snapshots; no actual Session, database or model receives these. */
+const previewDrafts = new Map<string, QueuedUserMessage[]>([["sandbox", [
+  "Kiểm tra thứ tự cập nhật row sau khi tool hoàn thành; đối chiếu dữ liệu được khôi phục từ bộ nhớ phiên và từ DB để chắc chắn không có bất kỳ thay đổi nào làm mất trạng thái, đảo thứ tự sự kiện hoặc hiển thị nhầm đầu ra của một command sang command khác trong giao diện.",
+  "Đối chiếu trạng thái terminal với commandId native.",
+  "Kiểm tra hiển thị output khi chuyển hội thoại.",
+  "Chạy lại test giao diện khi khôi phục từ DB.\nXác nhận mỗi command giữ đúng danh tính riêng.\nKiểm tra panel Tin nhắn chờ hiển thị được toàn bộ tin nhắn nhiều dòng trong cửa sổ chi tiết.",
+  "Giữ nguyên metadata gốc và chỉ hiển thị output thật.",
+  "Kiểm tra tốc độ cuộn trong danh sách tin nhắn chờ.",
+  "Ghi chú các lỗi khác trong phiên đang chạy.",
+  "Kiểm tra quyền truy cập workspace.",
+  "Đối chiếu trạng thái đang gửi của một tin nhắn.",
+  "Kiểm tra thứ tự xác nhận gửi từng mục.",
+  "Đánh giá giao diện pill chia ba trên màn hình hẹp.",
+  "Kiểm tra panel không làm composer thay đổi chiều cao.",
+].map((text, index) => ({
+  type: "send" as const, id: `demo-draft-${index + 1}`, conversationId: "sandbox",
+  text, items: {}, status: "queued" as const,
+}))]])
 
 const ok = <T>(value: T): Result<T> => ({ value, error: null })
 const emit = (event: HostEvent) => { for (const listener of listeners) listener(event) }
@@ -216,6 +234,19 @@ const desktop: DesktopBridge = {
             data: [], causes: [] } }
       }
       case "bootstrap": return ok({ ...bootstrap, conversations: [...conversations] })
+      case "draft_queue_list": return ok([...(previewDrafts.get(request.conversationId) ?? [])])
+      case "remove_draft":
+      case "confirm_draft": {
+        const drafts = previewDrafts.get(request.conversationId) ?? []
+        if (!drafts.some(draft => draft.id === request.draftId)) return { value: null, error: {
+          source: "ui_preview", operation: request.method, type: "validation_error",
+          message: "Không tìm thấy tin nhắn chờ mẫu", data: [], causes: [],
+        } }
+        const next = drafts.filter(draft => draft.id !== request.draftId)
+        previewDrafts.set(request.conversationId, next)
+        emit({ type: "draft_queue", conversationId: request.conversationId, drafts: next })
+        return ok(true)
+      }
       case "mcp_list": return ok({ servers: [...mockMcpServers], revision: mockMcpRevision })
       case "mcp_create": {
         mockMcpServers.push({ id: crypto.randomUUID(), name: request.server.name, description: request.server.description, connected: false })

@@ -1,4 +1,5 @@
 import { createViewContributionOwner } from "./view_contributions.owner.js"
+import { createExtensionNotifications } from "./extension_notifications.owner.js"
 import type { ExtensionEntry } from "./extension_catalog.owner.js"
 
 type Command = { method: "list" } | { method: "install" | "uninstall" | "close"; extensionId: string } |
@@ -66,8 +67,10 @@ const node = <T extends keyof HTMLElementTagNameMap>(tag: T, css?: string): HTML
 export function createExtensionWorkspace(
   execute: (request: Command) => Promise<Response>,
   contributions: ReturnType<typeof createViewContributionOwner>,
+  copyRaw: (raw: string) => Promise<void>,
 ) {
   const content = document.getElementById("hh-extension-content")!
+  const notices = createExtensionNotifications(content, copyRaw)
   const rail = document.getElementById("hh-extension-rail")!
   const catalog = node("section", "extension-catalog")
   catalog.id = "hh-extension-catalog"
@@ -113,8 +116,6 @@ export function createExtensionWorkspace(
   search.setAttribute("aria-label", "Tìm kiếm tiện ích mở rộng")
   searchRow.append(search)
   const body = node("div", "extension-catalog-body")
-  const error = node("p", "extension-catalog-error")
-  error.hidden = true
   const groups = (["installed", "recommended"] as const).map(kind => {
     const section = node("section", "extension-group")
     const toggle = node("button", "extension-group-heading")
@@ -137,7 +138,7 @@ export function createExtensionWorkspace(
     })
     return { kind, items, count, toggle }
   })
-  catalog.append(header, searchRow, error, body)
+  catalog.append(header, searchRow, body)
   let view = document.getElementById("hh-extension-view")!
   content.prepend(catalog)
   view.hidden = true
@@ -285,9 +286,7 @@ export function createExtensionWorkspace(
       }))
   }
   const report = (cause: unknown) => {
-    error.hidden = false
-    error.textContent = cause instanceof Error ? cause.message :
-      typeof cause === "object" && cause !== null ? JSON.stringify(cause, null, 2) : String(cause)
+    notices.show(cause)
   }
   const showCatalog = (chosen = false, suppress = false) => {
     ++switchRevision
@@ -299,7 +298,6 @@ export function createExtensionWorkspace(
     coveringPanel = null
     select(null)
     view.inert = true
-    error.hidden = true
   }
   const activateRetained = (id: string, strict = false) => {
     const revision = ++switchRevision
@@ -403,8 +401,6 @@ export function createExtensionWorkspace(
       const description = node("p", "extension-entry-description"); description.textContent = entry.description
       const footer = node("div", "extension-entry-footer")
       const button = node("button", "extension-install-button")
-      const installError = node("p", "extension-install-error")
-      installError.setAttribute("role", "alert"); installError.hidden = true
       button.type = "button"; button.textContent = entry.installed ? "Gỡ cài đặt" : "Cài đặt"
       button.dataset.installed = String(entry.installed)
       button.addEventListener("click", () => {
@@ -413,7 +409,6 @@ export function createExtensionWorkspace(
         button.disabled = true
         button.setAttribute("aria-busy", "true")
         button.textContent = installed ? "Đang gỡ…" : "Đang cài…"
-        installError.hidden = true
         pending = pending.catch(() => undefined).then(async () => {
           const operation = installed ? "uninstall" : "install"
           const next = await request({ method: operation, extensionId: entry.id }) as ExtensionEntry[]
@@ -427,10 +422,6 @@ export function createExtensionWorkspace(
           render()
         })
         void pending.catch(cause => {
-          installError.hidden = false
-          installError.textContent = cause instanceof Error ? cause.message
-            : typeof cause === "object" && cause !== null && "message" in cause
-              ? String(cause.message) : String(cause)
           button.disabled = false
           button.removeAttribute("aria-busy")
           button.textContent = installed ? "Gỡ cài đặt" : "Thử lại"
@@ -440,7 +431,7 @@ export function createExtensionWorkspace(
         })
       })
       footer.append(button)
-      information.append(title, description, footer, installError)
+      information.append(title, description, footer)
       article.append(logo, information)
       group.items.append(article)
     }
@@ -597,5 +588,6 @@ export function createExtensionWorkspace(
     cleanupAfterCollapse(closingId)
   })
   void refreshCatalog()
-  return { setConversation, showCatalog, refreshCatalog, openInstalled, reloadInstalled }
+  return { setConversation, showCatalog, refreshCatalog, openInstalled, reloadInstalled,
+    dispose: notices.dispose }
 }

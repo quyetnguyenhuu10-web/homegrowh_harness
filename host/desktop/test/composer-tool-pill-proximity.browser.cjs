@@ -1,4 +1,4 @@
-/* Actual Chromium geometry for Todo/approval notification dots vs label edge. */
+/* Actual Chromium geometry for 1/2/3 notifications and their label indicators. */
 const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const path = require("node:path")
@@ -32,8 +32,15 @@ async function run() {
       <div class="composer-tool-pill">${buttons}</div></div></div>`
     const content = tray(button("Danh sách công việc", "todo")) +
       tray(button("Yêu cầu phê duyệt từ Agent", "approval")) +
+      tray(button("Tin nhắn chờ", "queued-messages")) +
       tray(button("Danh sách công việc", "todo") +
-        button("Yêu cầu phê duyệt từ Agent", "approval"))
+        button("Yêu cầu phê duyệt từ Agent", "approval")) +
+      tray(button("Danh sách công việc", "todo") +
+        button("Yêu cầu phê duyệt từ Agent", "approval") +
+        button("Tin nhắn chờ", "queued-messages")) +
+      tray(button("Danh sách công việc", "todo") +
+        button("Yêu cầu phê duyệt từ Agent", "approval") +
+        button("Tin nhắn chờ", "queued-messages"), 420)
     await win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
       `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#222}
       .hh-chat-container{margin:20px;--hh-interface-font:Arial,sans-serif;--chat-font-size:14px;--md-composer:#303030}
@@ -41,8 +48,11 @@ async function run() {
     const result = await win.webContents.executeJavaScript(`(() => {
       return [...document.querySelectorAll('.composer-tool-pill')].map(pill => ({
         pillWidth: pill.getBoundingClientRect().width,
+        rightInset: pill.parentElement.getBoundingClientRect().right -
+          pill.getBoundingClientRect().right,
+        barWidth: pill.parentElement.getBoundingClientRect().width,
         items: [...pill.querySelectorAll('.composer-tool-pill__item')].map(button => {
-          const text = button.querySelector('.composer-reveal-text__content').getBoundingClientRect()
+          const text = button.querySelector('.composer-tool-pill__label').getBoundingClientRect()
           const dot = button.querySelector('.composer-tool-pill__notice').getBoundingClientRect()
           const rect = button.getBoundingClientRect()
           return {
@@ -54,20 +64,34 @@ async function run() {
         }),
       }))
     })()`)
-    assert.equal(result.length, 3)
+    assert.equal(result.length, 6)
     assert.equal(result[0].items.length, 1)
     assert.equal(result[1].items.length, 1)
-    assert.equal(result[2].items.length, 2)
-    assert(result[0].pillWidth < 190, "Solo Todo must hug its text: " + JSON.stringify(result))
-    assert(result[1].pillWidth <= 220.5, "Solo approval stays within responsive width cap")
-    assert(result[2].items[0].width < result[2].items[1].width,
-      "Todo and approval should use their own label widths")
+    assert.equal(result[2].items.length, 1)
+    assert.equal(result[3].items.length, 2)
+    assert.equal(result[4].items.length, 3)
+    assert.equal(result[5].items.length, 3)
+    for (const group of result) {
+      assert(group.pillWidth > 75, "Every present pill needs room for its text and dot: " + JSON.stringify(result))
+      assert(group.rightInset > 10 && group.rightInset < 20,
+        "Each pill count must anchor to the same right edge, not a reserved middle slot: " + JSON.stringify(result))
+    }
+    assert(result[2].pillWidth < result[0].pillWidth,
+      "Short queue label needs less space than Todo when alone: " + JSON.stringify(result))
+    assert(result[0].pillWidth < result[1].pillWidth,
+      "Long approval label needs more space than Todo when alone: " + JSON.stringify(result))
+    assert(result[3].pillWidth > result[1].pillWidth,
+      "Two labels must grow from one without blank reserved segments: " + JSON.stringify(result))
+    assert(result[4].pillWidth > result[3].pillWidth,
+      "Three labels must grow from two without re-centering: " + JSON.stringify(result))
+    assert(result[5].pillWidth < result[4].pillWidth && result[5].pillWidth <= result[5].barWidth * .72 + 1,
+      "Narrow composer must shrink the same pill without overflowing: " + JSON.stringify(result))
     for (const group of result) for (const item of group.items) {
       assert(item.dotInside, "Green indicator must remain within its pill: " + JSON.stringify(item))
-      if (item.textToDot >= 0) assert(item.textToDot < 12,
-        "Green indicator should sit near its text, not in unused button width: " + JSON.stringify(item))
+      assert(item.textToDot >= 0 && item.textToDot < 12,
+        "Green indicator must follow the label, independent of the pill width: " + JSON.stringify(item))
     }
-    console.log("PASS Todo and Agent approval pills hug their labels; green dots stay close to text")
+    console.log("PASS 1/2/3 pill segments size to their text, right-align and keep indicators near labels:", JSON.stringify(result.map(x => ({ count: x.items.length, width: x.pillWidth, rightInset: x.rightInset }))))
   } finally {
     win.destroy()
   }

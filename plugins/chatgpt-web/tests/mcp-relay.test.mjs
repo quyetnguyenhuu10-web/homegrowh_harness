@@ -69,7 +69,7 @@ test("long MCP call returns a resumable pending receipt before its client deadli
       return () => progress.push(`stopped:${token}`); },
   });
   const token = "hhcos_" + "b".repeat(32);
-  const args = { command: "long-running command", pty: false };
+  const args = { commands: ["long-running command"], pty: false };
   const start = id => handle({ jsonrpc: "2.0", id, method: "tools/call", params: {
     name: "hh_TerminalRun", arguments: { turn_token: token, arguments: args },
   } });
@@ -107,7 +107,7 @@ test("fast MCP calls return native results directly without deferred receipts", 
     invokeTool: async () => ({ content: [{ type: "text", text: "ready" }] }) });
   const reply = await handle({ jsonrpc: "2.0", id: 307,
     method: "tools/call", params: { name: "hh_TerminalRun", arguments: {
-      turn_token: "hhcos_" + "d".repeat(32), arguments: { command: "echo ready" },
+      turn_token: "hhcos_" + "d".repeat(32), arguments: { commands: ["echo ready"] },
     } } });
   assert.equal(reply.result.content[0].text, "ready");
 });
@@ -146,7 +146,7 @@ test("MCP handler exposes native tool schemas and a backwards-compatible Session
   canonical.map(tool => ({ name: `hh_${tool.name}`, parameters: tool.parameters })));
   assert.equal((await handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "nope" } })).result.isError, true);
   const token = "hhcos_" + "a".repeat(32);
-  const call = { turn_token: token, tool_name: "read", arguments: { filePath: "a.txt" } };
+  const call = { turn_token: token, tool_name: "read", arguments: { reads: [{ filePath: "a.txt" }] } };
   assert.equal((await handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "harness_call", arguments: call } })).result.content[0].text, "ok");
   assert.deepEqual(seen, call);
   assert.equal((await handle({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "hh_read", arguments: {
@@ -156,6 +156,9 @@ test("MCP handler exposes native tool schemas and a backwards-compatible Session
     turn_token: token, arguments: { other: "invalid" } } } })).result.isError, true);
   assert.equal((await handle({ jsonrpc: "2.0", id: 71, method: "tools/call", params: { name: "hh_read", arguments: {
     turn_token: token, arguments: { filePath: "legacy.txt" } } } })).result.isError, true);
+  assert.equal((await handle({ jsonrpc: "2.0", id: 711, method: "tools/call", params: { name: "harness_call", arguments: {
+    turn_token: token, tool_name: "read", arguments: { filePath: "legacy.txt" } } } })).result.isError, true,
+  "cached dispatcher calls to canonical tools must use current argument schemas");
   const writes = [{ filePath: "src/a.txt", content: "text" }];
   assert.equal((await handle({ jsonrpc: "2.0", id: 72, method: "tools/call", params: { name: "hh_write",
     arguments: { turn_token: token, arguments: { writes } } } })).result.content[0].text, "ok");
@@ -170,47 +173,140 @@ test("MCP handler exposes native tool schemas and a backwards-compatible Session
   assert.match(tunnelCommand("C:\\Program Files\\node.exe", "D:\\my plugin\\mcp.mjs"), /my plugin/);
 });
 
-test("ChatGPT Web MCP publishes current TerminalWrite batch schema and validates every command argument", async () => {
+test("ChatGPT Web MCP routes TerminalManager all/single/multi IDs using the live canonical schema", async () => {
+  const calls = [];
+  const handle = createMcpHandler({ invokeTool: async request => {
+    calls.push(request);
+    return { content: [{ type: "text", text: "native manager result" }] };
+  } });
+  const token = "hhturn_" + "d".repeat(32);
+  const listed = (await handle({ jsonrpc: "2.0", id: 500, method: "tools/list" })).result.tools;
+  const schema = listed.find(tool => tool.name === "hh_TerminalManager")?.inputSchema.properties.arguments;
+  assert.ok(schema);
+  assert.deepEqual(schema.required ?? [], []);
+  assert.equal(schema.properties.terminalIds.uniqueItems, true);
+  const invoke = async args => (await handle({ jsonrpc: "2.0", id: 501, method: "tools/call",
+    params: { name: "hh_TerminalManager", arguments: { turn_token: token, arguments: args } } })).result;
+  const a = "term-11111111", b = "term-22222222";
+  assert.equal((await invoke({})).isError, undefined);
+  assert.equal((await invoke({ terminalId: a })).isError, undefined);
+  assert.equal((await invoke({ terminalIds: [a, b] })).isError, undefined);
+  assert.deepEqual(calls.map(call => call.arguments), [{}, { terminalId: a }, { terminalIds: [a, b] }]);
+  for (const invalid of [{ terminalId: a, terminalIds: [b] }, { terminalIds: [] },
+    { terminalIds: [a, a] }, { terminalIds: "all" }, { terminalIds: [12] }])
+    assert.equal((await invoke(invalid)).isError, true);
+  assert.equal(calls.length, 3, "Rejected manager filters reached the native tool");
+  const catalog = await handle({ jsonrpc: "2.0", id: 502, method: "tools/call", params: {
+    name: "harness_call", arguments: { turn_token: token, tool_name: "__catalog__",
+      arguments: { names: ["TerminalManager"] } },
+  } });
+  assert.deepEqual(JSON.parse(catalog.result.content[0].text).tools[0].parameters, schema);
+});
+
+test("ChatGPT Web MCP publishes only TerminalRun commands[] for new and reused terminals", async () => {
   const invoked = [];
   const handle = createMcpHandler({ invokeTool: async call => {
     invoked.push(call);
     return { content: [{ type: "text", text: "native receipt" }] };
   } });
   const catalog = (await handle({ jsonrpc: "2.0", id: 30, method: "tools/list" })).result.tools;
-  const native = catalog.find(def => def.name === "hh_TerminalWrite");
+  const native = catalog.find(def => def.name === "hh_TerminalRun");
   assert.ok(native, "The direct MCP tool must be advertised");
+  assert.ok(!catalog.some(def => def.name === "hh_TerminalWrite"), "Retired TerminalWrite must not be advertised");
   assert.equal(native.inputSchema.properties.arguments.properties.commands.maxItems, 32);
   assert.equal(native.inputSchema.properties.arguments.properties.commands.minItems, 1);
-  assert.deepEqual(native.inputSchema.properties.arguments.oneOf,
-    [{ required: ["command"] }, { required: ["commands"] }]);
+  assert.deepEqual(native.inputSchema.properties.arguments.required, ["commands"]);
+  for (const removed of ["command", "stopBefore", "columns", "rows"]) {
+    assert.ok(!Object.hasOwn(native.inputSchema.properties.arguments.properties, removed),
+      `Retired argument ${removed} leaked into MCP catalog`);
+  }
   assert.deepEqual(native.inputSchema.required, ["turn_token", "arguments"]);
 
   const token = "hhturn_" + "f".repeat(32);
-  const call = async (arguments_) => (await handle({ jsonrpc: "2.0", id: 31, method: "tools/call",
-    params: { name: "hh_TerminalWrite", arguments: { turn_token: token, arguments: arguments_ } } })).result;
-  const batch = { terminalId: "term-test", commands: ["echo first", "echo second"],
-    stopBefore: false, yield_time_ms: 1000 };
-  assert.equal((await call(batch)).content[0].text, "native receipt");
-  assert.deepEqual(invoked, [{ turn_token: token, tool_name: "TerminalWrite", arguments: batch }]);
-  assert.equal((await call({ terminalId: "term-test", command: "echo legacy" })).isError, undefined);
+  const direct = async arguments_ => (await handle({ jsonrpc: "2.0", id: 31, method: "tools/call",
+    params: { name: "hh_TerminalRun", arguments: { turn_token: token, arguments: arguments_ } } })).result;
+  const fallback = async (tool_name, arguments_) => (await handle({ jsonrpc: "2.0", id: 32, method: "tools/call",
+    params: { name: "harness_call", arguments: { turn_token: token, tool_name, arguments: arguments_ } } })).result;
+  const fresh = { commands: ["echo first", "echo second"], pty: false };
+  const reused = { terminalId: "term-test", commands: ["echo third"], yield_time_ms: 1000 };
+  assert.equal((await direct(fresh)).content[0].text, "native receipt");
+  assert.equal((await direct(reused)).content[0].text, "native receipt");
+  assert.equal((await fallback("TerminalRun", { commands: ["echo through fallback"] })).isError, undefined);
+  assert.deepEqual(invoked, [
+    { turn_token: token, tool_name: "TerminalRun", arguments: fresh },
+    { turn_token: token, tool_name: "TerminalRun", arguments: reused },
+    { turn_token: token, tool_name: "TerminalRun", arguments: { commands: ["echo through fallback"] } },
+  ]);
   for (const invalid of [
     { terminalId: "term-test" },
     { terminalId: "term-test", command: "echo a", commands: ["echo b"] },
-    { terminalId: "term-test", command: "" },
+    { command: "echo legacy" },
+    { commands: ["echo ok"], stopBefore: true },
+    { commands: ["echo ok"], columns: 80 },
+    { commands: ["echo ok"], rows: 24 },
     { terminalId: "term-test", commands: [] },
     { terminalId: "term-test", commands: ["echo ok", ""] },
     { terminalId: "term-test", commands: Array(33).fill("echo ok") },
     { terminalId: "term-test", commands: ["echo ok"], yield_time_ms: 300001 },
-  ]) assert.equal((await call(invalid)).isError, true,
-    "Stale/inconsistent TerminalWrite arguments must fail before reaching native Session V2");
-  assert.equal(invoked.length, 2, "Only valid native calls may cross the MCP relay");
+  ]) {
+    assert.equal((await direct(invalid)).isError, true,
+      "Stale/inconsistent TerminalRun arguments must fail before reaching native Session V2");
+    assert.equal((await fallback("TerminalRun", invalid)).isError, true,
+      "The generic dispatcher must enforce the same live schema");
+  }
+  assert.equal((await fallback("TerminalWrite", { terminalId: "term-test", commands: ["echo old"] })).isError, true,
+    "The retired TerminalWrite must not cross the generic dispatcher");
+  assert.equal((await handle({ jsonrpc: "2.0", id: 33, method: "tools/call",
+    params: { name: "hh_TerminalWrite", arguments: { turn_token: token, arguments: fresh } } })).result.isError, true);
+  assert.equal(invoked.length, 3, "Only valid native calls may cross the MCP relay");
   const dispatcher = (await handle({ jsonrpc: "2.0", id: 32, method: "tools/call", params: {
     name: "harness_call", arguments: { turn_token: token, tool_name: "__catalog__",
-      arguments: { names: ["TerminalWrite"] } },
+      arguments: { names: ["TerminalRun", "TerminalWrite"] } },
   } })).result;
-  const fresh = JSON.parse(dispatcher.content[0].text).tools[0];
-  assert.deepEqual(fresh.parameters, native.inputSchema.properties.arguments,
+  const latest = JSON.parse(dispatcher.content[0].text);
+  assert.deepEqual(latest.unknown, ["TerminalWrite"]);
+  assert.deepEqual(latest.tools[0].parameters, native.inputSchema.properties.arguments,
     "The fallback catalog must show exactly the current schema, not cached ChatGPT definitions");
+});
+
+test("ChatGPT Web MCP targets TerminalInput by terminalId, commandId and raw text only", async () => {
+  const calls = [];
+  const handle = createMcpHandler({ invokeTool: async request => {
+    calls.push(request);
+    return { content: [{ type: "text", text: "stdin queued" }] };
+  } });
+  const token = "hhturn_" + "e".repeat(32);
+  const listed = (await handle({ jsonrpc: "2.0", id: 40, method: "tools/list" })).result.tools;
+  const native = listed.find(def => def.name === "hh_TerminalInput");
+  assert.ok(native);
+  const schema = native.inputSchema.properties.arguments;
+  assert.deepEqual(schema.required, ["terminalId", "commandId", "text"]);
+  assert.equal(schema.additionalProperties, false);
+  const invoke = async (name, args) => (await handle({ jsonrpc: "2.0", id: 41, method: "tools/call",
+    params: { name, arguments: name === "harness_call"
+      ? { turn_token: token, tool_name: "TerminalInput", arguments: args }
+      : { turn_token: token, arguments: args } } })).result;
+  const input = { terminalId: "term-123", commandId: 7, text: "hello\\n" };
+  assert.equal((await invoke("hh_TerminalInput", input)).content[0].text, "stdin queued");
+  assert.equal((await invoke("harness_call", input)).content[0].text, "stdin queued");
+  for (const invalid of [
+    { terminalId: "term-123", text: "hello" },
+    { terminalId: "term-123", commandId: "7", text: "hello" },
+    { terminalId: "term-123", commandId: 0, text: "hello" },
+    { terminalId: "term-123", commandId: 7, text: "" },
+    { terminalId: "term-123", commandId: 7, text: "hello", command: "legacy" },
+  ]) {
+    assert.equal((await invoke("hh_TerminalInput", invalid)).isError, true);
+    assert.equal((await invoke("harness_call", invalid)).isError, true);
+  }
+  assert.deepEqual(calls, [
+    { turn_token: token, tool_name: "TerminalInput", arguments: input },
+    { turn_token: token, tool_name: "TerminalInput", arguments: input },
+  ]);
+  const describe = (await handle({ jsonrpc: "2.0", id: 42, method: "tools/call",
+    params: { name: "harness_call", arguments: { turn_token: token, tool_name: "__catalog__",
+      arguments: { names: ["TerminalInput"] } } } })).result;
+  assert.deepEqual(JSON.parse(describe.content[0].text).tools[0].parameters, schema);
 });
 
 test("ChatGPT Web MCP exposes extension list, open, and approval-gated deployment tools without altering their schemas", async () => {
@@ -270,9 +366,15 @@ test("MCP live catalog refreshes source schemas and validators without a server 
   const call = async args => (await handle({ jsonrpc: "2.0", id: 2,
     method: "tools/call", params: { name: "hh_read",
       arguments: { turn_token: token, arguments: args } } })).result;
+  const fallback = async (tool_name, arguments_) => (await handle({
+    jsonrpc: "2.0", id: 21, method: "tools/call", params: {
+      name: "harness_call", arguments: { turn_token: token, tool_name, arguments: arguments_ },
+    },
+  })).result;
   assert.deepEqual((await list()).find(tool => tool.name === "hh_read")
     .inputSchema.properties.arguments.required, ["filePath"]);
   assert.equal((await call({ filePath: "old.txt" })).isError, undefined);
+  assert.equal((await fallback("read", { filePath: "old.txt" })).isError, undefined);
   current = [{ name: "read", description: "batch read",
     parameters: { type: "object", properties: {
       reads: { type: "array", minItems: 1, items: { type: "object",
@@ -287,8 +389,13 @@ test("MCP live catalog refreshes source schemas and validators without a server 
     .inputSchema.properties.arguments.required, ["reads"]);
   assert.equal((await call({ filePath: "old.txt" })).isError, true,
     "old cached native schema must be invalid after the tool group changes");
+  assert.equal((await fallback("read", { filePath: "old.txt" })).isError, true,
+    "generic dispatcher must refresh its validator with the same catalog version");
   assert.equal((await call({ reads: [{ filePath: "new.txt" }] })).isError, undefined);
-  assert.equal(calls.length, 2);
+  assert.equal((await fallback("read", { reads: [{ filePath: "new.txt" }] })).isError, undefined);
+  assert.equal((await fallback("external_mcp_tool", { detail: 1 })).isError, undefined,
+    "Session-registered external MCP tools must remain eligible for generic dispatch");
+  assert.equal(calls.length, 5);
   assert.deepEqual(changes, ["notifications/tools/list_changed"]);
   current = [{ name: "broken", parameters: { type: "object",
     properties: { missing: { type: "not-a-json-schema-type" } } } }];

@@ -100,7 +100,7 @@ namespace sessions_v2
         {
             const auto name = definition.at("function").at("name").get<std::string>();
             if (name == "Terminal") throw ErrorException(Error{"sessions_v2", "register_session",
-                "unsupported_tool", "Use separate TerminalRun/Write/Manager/Status/List/Kill/Close tools", {{{"tool", name}}}, {}});
+                "unsupported_tool", "Use separate TerminalRun/Input/Manager/Status/List/Kill/Close tools", {{{"tool", name}}}, {}});
         }
 
         const std::uint32_t tool_result_timeout_ms = detail::normalize_timeout_ms(

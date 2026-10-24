@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -171,12 +172,12 @@ namespace tool_runtime::detail {
             std::optional<std::uint32_t> yield_time_ms;
             if (const auto delay = arguments.find("yield_time_ms"); delay != arguments.end())
             {
-                if (action != "run" && action != "write"
+                if (action != "run"
                     || !delay->is_number_integer() || delay->get<std::int64_t>() < 0
                     || delay->get<std::int64_t>() > 300000)
                     return Result<nlohmann::json>::failure(make_error(
                         "prepare_terminal_open", "validation_error",
-                        "yield_time_ms is only valid for run/write and must be an integer from 0 to 300000"));
+                        "yield_time_ms is only valid for TerminalRun and must be an integer from 0 to 300000"));
                 yield_time_ms = delay->get<std::uint32_t>();
             }
             const auto dimensions = [&](const char* field, int fallback) -> Result<int>
@@ -189,15 +190,15 @@ namespace tool_runtime::detail {
                         "Terminal dimensions must be integers between 1 and 32767", {{"field", field}}));
                 return Result<int>::success(value.get<int>());
             };
-            if (arguments.contains("enter") || arguments.contains("ctrlC") || arguments.contains("text"))
+            if (arguments.contains("enter") || arguments.contains("ctrlC"))
                 return Result<nlohmann::json>::failure(make_error(
-                    "prepare_terminal_open", "validation_error", "Legacy Terminal input options are unsupported; use command"));
+                    "prepare_terminal_open", "validation_error", "Legacy Terminal input options are unsupported"));
             if (action == "open")
                 return Result<nlohmann::json>::failure(make_error(
                     "prepare_terminal_open", "validation_error", "Terminal.open has been replaced by Terminal.run"));
-            if (action != "write" && arguments.contains("stopBefore"))
+            if (arguments.contains("stopBefore") || arguments.contains("command"))
                 return Result<nlohmann::json>::failure(make_error(
-                    "prepare_terminal_open", "validation_error", "stopBefore is only valid for Terminal.write"));
+                    "prepare_terminal_open", "validation_error", "Use TerminalRun.commands instead of command/stopBefore"));
             if (action != "run" && arguments.contains("pty"))
                 return Result<nlohmann::json>::failure(make_error(
                     "prepare_terminal_open", "validation_error", "pty is only valid for Terminal.run"));
@@ -211,10 +212,46 @@ namespace tool_runtime::detail {
             }
             if (action != "run")
             {
-                if (action != "write" && action != "manager" && action != "status"
+                if (action != "input" && action != "manager" && action != "status"
                     && action != "resize" && action != "kill" && action != "close")
                     return Result<nlohmann::json>::failure(make_error(
                         "prepare_terminal_open", "validation_error", "Unsupported Terminal action"));
+                if (action == "manager") {
+                    if (arguments.size() > 2 || (arguments.size() == 2
+                        && !arguments.contains("terminalId") && !arguments.contains("terminalIds"))
+                        || (arguments.contains("terminalId") && arguments.contains("terminalIds")))
+                        return Result<nlohmann::json>::failure(make_error(
+                            "prepare_terminal_open", "validation_error",
+                            "TerminalManager accepts terminalId OR terminalIds, or neither for all"));
+                    const auto valid_id = [](const nlohmann::json& id) {
+                        if (!id.is_string()) return false;
+                        const auto& value = id.get_ref<const std::string&>();
+                        return value.size() >= 8 && value.size() <= 100
+                            && std::all_of(value.begin(), value.end(), [](unsigned char c) {
+                                return std::isalnum(c) || c == '-' || c == '_';
+                            });
+                    };
+                    nlohmann::json plan{{"operation", "terminal_manager"}};
+                    if (arguments.contains("terminalId")) {
+                        if (!valid_id(arguments.at("terminalId")))
+                            return Result<nlohmann::json>::failure(make_error(
+                                "prepare_terminal_open", "validation_error", "Invalid terminalId"));
+                        plan["terminalId"] = arguments.at("terminalId");
+                    } else if (arguments.contains("terminalIds")) {
+                        const auto& ids = arguments.at("terminalIds");
+                        if (!ids.is_array() || ids.empty() || ids.size() > 64)
+                            return Result<nlohmann::json>::failure(make_error(
+                                "prepare_terminal_open", "validation_error", "TerminalManager requires 1 to 64 terminalIds"));
+                        std::set<std::string> unique;
+                        for (const auto& id : ids) {
+                            if (!valid_id(id) || !unique.insert(id.get<std::string>()).second)
+                                return Result<nlohmann::json>::failure(make_error(
+                                    "prepare_terminal_open", "validation_error", "Invalid or duplicate terminal ID"));
+                        }
+                        plan["terminalIds"] = ids;
+                    }
+                    return Result<nlohmann::json>::success(std::move(plan));
+                }
                 if (!arguments.contains("terminalId") || !arguments.at("terminalId").is_string())
                     return Result<nlohmann::json>::failure(make_error(
                         "prepare_terminal_open", "validation_error", "terminalId is required"));
@@ -224,49 +261,24 @@ namespace tool_runtime::detail {
                     return Result<nlohmann::json>::failure(make_error(
                         "prepare_terminal_open", "validation_error", "Invalid terminalId"));
                 nlohmann::json plan{{"operation", "terminal_command"}, {"action", action}, {"terminalId", id}};
-                if (action == "write")
+                if (action == "input")
                 {
-                    const bool single = arguments.contains("command");
-                    const bool batch = arguments.contains("commands");
-                    if (single == batch)
+                    if (arguments.size() != 4 || !arguments.contains("commandId")
+                        || !arguments.at("commandId").is_number_unsigned() && !arguments.at("commandId").is_number_integer()
+                        || !arguments.contains("text") || !arguments.at("text").is_string())
                         return Result<nlohmann::json>::failure(make_error(
                             "prepare_terminal_open", "validation_error",
-                            "Terminal.write requires exactly one of command or commands"));
-                    if (single)
-                    {
-                        if (!arguments.at("command").is_string()
-                            || arguments.at("command").get_ref<const std::string&>().empty())
-                            return Result<nlohmann::json>::failure(make_error(
-                                "prepare_terminal_open", "validation_error", "Terminal.write requires nonempty command"));
-                        plan["command"] = arguments.at("command");
-                    }
-                    else
-                    {
-                        const auto& commands = arguments.at("commands");
-                        if (!commands.is_array() || commands.empty() || commands.size() > 32)
-                            return Result<nlohmann::json>::failure(make_error(
-                                "prepare_terminal_open", "validation_error",
-                                "Terminal.write batch requires 1 to 32 commands"));
-                        for (const auto& command : commands)
-                            if (!command.is_string() || command.get_ref<const std::string&>().empty()
-                                || command.get_ref<const std::string&>().find('\0') != std::string::npos)
-                                return Result<nlohmann::json>::failure(make_error(
-                                    "prepare_terminal_open", "validation_error",
-                                    "Terminal.write batch commands must be nonempty strings without NUL"));
-                        plan["commands"] = commands;
-                    }
-                    plan["stopBefore"] = true;
-                    if (const auto option = arguments.find("stopBefore"); option != arguments.end())
-                    {
-                        if (!option->is_boolean())
-                            return Result<nlohmann::json>::failure(make_error(
-                                "prepare_terminal_open", "validation_error", "Terminal.write stopBefore must be a boolean"));
-                        plan["stopBefore"] = *option;
-                    }
+                            "TerminalInput requires terminalId, positive commandId and nonempty text"));
+                    const auto command_id = arguments.at("commandId").get<std::int64_t>();
+                    const auto& text = arguments.at("text").get_ref<const std::string&>();
+                    if (command_id <= 0 || text.empty() || text.size() > 65536)
+                        return Result<nlohmann::json>::failure(make_error(
+                            "prepare_terminal_open", "validation_error",
+                            "TerminalInput requires positive commandId and 1..65536 UTF-8 bytes"));
+                    plan["commandId"] = command_id;
+                    plan["bytes"] = nlohmann::json::array();
+                    for (unsigned char byte : text) plan["bytes"].push_back(byte);
                 }
-                if (action == "manager" && arguments.size() != 2)
-                    return Result<nlohmann::json>::failure(make_error(
-                        "prepare_terminal_open", "validation_error", "TerminalManager accepts only terminalId"));
                 if (action == "resize")
                 {
                     if (!arguments.contains("columns") || !arguments.contains("rows"))
@@ -279,7 +291,6 @@ namespace tool_runtime::detail {
                     plan["columns"] = *columns.value;
                     plan["rows"] = *rows.value;
                 }
-                if (action == "manager") plan["operation"] = "terminal_manager";
                 if (yield_time_ms) plan["yield_time_ms"] = *yield_time_ms;
                 return Result<nlohmann::json>::success(std::move(plan));
             }
@@ -287,10 +298,41 @@ namespace tool_runtime::detail {
             if (arguments.contains("executable") || arguments.contains("arguments"))
                 return Result<nlohmann::json>::failure(make_error(
                     "prepare_terminal_open", "validation_error", "Terminal.run does not accept executable or arguments; use argv for optional shell arguments"));
-            if (!arguments.contains("command") || !arguments.at("command").is_string()
-                || arguments.at("command").get_ref<const std::string&>().empty())
+            if (!arguments.contains("commands") || !arguments.at("commands").is_array()
+                || arguments.at("commands").empty() || arguments.at("commands").size() > 32)
                 return Result<nlohmann::json>::failure(make_error(
-                    "prepare_terminal_open", "validation_error", "Terminal.run requires nonempty command"));
+                    "prepare_terminal_open", "validation_error", "TerminalRun requires commands array with 1..32 elements"));
+            for (const auto& command : arguments.at("commands"))
+                if (!command.is_string() || command.get_ref<const std::string&>().empty()
+                    || command.get_ref<const std::string&>().find('\0') != std::string::npos)
+                    return Result<nlohmann::json>::failure(make_error(
+                        "prepare_terminal_open", "validation_error", "TerminalRun commands must be nonempty strings without NUL"));
+            for (auto it = arguments.begin(); it != arguments.end(); ++it)
+                if (it.key() != "action" && it.key() != "terminalId" && it.key() != "commands"
+                    && it.key() != "shell" && it.key() != "argv" && it.key() != "workdir"
+                    && it.key() != "pty" && it.key() != "yield_time_ms")
+                    return Result<nlohmann::json>::failure(make_error(
+                        "prepare_terminal_open", "validation_error", "Unknown TerminalRun argument",
+                        {{"field", it.key()}}));
+            if (arguments.contains("terminalId")) {
+                if (!arguments.at("terminalId").is_string())
+                    return Result<nlohmann::json>::failure(make_error(
+                        "prepare_terminal_open", "validation_error", "Invalid terminalId"));
+                const auto& id = arguments.at("terminalId").get_ref<const std::string&>();
+                if (id.size() < 8 || id.size() > 100 || !std::all_of(id.begin(), id.end(),
+                    [](unsigned char c) { return std::isalnum(c) || c == '-' || c == '_'; }))
+                    return Result<nlohmann::json>::failure(make_error(
+                        "prepare_terminal_open", "validation_error", "Invalid terminalId"));
+                if (arguments.contains("shell") || arguments.contains("argv")
+                    || arguments.contains("workdir") || arguments.contains("pty"))
+                    return Result<nlohmann::json>::failure(make_error(
+                        "prepare_terminal_open", "validation_error",
+                        "Reusing terminalId must inherit its shell, workdir and pty"));
+                nlohmann::json plan{{"operation", "terminal_run"}, {"terminalId", id},
+                    {"commands", arguments.at("commands")}};
+                if (yield_time_ms) plan["yield_time_ms"] = *yield_time_ms;
+                return Result<nlohmann::json>::success(std::move(plan));
+            }
             const auto pty_option = arguments.find("pty");
             if (pty_option != arguments.end() && !pty_option->is_boolean())
                 return Result<nlohmann::json>::failure(make_error(
@@ -333,19 +375,14 @@ namespace tool_runtime::detail {
                     "prepare_terminal_open", "validation_error", "Working directory does not exist",
                     {{"path", path_text(*workdir.value)}, {"code", error.value()}}));
 
-            auto columns = dimensions("columns", 120);
-            if (columns.error) return Result<nlohmann::json>::failure(std::move(*columns.error));
-            auto rows = dimensions("rows", 30);
-            if (rows.error) return Result<nlohmann::json>::failure(std::move(*rows.error));
-
             nlohmann::json plan = {
-                {"operation", "terminal_run"}, {"command", arguments.at("command")},
+                {"operation", "terminal_run"}, {"commands", arguments.at("commands")},
                 {"executable", path_text(selected.value->executable)},
                 {"arguments", std::move(selected.value->arguments)},
                 {"shell", selected.value->name},
                 {"pty", pty},
                 {"working_directory", path_text(*workdir.value)},
-                {"columns", *columns.value}, {"rows", *rows.value}
+                {"columns", 120}, {"rows", 30}
             };
             if (yield_time_ms) plan["yield_time_ms"] = *yield_time_ms;
             return Result<nlohmann::json>::success(std::move(plan));

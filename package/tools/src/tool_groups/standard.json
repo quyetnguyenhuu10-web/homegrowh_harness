@@ -189,15 +189,22 @@
     "type": "function",
     "function": {
       "name": "TerminalRun",
-      "description": "Run a command in the conversation-owned native terminal runtime. pty=true (default) uses ConPTY; yield_time_ms sets its maximum completion wait (default 0 = immediate). pty=false uses ordinary stdin/stdout/stderr pipes in the native PSEC sandbox and ALWAYS waits for native completion up to 5 minutes, ignoring yield_time_ms. Return immediately when the command actually finishes; after 5 minutes report running without killing it. terminalId, commandId and logPath allow later status inspection.",
+      "description": "Run 1 to 32 independent commands as one batch. Omit terminalId to create a new conversation-owned terminal; supply terminalId to reuse its saved shell, workspace, PTY and sandbox policy. Each command has its own native commandId, process, log and completion signal. New commands NEVER interrupt existing commands. A single yield_time_ms applies to the whole PTY batch (default 0); pipe batches share one fixed 300000ms wait regardless of count, with unfinished processes left running.",
       "strict": false,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "command": {
+          "terminalId": {
             "type": "string",
-            "description": "Required shell command for run or write. Automatically submitted with Enter. Do not include a trailing line terminator."
+            "description": "Optional existing terminal owned by the current conversation. When present shell, argv, workdir and pty must be omitted."
+          },
+          "commands": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "minItems": 1,
+            "maxItems": 32,
+            "description": "Required list of 1 to 32 separate commands. A single command is a one-element array."
           },
           "pty": {
             "type": "boolean",
@@ -226,14 +233,6 @@
             "type": "string",
             "description": "Optional working directory for run; defaults to workspace."
           },
-          "columns": {
-            "type": "integer",
-            "description": "Terminal width in columns for TerminalRun."
-          },
-          "rows": {
-            "type": "integer",
-            "description": "Terminal height in rows for TerminalRun."
-          },
           "yield_time_ms": {
             "type": "integer",
             "minimum": 0,
@@ -242,16 +241,29 @@
           }
         },
         "required": [
-          "command"
-        ]
+          "commands"
+        ],
+        "not": {
+          "allOf": [
+            { "required": ["terminalId"] },
+            {
+              "anyOf": [
+                { "required": ["shell"] },
+                { "required": ["argv"] },
+                { "required": ["workdir"] },
+                { "required": ["pty"] }
+              ]
+            }
+          ]
+        }
       }
     }
   },
   {
     "type": "function",
     "function": {
-      "name": "TerminalWrite",
-      "description": "Start one command or a parallel batch of independent commands in an existing persistent terminal. Specify exactly one of command (string) or commands (array of strings, up to 32). Each batch command gets its own native commandId, process, completion signal and logPath. stopBefore=true interrupts earlier running commands ONCE before starting the batch, never between its commands. yield_time_ms is a SINGLE overall completion wait for the whole batch, NOT a wait per command; in pty=false the entire batch uses one fixed 300000ms completion deadline. Return running commands at the deadline without killing them.",
+      "name": "TerminalInput",
+      "description": "Queue exactly the provided text as stdin bytes for ONE running PTY command identified by terminalId and commandId. Never starts another process or targets an arbitrary active command. Rejects pipes, completed commands and foreign IDs. A successful response acknowledges queueing, not consumption or application-level success.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -261,35 +273,20 @@
             "type": "string",
             "description": "Persistent terminal identifier returned by run; required for all other actions."
           },
-          "command": {
+          "commandId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Exact native command ID to receive stdin."
+          },
+          "text": {
             "type": "string",
             "minLength": 1,
-            "description": "Single shell command for TerminalWrite. Supply EITHER command OR commands, never both. Automatically submitted with Enter."
-          },
-          "commands": {
-            "type": "array",
-            "items": { "type": "string", "minLength": 1 },
-            "minItems": 1,
-            "maxItems": 32,
-            "description": "Optional parallel batch of 1 to 32 independent shell commands. Each receives a separate commandId, process, log and terminal output stream. Cannot be combined with command."
-          },
-          "stopBefore": {
-            "type": "boolean",
-            "description": "Defaults to true: interrupt all PREVIOUS commands once before submitting the first command; never interrupt commands of this batch. False allows previous commands to keep running."
-          },
-          "yield_time_ms": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 300000,
-            "description": "One shared 0..300000 ms wait budget for the ENTIRE batch when pty=true; 0 means return immediately. For pty=false ignored: use ONE fixed 300000 ms deadline for the entire batch, never multiplied by the command count. Native completion signals wake early; unfinished commands remain running."
+            "maxLength": 65536,
+            "description": "Raw UTF-8 text to queue to this command's stdin. Include \\n explicitly to submit a line; it is not automatically appended."
           }
         },
         "required": [
-          "terminalId"
-        ],
-        "oneOf": [
-          { "required": ["command"] },
-          { "required": ["commands"] }
+          "terminalId", "commandId", "text"
         ]
       }
     }
@@ -298,7 +295,7 @@
     "type": "function",
     "function": {
       "name": "TerminalManager",
-      "description": "List the commands belonging to a conversation-owned terminalId by scanning its command log files. Returns command, status (running/completed), finishReason (Ctrl C or null), commandId, and logPath. To inspect output use the normal read file tool.",
+      "description": "Inspect native command status and log paths for one or more terminals owned by this conversation. Use terminalId for one, terminalIds for several, or {} to inspect ALL. Returns terminalId with every command to distinguish overlapping command IDs; use read to inspect log output.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -306,12 +303,18 @@
         "properties": {
           "terminalId": {
             "type": "string",
-            "description": "Persistent terminal identifier returned by run; required for all other actions."
+            "description": "Optional single terminal ID. Omit this and terminalIds to inspect ALL terminals belonging to the conversation."
+          },
+          "terminalIds": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "description": "Optional array of 1–64 terminal IDs to inspect together. Mutually exclusive with terminalId."
           }
         },
-        "required": [
-          "terminalId"
-        ]
+        "not": { "required": ["terminalId", "terminalIds"] }
       }
     }
   },

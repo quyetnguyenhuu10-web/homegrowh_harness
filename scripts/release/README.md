@@ -73,6 +73,11 @@ if absent. Do not ship the developer `configs/settings.toml`, `mcp.toml` or
   `bootstrap.cjs` can be updated independently from the native/TS cores.
 - The existing source CMake/CI graph has obsolete package paths. A release
   from a **clean checkout** must pass independently before it is trusted.
+- If offline dotnet publish is unavailable, set `HH_RELEASE_PREBUILT_OVERLAY_STAGE`
+  to the name of an earlier, verified `release-dist` stage (for example
+  `win-x64-release-prep`). Only that stage's manifest-hash-verified,
+  self-contained overlay and accompanying license are reused; no fallback
+  occurs unless explicitly selected. This is not a fresh overlay build.
 - The .NET overlay, Electron, Bun, Node and third-party UI assets require
   their respective redistribution/license audits. A repository-level LICENSE
   file and signing/update strategy must be settled before public release.

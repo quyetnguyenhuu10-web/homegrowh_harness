@@ -109,3 +109,102 @@ test("historical batch projects start failures without inventing command identit
   expect(onlyFailed.row.type === "tool" && onlyFailed.row.lifecycle?.status).toBe("completed")
   if (onlyFailed.row.type === "tool") expect(onlyFailed.row.payload.streams).toEqual([])
 })
+
+test("TerminalRun rejection preserves the original native error without creating terminal streams", async () => {
+  const originalError = {
+    source: "sessions_v2", operation: "terminal_run", type: "permission_denied",
+    message: "Terminal is not owned by this conversation",
+    data: [{ terminalId: "term-expired" }], causes: [],
+  }
+  const rejectedSnapshot = structuredClone(snapshot)
+  rejectedSnapshot.data.tool_call.function.name = "TerminalRun"
+  rejectedSnapshot.data.tool_call.function.arguments = JSON.stringify({
+    terminalId: "term-expired", commands: ["Get-Location", "Get-ChildItem"],
+  })
+  const rejectedResult = structuredClone(result)
+  rejectedResult.data.result.content = JSON.stringify({
+    results: [{ ok: false, value: null, error: originalError }],
+  })
+  const projection = createDisplayProjection("conversation", document, {
+    tool: async () => null, row: async () => null,
+    terminal: async () => { throw Error("Rejected TerminalRun cannot own a native stream") },
+  })
+  await projection.event(rejectedSnapshot)
+  await projection.event(rejectedResult)
+  const [entry] = projection.changes().rows
+  expect(entry.row.type).toBe("tool")
+  if (entry.row.type !== "tool") return
+  expect(entry.row.lifecycle?.status).toBe("completed")
+  expect(entry.row.payload.result).toBeNull()
+  expect(entry.row.payload.error).toEqual(originalError)
+  expect(entry.row.payload.failureMessage).toBe(originalError.message)
+  expect(entry.row.payload.streams).toBeUndefined()
+})
+
+test("TerminalRun batches restore independent command histories for both created and reused terminals", async () => {
+  for (const requestedTerminalId of [undefined, "term-existing"]) {
+    const termId = requestedTerminalId ?? "term-created"
+    const invoked = structuredClone(snapshot)
+    invoked.data.tool_call.function.name = "TerminalRun"
+    invoked.data.tool_call.function.arguments = JSON.stringify({
+      commands: ["echo first", "echo second"],
+      ...(requestedTerminalId ? { terminalId: requestedTerminalId } : {}),
+    })
+    const returned = structuredClone(result)
+    returned.data.result.content = JSON.stringify({ results: [{ ok: true, error: null,
+      value: { batch: true, action: "run", terminalId: termId, commands: commands.map((entry) => ({
+        ...entry, terminalId: termId,
+      })) } }] })
+    const completed = new Set<number>()
+    const projection = createDisplayProjection("conversation", document, {
+      tool: async () => null, row: async () => null,
+      terminal: async (terminalId, commandId) => {
+        expect(terminalId).toBe(termId)
+        return { ansiBase64: btoa(`log-${commandId}`), completed: completed.has(commandId) }
+      },
+    })
+    await projection.event(invoked)
+    await projection.event(returned)
+    let [entry] = projection.changes().rows
+    expect(entry.row.type).toBe("tool")
+    if (entry.row.type !== "tool") continue
+    expect(entry.row.name).toBe("TerminalRun")
+    expect(entry.row.payload.streams?.map(stream => stream.commandId)).toEqual([3, 4])
+    expect(entry.row.lifecycle?.status).toBe("running")
+    completed.add(3)
+    completed.add(4)
+    await projection.terminal({ terminal_id: termId, command_id: 4, revision: "done-second" })
+    ;[entry] = projection.changes().rows
+    expect(entry.row.type === "tool" && entry.row.lifecycle?.status).toBe("completed")
+  }
+})
+
+test("TerminalInput projects an ordinary receipt without subscribing to native output", async () => {
+  const inputDocument = structuredClone(document)
+  inputDocument.tools.TerminalInput = {
+    renderer: "TerminalInput", lifecycle: "ordinary", extends: "terminal",
+    fields: { action: { literal: "input" } },
+  }
+  const invoked = structuredClone(snapshot)
+  invoked.data.tool_call.function.name = "TerminalInput"
+  invoked.data.tool_call.function.arguments = JSON.stringify({
+    terminalId: "term-existing", commandId: 9, text: "continue\n",
+  })
+  const returned = structuredClone(result)
+  returned.data.result.content = JSON.stringify({ results: [{ ok: true, error: null,
+    value: { action: "input", terminalId: "term-existing", commandId: 9,
+      status: "queued", queuedBytes: 9 } }] })
+  const projection = createDisplayProjection("conversation", inputDocument, {
+    tool: async () => null, row: async () => null,
+    terminal: async () => { throw Error("TerminalInput must not read a PTY history") },
+  })
+  await projection.event(invoked)
+  await projection.event(returned)
+  const [entry] = projection.changes().rows
+  expect(entry.row.type).toBe("tool")
+  if (entry.row.type !== "tool") return
+  expect(entry.row.name).toBe("TerminalInput")
+  expect(entry.row.lifecycle?.status).toBe("completed")
+  expect(entry.row.payload.action).toBe("input")
+  expect(entry.row.payload.result?.queuedBytes).toBe(9)
+})

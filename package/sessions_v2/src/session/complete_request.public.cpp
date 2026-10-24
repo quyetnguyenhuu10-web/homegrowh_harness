@@ -10,6 +10,7 @@
 #include <tool/tool_groups.h>
 #include <tool/mcp_catalog.h>
 #include <util/native_response_replay.h>
+#include <vector>
 
 namespace sessions_v2
 {
@@ -87,15 +88,63 @@ namespace sessions_v2
                 data.session_current["messages"] = detail::native_response_replay(
                     turn.response_output, data.session_current.at("messages"));
             }
-            if (!has_tools)
+            // Only the Session executor mutates history, provider state and
+            // current messages. Ingress holds the mailbox mutex briefly and
+            // NEVER modifies a Request already sent to the provider.
+            bool continue_session = has_tools;
+            std::vector<std::string> applied_input_ids;
             {
-                data.history = std::move(turn.request.messages);
-                data.usage_checkpoint = detail::exact_context_usage(data.last_usage);
-                detail::reset_current_messages(data.session_current);
+                std::lock_guard lock(data.intervention_mutex);
+                continue_session = continue_session || !data.pending_user_messages.empty();
+                if (!has_tools)
+                {
+                    data.history = std::move(turn.request.messages);
+                    if (continue_session)
+                    {
+                        // A regular final answer is not present in the
+                        // request input. Preserve it before the intervening
+                        // user message or the next Request loses context.
+                        if (turn.response_output.is_array() && !turn.response_output.empty())
+                            detail::append_messages(data.history, detail::native_response_replay(
+                                turn.response_output, nlohmann::json::array()));
+                        else if (!turn.response_content.empty())
+                            data.history.push_back({{"role", "assistant"},
+                                {"content", std::move(turn.response_content)}});
+                        data.usage_checkpoint = detail::checked_add(
+                            model_protocol::context_usage::estimate(data.history), data.fixed_context_estimate);
+                    }
+                    else data.usage_checkpoint = detail::exact_context_usage(data.last_usage);
+                    detail::reset_current_messages(data.session_current);
+                }
+                auto& current = data.session_current.at("messages");
+                for (const auto& [input_id, content] : data.pending_user_messages)
+                {
+                    current.push_back({{"role", "user"}, {"content", content}});
+                    applied_input_ids.push_back(input_id);
+                }
+                data.pending_user_messages.clear();
+                for (const auto& input_id : applied_input_ids)
+                    data.applied_user_messages.emplace_back(input_id,
+                        data.accepted_user_messages.at(input_id));
+                if (!continue_session) data.intervention_accepting = false;
+                // The state transition and mailbox drain are one critical
+                // section. The ingress ACK can never race a final EOF and
+                // confirm a message that has nowhere to be consumed.
+                data.streaming_turn.reset();
+                detail::commit_stage(data,
+                    continue_session ? SessionState::request : SessionState::finished);
             }
-            data.streaming_turn.reset();
-            detail::commit_stage(data, has_tools ? SessionState::request : SessionState::finished);
-            if (!has_tools)
+            for (const auto& input_id : applied_input_ids)
+            {
+                event_port::References references;
+                references.emplace_back(std::string("input_id"), std::string(input_id));
+                detail::checked_port(event_port::Emit{
+                    "sessions_v2", event_port::Level::info, "user_message_applied",
+                    std::move(references),
+                    {{"input_id", input_id}, {"after_turn_id", turn_id}}
+                });
+            }
+            if (!continue_session)
             {
                 detail::checked_port(event_port::Emit{
                     "sessions_v2",

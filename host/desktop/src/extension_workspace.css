@@ -71,8 +71,6 @@
 .extension-catalog-body { min-height: 0; flex: 1 1 auto; overflow-y: auto;
   scrollbar-width: thin; scrollbar-color: #454545 transparent; }
 .extension-catalog-message { margin: 9px 14px; color: #999; font-size: 12px; }
-.extension-catalog-error { white-space: pre-wrap; margin: 9px 14px; font-size: 11px;
-  line-height: 1.6; color: #ec9090; }
 #hh-host-panel .extension-group-heading {
   display: flex; align-items: center; gap: 5px; width: 100%; height: 23px;
   padding: 0 9px 0 14px; border-top: 1px solid #2c2c2c;
@@ -128,6 +126,4 @@
 #hh-host-panel .extension-install-button[data-installed="true"]:hover {
   background: #3e3e3e; color: #e8e8e8;
 }
-.extension-install-error { margin: 5px 0 0; white-space: normal; font-size: 11px;
-  line-height: 1.45; color: #e78181; }
 .extension-empty-search { padding: 15px 17px; margin: 0; font-size: 12px; color: #999; }

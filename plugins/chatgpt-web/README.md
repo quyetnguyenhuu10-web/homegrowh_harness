@@ -226,6 +226,43 @@ the in-progress ChatGPT Web request. Calls with wrong turn identity or a tool
 not offered by that Session are rejected. On cancellation or missing tool result
 the pending call times out; it never fabricates successful execution.
 
+`hh_TerminalManager` uses the live canonical schema: `arguments:{}` reports all
+terminals owned by the current Harness conversation, `arguments:{terminalId:"..."}`
+selects one, and `arguments:{terminalIds:["...","..."]}` selects several.
+The generic `harness_call` supports the same arguments with
+`tool_name:"TerminalManager"`. If ChatGPT has cached an older tool schema,
+call `harness_call` with `tool_name:"__catalog__"` and
+`arguments:{names:["TerminalManager"]}` to see the latest definition.
+
+The terminal MCP contract now exposes `hh_TerminalRun` and
+`hh_TerminalInput`. `TerminalRun` always requires `commands` with 1–32
+nonempty command strings, including a single command as a one-element array.
+Omit `terminalId` to create a terminal, or provide an existing `terminalId`
+to reuse it. Each command receives its own `commandId`, process and log;
+`yield_time_ms` is one wait for the entire batch. `TerminalInput` accepts
+`{terminalId,commandId,text}` and queues exact stdin text to that command's
+running PTY; include `\n` in `text` when an Enter is needed. It acknowledges
+queueing, not consumption. `TerminalWrite`, `command`, `stopBefore`,
+`columns` and `rows` are retired arguments. For stale ChatGPT schemas call
+`harness_call` with `tool_name:"__catalog__"` and
+`arguments:{names:["TerminalRun","TerminalInput"]}`; the dispatcher also
+validates these tools against the live canonical schemas.
+
+To replace the API key **without creating a new tunnel ID**, disconnect the
+existing runtime first. On Windows, copy a newly created *OpenAI tunnel runtime*
+API key to the clipboard, then run these commands from the repository root:
+
+```powershell
+node plugins/chatgpt-web/src/setup-cli.mjs disconnect
+node plugins/chatgpt-web/src/setup-cli.mjs connect TUNNEL_ID --from-clipboard
+node plugins/chatgpt-web/src/setup-cli.mjs status
+```
+
+The key is read from the clipboard and stored by `lib/secrets`, not placed in
+shell history, a command argument or the repository. Reusing the ID preserves
+the remote custom MCP app's tunnel association; the new tunnel process loads
+the current canonical tool catalog.
+
 If borrowing a tunnel ID already used by another app, only **one** tunnel-client
 stdio runtime can run on that ID at a time. The `connect` command refuses a
 second live runtime. Reuse may require refreshing the ChatGPT connector's MCP

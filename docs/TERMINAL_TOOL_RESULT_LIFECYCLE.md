@@ -11,9 +11,9 @@ Một lệnh terminal tương tác có thể còn chạy trong khi agent đã ti
 
 ```text
 Provider Request A
-    model tạo tool_call_id = call-17: TerminalRun(pty=true, command=...)
+    model tạo tool_call_id = call-17: TerminalRun(pty=true, commands=["..."])
     Session cấp phép -> Terminal Runtime tạo terminalId=T, commandId=C
-    tool_result(call-17): {terminalId:T, commandId:C, status:running, logPath:...}
+    tool_result(call-17): {terminalId:T, batch:true, commands:[{commandId:C, status:running, logPath:...}]}
     Request A khép lại đúng trình tự tool call/result
 
 Provider Request B/C/...
@@ -41,7 +41,7 @@ history và trách nhiệm của Session. Cũng không thể sửa input của p
 | Đối tượng               | Định danh / owner                                   | Khi nào kết thúc hoặc được ghi nhận?                                                             |
 | ----------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Provider Request        | Session V2 và request/turn ID                       | Request có snapshot input cố định; không nhận bổ sung lịch sử từ một command đến muộn.           |
-| Model tool call/result  | `tool_call_id`, Session V2 cấp phép và đối chiếu    | Mỗi result ứng với lời gọi đã tồn tại; result ban đầu của TerminalRun/Write có thể là `running`. |
+| Model tool call/result  | `tool_call_id`, Session V2 cấp phép và đối chiếu    | Mỗi result ứng với lời gọi đã tồn tại; result ban đầu của TerminalRun có thể là `running`. |
 | Native terminal command | `terminalId` + `commandId`, Terminal Runtime sở hữu | Có thể sống qua nhiều Request/Send hoặc qua lúc đóng Session; log và completion riêng.           |
 | UI terminal stream      | Conversation/terminal/command ID, kênh hiển thị/ACK | Có thể cập nhật theo PTY mà không trở thành model history hay bằng chứng Session kết thúc.       |
 
@@ -81,10 +81,15 @@ raw log hoặc coi text đã lọc ANSI là bằng chứng command đã hoàn t�
 | `pty: false`           | Pipes stdin/stdout/stderr, chờ native completion tối đa **300000 ms**. Kết thúc sớm thì trả ngay; hết hạn trả `running` **không kill** command. `yield_time_ms` bị bỏ qua.              | Lint, test, build và lệnh không tương tác; ưu tiên để agent nhận kết quả cuối trong chính tool call. |
 | `pty: true` (mặc định) | ConPTY; `yield_time_ms` là thời gian chờ tối đa **0–300000 ms**, mặc định **0** (trả gần như ngay), hoặc trả sớm khi native completion. Command tiếp tục chạy khi kết quả là `running`. | Tác vụ tương tác, tiến trình dài, cần theo dõi output theo thời gian thực.                           |
 
-`TerminalWrite` có thể thực thi batch các command với `commandId`, log và
+`TerminalRun` luôn nhận `commands` gồm 1–32 phần tử và có thể tạo terminal
+mới hoặc tái sử dụng `terminalId` có sẵn. Mỗi command có `commandId`, log và
 completion riêng cho từng command. **Thời gian chờ chỉ có một ngân sách cho
 toàn batch**, không tính lại cho mỗi command: với PTY là `yield_time_ms`; với
 pipes là hạn tối đa 300000 ms. Hết hạn không tự kill các command còn chạy.
+Để tương tác với tiến trình PTY đang chạy, gọi `TerminalInput` với chính xác
+`terminalId`, `commandId` và `text` (kèm ký tự xuống dòng nếu cần).
+Trả `queued` chỉ xác nhận việc đưa bytes vào stdin queue; `TerminalInput`
+không tạo process, không đổi quyền và không tạo tool result terminal mới.
 
 Lưu ý: `pty: false` không có nghĩa lệnh chắc chắn hoàn thành trước khi tool
 trả result; hạn 5 phút vẫn có thể hết. `pty: true` cũng **có thể chờ** nếu

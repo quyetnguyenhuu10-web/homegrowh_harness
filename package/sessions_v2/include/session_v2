@@ -207,6 +207,8 @@ namespace sessions_v2
             const std::string& tool_name, nlohmann::json result);
         friend void grant_sandbox_write(Session& session, const std::filesystem::path& path);
         friend void complete_request(Session& session, std::uint64_t turn_id);
+        friend nlohmann::json enqueue_user_message(Session& session,
+            const std::string& input_id, const std::string& content);
     };
 
     class RequestStage final
@@ -292,5 +294,14 @@ namespace sessions_v2
     // has no UI, and never changes the PSEC policy of an existing process.
     void grant_sandbox_write(Session& session, const std::filesystem::path& path);
     void complete_request(Session& session, std::uint64_t turn_id);
+
+    // Non-cancelling, thread-safe Session input. This message is never inserted
+    // into an already-started Request: its FIFO entry is consumed only after
+    // complete_request has committed the current provider/tool result.
+    // input_id is Session-scoped and idempotent for the same content.
+    // Returns {input_id, status:"queued", queue_depth}; terminal Sessions
+    // reject instead of acknowledging a message which would be lost.
+    nlohmann::json enqueue_user_message(Session& session,
+        const std::string& input_id, const std::string& content);
 
 }

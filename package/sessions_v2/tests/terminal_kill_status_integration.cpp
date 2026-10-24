@@ -13,6 +13,26 @@
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
+// TerminalRun returns one batch for both fresh and reused terminals.
+// Single-command tests inspect the native entry without losing its batch contract.
+static json single_command(const json& batch)
+{
+    if (batch.value("batch", false) != true || batch.at("commands").size() != 1
+        || batch.at("requested") != 1)
+        throw std::runtime_error("TerminalRun did not return a one-command batch: " + batch.dump());
+    auto entry = batch.at("commands").at(0);
+    entry["pty"] = batch.at("pty");
+    return entry;
+}
+
+static json await_command(sessions_v2::detail::TerminalRegistry& registry,
+    const json& launched, std::uint32_t wait_ms)
+{
+    return registry.execute({{"operation", "terminal_command_await"},
+        {"terminalId", launched.at("terminalId")}, {"commandId", launched.at("commandId")},
+        {"wait_ms", wait_ms}});
+}
+
 int main()
 {
     std::string streamed_output;
@@ -40,12 +60,13 @@ int main()
             }, conversation_db);
         // PTY=false is a real pipe-backed native process, but it still uses
         // the same conversation-scoped registry, logs and sandbox policy.
-        const auto pipe_result = registry.execute({{"operation", "terminal_run"},
+        const auto pipe_launched = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
             {"shell", "cmd"}, {"pty", false},
-            {"command", "echo PIPE_STDOUT & echo PIPE_STDERR 1>&2"},
-            {"yield_time_ms", 8000}});
+            {"commands", json::array({"echo PIPE_STDOUT & echo PIPE_STDERR 1>&2"})},
+            {"yield_time_ms", 8000}}));
+        const auto pipe_result = await_command(registry, pipe_launched, 8000);
         if (pipe_result.at("running") != false || pipe_result.at("pty") != false
             || pipe_result.at("interactive") != false || pipe_result.at("exitCode") != 0
             || pipe_result.at("stdout").get<std::string>().find("PIPE_STDOUT") == std::string::npos
@@ -53,9 +74,10 @@ int main()
             throw std::runtime_error("PTY=false result did not include final stdout/stderr/exit code: "
                 + pipe_result.dump());
         const auto pipe_id = pipe_result.at("terminalId").get<std::string>();
-        const auto nonzero = registry.execute({{"operation", "terminal_command"},
-            {"action", "write"}, {"terminalId", pipe_id}, {"command", "exit /b 9"},
-            {"yield_time_ms", 8000}});
+        const auto nonzero_launched = single_command(registry.execute({{"operation", "terminal_run"},
+            {"terminalId", pipe_id}, {"commands", json::array({"exit /b 9"})},
+            {"yield_time_ms", 8000}}));
+        const auto nonzero = await_command(registry, nonzero_launched, 8000);
         if (nonzero.at("running") != false || nonzero.at("exitCode") != 9)
             throw std::runtime_error("PTY=false discarded nonzero exit code: " + nonzero.dump());
         const auto pipe_snapshot = registry.execute({{"operation", "terminal_snapshot"}});
@@ -84,21 +106,23 @@ int main()
         // This command-line fragment suspended powershell.exe before launch
         // when passed via -Command on this machine. Pipe mode must avoid
         // exposing script content in process creation arguments.
-        const auto powershell_pipe = registry.execute({{"operation", "terminal_run"},
+        const auto powershell_launched = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "powershell.exe"}, {"arguments", json::array({"-NoLogo", "-NoProfile"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
             {"shell", "powershell"}, {"pty", false},
-            {"command", "Write-Output 'PIPE_PS_PASS'; <# python --version 2>&1 #>"},
-            {"yield_time_ms", 8000}});
+            {"commands", json::array({"Write-Output 'PIPE_PS_PASS'; <# python --version 2>&1 #>"})},
+            {"yield_time_ms", 8000}}));
+        const auto powershell_pipe = await_command(registry, powershell_launched, 8000);
         if (powershell_pipe.at("running") != false || powershell_pipe.at("exitCode") != 0
             || powershell_pipe.at("stdout").get<std::string>().find("PIPE_PS_PASS") == std::string::npos)
             throw std::runtime_error("PTY=false encoded PowerShell did not finish: " + powershell_pipe.dump());
-        const auto unicode_pipe = registry.execute({{"operation", "terminal_run"},
+        const auto unicode_launched = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "powershell.exe"}, {"arguments", json::array({"-NoLogo", "-NoProfile"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
             {"shell", "powershell"}, {"pty", false},
-            {"command", "Write-Output ([string][char]0x20AC * 20000)"},
-            {"yield_time_ms", 8000}});
+            {"commands", json::array({"Write-Output ([string][char]0x20AC * 20000)"})},
+            {"yield_time_ms", 8000}}));
+        const auto unicode_pipe = await_command(registry, unicode_launched, 8000);
         if (unicode_pipe.at("running") != false || unicode_pipe.at("exitCode") != 0
             || unicode_pipe.at("outputTruncated") != true
             || unicode_pipe.at("stdout").get<std::string>().size() > 32768)
@@ -111,12 +135,13 @@ int main()
         // finish on its native completion event, even when the model asks for
         // an immediate return. The five-minute ceiling is not a kill timeout.
         const auto pipe_started_at = std::chrono::steady_clock::now();
-        const auto long_pipe = registry.execute({{"operation", "terminal_run"},
+        const auto long_pipe_launched = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "powershell.exe"}, {"arguments", json::array({"-NoLogo", "-NoProfile"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
             {"shell", "powershell"}, {"pty", false},
-            {"command", "Start-Sleep -Milliseconds 950; Write-Output PIPE_COMPLETED"},
-            {"yield_time_ms", 0}});
+            {"commands", json::array({"Start-Sleep -Milliseconds 950; Write-Output PIPE_COMPLETED"})},
+            {"yield_time_ms", 0}}));
+        const auto long_pipe = await_command(registry, long_pipe_launched, 8000);
         const auto pipe_elapsed = std::chrono::steady_clock::now() - pipe_started_at;
         if (long_pipe.at("running") != false || long_pipe.at("exitCode") != 0
             || long_pipe.at("stdout").get<std::string>().find("PIPE_COMPLETED") == std::string::npos
@@ -130,50 +155,54 @@ int main()
             || sessions_v2::detail::terminal_completion_wait_ms(true, nlohmann::json::object()) != 0)
             throw std::runtime_error("PTY/pipe wait policy does not match the tool contract");
         const auto pipe_write_start = std::chrono::steady_clock::now();
-        const auto completed_pipe_write = registry.execute({{"operation", "terminal_command"},
-            {"action", "write"}, {"terminalId", long_pipe.at("terminalId")},
-            {"command", "Start-Sleep -Milliseconds 950; Write-Output PIPE_WRITE_COMPLETED"},
-            {"yield_time_ms", 1}});
+        const auto pipe_write_launched = single_command(registry.execute({{"operation", "terminal_run"},
+            {"terminalId", long_pipe.at("terminalId")},
+            {"commands", json::array({"Start-Sleep -Milliseconds 950; Write-Output PIPE_WRITE_COMPLETED"})},
+            {"yield_time_ms", 1}}));
+        const auto completed_pipe_write = await_command(registry, pipe_write_launched, 8000);
         if (completed_pipe_write.at("running") != false
             || completed_pipe_write.at("exitCode") != 0
             || completed_pipe_write.at("stdout").get<std::string>().find("PIPE_WRITE_COMPLETED") == std::string::npos
             || std::chrono::steady_clock::now() - pipe_write_start < std::chrono::milliseconds(800))
-            throw std::runtime_error("PTY=false TerminalWrite returned before native completion");
+            throw std::runtime_error("PTY=false reused TerminalRun returned before native completion");
         // yield_time_ms is bounded by the genuine native command completion
         // notification. Fast commands return before the deadline; long-running
         // commands return still running when the deadline expires.
         const auto completed_start = std::chrono::steady_clock::now();
-        const auto completed = registry.execute({{"operation", "terminal_run"},
+        const auto completion_launched = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
-            {"shell", "cmd"}, {"command", "echo NATIVE_COMPLETION_SIGNAL"},
-            {"yield_time_ms", 8000}});
+            {"shell", "cmd"}, {"commands", json::array({"echo NATIVE_COMPLETION_SIGNAL"})},
+            {"yield_time_ms", 8000}}));
+        const auto completed = await_command(registry, completion_launched, 8000);
         const auto completed_elapsed = std::chrono::steady_clock::now() - completed_start;
         if (completed.value("running", true) || completed.at("commandStatus") != "completed"
             || completed_elapsed >= std::chrono::seconds(8))
             throw std::runtime_error("TerminalRun failed to return on genuine native completion");
         const auto completed_id = completed.at("terminalId").get<std::string>();
         const auto delayed_start = std::chrono::steady_clock::now();
-        const auto delayed = registry.execute({{"operation", "terminal_command"},
-            {"action", "write"}, {"terminalId", completed_id},
-            {"command", "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 8"},
-            {"stopBefore", false}, {"yield_time_ms", 200}});
+        const auto delayed_launched = single_command(registry.execute({{"operation", "terminal_run"},
+            {"terminalId", completed_id},
+            {"commands", json::array({"powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 8"})},
+            {"yield_time_ms", 200}}));
+        const auto delayed = await_command(registry, delayed_launched, 200);
         const auto delayed_elapsed = std::chrono::steady_clock::now() - delayed_start;
         if (!delayed.value("running", false) || delayed.at("commandStatus") != "running"
             || delayed_elapsed < std::chrono::milliseconds(200))
-            throw std::runtime_error("TerminalWrite did not respect native completion/deadline");
+            throw std::runtime_error("Reused TerminalRun did not respect native completion/deadline");
         (void)registry.execute({{"operation", "terminal_command"}, {"action", "kill"},
             {"terminalId", completed_id}});
-        const auto started = registry.execute({{"operation", "terminal_run"},
+        const auto started = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
-            {"shell", "cmd"}, {"command", "echo HH_TERMINAL_KILL_READY"}});
+            {"shell", "cmd"}, {"commands", json::array({"echo HH_TERMINAL_KILL_READY"})}}));
         const auto id = started.at("terminalId").get<std::string>();
         const auto log_path = fs::path(started.at("logPath").get<std::string>());
         if (!fs::is_regular_file(log_path))
             throw std::runtime_error("TerminalRun did not create a command log");
-        if (!started.at("running").get<bool>() || started.at("pidRole") != "native_terminal_launcher")
-            throw std::runtime_error("TerminalRun did not report a running trusted launcher: " + started.dump());
+        if (started.at("pidRole") != "native_terminal_launcher"
+            || started.at("pid").get<DWORD>() == 0 || started.at("commandId") != 1)
+            throw std::runtime_error("TerminalRun did not report a trusted command identity: " + started.dump());
 
         bool shell_ready = false;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -221,11 +250,12 @@ int main()
                 throw std::runtime_error("Command stream still injects a completion marker");
         }
 
-        const auto written = registry.execute({{"operation", "terminal_command"}, {"action", "write"},
-            {"terminalId", id}, {"command", "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"}, {"stopBefore", false}});
+        const auto written = single_command(registry.execute({{"operation", "terminal_run"},
+            {"terminalId", id},
+            {"commands", json::array({"powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"})}}));
         if (written.at("commandId") != 2
             || !fs::exists(fs::path(written.at("logPath").get<std::string>())))
-            throw std::runtime_error("TerminalWrite failed to create its own command log");
+            throw std::runtime_error("Reused TerminalRun failed to create its own command log");
         if (written.at("pid") == started.at("pid"))
             throw std::runtime_error("Two commands unexpectedly reused the same process PID");
         HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, written.at("pid").get<DWORD>());
@@ -233,29 +263,29 @@ int main()
         struct handle_guard { HANDLE value; ~handle_guard() { CloseHandle(value); } } guard{process};
         if (WaitForSingleObject(process, 0) != WAIT_TIMEOUT)
             throw std::runtime_error("Long-running command exited before cancellation");
-        const auto interrupted = registry.execute({{"operation", "terminal_command"}, {"action", "write"},
-            {"terminalId", id}, {"command", "echo AFTER_CTRL_C"}, {"stopBefore", true}});
-        if (interrupted.at("commandId") != 3)
-            throw std::runtime_error("Ctrl+C did not start a new command log");
-        {
-            std::lock_guard lock(output_mutex);
-            if (!command_finished[2]
-                || command_output[2].find("HH_TERMINAL_KILL_READY") != std::string::npos)
-                throw std::runtime_error("Command streams merged or completed the wrong command");
-        }
+        const auto independent = single_command(registry.execute({{"operation", "terminal_run"},
+            {"terminalId", id}, {"commands", json::array({"echo AFTER_INDEPENDENT_RUN"})},
+            {"yield_time_ms", 8000}}));
+        if (independent.at("commandId") != 3 || independent.at("pid") == written.at("pid")
+            || WaitForSingleObject(process, 0) != WAIT_TIMEOUT)
+            throw std::runtime_error("Reusing a terminal implicitly interrupted its prior process");
+        const auto long_command = registry.execute({{"operation", "terminal_command_status"},
+            {"terminalId", id}, {"commandId", 2}});
+        if (!long_command.at("running").get<bool>())
+            throw std::runtime_error("Older command lost its independent running state");
         const auto commands = registry.execute({{"operation", "terminal_manager"}, {"terminalId", id}});
         if (commands.at("commands").size() != 3
             || commands.at("commands").at(0).at("finishReason") != nullptr
-            || commands.at("commands").at(1).at("status") != "killed"
-            || commands.at("commands").at(1).at("finishReason") != "Ctrl C")
-            throw std::runtime_error("Ctrl+C command log metadata is incorrect: " + commands.dump());
+            || commands.at("commands").at(1).at("status") != "running"
+            || !commands.at("commands").at(1).at("finishReason").is_null())
+            throw std::runtime_error("Concurrent TerminalRun mutated a live command: " + commands.dump());
         const auto& summary = commands.at("output").get_ref<const std::string&>();
         if (summary.find("commandId: 000002\ncommand: powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20\n"
-                "status: killed\nfinish reason: Ctrl C\n") == std::string::npos
-            || summary.find("commandId: 000003\ncommand: echo AFTER_CTRL_C\n") == std::string::npos)
+                "status: running\n") == std::string::npos
+            || summary.find("commandId: 000003\ncommand: echo AFTER_INDEPENDENT_RUN\n") == std::string::npos)
             throw std::runtime_error("TerminalManager formatted status incorrectly");
-        if (WaitForSingleObject(process, 0) != WAIT_OBJECT_0)
-            throw std::runtime_error("Interrupted command PID still running after TerminalWrite");
+        if (WaitForSingleObject(process, 0) != WAIT_TIMEOUT)
+            throw std::runtime_error("TerminalRun killed an earlier process without an explicit TerminalKill");
 
         const auto killed = registry.execute({{"operation", "terminal_command"}, {"action", "kill"},
             {"terminalId", id}});
@@ -266,22 +296,22 @@ int main()
         if (fs::exists(conversation_db / "terminal_logs" / id))
             throw std::runtime_error("TerminalKill left its command logs behind");
 
-        // stopBefore=false must launch an independent command, not inject text
-        // into the previous command's stdin or wait for the old PID to exit.
-        const auto concurrent = registry.execute({{"operation", "terminal_run"},
+        // Reusing TerminalRun must launch a separate process without injecting
+        // text into or terminating the command that was already running.
+        const auto concurrent = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
-            {"shell", "cmd"}, {"command", "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"}});
+            {"shell", "cmd"}, {"commands", json::array({"powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"})}}));
         const auto concurrent_id = concurrent.at("terminalId").get<std::string>();
         HANDLE first_process = OpenProcess(SYNCHRONIZE, FALSE, concurrent.at("pid").get<DWORD>());
         if (!first_process) throw std::runtime_error("Cannot open first concurrently owned command");
         handle_guard first_guard{first_process};
-        const auto next = registry.execute({{"operation", "terminal_command"}, {"action", "write"},
-            {"terminalId", concurrent_id}, {"command", "echo CONCURRENT_COMMAND"}, {"stopBefore", false}});
+        const auto next = single_command(registry.execute({{"operation", "terminal_run"},
+            {"terminalId", concurrent_id}, {"commands", json::array({"echo CONCURRENT_COMMAND"})}}));
         const auto previous_wait = WaitForSingleObject(first_process, 0);
         if (next.at("commandId") != 2 || next.at("pid") == concurrent.at("pid")
             || previous_wait != WAIT_TIMEOUT)
-            throw std::runtime_error("Independent TerminalWrite unexpectedly reused or killed the earlier command: "
+            throw std::runtime_error("Independent TerminalRun unexpectedly reused or killed the earlier command: "
                 + concurrent.dump() + " next=" + next.dump() + " wait=" + std::to_string(previous_wait));
         const auto concurrent_status = registry.execute({{"operation", "terminal_command"},
             {"action", "status"}, {"terminalId", concurrent_id}});
@@ -293,17 +323,16 @@ int main()
             || fs::exists(conversation_db / "terminal_logs" / concurrent_id))
             throw std::runtime_error("TerminalKill failed to terminate and clean parallel command workers");
 
-        // One TerminalWrite batch must allocate independent commandIds,
-        // independent process handles, independent logs and live completion.
-        // stopBefore=false must preserve the pre-existing process as well.
-        const auto batch_owner = registry.execute({{"operation", "terminal_run"},
+        // One reused TerminalRun batch must allocate independent commandIds,
+        // process handles, logs and live completion, preserving existing work.
+        const auto batch_owner = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
-            {"shell", "cmd"}, {"command", "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"}});
+            {"shell", "cmd"}, {"commands", json::array({"powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 20"})}}));
         const auto batch_id = batch_owner.at("terminalId").get<std::string>();
-        const auto batch = registry.execute({{"operation", "terminal_command"}, {"action", "write"},
+        const auto batch = registry.execute({{"operation", "terminal_run"},
             {"terminalId", batch_id}, {"commands", json::array({"echo BATCH_ONE", "echo BATCH_TWO", "echo BATCH_THREE"})},
-            {"stopBefore", false}, {"yield_time_ms", 1}});
+            {"yield_time_ms", 1}});
         if (!batch.value("batch", false) || batch.at("commands").size() != 3
             || batch.at("requested") != 3 || batch.at("started") != 3)
             throw std::runtime_error("Batch native submission lost commands: " + batch.dump());
@@ -322,7 +351,7 @@ int main()
         const auto original = registry.execute({{"operation", "terminal_command_status"},
             {"terminalId", batch_id}, {"commandId", 1}});
         if (!original.at("running").get<bool>())
-            throw std::runtime_error("Batch with stopBefore=false killed the preceding process");
+            throw std::runtime_error("TerminalRun batch killed the preceding process implicitly");
         for (std::uint64_t command_id = 2; command_id <= 4; ++command_id) {
             const auto finished = registry.execute({{"operation", "terminal_command_await"},
                 {"terminalId", batch_id}, {"commandId", command_id}, {"wait_ms", 9000}});
@@ -335,6 +364,52 @@ int main()
             throw std::runtime_error("TerminalManager lost native batch command logs");
         (void)registry.execute({{"operation", "terminal_command"}, {"action", "kill"}, {"terminalId", batch_id}});
 
+        // TerminalInput must target the chosen command's stdin, never the
+        // latest command or all running PTYs sharing the same terminalId.
+        const auto input_batch = registry.execute({{"operation", "terminal_run"},
+            {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
+            {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
+            {"shell", "cmd"}, {"commands", json::array({
+                "set /p ANSWER=FIRST? & echo FIRST_INPUT_DONE",
+                "set /p ANSWER=SECOND? & echo SECOND_INPUT_DONE"})}});
+        const auto input_id = input_batch.at("terminalId").get<std::string>();
+        if (input_batch.at("commands").size() != 2
+            || input_batch.at("commands").at(0).at("commandId") != 1
+            || input_batch.at("commands").at(1).at("commandId") != 2)
+            throw std::runtime_error("Interactive TerminalRun did not allocate independent native IDs");
+        bool rejected_unknown_input = false;
+        try {
+            (void)registry.execute({{"operation", "terminal_command"}, {"action", "input"},
+                {"terminalId", input_id}, {"commandId", 999},
+                {"bytes", json::array({89, 13})}});
+        } catch (const sessions_v2::ErrorException& issue) {
+            rejected_unknown_input = issue.error().type == "state_error";
+        }
+        if (!rejected_unknown_input)
+            throw std::runtime_error("TerminalInput accepted unknown native commandId");
+        const auto second_input = registry.execute({{"operation", "terminal_command"}, {"action", "input"},
+            {"terminalId", input_id}, {"commandId", 2},
+            {"bytes", json::array({89, 69, 83, 13})}});
+        if (second_input.at("status") != "queued" || second_input.at("commandId") != 2
+            || second_input.at("queuedBytes") != 4)
+            throw std::runtime_error("TerminalInput lost its exact native command receipt");
+        const auto second_result = registry.execute({{"operation", "terminal_command_await"},
+            {"terminalId", input_id}, {"commandId", 2}, {"wait_ms", 10000}});
+        if (second_result.value("running", true) || second_result.at("exitCode") != 0)
+            throw std::runtime_error("Targeted second command failed to finish after input");
+        const auto first_still_running = registry.execute({{"operation", "terminal_command_status"},
+            {"terminalId", input_id}, {"commandId", 1}});
+        if (!first_still_running.value("running", false))
+            throw std::runtime_error("TerminalInput mistakenly delivered second command's stdin to first");
+        (void)registry.execute({{"operation", "terminal_command"}, {"action", "input"},
+            {"terminalId", input_id}, {"commandId", 1},
+            {"bytes", json::array({89, 69, 83, 13})}});
+        const auto first_result = registry.execute({{"operation", "terminal_command_await"},
+            {"terminalId", input_id}, {"commandId", 1}, {"wait_ms", 10000}});
+        if (first_result.value("running", true) || first_result.at("exitCode") != 0)
+            throw std::runtime_error("First command did not finish after its own targeted input");
+        (void)registry.execute({{"operation", "terminal_command"}, {"action", "kill"}, {"terminalId", input_id}});
+
         // The default interactive shell is PowerShell 7 when available. Its
         // PTY control sequences differ from cmd.exe. UTF-8 bytes must survive
         // stdin -> ConPTY -> output callback -> command log and live UI.
@@ -346,10 +421,10 @@ int main()
                 "\x54\x69\xE1\xBA\xBF\x6E\x67\x20\x56\x69\xE1\xBB\x87\x74\x3A\x20"
                 "\x4E\x67\x75\x79\xE1\xBB\x85\x6E\x20\xE2\x80\x93\x20"
                 "\xE6\x9D\xB1\xE4\xBA\xAC\x20\xF0\x9F\x9A\x80";
-            const auto powershell = registry.execute({{"operation", "terminal_run"},
+            const auto powershell = single_command(registry.execute({{"operation", "terminal_run"},
                 {"executable", pwsh.string()}, {"arguments", json::array({"-NoLogo", "-NoProfile"})},
                 {"working_directory", workspace.string()}, {"columns", 100}, {"rows", 28},
-                {"shell", "pwsh"}, {"command", "Write-Output '" + unicode + "'"}});
+                {"shell", "pwsh"}, {"commands", json::array({"Write-Output '" + unicode + "'"})}}));
             const auto ps_id = powershell.at("terminalId").get<std::string>();
             bool ps_completed = false;
             const auto ps_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -378,11 +453,9 @@ int main()
                 if (streamed_output.find(unicode) == std::string::npos)
                     throw std::runtime_error("Terminal UI stream lost UTF-8 source output");
             }
-            // Failed npm must finish the command, not leave it running just
-            // because the native executable returned a nonzero exit code.
-            const auto npm_failed = registry.execute({{"operation", "terminal_command"},
-                {"action", "write"}, {"terminalId", ps_id},
-                {"command", "npm run hh-no-such-script"}, {"stopBefore", false}});
+            // A nonzero child exit must finalize its command independently.
+            const auto npm_failed = single_command(registry.execute({{"operation", "terminal_run"},
+                {"terminalId", ps_id}, {"commands", json::array({"exit 9"})}}));
             const auto failed_log = fs::path(npm_failed.at("logPath").get<std::string>());
             bool failure_completed = false;
             const auto failed_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -400,24 +473,24 @@ int main()
             if (!failure_completed) {
                 std::ifstream file(failed_log, std::ios::binary);
                 const std::string body((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-                throw std::runtime_error("Failed npm command remained running: " + body);
+                throw std::runtime_error("Nonzero PowerShell command did not finalize: " + body);
             }
-            const auto server = registry.execute({{"operation", "terminal_command"},
-                {"action", "write"}, {"terminalId", ps_id},
-                {"command", "while ($true) { Start-Sleep -Milliseconds 100 }"}, {"stopBefore", false}});
+            const auto server = single_command(registry.execute({{"operation", "terminal_run"},
+                {"terminalId", ps_id},
+                {"commands", json::array({"while ($true) { Start-Sleep -Milliseconds 100 }"})}}));
             if (server.at("commandStatus") != "running")
                 throw std::runtime_error("Long-lived foreground command finished unexpectedly");
             std::this_thread::sleep_for(std::chrono::milliseconds(800));
             const auto running_server = registry.execute({{"operation", "terminal_manager"}, {"terminalId", ps_id}});
             if (running_server.at("commands").at(2).at("status") != "running")
                 throw std::runtime_error("Long-lived server was incorrectly marked completed");
-            (void)registry.execute({{"operation", "terminal_command"},
-                {"action", "write"}, {"terminalId", ps_id},
-                {"command", "Write-Output 'AFTER_SERVER_STOP'"}, {"stopBefore", true}});
-            const auto stopped_server = registry.execute({{"operation", "terminal_manager"}, {"terminalId", ps_id}});
-            if (stopped_server.at("commands").at(2).at("status") != "killed"
-                || stopped_server.at("commands").at(2).at("finishReason") != "Ctrl C")
-                throw std::runtime_error("Interrupted server did not record Ctrl C");
+            const auto while_running = single_command(registry.execute({{"operation", "terminal_run"},
+                {"terminalId", ps_id}, {"commands", json::array({"Write-Output 'WHILE_SERVER_LIVE'"})},
+                {"yield_time_ms", 8000}}));
+            const auto server_status = registry.execute({{"operation", "terminal_command_status"},
+                {"terminalId", ps_id}, {"commandId", server.at("commandId")}});
+            if (while_running.at("commandId") != 4 || !server_status.value("running", false))
+                throw std::runtime_error("New command implicitly stopped a long-lived PowerShell server");
             (void)registry.execute({{"operation", "terminal_command"}, {"action", "kill"},
                 {"terminalId", ps_id}});
             if (fs::exists(conversation_db / "terminal_logs" / ps_id))
@@ -425,10 +498,10 @@ int main()
         }
         // Host shutdown (including Ctrl+C) removes terminals even when the
         // model never called TerminalKill for them.
-        const auto pending = registry.execute({{"operation", "terminal_run"},
+        const auto pending = single_command(registry.execute({{"operation", "terminal_run"},
             {"executable", "cmd.exe"}, {"arguments", json::array({"/D", "/Q"})},
             {"working_directory", workspace.string()}, {"columns", 80}, {"rows", 25},
-            {"shell", "cmd"}, {"command", "powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 25"}});
+            {"shell", "cmd"}, {"commands", json::array({"powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 25"})}}));
         const auto pending_id = pending.at("terminalId").get<std::string>();
         const auto pending_log = fs::path(pending.at("logPath").get<std::string>());
         if (!fs::exists(pending_log))
@@ -448,6 +521,7 @@ int main()
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
     }
-    { std::lock_guard lock(output_mutex); std::cerr << "PTY_OUTPUT=" << streamed_output << '\n'; }
+    { std::lock_guard lock(output_mutex); std::cerr << "PTY_OUTPUT="
+        << streamed_output.substr(0, 2000) << '\n'; }
     return 1;
 }

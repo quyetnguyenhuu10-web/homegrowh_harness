@@ -13,6 +13,9 @@ import { createNormalToolExecutor } from "./normal-tool.mjs";
 const PROTOCOL_VERSION = "2025-11-25";
 const MAX_JSONRPC_LINE = 1024 * 1024;
 const DIRECT_PREFIX = "hh_";
+// Do not forward a cached pre-migration write API. Other unknown names may be
+// tools supplied by a Session-owned MCP server and remain valid dispatch targets.
+const RETIRED_NATIVE_TOOLS = new Set(["TerminalWrite"]);
 export const LIVE_CATALOG_TOOL_NAME = "__catalog__";
 export const AWAIT_PENDING_TOOL_NAME = "__await__";
 const MCP_WAIT_SLICE_MS = 60_000;
@@ -260,6 +263,14 @@ export function createMcpHandler({ invokeTool, invokeNormalTool, definitions = r
             try { return success(id, await awaitResult(call)); }
             finally { finishProgress?.(); }
           }
+          if (RETIRED_NATIVE_TOOLS.has(toolName) && !native.has(DIRECT_PREFIX + toolName))
+            return toolFailure(id, `${toolName} was removed. Use TerminalRun with commands:[...] to run commands, or TerminalInput with terminalId, commandId and text to write stdin.`);
+          // The legacy dispatcher remains available for request-registered MCP
+          // tools outside the built-in catalog. Known built-ins must obey their
+          // live canonical schemas just like direct hh_* calls.
+          const canonicalValidator = validates.get(DIRECT_PREFIX + toolName);
+          if (canonicalValidator && !canonicalValidator(input.arguments))
+            return toolFailure(id, `Invalid native MCP arguments for ${toolName}; query __catalog__ for its current schema`);
         } else {
           const def = native.get(params.name);
           if (!def) return toolFailure(id, "Unknown native Harness MCP tool");

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { createConversationStore, STORE_OPERATIONS, type StoreOperation } from "../../../lib/conversation-store/dist/index.js"
+import { Worker } from "node:worker_threads"
+import { STORE_OPERATIONS } from "../../../lib/conversation-store/dist/index.js"
 import { invokeSessionModel, invokeSessionRuntime } from "../../../lib/session-runtime-v2/dist/index.js"
 import { normalize_error, type HHError } from "@hh/error-contract"
 
@@ -37,13 +38,70 @@ export type LibraryRegistry = {
  * Each completed request carries the originating library's six-field error.
  */
 export function createLibraryRegistry(): LibraryRegistry {
-  const store = createConversationStore()
+  // SQLite's native query APIs can be synchronous. Running them on this
+  // backend's event loop would freeze the Session command/event loop when a
+  // database stalls. This dedicated I/O worker is a *service*, not another
+  // conversation timeline RAM buffer (the four session_row_ram workers remain
+  // the only authoritative row owners).
+  const databaseWorker = new Worker(new URL("./database_service.worker.mjs", import.meta.url))
+  let nextDatabaseRequestId = 0
+  const databasePending = new Map<number, (result: LibraryResult<unknown>) => void>()
+  let databaseFailure: HHError | null = null
+  const databaseUnavailable = (reason: unknown, operation: string): HHError => ({
+    source: "chat_workspace_libraries", operation, type: "dependency_error",
+    message: "Conversation Store worker is unavailable", data: [],
+    causes: [normalize_error(reason, { source: "database", operation })],
+  })
+  const stopDatabase = (reason: unknown) => {
+    if (databaseFailure !== null) return
+    databaseFailure = databaseUnavailable(reason, "database_worker")
+    for (const finish of databasePending.values()) finish({ value: null, error: databaseFailure })
+    databasePending.clear()
+  }
+  databaseWorker.on("message", (message: unknown) => {
+    if (!record(message) || typeof message.id !== "number"
+      || !Number.isSafeInteger(message.id)) {
+      stopDatabase({ source: "database", operation: "worker_message", type: "protocol_error",
+        message: "Invalid Conversation Store response identity", data: [], causes: [] })
+      return
+    }
+    const finish = databasePending.get(message.id)
+    if (!finish) {
+      if (!closed) stopDatabase({ source: "database", operation: "worker_message", type: "protocol_error",
+        message: "Uncorrelated Conversation Store response", data: [{ id: message.id }], causes: [] })
+      return
+    }
+    databasePending.delete(message.id)
+    const result = message.result
+    if (!record(result) || !("value" in result) || !("error" in result)
+      || result.error !== null && !record(result.error)) {
+      const issue = { source: "database", operation: "worker_message", type: "protocol_error",
+        message: "Invalid Conversation Store Result envelope", data: [{ id: message.id }], causes: [] }
+      finish({ value: null, error: issue })
+      stopDatabase(issue)
+      return
+    }
+    finish(result as LibraryResult<unknown>)
+  })
+  databaseWorker.on("error", stopDatabase)
+  databaseWorker.on("exit", code => stopDatabase({ source: "database", operation: "worker_exit",
+    type: "process_error", message: `Conversation Store worker exited with code ${code}`,
+    data: [{ exit_code: code }], causes: [] }))
+  const invokeDatabase = (operation: string, input: Record<string, unknown>): Promise<LibraryResult<unknown>> => {
+    if (databaseFailure !== null) return Promise.resolve({ value: null, error: databaseFailure })
+    const id = ++nextDatabaseRequestId
+    return new Promise(resolve => {
+      databasePending.set(id, resolve)
+      try { databaseWorker.postMessage({ id, operation, input }) }
+      catch (cause) { databasePending.delete(id); resolve({ value: null, error: databaseUnavailable(cause, operation) }) }
+    })
+  }
   const operations = new Set<string>(Object.values(STORE_OPERATIONS))
   const ports: Record<string, Port> = {
     "database.events": (name, input) => {
       if (!operations.has(name))
         return Promise.resolve(failure(name, "validation_error", "Unsupported Conversation Store operation", [{ name }]))
-      return store.invoke(name as StoreOperation, input)
+      return invokeDatabase(name, input)
     },
     "session.runtime": (name, input) => invokeSessionRuntime(name, input),
     "session.model": (name, input) => invokeSessionModel(name, input),
@@ -108,6 +166,9 @@ export function createLibraryRegistry(): LibraryRegistry {
     close() {
       if (closed) return
       closed = true
+      stopDatabase({ source: "database", operation: "close", type: "state_error",
+        message: "Conversation Store service is closed", data: [], causes: [] })
+      void databaseWorker.terminate()
       for (const lane of Object.keys(pending) as Lane[])
         for (const request of pending[lane].splice(0)) request.finish(shutdown())
     },

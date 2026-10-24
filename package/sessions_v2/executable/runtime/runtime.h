@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <exception>
 #include <optional>
+#include <mutex>
 #include <stop_token>
 #include <string_view>
 
@@ -31,6 +32,9 @@ namespace sessions_v2_runtime
         void request_close() noexcept;
         void request_cancel() noexcept;
         void request_cancel(const Command& command);
+        // The Message Hub reader invokes this outside the executor queue so
+        // a long-running approve_tool cannot block message acceptance.
+        void accept_intervention(const Command& command);
 
     private:
         nlohmann::json register_session(nlohmann::json&& payload);
@@ -64,5 +68,6 @@ namespace sessions_v2_runtime
         std::optional<sessions_v2::RequestStage> request_stage_;
         std::uint64_t last_command_id_ = 0;
         std::stop_source close_source_;
+        std::mutex session_lifetime_mutex_;
     };
 }

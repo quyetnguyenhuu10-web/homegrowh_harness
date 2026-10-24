@@ -42,6 +42,7 @@ namespace sessions_v2_runtime
                 case 15:
                 case 16:
                 case 17:
+                case 18:
                     return static_cast<CommandOpcode>(value);
                 default:
                     throw sessions_v2::ErrorException(sessions_v2::Error{
@@ -78,6 +79,7 @@ namespace sessions_v2_runtime
             || command.opcode == CommandOpcode::grant_sandbox_write
             || command.opcode == CommandOpcode::set_runtime_context
             || command.opcode == CommandOpcode::external_tool_result
+            || command.opcode == CommandOpcode::enqueue_user_message
             || command.opcode == CommandOpcode::complete_request)
         {
             if (decoded.size() != 3)
@@ -94,6 +96,20 @@ namespace sessions_v2_runtime
                     || payload.at("path").get_ref<const std::string&>().empty()
                     || payload.at("path").get_ref<const std::string&>().find('\0') != std::string::npos)
                     throw std::invalid_argument("grant_sandbox_write requires an explicit path");
+            }
+            else if (command.opcode == CommandOpcode::enqueue_user_message)
+            {
+                const auto& payload = command.payload;
+                if (!payload.is_object() || payload.size() != 2
+                    || !payload.contains("input_id") || !payload.at("input_id").is_string()
+                    || !payload.contains("content") || !payload.at("content").is_string()
+                    || payload.at("input_id").get_ref<const std::string&>().empty()
+                    || payload.at("input_id").get_ref<const std::string&>().size() > 256
+                    || payload.at("input_id").get_ref<const std::string&>().find('\0') != std::string::npos
+                    || payload.at("content").get_ref<const std::string&>().empty()
+                    || payload.at("content").get_ref<const std::string&>().size() > 65536
+                    || payload.at("content").get_ref<const std::string&>().find('\0') != std::string::npos)
+                    throw std::invalid_argument("enqueue_user_message requires bounded input_id and content");
             }
             else if (command.opcode == CommandOpcode::set_runtime_context)
             {
@@ -155,6 +171,7 @@ namespace sessions_v2_runtime
             case CommandOpcode::set_runtime_context: return "set_runtime_context";
             case CommandOpcode::runtime_terminals: return "runtime_terminals";
             case CommandOpcode::external_tool_result: return "external_tool_result";
+            case CommandOpcode::enqueue_user_message: return "enqueue_user_message";
             case CommandOpcode::cancel_session: return "cancel_session";
         }
         return "unknown";

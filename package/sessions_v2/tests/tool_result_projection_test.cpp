@@ -651,7 +651,7 @@ int main()
                     {{"index", 2}, {"command", "missing-exe"}, {"status", "failed"},
                         {"error", {{"type", "process_error"}, {"message", "Cannot start process"}}}}
                 })}};
-            sessions_v2::detail::format_terminal_result_for_model("TerminalWrite", batch);
+            sessions_v2::detail::format_terminal_result_for_model("TerminalRun", batch);
             const auto& model_text = batch.at("modelText").get_ref<const std::string&>();
             require(model_text.find("commands: 3\n\n--- command 1/3 ---\n") != std::string::npos
                 && model_text.find("--- command 2/3 ---\n") != std::string::npos
@@ -681,14 +681,23 @@ int main()
                 auto projected = batch_event;
                 sessions_v2::detail::project_tool_result_for_model(projected, *configuration);
                 require(projected.at("content") == model_text,
-                    "TerminalWrite batch must reach provider as one ordered plain-text tool result");
+                    "TerminalRun batch must reach provider as one ordered plain-text tool result");
                 sessions_v2::detail::project_tool_result_for_model(projected, *configuration);
                 require(projected.at("content") == model_text,
-                    "TerminalWrite batch projection must be idempotent");
+                    "TerminalRun batch projection must be idempotent");
             }
             require(json::parse(batch_event.at("content").get<std::string>())
                 .at("results").at(0).at("value") == batch,
-                "TerminalWrite batch projection must preserve structured UI/event metadata");
+                "TerminalRun batch projection must preserve structured UI/event metadata");
+            auto stdin_ack = json{{"terminalId", "term-test"}, {"commandId", 7},
+                {"action", "input"}, {"status", "queued"}, {"queuedBytes", 4}};
+            sessions_v2::detail::format_terminal_result_for_model("TerminalInput", stdin_ack);
+            const auto& acknowledgement = stdin_ack.at("modelText").get_ref<const std::string&>();
+            require(acknowledgement.find("commandId: 7") != std::string::npos
+                && acknowledgement.find("status: queued") != std::string::npos
+                && acknowledgement.find("queuedBytes: 4") != std::string::npos
+                && acknowledgement.find("stdout") == std::string::npos,
+                "TerminalInput model projection must be an input-queue acknowledgement");
         }
         const json status{{"terminalId", "term-test"}, {"commandId", 7},
             {"running", true}, {"status", "running"}, {"pty", true},
@@ -703,6 +712,17 @@ int main()
         check_terminal_text("TerminalList", {{"terminals", json::array()}}, "terminals: 0\n");
         check_terminal_text("TerminalManager", manager_value,
             "commands: 1\n\ncommand: bun test\nstatus: completed\n");
+        const json many_manager = {{"terminalIds", json::array({"term-a", "term-b"})},
+            {"commands", json::array({
+                {{"terminalId", "term-a"}, {"commandId", "000001"}, {"command", "echo A"},
+                    {"status", "completed"}, {"exitCode", 0}, {"logPath", "D:/a.log"}},
+                {{"terminalId", "term-b"}, {"commandId", "000001"}, {"command", "echo B"},
+                    {"status", "running"}, {"exitCode", nullptr}, {"logPath", "D:/b.log"}}
+            })}};
+        check_terminal_text("TerminalManager", many_manager,
+            "terminals: 2\ncommands: 2\n\nterminalId: term-a\ncommand: echo A\n");
+        check_terminal_text("TerminalManager", many_manager,
+            "terminalId: term-b\ncommand: echo B\nstatus: running\n");
         auto native_failed_manager = manager_value;
         native_failed_manager["commands"][0]["status"] = "failed";
         native_failed_manager["commands"][0]["exitCode"] = 9;

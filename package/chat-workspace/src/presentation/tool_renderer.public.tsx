@@ -107,6 +107,9 @@ export function renderTool<K extends RenderToolName>(toolName: K, payload: Rende
     case "TerminalManager":
       return isTerminalPayload(payload) ? terminalManager(payload, copyText) : <span>Invalid Terminal Manager payload</span>
     case "TerminalRun":
+    case "TerminalInput":
+      return isTerminalPayload(payload) ? terminal(payload, terminalRequestBuffer, copyText) : <span>Invalid Terminal payload</span>
+    // Historical TerminalWrite rows remain readable after removing its live tool.
     case "TerminalWrite":
     case "TerminalKill":
       return isTerminalPayload(payload) ? terminal(payload, terminalRequestBuffer, copyText) : <span>Invalid Terminal payload</span>

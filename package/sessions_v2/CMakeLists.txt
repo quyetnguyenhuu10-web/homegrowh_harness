@@ -51,6 +51,7 @@ add_library(sessions_v2
     src/session/external_tool_result.public.cpp
     src/session/grant_sandbox_write.public.cpp
     src/session/complete_request.public.cpp
+    src/session/enqueue_user_message.public.cpp
     src/session/streaming_turn.cpp
     src/session/streaming_turn.h
     src/tool/process_request.cpp
@@ -137,6 +138,16 @@ add_dependencies(session_runtime_v2 terminal_runtime_v2)
 
 option(SESSIONS_V2_BUILD_TESTS "Build Session V2 owner tests" OFF)
 if(SESSIONS_V2_BUILD_TESTS)
+    add_executable(sessions_v2_user_intervention_test
+        tests/user_intervention_test.cpp executable/runtime/command.cpp)
+    target_include_directories(sessions_v2_user_intervention_test PRIVATE src executable/runtime)
+    target_link_libraries(sessions_v2_user_intervention_test PRIVATE sessions_v2 model_protocol)
+    target_compile_definitions(sessions_v2_user_intervention_test PRIVATE
+        HH_NATIVE_RUNTIME_CONFIG="${CMAKE_SOURCE_DIR}/configs/runtimev2.toml")
+    add_test(NAME sessions_v2_user_intervention
+        COMMAND "$<TARGET_FILE:sessions_v2_user_intervention_test>")
+    set_tests_properties(sessions_v2_user_intervention PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30 LABELS "native;session;intervention")
     enable_testing()
     add_executable(sessions_v2_unrestricted_worker_fixture tests/unrestricted_worker_fixture.cpp)
     target_link_libraries(sessions_v2_unrestricted_worker_fixture PRIVATE nlohmann_json::nlohmann_json Advapi32)

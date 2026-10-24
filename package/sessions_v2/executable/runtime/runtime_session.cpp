@@ -12,6 +12,7 @@ namespace sessions_v2_runtime
     nlohmann::json Runtime::register_session(
         nlohmann::json&& payload)
     {
+        std::lock_guard lock(session_lifetime_mutex_);
         if (session_.has_value())
             throw std::logic_error("session is already registered");
 
@@ -30,6 +31,7 @@ namespace sessions_v2_runtime
 
     nlohmann::json Runtime::close()
     {
+        std::lock_guard lock(session_lifetime_mutex_);
         // TerminalRegistry with an explicit terminal_owner_id is held by the
         // runtime-wide owner store, not by SessionData. Do not close it here.
         request_close();

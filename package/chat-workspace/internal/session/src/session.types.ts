@@ -71,8 +71,22 @@ export type ExtensionControlRequest =
   | { method: "deploy"; conversationId: string; extensionId: string; install: boolean }
   | { method: "open"; conversationId: string; extensionId: string }
 
+export type SessionInterventionReceipt = {
+  input_id: string; status: "queued" | "duplicate"; queue_depth: number
+}
+export type SessionControl = {
+  conversationId: string
+  cancel(onAllocated?: (commandId: bigint) => void): Promise<void>
+  /** Native ingress acknowledges mailbox receipt only. Provider inclusion is
+   * confirmed separately by on_user_message_request_accepted. */
+  enqueueUserMessage(inputId: string, content: string): Promise<SessionInterventionReceipt>
+}
+
 export type SessionOptions = {
   registry: PluginRegistry
+  /** The current user message is derived by Chat Workspace from the exact
+   * backend ChatInput request, never reconstructed by querying SQLite. */
+  session_current: { provider?: string; model_id?: string; messages: unknown[] }
   /** Backend lifetime store shared by per-Send facades, seeded from durable
    * tool results on cold conversation restore, then updated from live results.
    * Caller clears on conversation deletion/Host shutdown. */
@@ -98,6 +112,11 @@ export type SessionOptions = {
   request_extension_deploy?: (request: ExtensionDeployRequest) => Promise<boolean>
   /** Trusted backend-to-Electron Host control buffer; never invoke renderer directly. */
   extension_control?: (request: ExtensionControlRequest, signal: AbortSignal) => Promise<unknown>
+  /** Called by the ordered native reader before forwarding the first provider
+   * response for a Request proven to contain this exact intervening input. */
+  on_user_message_request_accepted?: (input: {
+    conversationId: string; sendId: string; inputId: string; turnId: number | bigint
+  }) => Promise<void>
   /** Host-owned native repo.json lock; revalidate the selected permission
    * while locked and hold until Session and runtime cleanup finishes.
    */

@@ -129,6 +129,7 @@
       "result": {"from": "value", "path": [], "type": "object", "nullable": true, "default": null},
       "success": {"from": "result", "path": ["success"], "type": "boolean", "required": true},
       "failureMessage": {"from": "result", "path": ["failureMessage"], "type": "string", "optional": true},
+      "error": {"from": "result", "path": ["error"], "type": "object", "optional": true},
       "stream": {"from": "terminal_history", "path": [], "type": "object", "deferred": true}
     },
     "computer_action": {

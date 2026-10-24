@@ -48,6 +48,7 @@ namespace sessions_v2::detail
         nlohmann::json snapshot();
         nlohmann::json list() const;
         nlohmann::json manager(const std::string& terminal_id) const;
+        nlohmann::json manager(const nlohmann::json& selection) const;
         nlohmann::json spawn_command(const std::string& terminal_id, TerminalOwner& owner,
             const std::string& command);
         nlohmann::json terminal_status(const std::string& terminal_id, const TerminalOwner& owner) const;

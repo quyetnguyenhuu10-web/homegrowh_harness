@@ -176,6 +176,7 @@ int main(int argc, char** argv)
         sessions_v2_runtime::EventForwarder forwarder(*connection, events_address,
             commands_address);
         CommandExecutor commands(runtime);
+        std::uint64_t last_received_command_id = 0;
 
         forwarder.start();
         runtime.emit_ready();
@@ -247,6 +248,19 @@ int main(int argc, char** argv)
             {
                 sessions_v2_runtime::Command command =
                     sessions_v2_runtime::decode_command(read.value->payload);
+                // The reader, not the potentially blocked executor, validates
+                // command IDs for both ordinary and immediate control input.
+                if (command.id <= last_received_command_id)
+                    throw sessions_v2::ErrorException(sessions_v2::Error{
+                        "session_runtime", "decode_command", "protocol_error",
+                        "Command IDs must increase in Message Hub receive order",
+                        {{{"command_id", command.id}, {"previous", last_received_command_id}}}, {}});
+                last_received_command_id = command.id;
+                if (command.opcode == sessions_v2_runtime::CommandOpcode::enqueue_user_message)
+                {
+                    runtime.accept_intervention(command);
+                    continue;
+                }
                 const bool cancelling =
                     command.opcode == sessions_v2_runtime::CommandOpcode::cancel_session;
                 if (cancelling) runtime.request_cancel(command);

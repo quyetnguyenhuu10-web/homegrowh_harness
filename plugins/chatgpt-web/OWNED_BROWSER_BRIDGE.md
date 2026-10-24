@@ -71,8 +71,13 @@ and watches the three JSON files to send `notifications/tools/list_changed`
 without a restart. The independent HTTP host supports GET SSE subscriptions
 for this notification; MCP initialization includes a schema-derived server
 version. The current batch schemas are
-`read({reads:[...]})`, `write({writes:[...]})` and
-`edit_file({edits:[...]})`. `Shell`, `glob`, and `grep` are no longer
+`read({reads:[...]})`, `write({writes:[...]})`,
+`edit_file({edits:[...]})`, and `TerminalRun({commands:[...]})`.
+`TerminalRun` creates a terminal when `terminalId` is omitted and reuses
+one when it is supplied; each command has its own `commandId` and log.
+`TerminalInput({terminalId,commandId,text})` queues exact input to a running
+PTY command. The old `TerminalWrite` name and its `stopBefore`/`command`
+arguments are retired. `Shell`, `glob`, and `grep` are no longer
 registered in the standard group. `ListMcp`, `LoadMcp` and
 `RequestWorkspaceAccess` are bootstrap tools.
 
@@ -82,7 +87,9 @@ MCP app or start a new conversation if ChatGPT still exposes old `hh_*`
 signatures.
 The generic `harness_call` fallback can dispatch a currently registered
 Session V2 tool by its exact name and latest arguments with a live turn
-token; it never bypasses the current Session's registration or permissions.
+token; built-in names are validated against the live canonical schema, and
+retired `TerminalWrite` requests are rejected. It never bypasses the current
+Session's registration or permissions.
 It also has a read-only catalog discovery operation that **does not depend
 on refreshing ChatGPT's approved app actions**: call `harness_call` with
 `tool_name: "__catalog__"` and `arguments: {}` to list the current

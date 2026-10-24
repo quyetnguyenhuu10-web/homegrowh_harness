@@ -39,8 +39,9 @@ async function run() {
         if (!dot) return false
         const buttonRect = button.getBoundingClientRect()
         const dotRect = dot.getBoundingClientRect()
-        return dotRect.top >= buttonRect.top && dotRect.top <= buttonRect.top + 8
-          && dotRect.right <= buttonRect.right && dotRect.right >= buttonRect.right - 12
+        const labelRect = button.querySelector('.composer-tool-pill__label').getBoundingClientRect()
+        return dotRect.top >= buttonRect.top && dotRect.top <= buttonRect.top + 9
+          && dotRect.left >= labelRect.right && dotRect.left - labelRect.right <= 12
       }
       const aligned = [headline, prompt, todo, permission].every(item => {
         if (!item || !bar) return false
@@ -99,7 +100,7 @@ async function run() {
     assert.equal(result.todoOpened, true, JSON.stringify(result))
     assert.equal(result.bothOpened, true)
     assert.equal(result.aligned, true, "Session label, prompt and both buttons must share one row")
-    assert.equal(result.badges, true, "Green dots must sit at top-right of each tool button")
+    assert.equal(result.badges, true, "Green dots must sit near the top-right of each label")
     assert.equal(result.noGlobalStatus, true, "No separate activity indicator may remain")
     assert.equal(result.barBackground, "rgb(48, 48, 48)", "Actual rendered bar color must be #303030")
     assert.equal(result.todoBackground, "rgba(0, 0, 0, 0)", "Todo inherits the bar background")

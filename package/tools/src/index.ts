@@ -69,7 +69,7 @@ export const web = publicTool(executeWebToolCall, webToolDefinition);
 export const todowrite = publicTool(executeTodowriteToolCall, todowriteToolDefinition);
 export const Shell = publicTool(executeShellToolCall, shellToolDefinition);
 export const TerminalRun = publicTool(executeTerminalToolCall, terminalToolDefinitions[0]);
-export const TerminalWrite = publicTool(executeTerminalToolCall, terminalToolDefinitions[1]);
+export const TerminalInput = publicTool(executeTerminalToolCall, terminalToolDefinitions[1]);
 export const TerminalManager = publicTool(executeTerminalToolCall, terminalToolDefinitions[2]);
 
 export const TerminalList = publicTool(executeTerminalToolCall, terminalToolDefinitions[3]);

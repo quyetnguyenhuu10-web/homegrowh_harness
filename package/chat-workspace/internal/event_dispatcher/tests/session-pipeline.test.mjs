@@ -28,7 +28,9 @@ test("public Session send feeds the dispatcher buffer and real DB without droppi
     wake?.(); wake = null
   }
   const session = { async invoke(name, input) {
-    if (name === "build_session_config") return success({ model: {}, runtime: {}, conversation: {} })
+    if (name === "build_session_config") return success({
+      model: { url: "https://api.openai.com/v1/chat/completions" }, runtime: {}, conversation: {},
+    })
     if (name === "open_persistent_runtime") {
       emit("session_runtime", "ready", { protocol_version: 4 })
       return success({ runtime_id: 1n, next_command_id: 1n })
@@ -49,12 +51,15 @@ test("public Session send feeds the dispatcher buffer and real DB without droppi
     }
     emit("session_runtime", "command_finished", { command: name, command_id: input.command_id })
     return success({ command_id: input.command_id, state: name === "complete_request" ? "finished" : "completed",
-      result: name === "request_status" || name === "approve_tool" ? status() : null })
+      result: name === "request_status" || name === "approve_tool" ? status()
+        : name === "runtime_terminals" ? [] : null })
   } }
   const api = createSessionApi({ registry: { async resolve(capability) {
     return success(capability === "session.runtime" ? session : capability === "database.events" ? database
       : { async invoke() { return success([{ model_id: "m", provider: "test", reasoning_efforts: [] }]) } })
   } }, workspace_path: workspace, runtime_config_path: join(root, "runtime.toml"),
+    session_current: { provider: "test", model_id: "m",
+      messages: [{ role: "user", content: "read file" }] },
     protocol_registry_path: fileURLToPath(new URL("../../../../../configs/model_protocol.json", import.meta.url)),
     conversation_db_directory: join(root, "db"),
     access_options: [{ id: "none", filesystem_access: "read_write", network_access: "none" }],

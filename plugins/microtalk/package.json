@@ -1,0 +1,14 @@
+{
+  "name": "@hh/microtalk-1m",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "train:atlas": "node scripts/train-atlas.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -16,6 +16,7 @@ import {
     externalToolResult as prepareExternalToolResult,
     grantSandboxWrite as prepareGrantSandboxWrite,
     completeRequest as prepareCompleteRequest,
+    enqueueUserMessage as prepareEnqueueUserMessage,
     isUInt64,
     type SessionCommand, type SessionConfig, type UInt64,
 } from "./commands.js";
@@ -95,6 +96,9 @@ export const sessionRuntime = {
     },
     requestStatus(runtimeId: UInt64, commandId: UInt64) {
         return execute(runtimeId, commandId, prepareRequestStatus(commandId));
+    },
+    enqueueUserMessage(runtimeId: UInt64, commandId: UInt64, inputId: string, content: string) {
+        return execute(runtimeId, commandId, prepareEnqueueUserMessage(commandId, inputId, content));
     },
     approveTool(runtimeId: UInt64, commandId: UInt64, turnId: UInt64, toolIndex: UInt64) {
         if (!isUInt64(runtimeId) || !isUInt64(commandId) || !isUInt64(turnId)
@@ -243,6 +247,12 @@ export async function invokeSessionRuntime(name: string, input: unknown): Promis
                 if (!hasCommandId(args) || !isUInt64(args.turn_id) || !isUInt64(args.tool_index))
                     return invalidInput(name, "approve_tool requires uint64 runtime_id, command_id, turn_id and tool_index");
                 return await sessionRuntime.approveTool(args.runtime_id, args.command_id, args.turn_id, args.tool_index);
+            case "enqueue_user_message":
+                if (!hasCommandId(args) || typeof args.input_id !== "string" || typeof args.content !== "string")
+                    return invalidInput(name,
+                        "enqueue_user_message requires runtime_id, command_id, input_id and content");
+                return await sessionRuntime.enqueueUserMessage(args.runtime_id, args.command_id,
+                    args.input_id, args.content);
             case "external_tool_result":
                 if (!hasCommandId(args) || !isUInt64(args.turn_id) || !isUInt64(args.tool_index)
                     || typeof args.tool_call_id !== "string" || typeof args.tool_name !== "string"

@@ -25,6 +25,22 @@ namespace sessions_v2_runtime
         request_cancel();
     }
 
+    void Runtime::accept_intervention(const Command& command)
+    {
+        try
+        {
+            if (command.opcode != CommandOpcode::enqueue_user_message)
+                throw std::logic_error("Not an intervention command");
+            std::lock_guard lock(session_lifetime_mutex_);
+            require_session();
+            auto receipt = sessions_v2::enqueue_user_message(*session_,
+                command.payload.at("input_id").get<std::string>(),
+                command.payload.at("content").get<std::string>());
+            emit_finished(command, std::move(receipt));
+        }
+        catch (...) { emit_failed(command, std::current_exception()); }
+    }
+
     bool Runtime::execute(Command&& command)
     {
         if (command.id <= last_command_id_)
@@ -66,6 +82,12 @@ namespace sessions_v2_runtime
                     // therefore remain monotonic for the whole resident runtime,
                     // even though the Session itself has been destroyed.
                     return false;
+                case CommandOpcode::enqueue_user_message:
+                    // The executor is intentionally not the mailbox ingress:
+                    // main's addressed reader handles this opcode immediately.
+                    throw sessions_v2::ErrorException(sessions_v2::Error{
+                        "session_runtime", "enqueue_user_message", "protocol_error",
+                        "Intervention command must enter through the runtime reader", {}, {}});
                 case CommandOpcode::close:
                     result = close();
                     emit_finished(

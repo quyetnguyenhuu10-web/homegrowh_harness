@@ -22,6 +22,7 @@ namespace sessions_v2_runtime
         set_runtime_context = 15,
         runtime_terminals = 16,
         external_tool_result = 17,
+        enqueue_user_message = 18,
     };
 
     struct Command final

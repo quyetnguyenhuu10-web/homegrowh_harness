@@ -14,13 +14,19 @@ export type TerminalRenderPayload = {
   result: Record<string, unknown> | null
   success: boolean
   failureMessage?: string
+  /** Original structured tool error, shown only inside the expanded bubble. */
+  error?: unknown
   /** UI lifecycle flag; only handle-owned active tools set this. */
   status?: "running" | "completed"
   /** Historical/restored duration. Live handle-managed rows use UI lifecycle timestamps. */
   seconds?: number
   /** Host's bounded, cumulative ANSI PTY bytes. UI renders fresh suffixes in an embedded terminal. */
   stream?: { ansiBase64: string; completed: boolean }
-  /** TerminalWrite batch: one output stream per native command identity, in command order. */
+  /** Presentation-only per-command child of a TerminalRun batch. Its PTY stream
+   * is already routed by commandId; do not send legacy terminal-wide input. */
+  commandView?: boolean
+  /** TerminalRun batch: one output stream per native command identity, in command order.
+   * Historical TerminalWrite batches use the same stored projection. */
   streams?: { index: number; terminalId: string; commandId: number; ansiBase64: string; completed: boolean }[]
 }
 
@@ -133,6 +139,8 @@ export type RenderToolPayloadMap = RendererPayloadMap & Record<ComputerActionToo
   view_image: ViewImagePayload
   Terminal: TerminalRenderPayload
   TerminalRun: TerminalRenderPayload
+  TerminalInput: TerminalRenderPayload
+  /** Historical rows only; new terminal commands are always TerminalRun. */
   TerminalWrite: TerminalRenderPayload
   TerminalManager: TerminalRenderPayload
   TerminalKill: TerminalRenderPayload

@@ -738,6 +738,25 @@ test("TerminalManager uses a dedicated collapsible Shell-style row, not JSON", (
     exitCode: 9, finishReason: null, logPath: "D:/logs/000004.log" }]))
     .toContain("Command 000004 · failed\nnpm test\nExit code: 9\n")
   expect(formatTerminalManagerText([])).toBe("No commands")
+  const all = renderToStaticMarkup(renderTool("TerminalManager", {
+    action: "manager", arguments: {},
+    result: { terminalIds: ["term-a-12345678", "term-b-12345678"], commands: [
+      { terminalId: "term-a-12345678", commandId: "000001", command: "echo A",
+        status: "completed", exitCode: 0, finishReason: null, logPath: "D:/logs/a/000001.log" },
+      { terminalId: "term-b-12345678", commandId: "000001", command: "echo B",
+        status: "running", exitCode: null, finishReason: null, logPath: "D:/logs/b/000001.log" },
+    ] }, success: true,
+  }))
+  expect(all).toContain("term-a-12345678, term-b-12345678")
+  expect(formatTerminalManagerText([
+    { terminalId: "term-a-12345678", commandId: "000001", command: "echo A",
+      status: "completed", finishReason: null, logPath: "D:/a" },
+    { terminalId: "term-b-12345678", commandId: "000001", command: "echo B",
+      status: "running", finishReason: null, logPath: "D:/b" },
+  ])).toContain("Terminal: term-b-12345678\nCommand 000001 · running")
+  expect(renderToStaticMarkup(renderTool("TerminalManager", {
+    action: "manager", arguments: {}, result: { terminalIds: [], commands: [] }, success: true,
+  }))).toContain("All terminals")
   const failed = renderToStaticMarkup(renderTool("TerminalManager", {
     action: "manager", arguments: { terminalId: "term-missing" },
     result: null, success: false, failureMessage: "Terminal not found",

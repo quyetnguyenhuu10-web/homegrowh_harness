@@ -202,6 +202,7 @@ export function ChatContainer(options: ChatContainerOptions) {
     </div>
     <div className="chat-composer-dock" ref={composerDock}>
     <ChatComposer key={options.composerSelectionKey} composerItems={composerItems} inputBuffer={inputBuffer}
+      queuedDrafts={options.queuedDrafts}
       canSend={options.canSend ?? true} canCancel={options.canCancel} loading={options.composerLoading}
       activeSession={options.activeSession}
       modelCatalogLoading={options.modelCatalogLoading}

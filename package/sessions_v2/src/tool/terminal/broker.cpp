@@ -352,7 +352,7 @@ namespace sessions_v2::detail
         account_sandbox::network_access network)
     {
         const auto name = packet.at("tool_call").at("function").at("name").get<std::string>();
-        if (name != "TerminalRun" && name != "TerminalWrite" && name != "TerminalManager" && name != "TerminalList"
+        if (name != "TerminalRun" && name != "TerminalInput" && name != "TerminalManager" && name != "TerminalList"
             && name != "TerminalStatus" && name != "TerminalKill" && name != "TerminalClose") return;
         auto& message = packet.at("result");
         auto body = nlohmann::json::parse(message.at("content").get<std::string>());
@@ -366,8 +366,8 @@ namespace sessions_v2::detail
                 // Command starts immediately; bounded wait is only for
                 // delivery of its correlated tool result to the model.
                 const auto batch_submitted_at = std::chrono::steady_clock::now();
-                auto delay = terminal_completion_wait_ms(
-                    name != "TerminalRun" || plan.value("pty", true), plan);
+                auto delay = name == "TerminalRun"
+                    ? terminal_completion_wait_ms(plan.value("pty", true), plan) : 0u;
                 nlohmann::json response;
                 if (owner_id_.empty()) {
                     if (!unscoped_) unscoped_ = std::make_shared<TerminalRegistry>(workspace_, runtime_, timeout_ms_,
@@ -380,20 +380,18 @@ namespace sessions_v2::detail
                     // terminal's fixed five-minute wait belongs here in
                     // the broker, where cancellation and completion events
                     // remain correlated to the invoking model tool.
-                    if (name == "TerminalRun" || name == "TerminalWrite")
+                    if (name == "TerminalRun")
                         immediate_plan["yield_time_ms"] = 0;
                     else immediate_plan.erase("yield_time_ms");
                     response = execute_remote(immediate_plan, network);
                 }
-                // Writes inherit their existing terminal's pipe/PTY mode.
-                // TerminalWrite inherits its mode from the existing terminal.
-                // In pipe mode the model's yield_time_ms must not shorten or
-                // extend the native completion-driven five-minute ceiling.
-                if (name == "TerminalWrite")
+                // A reused terminal inherits its original PTY/pipe mode.
+                // All commands in one batch share this exact deadline.
+                if (name == "TerminalRun")
                     delay = terminal_completion_wait_ms(response.value("pty", true), plan);
                 const auto deadline = std::chrono::steady_clock::now()
                     + std::chrono::milliseconds(delay);
-                if (name == "TerminalWrite" && response.value("batch", false)) {
+                if (name == "TerminalRun" && response.value("batch", false)) {
                     // One deadline for ALL N commands, including their launch
                     // cost. Never wait N*yield_time_ms. Each command retains
                     // its native ID, log and completion correlation.
@@ -450,24 +448,6 @@ namespace sessions_v2::detail
                     response["completedCount"] = completed;
                     response["failed"] = errors;
                     response["status"] = active ? "running" : errors ? "failed" : "completed";
-                }
-                else if (delay && !owner_id_.empty()
-                    && (name == "TerminalRun" || name == "TerminalWrite"))
-                {
-                    // TerminalProcess publishes a real completion through the
-                    // native resident stream. No polling or fixed sleep.
-                    if (response.value("running", false))
-                        (void)await_remote_completion(response.at("terminalId").get<std::string>(),
-                            response.at("commandId").get<std::uint64_t>(), deadline, request_stop);
-                    const auto status_plan = nlohmann::json{{"operation", "terminal_command_status"},
-                        {"terminalId", response.at("terminalId")}, {"commandId", response.at("commandId")}};
-                    const auto fresh = execute_remote(status_plan, network);
-                    if (fresh.value("commandId", std::uint64_t{0})
-                        == response.value("commandId", std::uint64_t{0}))
-                        for (const auto* field : {"running", "status", "commandStatus", "runnerExitCode",
-                            "exitCode", "error", "killed", "cursor", "output", "stdout",
-                            "stderr", "outputTruncated"})
-                            if (fresh.contains(field)) response[field] = fresh.at(field);
                 }
                 format_terminal_result_for_model(name, response);
                 item = {{"ok", true}, {"value", std::move(response)}, {"error", nullptr}};

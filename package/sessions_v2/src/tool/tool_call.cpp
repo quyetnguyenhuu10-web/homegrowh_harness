@@ -121,7 +121,7 @@ namespace sessions_v2::detail
         // policy transitions, do not allow them to bypass workspace RO by
         // launching or controlling a writable resident process.
         if (runtime_.workspace_read_only
-            && (computer || name == "TerminalRun" || name == "TerminalWrite"
+            && (computer || name == "TerminalRun" || name == "TerminalInput"
                 || name == "TerminalManager"))
             return finish(timeout_tool_result(call, Error{"sessions_v2",
                 "workspace_read_only", "permission_denied",

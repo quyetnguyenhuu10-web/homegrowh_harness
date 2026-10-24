@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ClipboardEvent, type KeyboardEvent } from "react"
-import type { ChatComposerAddItem, ChatComposerItem, ChatContextUsage, ChatInputBuffer, ImageAttachment, WorkspaceAccessApprovalView, ExtensionDeployApprovalView } from "./types.js"
+import type { ChatComposerAddItem, ChatComposerItem, ChatContextUsage, ChatInputBuffer, ChatQueuedDrafts, ImageAttachment, WorkspaceAccessApprovalView, ExtensionDeployApprovalView } from "./types.js"
 import { choicesAt, initialSelection, selectedItems, selectOption, validateComposerItems } from "./composer_state.js"
 import { ComposerAddPanel } from "./composer_add_panel.js"
 import { ModelMenu } from "../menu_model/menu.public.js"
@@ -20,6 +20,7 @@ const emptyUsage = {
 export type ChatComposerProps = {
   composerItems: readonly ChatComposerItem[]
   inputBuffer: ChatInputBuffer
+  queuedDrafts?: ChatQueuedDrafts
   onModelSelectionChange?: (selection: { model_id: string; reasoning_effort?: string }) => void
   onAccessSelectionChange?: (access: string) => void
   onHostLoopbackSelectionChange?: (enabled: boolean) => void
@@ -44,7 +45,7 @@ export type ChatComposerProps = {
 }
 
 /** Owns menu selection, input state and the send contract, just like TUI. */
-export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuffer, onModelSelectionChange, onAccessSelectionChange, onHostLoopbackSelectionChange,
+export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuffer, queuedDrafts, onModelSelectionChange, onAccessSelectionChange, onHostLoopbackSelectionChange,
   pendingWorkspaceAccess = [], onWorkspaceAccessDecision, pendingExtensionDeploy = [], onExtensionDeployDecision, todoTasks, activeSession, canSend = true, canCancel = false, loading = false, modelCatalogLoading, addPanelItems = [], onAddPanelSelect,
   uploadImage, onImageError, placeholder, pinToBottom, onPageUp, onPageDown }: ChatComposerProps) {
   // The selector is available before the caller provides its model catalog.
@@ -99,6 +100,7 @@ export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuf
     setImages(imagesRef.current)
   }
   const [sendingImages, setSendingImages] = useState(false)
+  const [sendingText, setSendingText] = useState(false)
   const [imageFailure, setImageFailure] = useState("")
   const imagePicker = useRef<HTMLInputElement>(null)
   const imageActions: readonly ChatComposerAddItem[] = uploadImage
@@ -243,8 +245,20 @@ export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuf
       items: selectedItems(items, selection),
     } as const
     if (!attachedImages.length) {
-      inputBuffer.push(input)
-      setText("")
+      const token = Symbol("text-send")
+      pendingSend.current = token
+      setSendingText(true)
+      try {
+        const accepted = await inputBuffer.push(input)
+        if (pendingSend.current === token && accepted !== false) setText("")
+      } catch (cause) {
+        onImageError?.(cause instanceof Error ? cause.message : "Không thể gửi tin nhắn.")
+      } finally {
+        if (pendingSend.current === token) {
+          pendingSend.current = null
+          setSendingText(false)
+        }
+      }
       return
     }
     const token = Symbol("image-send")
@@ -284,9 +298,7 @@ export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuf
   }
   const cancel = () => {
     if (loading || pendingSend.current !== null) return
-    inputBuffer.push({
-      type: "send", id: "cancel-" + crypto.randomUUID(), text: "/cancel", items: {},
-    })
+    inputBuffer.push({ type: "send", id: "cancel-" + crypto.randomUUID(), text: "/cancel", items: {} })
   }
   useEffect(() => {
     if (loading) { setPicker(null); setAddOpen(false) }
@@ -325,7 +337,7 @@ export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuf
     if (event.key === "PageDown" && onPageDown?.()) event.preventDefault()
     if (event.key === "Escape") setPicker(null)
   }
-  return <div className="composer-area" ref={composerAreaRef} aria-busy={loading || sendingImages || uploadingImages || undefined}
+  return <div className="composer-area" ref={composerAreaRef} aria-busy={loading || sendingText || sendingImages || uploadingImages || undefined}
     onPasteCapture={(event: ClipboardEvent<HTMLDivElement>) => {
       if (uploadImage) attach(Array.from(event.clipboardData.files).filter(file => file.type.startsWith("image/")))
     }} onDragOver={(event: DragEvent<HTMLDivElement>) => {
@@ -338,7 +350,8 @@ export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuf
     {activeSession && <ComposerToolTray key={activeSession.sendId}
       session={activeSession} approvals={pendingWorkspaceAccess}
       onDecision={onWorkspaceAccessDecision} extensionApprovals={pendingExtensionDeploy}
-      onExtensionDecision={onExtensionDeployDecision} tasks={todoTasks}/>}
+      onExtensionDecision={onExtensionDeployDecision} tasks={todoTasks}
+      queuedDrafts={queuedDrafts}/>}
     <div>
     {accessOpen && picker !== null && <div className="composer-popover composer-popover--access" role="dialog" aria-label="Bảng quyền truy cập">
       <div className="composer-permission__options" role="tabpanel"
@@ -429,13 +442,13 @@ export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuf
       </div>}
       {imageFailure && <div className="chat-composer__image-error" role="alert">{imageFailure}</div>}
       <textarea className="chat-composer__input" aria-label="Message" value={text}
-        disabled={loading || sendingImages}
+        disabled={loading || sendingImages || sendingText}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={keyDown} placeholder={placeholder ?? "Nhắn cho Homegrowh…"} rows={1}/>
       <div className="composer-bottom chat-composer__footer">
         {imageActions.length > 0 && <button type="button"
           className="chat-composer__add" aria-label="Add to conversation"
-          aria-haspopup="menu" aria-expanded={addOpen} title="Add" disabled={loading || sendingImages}
+          aria-haspopup="menu" aria-expanded={addOpen} title="Add" disabled={loading || sendingImages || sendingText}
           onClick={() => setAddOpen((value) => !value)}>
           <Icon name="plus" size={18}/>
         </button>}
@@ -488,13 +501,17 @@ export const ChatComposer = memo(function ChatComposer({ composerItems, inputBuf
             <Icon name="down" size={13} className="chat-composer__model-chevron"/>
           </button>
         </div>
-        <button className="send-button chat-composer__send" type="button"
-          onClick={canCancel ? cancel : send}
-          disabled={loading || sendingImages || (canCancel ? false : failedImages || (!text.trim() && !images.length) || !canSend)}
-          aria-label={canCancel ? "Dừng phiên hiện tại" : "Send message"}>
-          {sendingImages ? <span className="chat-composer__send-spinner" aria-label="Đang tải ảnh"/>
-            : <Icon name={canCancel ? "stop" : "arrow"} size={17}/>}
-        </button>
+        {canCancel && !text.trim() && images.length === 0 && !sendingImages && !sendingText
+          ? <button className="chat-composer__cancel" type="button"
+              onClick={cancel} disabled={loading}
+              aria-label="Dừng phiên hiện tại" title="Dừng phiên hiện tại"><Icon name="stop" size={15}/></button>
+          : <button className="send-button chat-composer__send" type="button"
+              onClick={send}
+              disabled={loading || sendingText || sendingImages || failedImages || (!text.trim() && !images.length) || !canSend}
+              aria-label="Send message">
+              {sendingImages || sendingText ? <span className="chat-composer__send-spinner" aria-label="Đang xử lý tin nhắn"/>
+                : <Icon name="arrow" size={17}/>}
+            </button>}
       </div>
     </div>
     </div>

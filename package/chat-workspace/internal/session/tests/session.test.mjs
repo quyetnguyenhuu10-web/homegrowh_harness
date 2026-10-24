@@ -23,6 +23,10 @@ async function fixture() {
   await writeFile(protocol_registry_path, "{}")
   return {
     workspace_path, conversation_db_directory, runtime_config_path, protocol_registry_path,
+    // The Backend builds current directly from the UI ChatInput request.
+    // Prior model history is provided only by the DB normalized-history API.
+    session_current: { provider: "openai", model_id: "model-A",
+      messages: [{ role: "user", content: "User says hi" }] },
     acquire_access: async ({ selected_access }) => ({
       network_access: selected_access.network_access,
       close: async () => {},
@@ -62,23 +66,24 @@ function payload(id = "convA", access = "none", reasoning = "high") {
 function registryFixture({ failing = null, slow = false, processError = null,
   cleanupError = null, closeError = null, workspaceRequest = null, todoWrite = null, extensionCall = null,
   modelId = "model-A", modelUrl = "https://example.test/v1/responses",
-  reasoningEfforts = ["low", "high"] } = {}) {
+  reasoningEfforts = ["low", "high"], intervention = false, databaseUnavailable = null } = {}) {
   const calls = []
   const contexts = new Map()
   const createContext = (owner) => {
     const existing = contexts.get(owner)
     if (existing) return existing
     const runtimeId = BigInt(contexts.size + 1)
-    const context = { owner, runtimeId, sequence: 0n, frames: [], waiting: null, finished: false }
+    const context = { owner, runtimeId, sequence: 0n, frames: [], waiting: null, finished: false,
+      enqueued: [] }
     contexts.set(owner, context)
     return context
   }
   const byId = new Map()
-  const emit = (context, source, type, data = {}) => {
+  const emit = (context, source, type, data = {}, references = []) => {
     const item = {
       kind: type === "command_finished" ? "command_finished" : "event",
       sequence: ++context.sequence, timestamp_ms: 100n + context.sequence,
-      source, level: 2, type, references: [{ type: "conversation_id", value: context.owner }],
+      source, level: 2, type, references: [{ type: "conversation_id", value: context.owner }, ...references],
       data,
     }
     context.frames.push(item)
@@ -141,6 +146,15 @@ function registryFixture({ failing = null, slow = false, processError = null,
         emit(context, "session_runtime", "command_finished", { command_id: args.command_id })
         return success({ command_id: args.command_id, submitted: true })
       }
+      if (name === "enqueue_user_message") {
+        context.enqueued.push({ input_id: args.input_id, content: args.content })
+        emit(context, "session_runtime", "command_finished", { command_id: args.command_id })
+        // Native emits its live Session state, not "completed"; CBOR may
+        // represent queue_depth as uint64 bigint. Both are authoritative.
+        return success({ command_id: args.command_id, state: "request", result: {
+          input_id: args.input_id, status: "queued", queue_depth: BigInt(context.enqueued.length),
+        } })
+      }
       const result = { command_id: args.command_id, state: "completed", result: null }
       if (name === "runtime_terminals") result.result = []
       if (name === "set_runtime_context") context.runtimeContext = args.runtime_context
@@ -157,6 +171,11 @@ function registryFixture({ failing = null, slow = false, processError = null,
       }
       if (name === "start_request") {
         context.requests++
+        if (intervention && context.requests === 2) {
+          for (const message of context.enqueued) emit(context, "sessions_v2", "user_message_request_accepted",
+            { input_id: message.input_id, turn_id: 2n }, [{ type: "input_id", value: message.input_id }])
+          context.enqueued.length = 0
+        }
         emit(context, "provider", "started", { phase: "request" })
         emit(context, "provider", "data", { response: "reasoning", raw: "thought" })
         emit(context, "provider", "data", { response: "content", raw: "Hello" })
@@ -176,6 +195,10 @@ function registryFixture({ failing = null, slow = false, processError = null,
             },
           } } : {}),
         },
+      }
+      if (name === "request_status" && intervention) result.result = {
+        turn_id: BigInt(context.requests), model_finished: true,
+        tools_seen: 0n, tools_completed: 0n, next_tool: null,
       }
       if (name === "request_status" && todoWrite !== null) result.result = context.requests === 1 ? {
         turn_id: 1n, model_finished: true, tools_seen: 1n, tools_completed: 0n,
@@ -202,8 +225,9 @@ function registryFixture({ failing = null, slow = false, processError = null,
         }
       }
       if (name === "complete_request") {
-        emit(context, "sessions_v2", "session_finished")
-        result.state = todoWrite !== null && context.requests === 1 ? "completed" : "finished"
+        result.state = intervention && context.requests === 1 && context.enqueued.length
+          || todoWrite !== null && context.requests === 1 ? "completed" : "finished"
+        if (result.state === "finished") emit(context, "sessions_v2", "session_finished")
       }
       if (name === "close") {
         if (slow) await new Promise(done => setTimeout(done, 25))
@@ -237,6 +261,11 @@ function registryFixture({ failing = null, slow = false, processError = null,
   const registry = {
     async resolve(capability) {
       calls.push({ capability, name: "resolve" })
+      if (capability === "database.events" && databaseUnavailable === "reject")
+        throw { source: "sqlite_worker", operation: "resolve", type: "dependency_error",
+          message: "SQLite worker has crashed", data: [{ worker: "database" }], causes: [] }
+      if (capability === "database.events" && databaseUnavailable === "hang")
+        return new Promise(() => {})
       return success(capability === "session.runtime" ? session
         : capability === "session.model" ? model
           : capability === "database.events" ? database : null)
@@ -249,6 +278,44 @@ const withTimeout = (promise) => Promise.race([
   promise,
   new Promise((_, reject) => setTimeout(() => reject(Error("Mock Session deadlocked")), 3000)),
 ])
+
+test("canonical model history comes from DB; Session current comes from caller's UI ChatInput", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const current = { provider: "openai", model_id: "model-A", messages: [{ role: "user",
+    content: [{ type: "input_text", text: "User says hi" },
+      { type: "input_image", image_url: `hhasset:${"a".repeat(64)}.png` }] }] }
+  const mock = registryFixture()
+  await withTimeout(createSessionApi({ ...options, session_current: current, registry: mock.registry })
+    .send(payload(), { push: () => 0 }))
+  const databaseCalls = mock.calls.filter(call => call.capability === "database.events")
+  assert.deepEqual(databaseCalls.map(call => call.name), [
+    "resolve", "append", "materialize_normalized_history", "read_normalized_history",
+  ])
+  const configuration = mock.contexts.get("convA").config.conversation
+  assert.deepEqual(configuration.history, [{ role: "system", content: "history" }])
+  assert.deepEqual(configuration.current, current)
+  assert.equal(mock.calls.some(call => call.name === "get_session_current"), false)
+  const firstNative = mock.calls.findIndex(call => call.name === "open_persistent_runtime")
+  assert.ok(firstNative > mock.calls.findIndex(call => call.name === "read_normalized_history"))
+  assert.equal(mock.calls.slice(firstNative).some(call => call.capability === "database.events"), false)
+})
+
+test("a missing or invalid Chat Workspace current input is rejected before native starts", async () => {
+  for (const session_current of [undefined, {}, { messages: [] },
+    { model_id: "wrong", messages: [{ role: "user", content: "wrong" }] }]) {
+    const options = await fixture()
+    await conversation(options, "convA")
+    const mock = registryFixture()
+    const api = createSessionApi({ ...options, session_current, registry: mock.registry })
+    await assert.rejects(withTimeout(api.send(payload(), { push: () => 0 })), failure => {
+      assert.deepEqual({ source: failure.source, operation: failure.operation, type: failure.type },
+        { source: "desktop_session", operation: "session_current", type: "configuration_error" })
+      return true
+    })
+    assert.equal(mock.calls.some(call => call.name === "open_persistent_runtime"), false)
+  }
+})
 
 test("TODO metadata reaches the next Request despite delayed events and survives per-Send facade recreation", async () => {
   const options = await fixture()
@@ -307,14 +374,81 @@ test("UI Send goes through real capability and command names; all events stream 
   assert.equal(configuration.conversation.terminal_owner_id, "convA")
   assert.equal(configuration.conversation.conversation_id, "convA")
   assert.equal(configuration.conversation.context_prompt, "trusted")
-  const appended = mock.calls.find(call => call.capability === "database.events" && call.name === "append")
-  assert.deepEqual(appended.args.event.data, {
-    content: "User says hi", input_id: "input-1", provider: "openai", model_id: "model-A",
-  })
+  assert.deepEqual(configuration.conversation.history, [{ role: "system", content: "history" }])
+  assert.deepEqual(configuration.conversation.current, options.session_current)
   assert.deepEqual(mock.calls.filter(call => call.name === "resolve").map(call => call.capability), [
     "session.runtime", "session.model", "database.events",
   ])
+  assert.equal(mock.calls.some(call => call.name === "get_session_current"), false)
   assert.equal(mock.calls.some(call => call.name === "set_active_model"), false)
+})
+
+test("native Request inclusion proof blocks subsequent provider rows until backend commits the user in RAM", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ intervention: true })
+  const delivered = []
+  const proofs = []
+  let enterProof
+  let releaseProof
+  const proofEntered = new Promise(resolve => { enterProof = resolve })
+  const proofAllowed = new Promise(resolve => { releaseProof = resolve })
+  let receiptPromise
+  const run = createSessionApi({ ...options, registry: mock.registry,
+    on_user_message_request_accepted: async proof => {
+      proofs.push(proof)
+      enterProof()
+      await proofAllowed
+      delivered.push("backend_user_committed")
+    },
+  }).send(payload(), {
+    push(...events) {
+      delivered.push(...events.map(event => `${event.source}:${event.type}`))
+      return delivered.length
+    },
+  }, control => {
+    assert.equal(control.conversationId, "convA")
+    receiptPromise = control.enqueueUserMessage("intervention-2", "Please include this")
+  })
+
+  await withTimeout(proofEntered)
+  const receipt = await withTimeout(receiptPromise)
+  assert.deepEqual(receipt, { input_id: "intervention-2", status: "queued", queue_depth: 1 })
+  assert.equal(delivered.includes("sessions_v2:user_message_request_accepted"), false)
+  assert.equal(delivered.includes("backend_user_committed"), false)
+  releaseProof()
+  await withTimeout(run)
+  assert.deepEqual(proofs, [{ conversationId: "convA", sendId: "input-1",
+    inputId: "intervention-2", turnId: 2n }])
+  const persisted = delivered.indexOf("backend_user_committed")
+  const proof = delivered.indexOf("sessions_v2:user_message_request_accepted")
+  assert.ok(persisted !== -1 && proof > persisted)
+  const afterProof = delivered.slice(proof + 1)
+  assert.ok(afterProof.includes("provider:started"))
+  assert.ok(afterProof.includes("provider:data"))
+  assert.equal(mock.calls.filter(call => call.name === "enqueue_user_message").length, 1)
+  assert.equal(mock.calls.some(call => call.name === "cancel_session"), false)
+})
+
+test("native mailbox receipt failure cannot be mistaken for a user row inclusion proof", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ failing: "enqueue_user_message", intervention: true })
+  const proofs = []
+  let enqueue
+  let controlReady
+  const ready = new Promise(resolve => { controlReady = resolve })
+  const run = createSessionApi({ ...options, registry: mock.registry,
+    on_user_message_request_accepted: async proof => proofs.push(proof),
+  }).send(payload(), { push: () => 0 }, control => {
+    enqueue = control.enqueueUserMessage("unaccepted", "Should not appear")
+    controlReady()
+  })
+  await withTimeout(ready)
+  await assert.rejects(withTimeout(enqueue), cause => cause.operation === "enqueue_user_message")
+  await withTimeout(run)
+  assert.deepEqual(proofs, [])
+  assert.equal(mock.contexts.get("convA").requests, 1)
 })
 
 test("COS-native Send binds the trusted conversation ID before registering Session V2", async () => {
@@ -324,12 +458,13 @@ test("COS-native Send binds the trusted conversation ID before registering Sessi
     modelUrl: "http://127.0.0.1:20132/v1/responses",
     reasoningEfforts: [],
   })
-  const session = createSessionApi({ ...options, registry: mock.registry })
   for (const id of ["thread-123", "thread-456"]) {
     await conversation(options, id)
     const send = payload(id)
     send.items.model_id = "chatgpt-web-cos/native-mcp"
     delete send.items.reasoning_effort
+    const session = createSessionApi({ ...options, registry: mock.registry,
+      session_current: { ...options.session_current, model_id: send.items.model_id } })
     await withTimeout(session.send(send, { push: () => 0 }))
     const registered = mock.contexts.get(id).config
     assert.equal(registered.model.url,
@@ -551,7 +686,7 @@ test("malformed ExtensionDeploy arguments return a paired error, never call Host
   assert.ok(mock.calls.some(call => call.name === "approve_tool"))
 })
 
-test("Session selects arbitrary safe DB filename from the atomic owner pointer during Send", async () => {
+test("Session preserves conversation log directory independent of DB file owner", async () => {
   const options = await fixture()
   await conversation(options, "convA")
   const directory = join(options.conversation_db_directory, "workspace", "convA")
@@ -560,11 +695,11 @@ test("Session selects arbitrary safe DB filename from the atomic owner pointer d
   const mock = registryFixture()
   const session = createSessionApi({ ...options, registry: mock.registry })
   await withTimeout(session.send(payload(), { push: () => undefined }))
-  for (const call of mock.calls.filter(item => item.capability === "database.events" && item.name !== "resolve"))
-    assert.equal(call.args.file, "session-recovered-2026-10-20.sqlite")
+  assert.equal(mock.contexts.get("convA").config.conversation.conversation_db_path, directory)
+  assert.ok(mock.calls.some(item => item.capability === "database.events" && item.name === "read_normalized_history"))
 })
 
-test("Session rejects an unsafe database pointer before any write", async () => {
+test("Session rejects an unsafe database owner pointer before native registration", async () => {
   const options = await fixture()
   await conversation(options, "convA")
   await writeFile(join(options.conversation_db_directory, "workspace", "convA", "database_owner.json"),
@@ -573,7 +708,7 @@ test("Session rejects an unsafe database pointer before any write", async () => 
   const session = createSessionApi({ ...options, registry: mock.registry })
   await assert.rejects(session.send(payload(), { push: () => undefined }),
     error => error?.type === "validation_error")
-  assert.equal(mock.calls.some(item => item.capability === "database.events" && item.name === "append"), false)
+  assert.equal(mock.calls.some(item => item.name === "open_persistent_runtime"), false)
 })
 
 test("Desktop passes a shared terminal delta destination with each trusted conversation ID", async () => {
@@ -616,7 +751,7 @@ test("two conversation Send operations use independent runtimes and buffers", as
   assert.equal(mock.contexts.get("convB").config.model.reasoning_effort, "low")
 })
 
-test("fail-fast if metadata permission mismatches UI selection, before DB append", async () => {
+test("fail-fast if metadata permission mismatches UI selection, before native registration", async () => {
   const options = await fixture()
   await conversation(options, "convA")
   const mock = registryFixture()
@@ -624,7 +759,7 @@ test("fail-fast if metadata permission mismatches UI selection, before DB append
   await assert.rejects(session.send(payload("convA", "internet_client"), { push: () => 0 }), {
     source: "desktop_session", operation: "check_access", type: "permission_denied",
   })
-  assert.equal(mock.calls.some(call => call.name === "append"), false)
+  assert.equal(mock.calls.some(call => call.name === "open_persistent_runtime"), false)
 })
 
 test("native plugin errors preserve their six-field cause and close bad runtimes", async () => {
