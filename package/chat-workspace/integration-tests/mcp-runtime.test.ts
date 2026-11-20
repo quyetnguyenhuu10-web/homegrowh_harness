@@ -6,9 +6,13 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { resolve, join } from "node:path"
 import { HubChannel } from "../../../lib/message_hub/ts/hub-channel.js"
 import { createMcpManager } from "../../../lib/mcp-workspace/index.js"
-import { startMcpPeer } from "../src/native_mcp_peer.public.js"
+import { startMcpPeer } from "../../../backend/src/runtime.public.js"
+import { encodeWire, decodeWire } from "../src/protocol.public.js"
 import { readMcpConfig } from "../../../lib/mcp-workspace/src/mcp_store.js"
 import { object } from "../../desktop_protocol/src/protocol.public.js"
+const startTestPeer = (input: Omit<Parameters<typeof startMcpPeer>[0], "connectHub" | "wire">) =>
+  startMcpPeer({ ...input, connectHub: HubChannel.connect,
+    wire: { encode: encodeWire, decode: decodeWire, object } })
 
 const root = resolve(import.meta.dir, "../../..")
 const executable = join(root, "executable/homegrowth_harness.exe")
@@ -42,7 +46,7 @@ test("native MCP Hub service paginates only selected servers and rejects disconn
   const hub = await HubChannel.own(endpoint, executable)
   let peer: Awaited<ReturnType<typeof startMcpPeer>> | undefined
   try {
-    peer = await startMcpPeer({ endpoint, executable: native, arguments: [], hubExecutable: executable,
+    peer = await startTestPeer({ endpoint, executable: native, arguments: [], hubExecutable: executable,
       onEvent: () => {}, onError: error => errors.push(error) })
     expect(await peer.request("list")).toEqual({ servers: [] })
     await peer.request("connect", { server_id: "a", entry: { ...a.entry, name: "HTTP MCP A" } })
@@ -75,7 +79,7 @@ test("MCP manager persists additions disconnected and reports actual connection 
   let manager: Awaited<ReturnType<typeof createMcpManager>> | undefined
   try {
     manager = await createMcpManager({ path, endpoint, executable: native, arguments: [], hubExecutable: executable,
-      onCatalog: () => {}, onError: error => errors.push(error) }, { startPeer: startMcpPeer })
+      onCatalog: () => {}, onError: error => errors.push(error) }, { startPeer: startTestPeer })
     const added = await manager.create({ name: "One", description: "fixture", authentication: "none", protocolVersion: "2025-11-25",
       connection: { kind: "server_url", url: remote.url } })
     const id = added.servers[0].id

@@ -1,21 +1,18 @@
-import { normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
-import { isJsonObject } from "./json-object.js"
+import type { HHError } from "../error.contract.js"
+import { readFile } from "node:fs/promises"
+import { parse } from "smol-toml"
+import { isJsonObject } from "./json-object.shared_leaf.js"
+import type { MenuOption, MenuApi } from "./menu-api.contract.js";
 
-export type MenuTarget = "access" | "model" | "cancel"
 
-export type MenuOption = {
-  id: string
-  command: string
-  target: MenuTarget
-  description: string
-}
+export type { MenuTarget } from "./menu-api.contract.js";
 
-export type MenuApi = {
-  listMenu(): Promise<MenuOption[]>
-  setErrorHandler(handler: (error: unknown) => void): void
-}
+export type { MenuOption } from "./menu-api.contract.js";
+
+export type { MenuApi } from "./menu-api.contract.js";
 
 const MENU_LIST = new URL("../../../../../../configs/list_menu.toml", import.meta.url)
+type NormalizeError = (cause: unknown, context: { source: string; operation: string }) => HHError
 
 function menuError(operation: string, type: string, message: string, data: unknown[] = [], causes: HHError[] = []): HHError {
   return {
@@ -59,10 +56,10 @@ function menuOption(value: unknown, index: number): MenuOption {
   return { id, command, target, description }
 }
 
-async function readMenuList(): Promise<MenuOption[]> {
+async function readMenuList(normalize_error: NormalizeError): Promise<MenuOption[]> {
   let source: string
   try {
-    source = await Bun.file(MENU_LIST).text()
+    source = await readFile(MENU_LIST, "utf8")
   } catch (error) {
     throw menuError("list_menu", "system_error", "Failed to read menu list", [
       { path: MENU_LIST.pathname },
@@ -71,7 +68,7 @@ async function readMenuList(): Promise<MenuOption[]> {
 
   let parsed: unknown
   try {
-    parsed = Bun.TOML.parse(source)
+    parsed = parse(source)
   } catch (error) {
     throw menuError("list_menu", "configuration_error", "Failed to parse menu list", [
       { path: MENU_LIST.pathname },
@@ -107,13 +104,15 @@ async function readMenuList(): Promise<MenuOption[]> {
   return options
 }
 
-export function createMenuApi(): MenuApi {
+/** Error normalization is supplied by the CLI composition root, never
+ * imported from another owner's runtime Public API by this parser. */
+export function createMenuApi(normalize_error: NormalizeError): MenuApi {
   let errorHandler: ((error: unknown) => void) | null = null
 
   return {
     async listMenu() {
       try {
-        return await readMenuList()
+        return await readMenuList(normalize_error)
       } catch (error) {
         errorHandler?.(error)
         throw error

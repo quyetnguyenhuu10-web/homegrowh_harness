@@ -6,7 +6,7 @@
 #include <system_error>
 #include <utility>
 
-namespace file_lock::detail
+namespace file_lock::detail::linux
 {
     namespace
     {

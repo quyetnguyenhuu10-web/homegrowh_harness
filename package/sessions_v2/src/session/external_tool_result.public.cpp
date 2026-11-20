@@ -1,6 +1,6 @@
 #include "session_internal.h"
 #include "streaming_turn.h"
-#include <error/event_port.h>
+#include <error/error.shared_leaf.h>
 #include <stdexcept>
 
 namespace sessions_v2
@@ -28,14 +28,14 @@ namespace sessions_v2
                 || error.type != "validation_error")
             {
                 detail::fail_session(data, std::current_exception());
-                if (data.failure) detail::emit_session_failure(*data.failure);
+                if (data.failure) detail::emit_session_failure(data.port, *data.failure);
             }
             throw;
         }
         catch (...)
         {
             detail::fail_session(data, std::current_exception());
-            if (data.failure) detail::emit_session_failure(*data.failure);
+            if (data.failure) detail::emit_session_failure(data.port, *data.failure);
             throw;
         }
     }

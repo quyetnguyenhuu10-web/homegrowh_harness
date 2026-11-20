@@ -10,12 +10,10 @@ export function installHostLayoutOwner(shell: HTMLElement): () => void {
   const clamp = (value: number) => Math.max(Math.min(480, maximum()), Math.min(maximum(), Math.round(value)))
   const allocate = () => {
     width = clamp(preference)
-    // Keep the mounted extension at its full content width throughout the
-    // reveal. Only the Host-owned outer clip/Chat reservation animates.
-    const contentWidth = Math.max(0, width - 50)
-    const railWidth = panel.dataset.railVisible === "true" ? 50 : 0
-    const visibleWidth = (panel.dataset.panelPhase === "closed" ? 0 : contentWidth) + railWidth
-    shell.style.setProperty("--hh-right-panel-content-width", `${contentWidth}px`)
+    // The tabbed panel has no right-side icon rail. Both the header and the
+    // mounted extension consume the same Host-owned width.
+    const visibleWidth = panel.dataset.shellOpen === "true" ? width : 0
+    shell.style.setProperty("--hh-right-panel-content-width", `${width}px`)
     shell.style.setProperty("--hh-right-panel-visible-width", `${visibleWidth}px`)
     handle.setAttribute("aria-valuenow", String(width))
   }
@@ -24,8 +22,7 @@ export function installHostLayoutOwner(shell: HTMLElement): () => void {
   const flush = () => {
     cancelAnimationFrame(frame); frame = 0
     if (!active || pending === null) return
-    preference = clamp(shell.getBoundingClientRect().right - pending - active.offset +
-      (panel.dataset.railVisible === "true" ? 0 : 50))
+    preference = clamp(shell.getBoundingClientRect().right - pending - active.offset)
     pending = null; allocate()
   }
   const persist = () => { try { localStorage.setItem(key, String(preference)) } catch { /* Optional preference. */ } }
@@ -58,7 +55,7 @@ export function installHostLayoutOwner(shell: HTMLElement): () => void {
   handle.addEventListener("keydown", keyboard)
   const resize = new ResizeObserver(allocate); resize.observe(shell)
   const state = new MutationObserver(allocate)
-  state.observe(panel, { attributes: true, attributeFilter: ["data-panel-phase", "data-rail-visible"] })
+  state.observe(panel, { attributes: true, attributeFilter: ["data-panel-phase", "data-shell-open"] })
   allocate()
   return () => {
     cancelAnimationFrame(frame); pending = null

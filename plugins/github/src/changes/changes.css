@@ -7,7 +7,7 @@
   min-height: 0;
   color: #d6d6d6;
   background: #101010;
-  font: 12px/18px "Segoe UI", sans-serif;
+  font: 13px/18px "Segoe UI", sans-serif;
 }
 .github-review-toolbar {
   display: flex;
@@ -32,7 +32,7 @@
   white-space: nowrap;
   background: #292929;
   color: #e0e0e0;
-  font: 12px "Segoe UI", sans-serif;
+  font: 13px "Segoe UI", sans-serif;
   cursor: pointer;
 }
 .github-review-toolbar .github-review-pill:hover { background: #333; }

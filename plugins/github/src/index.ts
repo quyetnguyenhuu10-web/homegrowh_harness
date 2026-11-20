@@ -1,2 +1,2 @@
-export { GitHubSplitLayout } from "./split_layout.public.js"
-export { GitHubChanges } from "./changes/changes.public.js"
+export { GitHubSplitLayout } from "./review.public.js";
+export { GitHubChanges } from "./review.public.js";

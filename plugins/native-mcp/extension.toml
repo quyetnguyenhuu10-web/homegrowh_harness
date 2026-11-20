@@ -1,0 +1,16 @@
+version = 1
+
+[[extension]]
+id = "native-mcp"
+name = "Native MCP"
+version = "0.2.1"
+description = "Bật/tắt Native MCP và quản lý repository; giữ nguyên quyền sandbox hiện có."
+icon = "asset:icon.svg"
+location = "Right Panel"
+capability = "panel.native-mcp"
+view = "right.panel"
+logic = "process"
+process_entry = "dist/plugin.mjs"
+process_order = "serial"
+script = "embedded.js"
+style = "embedded.css"

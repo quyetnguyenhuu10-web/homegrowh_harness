@@ -1,0 +1,120 @@
+/* Presentation matched to plugins/github: panel_layout.css, changes.css, tree.css,
+ * split_layout.css and diff.css. Open File owns these selectors, not Git's state. */
+.of-panel{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;color:#d6d6d6;background:#101010;font:13px/18px "Segoe UI",sans-serif}
+.of-tabs,.of-tab-instance{display:flex;flex:1 1 0;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden}
+.of-tab-instance[hidden]{display:none!important}
+.of-toolbar{display:flex;align-items:center;gap:7px;box-sizing:border-box;flex:0 0 36px;height:36px;padding:4px 6px;position:relative;z-index:10;background:#101010}
+.of-panel button{font:inherit;color:inherit;cursor:pointer}
+.of-toolbar .of-pill{display:inline-flex;align-items:center;gap:6px;height:33px;padding:0 11px;border:0;border-radius:19px;white-space:nowrap;background:#292929;color:#e0e0e0;font:13px "Segoe UI",sans-serif;max-width:calc(100% - 50px)}
+.of-toolbar .of-pill:hover{background:#333}.of-repo{white-space:nowrap}.of-toolbar>.of-refresh{margin-left:auto}
+.of-refresh{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:transparent;color:#999}.of-refresh:hover{background:#292929;color:#ddd}
+.of-body{position:relative;display:flex;flex:1 1 0;min-width:0;min-height:0;margin-top:0;overflow:hidden;border-top:1px solid #252525;background:#101010;--of-effective-width:clamp(240px,var(--of-tree-width,250px),calc(100% - 180px))}
+.of-view,.of-empty{position:relative;display:flex;flex-direction:column;flex:1 1 0;min-width:0;min-height:0;overflow:hidden;background:#101010;color:#d4d4d4;font:12px/18px "Segoe UI",sans-serif}
+.of-empty{align-items:center;justify-content:center;gap:12px;text-align:center;color:#989898;padding:24px}.of-empty>span{display:grid;place-items:center;color:#929292}.of-empty p{margin:0}
+.of-explorer{display:flex;flex-direction:column;flex:0 0 var(--of-effective-width);min-width:0;min-height:0;overflow:hidden;background:#101010}
+.of-divider{position:absolute;z-index:3;top:0;right:var(--of-effective-width);transform:translateX(50%);width:12px;height:100%;touch-action:none;user-select:none;cursor:col-resize;background:transparent}
+.of-divider:focus-visible{outline:none}.of-divider::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;transform:translateX(-50%);background:#242424;pointer-events:none;transition:background-color 120ms ease,width 120ms ease}.of-divider:is(:hover,:focus-visible,:active)::before{width:2px;background:#383838}
+.of-filter{position:relative;display:flex;align-items:center;box-sizing:border-box;padding:4px 7px;height:37px;flex:none}.of-filter>svg{position:absolute;left:17px;color:#8a8a8a;pointer-events:none;z-index:1}.of-filter input{box-sizing:border-box;min-width:0;width:100%;height:28px;padding:0 8px 0 30px;border:1px solid #343434;outline:none;border-radius:10px;background:#1f1f1f;color:#ddd;font:12px "Segoe UI",sans-serif}.of-filter input:focus{border-color:#656565}
+.of-tree{flex:1;min-height:0;overflow-x:auto;overflow-y:auto;overscroll-behavior-x:contain;position:relative;outline:none;color:#c9c9c9;background:#101010;font:13px/20px "Segoe UI",sans-serif;user-select:none}
+.of-tree,.of-document{scrollbar-width:thin;scrollbar-color:#414141 transparent}
+.of-tree-content{min-width:100%;box-sizing:border-box}
+.of-row{display:flex;align-items:center;gap:5px;position:absolute;left:0;right:0;cursor:pointer;user-select:none;padding-right:10px;box-sizing:border-box;border:0;background:transparent;color:inherit;white-space:nowrap}
+.of-row:hover{background:#202020;color:#e8e8e8}.of-tree:focus .of-row.is-focused{outline:1px solid #727272;outline-offset:-1px}.of-row.is-selected{background:#202020}.of-row[aria-disabled=true]{opacity:.5;cursor:default}
+.of-chevron{flex:none;width:14px;height:14px;color:#8e8e8e}.of-chevron svg{display:block;width:14px;height:14px;transition:transform 100ms ease}.of-chevron.is-open svg{transform:rotate(90deg)}
+.of-entry-icon{display:block;flex:none;width:16px;height:16px;object-fit:contain;pointer-events:none;user-select:none}.of-entry-name{flex:none;min-width:0;overflow:visible;text-overflow:clip}
+.of-toolbar .of-source-toggle{flex:none;border:0;border-radius:5px;padding:5px 8px;background:transparent;color:#aaa;font-size:12px;white-space:nowrap}.of-toolbar .of-source-toggle:hover{background:#292929;color:#ddd}.of-breadcrumb .of-entry-icon{width:16px;height:16px}
+.of-document{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior-y:contain;background:#101010}
+.of-hint{padding:12px;color:#8e8e8e;font-size:12px}
+.of-unavailable{display:grid;place-items:center;flex:1;min-width:0;min-height:0;box-sizing:border-box;margin:0;padding:24px;text-align:center;color:#8e8e8e;font-size:12px}
+.of-retry{position:absolute;inset:0;display:flex;box-sizing:border-box;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:#8e8e8e;font-size:12px}
+.of-retry p{margin:0}
+.of-panel .of-retry button{padding:6px 14px;border:1px solid #383838;border-radius:6px;background:#292929;color:#e0e0e0}
+.of-panel .of-retry button:hover{background:#363636}
+.of-panel button:focus-visible{outline:1px solid #727272;outline-offset:-1px}
+@media(prefers-reduced-motion:reduce){.of-divider::before,.of-chevron svg{transition:none}}
+.of-toolbar>.of-breadcrumb{flex:1;min-width:0;padding:0 6px;font-size:13px;color:#c9c9c9}
+/* Native draggable thumb: 8px hit area, 2px dark underline, transparent track. */
+.of-breadcrumb{display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;white-space:nowrap;gap:0;overscroll-behavior-x:contain}
+.of-breadcrumb::-webkit-scrollbar{height:8px;background:transparent}
+.of-breadcrumb::-webkit-scrollbar-track{background:transparent}
+.of-breadcrumb::-webkit-scrollbar-thumb{border-top:3px solid transparent;border-bottom:3px solid transparent;border-radius:2px;background:#868686;background-clip:padding-box}
+.of-breadcrumb::-webkit-scrollbar-thumb:hover{background:#ababab;background-clip:padding-box}
+.of-breadcrumb::-webkit-scrollbar-button{display:none}
+.of-crumb{display:inline-flex;align-items:center;flex:none;gap:6px}.of-crumb+.of-crumb{margin-left:6px}.of-crumb-chevron{flex:none;color:#777;pointer-events:none}.of-menu-anchor{position:relative;flex:none;margin-left:auto}.of-toolbar .of-more{display:grid;place-items:center;width:27px;height:27px;padding:0;color:#aaa}.of-file-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:30;width:190px;padding:6px;border:1px solid #303030;border-radius:14px;box-shadow:0 14px 40px #0008;background:#292929}.of-file-menu::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}.of-toolbar .of-file-menu button{display:flex;align-items:center;width:100%;min-height:30px;padding:6px 8px;border:0;border-radius:7px;text-align:left;color:#e6e6e6;font:13px "Segoe UI",sans-serif;background:transparent}.of-toolbar .of-file-menu button:hover,.of-toolbar .of-file-menu button:focus-visible{background:#393939}.of-toolbar .of-file-menu button:disabled{color:#777;cursor:not-allowed}.of-document--source{overflow:hidden}.of-pierre-code{--diffs-dark-bg:#101010;--diffs-bg:#101010;--diffs-overflow-override:hidden;display:block;width:100%;height:100%;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:#414141 transparent;background:#101010}
+/* Horizontal code scroll stays at the viewport bottom, outside Pierre's vertically scrolling content. */
+.of-source-viewport{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden}
+.of-source-viewport>.of-pierre-code{flex:1 1 0;height:auto;min-height:0}
+.of-source-horizontal{flex:none;box-sizing:border-box;width:100%;height:15px;min-height:15px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#414141 transparent;background:#101010}
+.of-source-horizontal>div{height:1px}
+.of-source-horizontal[hidden],.of-source-viewport[data-word-wrap=true] .of-source-horizontal{display:none}
+
+.of-file-loading{position:absolute;inset:0;z-index:2;display:grid;place-items:center;color:#929292;pointer-events:none;background:#101010}
+.of-file-loading[data-active=false]{opacity:0}
+/* Animate an HTML box on the compositor; SVG transform animations can appear frozen in embedded Chromium panels. */
+.of-file-spinner{display:block;box-sizing:border-box;width:22px;height:22px;border:2px solid currentColor;border-right-color:transparent;border-bottom-color:transparent;border-radius:50%;transform:rotate(0deg);will-change:transform;animation:of-file-spin .8s linear infinite}
+@keyframes of-file-spin{to{transform:rotate(360deg)}}
+
+.of-toolbar .of-more{background:transparent;border:0;border-radius:4px;cursor:pointer}.of-toolbar .of-more:hover{background:#202020}
+
+
+.of-toolbar>.of-breadcrumb,.of-entry-name{font-size:13.5px}.of-body[data-tree-visible=false]>.of-explorer,.of-body[data-tree-visible=false]>.of-divider{display:none}
+/* Only the opened file is emphasized; ancestors remain readable but recede. */
+.of-breadcrumb .of-crumb--ancestor{color:#888}
+.of-breadcrumb .of-crumb--file{color:#e5e5e5}
+/* Separate Lucide left-sidebar toggle, immediately after the three-dot menu. */
+.of-toolbar .of-tree-toggle{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:4px;background:transparent;color:#aaa}
+.of-toolbar .of-tree-toggle:hover{background:#202020;color:#ddd}
+
+/* Exact Host Extensions banner dimensions, palette, typography and controls.
+ * Open File owns the namespaced styles because extensions must not import Host CSS. */
+.of-notification-stack {
+  position:absolute;top:22px;right:16px;z-index:160;
+  display:flex;flex-direction:column;gap:8px;
+  width:min(734px,calc(100% - 32px));
+  max-height:calc(100% - 44px);overflow:auto;
+  pointer-events:none;
+}
+.of-notification {
+  display:grid;grid-template-columns:18px minmax(0,1fr) 28px 28px 28px;
+  align-items:center;gap:8px;min-height:32px;box-sizing:border-box;
+  padding:5px 7px 5px 10px;border:1px solid rgba(255,255,255,.14);
+  border-radius:5px;background:#d65b63;box-shadow:0 4px 14px rgba(0,0,0,.22);
+  color:#fff;font:14px/20px "Segoe WPC","Segoe UI",sans-serif;
+  pointer-events:auto;
+}
+.of-notification.warning{background:#c48b35}
+.of-notification.success{background:#32956c}
+.of-notification__icon{display:grid;place-items:center;width:18px;height:18px}
+.of-notification__body{min-width:0;overflow:hidden}
+.of-notification__summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.of-notification__details{
+  max-height:240px;margin:7px 0 2px;overflow:auto;padding:8px;
+  border:1px solid rgba(255,190,195,.48);border-radius:4px;
+  background:rgba(112,0,10,.34);color:#fff5f5;
+  font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;
+  white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;
+  scrollbar-color:#f08a91 rgba(92,0,8,.28);
+}
+.of-notification__details[hidden]{display:none!important}
+.of-notification__details::-webkit-scrollbar{width:8px;height:8px}
+.of-notification__details::-webkit-scrollbar-track{background:rgba(92,0,8,.28)}
+.of-notification__details::-webkit-scrollbar-thumb{
+  border:2px solid transparent;border-radius:999px;
+  background:#f08a91;background-clip:padding-box;
+}
+.of-panel .of-notification button{
+  display:grid;place-items:center;width:28px;height:28px;
+  padding:0;border:0;border-radius:4px;
+  color:rgba(255,255,255,.9);background:transparent;cursor:pointer;
+}
+.of-panel .of-notification button:hover,
+.of-panel .of-notification button:focus-visible{background:rgba(0,0,0,.16);color:#fff}
+.of-panel .of-notification button:active{background:rgba(0,0,0,.24)}
+.of-panel .of-notification button:disabled{cursor:wait;opacity:.7}
+@media(max-width:620px){
+  .of-notification-stack{
+    top:10px;right:10px;
+    width:calc(100% - 20px);max-height:calc(100% - 20px);
+  }
+}
+

@@ -28,8 +28,8 @@ test("only two empty panels and the splitter are rendered", () => {
 })
 
 test("Git split dimensions do not update React state shared with Code View or Explorer", () => {
-  const review = readFileSync(new URL("../src/changes/changes.public.tsx", import.meta.url), "utf8")
-  const demo = readFileSync(new URL("../src/split_layout.public.tsx", import.meta.url), "utf8")
+  const review = readFileSync(new URL("../src/review.public.tsx", import.meta.url), "utf8")
+  const demo = readFileSync(new URL("../src/review.public.tsx", import.meta.url), "utf8")
   const stylesheet = readFileSync(new URL("../src/changes/changes.css", import.meta.url), "utf8")
   expect(review).toContain("useRef(EXPLORER_DEFAULT_WIDTH)")
   expect(review).toContain('splitLayoutRef.current?.style.setProperty("--github-explorer-width"')

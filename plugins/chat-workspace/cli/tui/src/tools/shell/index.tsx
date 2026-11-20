@@ -1,2 +1,2 @@
-/** Compatibility facade for the render_shell leaf. */
-export * from "./render_shell.js"
+/** Public TUI rendering facade for shell output. */
+export { shell } from "../../chat_container/container.public.js"

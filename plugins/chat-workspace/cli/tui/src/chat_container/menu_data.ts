@@ -1,5 +1,5 @@
 import type { ChatComposerItem, ChatComposerOption, ChatContainerMenuData } from "./types.js"
-import { tuiError } from "../error.js"
+import { tuiError } from "../error.shared_leaf.js"
 
 /** ChatContainer builds its menus from raw data; ChatComposer sends generic items. */
 export function menuItems(data: ChatContainerMenuData): readonly ChatComposerItem[] {

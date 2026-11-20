@@ -44,20 +44,23 @@ int main()
         auto internet = policy;
         internet.network = account_sandbox::network_access::internet_client;
         const auto enabled_request = sessions_v2::detail::process_request(
-            dir, internet, internet.tool_runtime_executable, dir, {});
+            dir, internet, internet.tool_runtime_executable, dir, {}, {},
+            &account_sandbox::configure_filesystem_permissions);
         require(enabled_request.network == account_sandbox::network_access::internet_client,
             "Internet permission was not propagated to the PSEC native request");
         require(!enabled_request.host_loopback,
             "Internet capability unexpectedly granted host loopback");
         const auto blocked = load_runtime_requirements(file);
         const auto blocked_request = sessions_v2::detail::process_request(
-            dir, blocked, blocked.tool_runtime_executable, dir, {});
+            dir, blocked, blocked.tool_runtime_executable, dir, {}, {},
+            &account_sandbox::configure_filesystem_permissions);
         require(blocked_request.network == account_sandbox::network_access::none,
             "Network deny was not propagated to the PSEC native request");
         auto local_only = blocked;
         local_only.host_loopback = true;
         const auto local_request = sessions_v2::detail::process_request(
-            dir, local_only, local_only.tool_runtime_executable, dir, {});
+            dir, local_only, local_only.tool_runtime_executable, dir, {}, {},
+            &account_sandbox::configure_filesystem_permissions);
         require(local_request.network == account_sandbox::network_access::none
             && local_request.host_loopback,
             "Host loopback permission was incorrectly tied to internet_client");
@@ -81,7 +84,8 @@ int main()
             && aggregate_only.tool_runtime_arguments == migrated.tool_runtime_arguments,
             "Path-only legacy config failed when the standalone worker was absent");
         const auto request = sessions_v2::detail::process_request(
-            dir, migrated, migrated.tool_runtime_executable, dir, migrated.tool_runtime_arguments);
+            dir, migrated, migrated.tool_runtime_executable, dir, migrated.tool_runtime_arguments, {},
+            &account_sandbox::configure_filesystem_permissions);
         require(request.arguments == std::vector<std::wstring>({L"--", L"tool_runtime"})
             && request.terminal_launcher == migrated.tool_runtime_executable,
             "PSEC request lost the multi-call worker arguments or trusted launcher");

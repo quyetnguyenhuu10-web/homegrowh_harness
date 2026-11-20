@@ -1,0 +1,5 @@
+# Ví dụ cấu hình năng lực của MỘT Chat Workspace Backend.
+# V1: số user khác nhau đồng thời, không phải số tài khoản tồn tại.
+# Khi triển khai, mỗi backend đọc cấu hình của instance riêng.
+[capacity]
+max_users = 4

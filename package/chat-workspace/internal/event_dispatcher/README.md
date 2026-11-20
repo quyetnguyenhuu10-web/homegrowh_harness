@@ -90,7 +90,9 @@ Send/run IDs; loading old history does not transfer resource ownership to it.
 `npm test` builds dependencies and tests public Session Send through buffer,
 dispatcher and real SQLite; real workers; reused IDs; reordered PTY; lost ACK
 and reply; independent DB/UI delivery; and replay. The Bun test uses the actual
-public UI render buffer and SQLite. Lean tests are in `lib/tool_status`.
+public UI render buffer and SQLite. Tool projection and Lean tests belong to the independent `lib/tool-status`
+SDK. This package uses installed `@hh/tool-status` public exports and does not
+rebuild its producer or read its source; install dependencies before building.
 
 This package's Native Session/Hub peers are simulated at their public protocol
 boundaries. The separate Electron shell at `../../README.md` has a real native

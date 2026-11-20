@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { resolve } from "node:path"
 import { createCredentialApi } from "../src/lib/credential-api.js"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 
 const harness = resolve(import.meta.dir, "../../../../../executable/homegrowth_harness.exe")
 
@@ -18,7 +19,7 @@ test("multi-call credential saves via stdin, wipes the secret buffer and can che
   const signature = `hh/test/host-cliv2-${randomUUID()}`
   const secret = Buffer.from(`synthetic-key-${randomUUID()}`, "utf8")
   try {
-    const api = await createCredentialApi()
+    const api = await createCredentialApi({ isError: is_hh_error, normalizeError: normalize_error })
     const result = await api.set(signature, secret)
     expect(result.type).toBe("success")
     expect(secret.every((byte) => byte === 0)).toBe(true)

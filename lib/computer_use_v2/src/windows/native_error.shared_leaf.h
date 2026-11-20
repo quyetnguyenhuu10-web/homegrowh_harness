@@ -1,5 +1,8 @@
 #pragma once
 
+// @shared-leaf-reason: Preserves unified Win32/native error data schema across independent OS leaves without cross-leaf coupling.
+// @shared-leaf-alternatives: Duplicating the native error struct across leaves would cause schema divergence and translation bugs.
+
 #include <cstdint>
 #include <optional>
 #include <string>

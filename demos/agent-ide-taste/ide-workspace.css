@@ -1,0 +1,11 @@
+/* Demo-only composition adapter around the untouched Chat Workspace. */
+html.ide-preview .desktop-titlebar {display:none!important}
+html.ide-preview body > #root {inset:0!important;height:100%!important}
+html.ide-preview .hh-workspace-topbar-outlet {display:none!important}
+html.ide-preview .left-panel-host,html.ide-preview .hh-navigation-split {display:none!important}
+html.ide-preview[data-show-sessions="true"] .left-panel-host {display:block!important}
+html.ide-preview .hh-ui.hh-chat-layout {--hh-navigation-visible-width:0px}
+html.ide-preview[data-show-sessions="true"] .hh-ui.hh-chat-layout {--hh-navigation-visible-width:280px}
+html.ide-preview .hh-chat-pane {margin-right:0!important;min-width:0}
+html.ide-preview .hh-chat-pane > .hh-chat-container > .chat-header {width:100%!important}
+html.ide-preview .hh-chat-container .user-bubble__content {max-width:100%;white-space:pre-wrap!important;overflow-wrap:anywhere!important}

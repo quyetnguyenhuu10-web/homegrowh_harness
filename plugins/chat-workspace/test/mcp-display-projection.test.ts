@@ -1,11 +1,9 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { createDisplayProjection, type DisplayTool } from "../../../package/chat-workspace/src/backend/display_projection.js"
-import type { ChatRenderItem } from "../src/protocol.js"
+import { createDisplayProjection, type DisplayTool } from "../../../backend/src/backend/display_projection.js"
+import type { ChatRenderItem } from "@hh/desktop-protocol"
 
-const document: unknown = JSON.parse(readFileSync(resolve(import.meta.dir,
-  "../../../package/chat-workspace/lib/tool_status/tool_status.json"), "utf8"))
+const document: unknown = JSON.parse(readFileSync(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
 const owner = "mcp-display"
 const origin = { kind: "mcp", server_id: "github", server_name: "GitHub MCP", generation: "g1", tool_name: "search" }
 const refs = [{ type: "desktop_run_id", value: "send-1" }]

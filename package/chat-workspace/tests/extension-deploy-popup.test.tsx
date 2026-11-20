@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ExtensionDeployPrompt } from "../src/presentation/chat_container/extension_deploy_prompt.js"
+import { ExtensionDeployPrompt } from "../../chat-ui-react/src/presentation/chat_container/extension_deploy_prompt.js"
 
 const approval = { requestId: "conv:send:7:0", conversationId: "conv", sendId: "send",
   toolCallId: "provider-call-17", extensionId: "example-panel", install: false }

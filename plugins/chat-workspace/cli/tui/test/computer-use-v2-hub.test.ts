@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { applyHostRenderChange } from "../src/host_cli_hub.js"
-import { createChatRenderBuffer } from "../src/chat_container/buffers.js"
+import { applyHostRenderChange } from "../src/chat_container/container.public.js"
+import { createChatRenderBuffer } from "../src/chat_container/buffers.public.js"
 import type { ChatRenderItem } from "../src/chat_container/types.js"
 
 test("six Computer Use V2 rows pass the TUI Hub render boundary unchanged", () => {

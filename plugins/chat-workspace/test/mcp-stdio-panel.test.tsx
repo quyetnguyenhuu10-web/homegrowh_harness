@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { readFileSync } from "node:fs"
-import { McpPanel } from "../../../package/chat-workspace/src/presentation/panel_mcp/panel_mcp.public.js"
+import { McpPanel } from "../../../package/chat-ui-react/src/presentation/panel_mcp/panel_mcp.public.js"
 
 test("MCP creation panel offers local stdio without submitting when switching transports", () => {
   const html = renderToStaticMarkup(<McpPanel requestBuffer={{ push() {} }}/>)
@@ -16,7 +16,7 @@ test("MCP creation panel offers local stdio without submitting when switching tr
 })
 
 test("MCP form uses chat scrollbar colors and visibly marks the selected transport", () => {
-  const css = readFileSync(new URL("../../../package/chat-workspace/src/presentation/panel_mcp/styles.css", import.meta.url), "utf8")
+  const css = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/panel_mcp/styles.css", import.meta.url), "utf8")
   expect(css).toMatch(/\.hh-panel-mcp\s*\{[^}]*scrollbar-width:\s*thin;/)
   expect(css).toMatch(/\.hh-panel-mcp\s*\{[^}]*scrollbar-color:\s*rgba\(255,255,255,\.16\) transparent;/)
   expect(css).toMatch(/\.hh-panel-mcp textarea\s*\{[^}]*scrollbar-color:\s*rgba\(255,255,255,\.16\) transparent;/)
@@ -26,7 +26,7 @@ test("MCP form uses chat scrollbar colors and visibly marks the selected transpo
 })
 
 test("MCP tunnel form uses provider-independent ID and explicit endpoint template", () => {
-  const source = readFileSync(new URL("../../../package/chat-workspace/src/presentation/panel_mcp/panel_mcp.public.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/panel_mcp/panel_mcp.public.tsx", import.meta.url), "utf8")
   expect(source).toContain("Tunnel ID</label>")
   expect(source).toContain("endpointUrlTemplate")
   expect(source).toContain('placeholder="https://mcp.example.com/connect/{tunnel_id}"')

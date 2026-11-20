@@ -1,0 +1,423 @@
+/* The persistent four-pill strip sits above and partly behind the input composer. */
+.hh-chat-container .chat-composer-main {
+  position: relative;
+  z-index: 50; /* Permissions, +, and model menus outrank pill popups. */
+  width: 100%;
+}
+/* Four independent persistent pills; popups expand upward, under main menus. */
+.hh-chat-container .composer-tool-tray {
+  position: relative;
+  z-index: 40;
+  width: auto;
+  min-width: 0;
+  /* 51px surface, 11px behind the composer => 40px visible above it. */
+  margin: 0 14px -11px;
+}
+.hh-chat-container .composer-tool-tray__bar {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  box-sizing: border-box;
+  height: 51px;
+  min-height: 51px;
+  padding: 0 0 11px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  /* Mask the underlap and preserve full-quarter hover at both upper corners. */
+  clip-path: inset(0 0 11px 0);
+  overflow: hidden;
+  background: var(--composer-session-surface);
+  box-shadow: 0 3px 18px rgba(0, 0, 0, .22);
+  color: #c9cccf;
+  font: var(--chat-font-size)/1.4 var(--hh-interface-font);
+}
+.hh-chat-container .composer-reveal-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.hh-chat-container .composer-reveal-text__content {
+  display: inline-block;
+  width: max-content;
+  white-space: nowrap;
+  transform: translateX(0);
+}
+/* The project conversation title uses the same 18px edge fade and reveal. */
+.hh-chat-container .composer-reveal-text.is-overflowing {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+.hh-chat-container .composer-reveal-text.is-overflowing:hover,
+.hh-chat-container .composer-tool-pill__item:hover .composer-reveal-text.is-overflowing {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.hh-chat-container .composer-draft-queue__item:hover .composer-reveal-text.is-overflowing {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.hh-chat-container .composer-reveal-text.is-overflowing:hover .composer-reveal-text__content,
+.hh-chat-container .composer-tool-pill__item:hover .composer-reveal-text.is-overflowing .composer-reveal-text__content,
+.hh-chat-container .composer-draft-queue__item:hover .composer-reveal-text.is-overflowing .composer-reveal-text__content {
+  animation: composer-project-title-reveal var(--composer-reveal-duration, 1200ms) linear 1 forwards;
+}
+@keyframes composer-project-title-reveal {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--composer-reveal-shift, 0px)); }
+}
+.hh-chat-container .composer-tool-tray__popup {
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* Anchor the panel above the visible upper bar, with an 8px gap. */
+  bottom: calc(100% + 8px);
+  z-index: 2;
+  display: block;
+  /* Panels are anchored to their own bar, not to the main input composer. */
+  box-sizing: border-box;
+  width: 100%;
+  margin-left: 0;
+  /* Animating a 0fr grid track briefly constrains content and produces a
+   * bogus overflow scrollbar even when its final height is content-sized. */
+  clip-path: inset(100% 0 0 0);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(7px) scale(.993);
+  transform-origin: bottom center;
+  transition: clip-path 220ms cubic-bezier(.22, 1, .36, 1),
+    opacity 160ms ease-out,
+    transform 220ms cubic-bezier(.22, 1, .36, 1),
+    visibility 0s linear 220ms;
+}
+.hh-chat-container .composer-tool-tray__popup[data-open="true"] {
+  margin-bottom: 0;
+  clip-path: inset(0 0 0 0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  transition: clip-path 220ms cubic-bezier(.22, 1, .36, 1),
+    opacity 160ms ease-out,
+    transform 220ms cubic-bezier(.22, 1, .36, 1),
+    visibility 0s;
+}
+/* Include an entry transition for a panel first mounted by a click. */
+@starting-style {
+  .hh-chat-container .composer-tool-tray__popup[data-open="true"] {
+    clip-path: inset(100% 0 0 0);
+    opacity: 0;
+    transform: translateY(7px) scale(.993);
+  }
+}
+.hh-chat-container .composer-tool-tray__popup-content {
+  min-height: 0;
+  max-height: min(60vh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: 14px;
+  background: var(--composer-session-surface);
+  box-shadow: 0 12px 30px rgba(0,0,0,.28);
+}
+.hh-chat-container .composer-tool-tray__empty {
+  margin: 0;
+  padding: 18px;
+  color: #b3b3b3;
+  font: 14px/1.5 var(--hh-interface-font);
+}
+/* Drafts have their own session-bar-width popup, independent from the
+ * Todo/approval panels. Only the list scrolls; the composer never grows. */
+.hh-chat-container .composer-tool-tray__popup--queue {
+  border: 0;
+  border-radius: 14px;
+  background: var(--composer-session-surface);
+  box-shadow: 0 12px 30px rgba(0,0,0,.24);
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-tool-tray__popup-content {
+  display: flex;
+  flex-direction: column;
+  max-height: min(360px, 45vh);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.2) transparent;
+  border: 1px solid rgba(255,255,255,.09);
+  padding: 0;
+}
+.hh-chat-container .composer-tool-tray__queue-header {
+  all: unset;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  gap: 8px;
+  padding: 9px 11px 3px;
+  cursor: pointer;
+}
+.hh-chat-container .composer-tool-tray__queue-title {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+.hh-chat-container .composer-tool-tray__queue-count {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: rgba(255,255,255,.09);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hh-chat-container .composer-tool-tray__queue-description {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: .68;
+}
+.hh-chat-container .composer-tool-tray__queue-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.hh-chat-container .composer-tool-tray__queue-header:hover .composer-tool-tray__queue-close {
+  background: rgba(255,255,255,.12);
+}
+.hh-chat-container .composer-tool-tray__queue-header:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue {
+  margin: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 1px 10px 8px;
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue__item {
+  align-items: center;
+  padding: 7px 2px;
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue__actions {
+  align-items: center;
+  gap: 1px;
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue__actions button {
+  width: 25px;
+  height: 25px;
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue__send {
+  order: 1;
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue__detail-action {
+  order: 2;
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue__remove {
+  order: 3;
+}
+.hh-chat-container .composer-draft-queue__empty {
+  margin: 0;
+  padding: 10px 6px;
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+  color: #a5a5a5;
+}
+.hh-chat-container .composer-tool-tray__popup .workspace-access-prompt,
+.hh-chat-container .composer-tool-tray__popup .todo-write-popup {
+  /* Popup-to-bar spacing belongs to the wrapper, not the inner content. */
+  margin: 0;
+  background: var(--composer-session-surface);
+}
+.hh-chat-container .composer-tool-pill {
+  display: flex;
+  /* All four persistent notifications own an equal quarter of the bar. */
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 100%;
+  align-self: stretch;
+  height: 100%;
+  margin-left: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.hh-chat-container .composer-tool-pill__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  /* Equal-width, non-growing-content columns: labels cannot steal each other's space. */
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 6px;
+  border: 0;
+  color: #d4d4d8;
+  background: transparent;
+  font: 500 14px/1.35 var(--hh-interface-font);
+  text-align: center;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.hh-chat-container .composer-tool-pill__label {
+  width: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.hh-chat-container .composer-tool-pill__notice {
+  position: static;
+  flex: 0 0 6px;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #858585;
+  box-shadow: none;
+  pointer-events: none;
+}
+.hh-chat-container .composer-tool-pill__notice[data-pending="true"] {
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, .42);
+}
+.hh-chat-container .composer-tool-pill__notice--count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  align-self: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: #061a0b;
+  font: 700 12px/1 var(--hh-interface-font);
+  font-variant-numeric: tabular-nums;
+  box-shadow: none;
+}
+.hh-chat-container .composer-tool-pill__item + .composer-tool-pill__item {
+  border-left: 1px solid rgba(255,255,255,.13);
+}
+.hh-chat-container .composer-tool-pill__item[aria-expanded="true"],
+.hh-chat-container .composer-tool-pill__item:hover {
+  background: #2b2b2b;
+  color: #fff;
+}
+.hh-chat-container .composer-tool-pill__item:focus-visible {
+  outline: 2px solid #aaa;
+  outline-offset: -3px;
+}
+@media (max-width: 760px) {
+  .hh-chat-container .composer-tool-pill__item { gap: 4px; padding-inline: 3px; }
+}
+@keyframes hh-tool-pill-arrive {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .composer-tool-tray { animation: none; }
+  .hh-chat-container .composer-tool-tray__popup,
+  .hh-chat-container .composer-tool-tray__popup[data-open="true"] { transition: none; }
+  .hh-chat-container .composer-tool-pill__item { transition: none; }
+  .hh-chat-container .composer-reveal-text.is-overflowing:hover .composer-reveal-text__content,
+  .hh-chat-container .composer-tool-pill__item:hover .composer-reveal-text.is-overflowing .composer-reveal-text__content {
+    animation: none;
+    transform: translateX(var(--composer-reveal-shift, 0px));
+  }
+}
+
+/* Content-driven Composer panels: the old four-pill surface is no longer
+ * displayed. Retain the existing typography on __bar; change geometry only. */
+.hh-chat-container .composer-tool-tray {
+  margin: 0 0 8px;
+  z-index: 40;
+}
+.hh-chat-container .composer-tool-tray__bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  clip-path: none;
+  background: transparent;
+  box-shadow: none;
+}
+.hh-chat-container .composer-tool-tray__section {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid rgba(255,255,255,.09);
+  border-radius: 16px;
+  background: var(--composer-session-surface);
+}
+.hh-chat-container .composer-tool-tray__section.composer-tool-tray__popup--todo,
+.hh-chat-container .composer-tool-tray__section.composer-tool-tray__popup--queue {
+  border: 0;
+}
+.hh-chat-container .composer-tool-tray__section:has(> .workspace-access-prompt) {
+  border: 0;
+}
+.hh-chat-container .composer-tool-tray__section > .workspace-access-prompt {
+  width: 100%;
+  margin: 0;
+}
+.hh-chat-container .composer-tool-tray__section .composer-tool-tray__queue-header {
+  min-height: 42px;
+  padding: 0 12px;
+  background: var(--composer-session-surface);
+}
+.hh-chat-container .composer-tool-tray__section .composer-tool-tray__queue-count {
+  /* The Todo and queued-message counters share one compact badge geometry. */
+  transform: scale(.88);
+}
+.hh-chat-container .composer-tool-tray__section .composer-tool-tray__queue-header[aria-expanded="false"] .composer-tool-tray__queue-close svg {
+  transform: rotate(180deg);
+}
+.hh-chat-container .composer-tool-tray__section-body {
+  min-height: 0;
+  max-height: min(45vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--composer-session-surface);
+}
+.hh-chat-container .composer-tool-tray__popup--queue .composer-draft-queue {
+  max-height: none;
+  margin: 0;
+}
+.hh-chat-container .composer-tool-tray__popup--todo .todo-write-popup {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--composer-session-surface);
+}

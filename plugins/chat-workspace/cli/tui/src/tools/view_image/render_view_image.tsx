@@ -4,7 +4,7 @@ import type { JSX } from "@opentui/solid"
 import { Show, createSignal } from "solid-js"
 
 import type { ViewImageRenderPayload } from "./types.js"
-export type { ViewImageRenderPayload } from "./types.js"
+export type { ViewImageRenderPayload } from "./types.js";
 
 const colors = {
   title: "#e8ecf4", text: "#9ca3b0", dim: "#6b7280", error: "#ff4757",

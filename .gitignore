@@ -1,6 +1,8 @@
 # Node
 node_modules/
 **/dist/
+/.npm-cache/
+/.vscode/
 
 # Package-manager, transpiler and bundler caches
 **/.cache/
@@ -28,6 +30,7 @@ node_modules/
 # Generated runtime/sandbox data (never repository source)
 /.account_sandbox/
 /.hh_stress/
+/.hh_tft_compile/
 /terminal_history/
 # PowerShell's per-user module analysis cache, accidentally created at repo root
 /Microsoft/Windows/PowerShell/ModuleAnalysisCache
@@ -35,6 +38,23 @@ node_modules/
 **/artifacts/
 **/test-results/
 **/coverage/
+**/.test-artifacts/
+# Taste-Skill generated screenshots and browser profiles are artifacts; its
+# authored direction.json remains source and must stay trackable.
+**/.taste-skill/*
+!**/.taste-skill/direction.json
+**/.account_sandbox/
+/package/chat-workspace/hh-fonts-test-*/
+/scripts/demo-hot-extension/out/
+/tests/stress/psec_write_probe_*.txt
+
+# Independently cloned checkouts: never add a broken embedded Git link.
+# Register explicitly as submodules if these checkouts become dependencies.
+/skill/taste-skill/
+/vendor/CLIProxyAPI/
+/vendor/cockpit-tools-reference/
+/vendor/codex/
+/vendor/pi-mono/
 # Host-only persistent Account Sandbox capability SIDs (not source files).
 /sandbox_state/
 
@@ -83,6 +103,7 @@ CMakeUserPresets.json
 **/test-results/
 **/test-output/
 *.log
+*.pyc
 *.tmp
 *.temp
 *.bak

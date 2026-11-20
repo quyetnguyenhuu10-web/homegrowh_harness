@@ -1,26 +1,33 @@
-#include "../transport_write.h"
+#include "transport_write.h"
 #include <array>
 #include <cerrno>
-namespace message_hub::detail {
-Status transport_write(Transport& conn, const Frame& frame) {
+namespace message_hub::detail::linux_transport
+{
+Status transport_write(Transport& conn, const Frame& frame)
+{
     auto encoded = encode_frame(frame);
-    if (!encoded.ok()) return Status::failure(*encoded.error);
+    if (!encoded.ok())
+        return Status::failure(*encoded.error);
     const auto& body = *encoded.value;
     std::uint32_t size = static_cast<std::uint32_t>(body.size());
     const std::array<unsigned char, 4> header{
         static_cast<unsigned char>(size), static_cast<unsigned char>(size >> 8),
-        static_cast<unsigned char>(size >> 16), static_cast<unsigned char>(size >> 24)
-    };
+        static_cast<unsigned char>(size >> 16), static_cast<unsigned char>(size >> 24)};
     std::lock_guard guard(conn.write_mutex);
-    auto exact = [&](const char* p, std::size_t remaining) -> std::optional<Error> {
-        while (remaining) {
+    auto exact = [&](const char* p, std::size_t remaining) -> std::optional<Error>
+    {
+        while (remaining)
+        {
             auto bytes = ::send(conn.native, p, remaining, MSG_NOSIGNAL);
-            if (bytes < 0) {
-                if (errno == EINTR) continue;
+            if (bytes < 0)
+            {
+                if (errno == EINTR)
+                    continue;
                 return system_failure("write_frame", "send", errno);
             }
             const auto written = static_cast<std::size_t>(bytes);
-            if (!written) return failure("write_frame", "connection_closed", "Peer stopped receiving");
+            if (!written)
+                return failure("write_frame", "connection_closed", "Peer stopped receiving");
             remaining -= written;
             p += written;
         }
@@ -32,4 +39,4 @@ Status transport_write(Transport& conn, const Frame& frame) {
         return Status::failure(std::move(*e));
     return Status::success(true);
 }
-}
+} // namespace message_hub::detail::linux_transport

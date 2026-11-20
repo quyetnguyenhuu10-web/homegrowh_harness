@@ -1,11 +1,19 @@
 # @hh/chat-workspace — embedded plugin shell and compatibility tooling
 
-The production composition, Renderer implementation and public request buffer
-have moved to [`package/chat-workspace`](../../package/chat-workspace/README.md).
+Local SDK installation/build: [Chat UI SDK integration](../../docs/CHAT_UI_SDK_INTEGRATION.md).
+From the repository root: `npm run chat:install`, `npm run chat:build`,
+`npm run chat:check`. npm owns installation; Bun remains a build/test tool.
+
+Production composition and the renderer application/request buffer live in
+[`package/chat-workspace`](../../package/chat-workspace/README.md). Reusable
+React presenters, CSS and dictionaries now belong to the independent
+[`@hh/chat-ui-react`](../../package/chat-ui-react/README.md) SDK.
 The Desktop Host still launches this as a separately running embedded plugin:
 `plugin.json` and `src/plugin.public.ts` expose the manifest and renderer
-descriptor, while `desktop/backend/main.ts` delegates process lifecycle to
-`package/chat-workspace/src/runtime.public.ts`.
+descriptor. Electron Host starts `dist/backend/main.mjs` using its own
+Electron executable with `ELECTRON_RUN_AS_NODE=1`; the Node/esbuild
+backend bundle delegates lifecycle to `package/chat-workspace/src/runtime.public.ts`.
+Neither the Chat Workspace Session owner nor the SQLite worker runs in Bun.
 
 Desktop invokes independent [`conversation-store`](../../lib/conversation-store/README.md)
 and [`session-runtime-v2`](../../lib/session-runtime-v2/README.md)
@@ -25,7 +33,7 @@ are legacy previews, CLI/TUI or build/test adapters, **not** owners of the
 Desktop presentation or data pipeline.
 
 The renderer-only description below is historical UI design guidance. Its
-components now live in `package/chat-workspace/src/presentation`.
+components now live in `package/chat-ui-react/src/presentation`.
 
 ## Design skill and UI review
 
@@ -57,7 +65,7 @@ The demo also uses repository-conversation navigation, not a flat "recent conver
 
 Edit and Write share the presentation-only `tools/diff` viewer. **Edit is a replacement, not a comparison**: every line of `oldContent` is rendered red with `-`, followed directly by every line of `newContent` rendered green with `+`, even if lines happen to be identical. There are no computed matches, context sections, or separate hunks, and no external comparison-library dependency. The expanded header shows the filename, while hovering reveals the full path. The copy button copies all new lines prefixed with `+` followed by all old lines prefixed with `-` as requested. `ChatContainer.workspacePath` is an optional presentation-only base path for absolute-path tooltips; it never reads files.
 
-The modules mirror `plugins/tui/src`: `chat_container` owns buffers and message UI; `menu_model` owns selection; `error_banner` owns transient notices; `tool_renderer.public.tsx` dispatches to the independent `tools/*/render_*.tsx` implementations. Each tool has its own pure presentation adapter, without filesystem/tool execution. The standalone demo offers **Demo hội thoại · đầy đủ tool**, interleaving user, thinking, tool, and assistant messages with all tool names, aliases, failures, compaction and cancel. **Demo scroll · 4.000 rows** is selected initially: 1,000 turns of differently sized user, thinking, tool, and assistant rows. Paging follows `host/cli/src/package/database-chat-caller.ts`: a 120-row latest window, up to 240 visible rows, request IDs and directional older/newer flags, cursor-based windowing, serialized page requests and incremental latest refresh. The React scroll controller preserves the visible row across prepend/trim, matching TUI scroll anchoring rather than snapping to the newly loaded page end. Fixtures represent already-projected DB rows, not raw DB events.
+The modules mirror `plugins/tui/src`: `chat_container` owns buffers and message UI; `menu_model` owns selection; `error_banner` owns transient notices; `chat_container/container.public.tsx` owns typed dispatch to the independent `tools/*/render_*.tsx` implementations. Each tool has its own pure presentation adapter, without filesystem/tool execution. The standalone demo offers **Demo hội thoại · đầy đủ tool**, interleaving user, thinking, tool, and assistant messages with all tool names, aliases, failures, compaction and cancel. **Demo scroll · 4.000 rows** is selected initially: 1,000 turns of differently sized user, thinking, tool, and assistant rows. Paging follows `host/cli/src/package/database-chat-caller.ts`: a 120-row latest window, up to 240 visible rows, request IDs and directional older/newer flags, cursor-based windowing, serialized page requests and incremental latest refresh. The React scroll controller preserves the visible row across prepend/trim, matching TUI scroll anchoring rather than snapping to the newly loaded page end. Fixtures represent already-projected DB rows, not raw DB events.
 
 The Electron-only visual smoke test `scripts/visual-check.cjs` captures `dist/visual-check.png` with an isolated test profile. It does not build or launch the source md_ai app.
 
@@ -65,7 +73,7 @@ It exposes `ChatContainer` / `createChatContainer` / `chatContainer`, observable
 
 ## Engineering boundaries
 
-- `src/tool_renderer.public.tsx` owns tool dispatch; `src/tool_renderer.types.ts`
+- `src/chat_container/container.public.tsx` owns tool dispatch; `src/tool_renderer.types.ts`
   holds the independent, data-only tool payload contract. No renderer imports
   the chat container to obtain its tool types.
 - The Public React entrypoints are `chat_container/{container,composer}.public.tsx`,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { resolveVscodeIconsTreeIcon } from "../src/explorer/fileIcons/vscodeIcons.js"
+import { resolveVscodeIconsTreeIcon } from "@hh/file-explorer-icons"
 
 test("bundled VSCode Icons resolve file names, extensions and folder states", () => {
   const icon = (name: string, directory = false, open = false) =>

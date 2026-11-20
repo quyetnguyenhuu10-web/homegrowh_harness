@@ -1,31 +1,84 @@
 /* Host owns the document, native topbar and generic panel allocation. */
-html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #101010; color: #ececec; }
-body > #root { position: absolute; inset: 32px 0 0; width: auto; height: auto; min-height: 0; }
-.desktop-titlebar { box-sizing: border-box; height: 32px; background: #181818; user-select: none; -webkit-app-region: drag; }
-#hh-host-shell { position:absolute; inset:0; display:block; min-width:0; min-height:0; overflow:hidden; }
-/* Animate only the Host-owned allocation token. The chat and the clipped
- * extension outlet consume the same interpolated value. */
+/* Keep the 32px native control row fixed; only the painted topbar height
+ * follows the 44px reference, without moving the window or navigation icons. */
+html, body { --hh-desktop-topbar-height: 44px; width: 100%; height: 100%; margin: 0; overflow: hidden; background: #101010; color: #ececec; }
+body > #root { position: absolute; inset: var(--hh-desktop-topbar-height) 0 0; width: auto; height: auto; min-height: 0; }
+/* Painted strip only: its height is independent of native caption buttons. */
+.desktop-titlebar { box-sizing: border-box; height: var(--hh-desktop-topbar-height); background: #222222; user-select: none; -webkit-app-region: drag; }
+/* The rail remains outside the rounded panel group; the whole allocation
+ * leaves 4px of native window background on the right and bottom. */
+#hh-host-shell { position:absolute; inset:0 4px 4px 0; display:block; min-width:0; min-height:0; overflow:hidden; border-radius:0 16px 16px 0; }
+body, .hh-workspace-outlet { background:#222222; }
+/* Only the real Right Panel affects the Host shell's horizontal allocation. */
 @property --hh-right-panel-visible-width { syntax:"<length>"; inherits:true; initial-value:0px; }
-#hh-host-shell { --hh-panel-motion:280ms; --hh-panel-ease:cubic-bezier(.2,.8,.2,1); transition:--hh-right-panel-visible-width var(--hh-panel-motion) var(--hh-panel-ease); }
+#hh-host-shell { --hh-frame-border:#3b3b3b; --hh-panel-motion:280ms; --hh-panel-ease:cubic-bezier(.2,.8,.2,1); --hh-right-panel-split-width:4px; transition:--hh-right-panel-visible-width var(--hh-panel-motion) var(--hh-panel-ease); }
 #hh-host-shell[data-panel-resizing="true"] { transition:none; }
 .hh-workspace-outlet { position:absolute; inset:0; display:flex; min-width:0; min-height:0; overflow:hidden; background:#101010; }
-/* The chat header spans the center and right panel. The right outlet starts
- * below that fixed 53px header, matching the desktop demo geometry. */
-.hh-right-panel-slot { position:absolute; z-index:30; top:53px; right:0; bottom:0; display:flex; width:var(--hh-right-panel-visible-width,0px); min-width:0; min-height:0; overflow:hidden; box-sizing:border-box; border-left:1px solid #242424; background:#101010; transition:border-color 120ms ease,visibility 0s linear; }
-.hh-right-panel-split { position:absolute; z-index:31; top:53px; bottom:0; right:var(--hh-right-panel-visible-width,0px); width:12px; cursor:col-resize; touch-action:none; user-select:none; background:transparent; }
-.hh-right-panel-split-line { position:absolute; top:0; bottom:0; left:100%; width:1px; transform:translateX(-50%); background:#242424; pointer-events:none; transition:background 120ms ease,width 120ms ease; }
+/* The right panel has its own header and tabs; no center header spans it. */
+.hh-right-panel-slot { position:absolute; z-index:30; top:0; right:0; bottom:0; display:flex; width:var(--hh-right-panel-visible-width,0px); min-width:0; min-height:0; overflow:hidden; box-sizing:border-box; border:1px solid var(--hh-frame-border); border-radius:0 16px 16px 0; background:var(--md-conversation-bg,#191919); transition:border-color 120ms ease,visibility 0s linear; }
+.hh-right-panel-split { position:absolute; z-index:31; top:0; bottom:0; right:calc(var(--hh-right-panel-visible-width,0px) - var(--hh-right-panel-split-width)); width:var(--hh-right-panel-split-width); cursor:col-resize; touch-action:none; user-select:none; background:transparent; }
+/* The first 4px of the dock belong to the Host splitter, not the native
+ * child renderer. Reserve them in layout rather than a native setBounds hack. */
+#hh-host-panel .hh-native-chat-embed {
+  box-sizing:border-box;
+  padding-left:var(--hh-right-panel-split-width);
+  background:var(--md-conversation-bg,#171717);
+}
+.hh-right-panel-split-line { position:absolute; top:0; bottom:0; left:0; width:1px; transform:translateX(-50%); background:transparent; pointer-events:none; transition:background 120ms ease,width 120ms ease; }
 .hh-right-panel-split:hover .hh-right-panel-split-line,
 .hh-right-panel-split:focus-visible .hh-right-panel-split-line,
 #hh-host-panel-split:hover > .hh-right-panel-split-line,
 #hh-host-panel-split:focus-visible > .hh-right-panel-split-line,
 #hh-host-panel-split:active > .hh-right-panel-split-line { background:#383838 !important; width:2px; }
 .hh-right-panel-split:focus-visible { outline:1px solid #888; outline-offset:-2px; }
-/* The drag handle is a sibling of the clipped panel, so it remains hittable
- * just to the left of the panel during resizing and animated width changes. */
-#hh-host-panel[data-panel-phase="closed"] + .hh-right-panel-split { display:none; }
-#hh-host-panel[data-shell-open="false"] { visibility:hidden; pointer-events:none; border-left-color:transparent; transition: border-color 120ms ease,visibility 0s linear var(--hh-panel-motion); }
+/* The drag handle is a sibling of the clipped panel, so it stays hittable
+ * inside the panel edge during resizing and animated width changes. */
+#hh-host-panel[data-shell-open="false"] + .hh-right-panel-split { display:none; }
+/* A closed border-box with width:0 still measures 1.6 CSS pixels at 125%
+ * scale because its two 1px borders remain. It covers the center chat's
+ * original right edge. Remove that physical box border when docked closed. */
+#hh-host-panel[data-shell-open="false"] { visibility:hidden; pointer-events:none; border-width:0; transition: border-color 120ms ease,visibility 0s linear var(--hh-panel-motion); }
 @media (prefers-reduced-motion:reduce) {
   #hh-host-shell { transition:none; }
   #hh-host-panel[data-shell-open="false"] { transition:none; }
 }
-.hh-workspace-topbar-outlet { position:absolute; left:72px; top:0; height:32px; display:flex; align-items:center; -webkit-app-region:no-drag; }
+.hh-workspace-topbar-outlet { position:absolute; left:68px; top:3px; height:32px; display:flex; align-items:center; -webkit-app-region:no-drag; }
+/* Only shown after the same Chat Workspace backend opts in to LAN remote
+ * access; the bearer URL remains in trusted preload and is copied on click. */
+#hh-host-remote-link {
+  position:fixed; z-index:22; top:6px; right:158px; min-width:64px; height:29px;
+  padding:0 10px; border:1px solid #505050; border-radius:7px;
+  background:#313131; color:#e5e5e5; font:12px/1 "Segoe UI",sans-serif;
+  cursor:pointer; -webkit-app-region:no-drag;
+}
+#hh-host-remote-link:hover { background:#3c3c3c; }
+#hh-host-remote-link:focus-visible { outline:2px solid #b0becb; outline-offset:1px; }
+#hh-host-remote-link[hidden] { display:none !important; }
+@media (max-width:720px) { #hh-host-remote-link { display:none; } }
+/* Host-only correction for the shared-header rule in the embedded workspace.
+ * The existing React Overview stays in the middle header. */
+#hh-host-shell #hh-host-workspace .hh-chat-pane > .hh-chat-container > .chat-header {
+  width:100%;
+}
+/* This icon belongs to the Host shell, never the collapsible panel or React. */
+#hh-host-shell > #hh-host-right-toggle {
+  /* The Chat header starts 1px below its frame border. Overview's 30px
+   * button is at header top + 11px, so match that physical centerline. */
+  position:absolute; z-index:32; top:12px; right:12px;
+}
+/* Overview belongs to the ChatContainer header, NEVER to Right Panel.
+ * Use the center chat edge: when Right Panel is open, Overview sits 12px
+ * inside chat; when closed, leave 54px for the permanent Host toggle.
+ * max() follows the animated width and prevents a one-frame collision at
+ * the start/end of an opening or resize. */
+#hh-host-shell #hh-host-workspace .hh-chat-container > .chat-header > .chat-header__layout-actions {
+  position:absolute;
+  top:11px;
+  right:max(12px, calc(54px - var(--hh-right-panel-visible-width,0px)));
+  z-index:2;
+}
+/* Text never sits under the Overview action; the reservation is relative
+ * to the CHAT edge, not a fixed 54px Right Panel gap. */
+#hh-host-shell #hh-host-workspace .hh-chat-container > .chat-header {
+  padding-right:calc(38px + max(12px, calc(54px - var(--hh-right-panel-visible-width,0px))));
+}

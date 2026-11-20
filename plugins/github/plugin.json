@@ -2,19 +2,213 @@
   "id": "github",
   "version": "0.1.0",
   "api_version": 1,
-  "execution": { "mode": "module", "runtimes": ["bun", "node"], "entry": "./dist/plugin.cjs" },
-  "lifecycle": { "scope": "host" },
-  "sandbox": { "enabled": false, "filesystem": [], "network": "none" },
+  "execution": {
+    "mode": "module",
+    "runtimes": [
+      "node"
+    ],
+    "entry": "./dist/plugin.cjs"
+  },
+  "lifecycle": {
+    "scope": "host"
+  },
+  "sandbox": {
+    "enabled": false,
+    "filesystem": [],
+    "network": "none"
+  },
   "references": [],
   "capabilities": {
-    "provides": [{ "capability": "panel.right", "apis": ["get_error", "describe", "open", "close", "set_repository"] }]
+    "provides": [
+      {
+        "capability": "panel.right",
+        "apis": [
+          "get_error",
+          "describe",
+          "open",
+          "close",
+          "set_repository",
+          "uninstall"
+        ]
+      }
+    ]
   },
   "apis": [
-    { "id": 1, "name": "get_error", "input": { "type": "object", "additionalProperties": false, "required": [], "properties": {} }, "output": { "type": "array" } },
-    { "id": 2, "name": "describe", "input": { "type": "object", "additionalProperties": false, "required": [], "properties": {} }, "output": { "type": "object", "additionalProperties": false, "required": ["pluginId", "entry"], "properties": { "pluginId": { "const": "github" }, "entry": { "const": "panel.html" } } } },
-    { "id": 3, "name": "open", "input": { "type": "object", "additionalProperties": false, "required": ["instanceId", "repositoryPath"], "properties": { "instanceId": { "type": "string", "minLength": 1 }, "repositoryPath": { "type": "string", "minLength": 1 }, "rendererOrigin": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]+$" } } }, "output": { "type": "object", "required": ["ready", "url"], "properties": { "ready": { "const": true }, "url": { "type": "string", "minLength": 1 } } } },
-    { "id": 6, "name": "set_repository", "input": { "type": "object", "additionalProperties": false, "required": ["instanceId", "repositoryPath"], "properties": { "instanceId": { "type": "string", "minLength": 1 }, "repositoryPath": { "type": "string", "minLength": 1 } } }, "output": { "type": "object", "required": ["updated", "revision"], "properties": { "updated": { "const": true }, "revision": { "type": "integer" } } } },
-    { "id": 5, "name": "close", "input": { "type": "object", "additionalProperties": false, "required": ["instanceId"], "properties": { "instanceId": { "type": "string", "minLength": 1 } } }, "output": { "type": "object", "required": ["closed"], "properties": { "closed": { "const": true } } } }
+    {
+      "id": 1,
+      "name": "get_error",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "array"
+      }
+    },
+    {
+      "id": 2,
+      "name": "describe",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pluginId",
+          "entry"
+        ],
+        "properties": {
+          "pluginId": {
+            "const": "github"
+          },
+          "entry": {
+            "const": "panel.html"
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "open",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instanceId",
+          "repositoryPath"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repositoryPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rendererOrigin": {
+            "type": "string",
+            "pattern": "^http://127\\.0\\.0\\.1:[0-9]+$"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "ready",
+          "url"
+        ],
+        "properties": {
+          "ready": {
+            "const": true
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "id": 6,
+      "name": "set_repository",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instanceId",
+          "repositoryPath"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repositoryPath": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "updated",
+          "revision"
+        ],
+        "properties": {
+          "updated": {
+            "const": true
+          },
+          "revision": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": 5,
+      "name": "close",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instanceId"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "closed"
+        ],
+        "properties": {
+          "closed": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "id": 7,
+      "name": "uninstall",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uninstalled"
+        ],
+        "properties": {
+          "uninstalled": {
+            "const": true
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
   ],
-  "data": { "ui": { "entry": "panel.html" } }
+  "data": {
+    "ui": {
+      "entry": "panel.html"
+    }
+  }
 }

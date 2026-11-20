@@ -4,8 +4,9 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discoverCapabilityPlugins } from "../src/service/discovery.ts";
-import { createPluginService } from "../src/service/service.ts";
+import { discoverCapabilityPlugins, createPluginService } from "../dist/service/service.js";
+import { is_hh_error, normalize_error } from "../../error_contract/error.mjs";
+const errorPort = { is_hh_error, normalize_error };
 
 const operation = (capability, ...apis) => ({ capability, apis });
 const plugin = (id, provides, requires = []) => ({
@@ -56,7 +57,7 @@ test("discovery sorts dependencies before consumers", async () => {
         plugin("consumer", [operation("api.consumer", "consume")], [dependency("api.provider")]),
         plugin("provider", [operation("api.provider", "provide")]),
     ], async root => {
-        const result = await discoverCapabilityPlugins(root);
+        const result = await discoverCapabilityPlugins(root, errorPort);
         assert.equal(result.error, null);
         assert.deepEqual(result.value.plugins.map(item => item.id), ["provider", "consumer"]);
     });
@@ -80,7 +81,7 @@ test("discovery rejects missing, cyclic, ambiguous and version-conflicting provi
     ];
     for (const [manifests, message] of cases) {
         await fixture(manifests, async root => {
-            const found = await discoverCapabilityPlugins(root);
+            const found = await discoverCapabilityPlugins(root, errorPort);
             assert.equal(found.error?.message, message);
             assert.deepEqual(Object.keys(found.error).sort(),
                 ["source", "operation", "type", "message", "data", "causes"].sort());
@@ -104,7 +105,7 @@ test("discovery verifies declared API mapping is complete and uniquely owned", a
     ];
     for (const [manifest, message] of cases) {
         await fixture([manifest], async root => {
-            const result = await discoverCapabilityPlugins(root);
+            const result = await discoverCapabilityPlugins(root, errorPort);
             assert.equal(result.error?.message, message);
         });
     }
@@ -128,7 +129,7 @@ test("capability-bound handles prevent cross-capability operation leakage", asyn
         };
         const opened = await createPluginService(root, {
             async load() { loadCount++; return { value: handle, error: null }; },
-        });
+        }, errorPort);
         assert.equal(opened.error, null);
         const service = opened.value;
         const model = await issued(service, "session.model");
@@ -178,7 +179,7 @@ test("invoke flattens strict plugin Result and preserves native errors and domai
         })) };
         const opened = await createPluginService(root, { async load() {
             return { value: handle, error: null };
-        } });
+        } }, errorPort);
         assert.equal(opened.error, null);
         const cap = await issued(opened.value, "p");
         assert.deepEqual(await opened.value.dispatch(invoke(cap, "good")), { value: { ok: true }, error: null });
@@ -199,7 +200,7 @@ test("invoke flattens strict plugin Result and preserves native errors and domai
 
 test("remaining plugin manifests exclude direct Session and Conversation Store libraries", async () => {
     const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-    const found = await discoverCapabilityPlugins(path.join(repoRoot, "plugins"));
+    const found = await discoverCapabilityPlugins(path.join(repoRoot, "plugins"), errorPort);
     assert.equal(found.error, null);
     assert.equal(found.value.providers.has("workspace.chat"), true);
     assert.equal(found.value.providers.has("session.model"), false,

@@ -4,7 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { PluginRegistry } from "@hh/plugin";
+import { is_hh_error, normalize_error } from "../../error_contract/error.mjs";
 import { assertHHError, field } from "./error_helpers.mjs";
+const errorPort = { is_hh_error, normalize_error };
 
 function manifest(id = "fixture", input = true, output = true) {
     return {
@@ -42,7 +44,7 @@ async function fixture(t, value = manifest(), source =
 
 async function handle(t, value = manifest(), source) {
     const { manifestPath } = await fixture(t, value, source);
-    const registry = new PluginRegistry();
+    const registry = new PluginRegistry(errorPort);
     const result = await registry.load(manifestPath);
     assert.equal(result.error, null);
     return { registry, plugin: result.value, manifestPath };
@@ -60,7 +62,7 @@ test("load, snapshots and null/undefined outputs have separate success state", a
 
 test("read and JSON errors are returned with native details", async (t) => {
     const { root, manifestPath } = await fixture(t);
-    const missing = await new PluginRegistry().load(path.join(root, "absent.json"));
+    const missing = await new PluginRegistry(errorPort).load(path.join(root, "absent.json"));
     assert.equal(missing.value, null);
     assert.equal(missing.error.operation, "manifest_read");
     assert.equal(missing.error.type, "system_error");
@@ -72,7 +74,7 @@ test("read and JSON errors are returned with native details", async (t) => {
     assert.equal(typeof field(missing.error, "stack"), "string");
     assert.equal(field(missing.error, "manifestPath"), path.join(root, "absent.json"));
     await writeFile(manifestPath, "{");
-    const malformed = await new PluginRegistry().load(manifestPath);
+    const malformed = await new PluginRegistry(errorPort).load(manifestPath);
     assert.equal(malformed.error.operation, "manifest_parse");
     assert.equal(malformed.error.type, "protocol_error");
     assert.equal(field(malformed.error, "name"), "SyntaxError");
@@ -82,7 +84,7 @@ test("manifest AJV errors, duplicate API ids/names and unsafe ids are data", asy
     const invalid = manifest();
     invalid.execution.extra = true;
     const { manifestPath } = await fixture(t, invalid);
-    const result = await new PluginRegistry().load(manifestPath);
+    const result = await new PluginRegistry(errorPort).load(manifestPath);
     assert.equal(result.error.operation, "manifest_validate");
     assert.equal(result.error.type, "validation_error");
     assert.ok(field(result.error, "schema_errors").some((error) => error.keyword === "additionalProperties"));
@@ -95,7 +97,7 @@ test("manifest AJV errors, duplicate API ids/names and unsafe ids are data", asy
         const value = manifest();
         value.apis.push({ id, name, input: true, output: true });
         const fixtureValue = await fixture(t, value);
-        const failed = await new PluginRegistry().load(fixtureValue.manifestPath);
+        const failed = await new PluginRegistry(errorPort).load(fixtureValue.manifestPath);
         assert.equal(field(failed.error, "code"), code);
     }
 });
@@ -104,7 +106,7 @@ test("every plugin must declare the standard get_error API", async (t) => {
     const missing = manifest("missing-get-error");
     missing.apis = missing.apis.filter((api) => api.name !== "get_error");
     const a = await fixture(t, missing);
-    const missingResult = await new PluginRegistry().load(a.manifestPath);
+    const missingResult = await new PluginRegistry(errorPort).load(a.manifestPath);
     assert.equal(missingResult.error.operation, "manifest_validate");
     assert.equal(field(missingResult.error, "code"), "missing_required_api");
     assert.equal(field(missingResult.error, "value"), "get_error");
@@ -112,7 +114,7 @@ test("every plugin must declare the standard get_error API", async (t) => {
     const invalid = manifest("invalid-get-error");
     invalid.apis.find((api) => api.name === "get_error").output = true;
     const b = await fixture(t, invalid);
-    const invalidResult = await new PluginRegistry().load(b.manifestPath);
+    const invalidResult = await new PluginRegistry(errorPort).load(b.manifestPath);
     assert.equal(invalidResult.error.operation, "manifest_validate");
     assert.equal(field(invalidResult.error, "code"), "invalid_required_api_contract");
     assert.equal(field(invalidResult.error, "value"), "get_error");
@@ -122,25 +124,25 @@ test("version, entry confinement and module failures identify their stage", asyn
     const version = manifest();
     version.api_version = 2;
     const a = await fixture(t, version);
-    assert.equal(field((await new PluginRegistry().load(a.manifestPath)).error, "code"),
+    assert.equal(field((await new PluginRegistry(errorPort).load(a.manifestPath)).error, "code"),
         "unsupported_api_version");
     const escape = manifest();
     escape.execution.entry = "../entry.mjs";
     const b = await fixture(t, escape);
-    assert.equal((await new PluginRegistry().load(b.manifestPath)).error.operation,
+    assert.equal((await new PluginRegistry(errorPort).load(b.manifestPath)).error.operation,
         "module_resolve");
     const c = await fixture(t, manifest(), "export const invalid = true;");
-    assert.equal((await new PluginRegistry().load(c.manifestPath)).error.operation,
+    assert.equal((await new PluginRegistry(errorPort).load(c.manifestPath)).error.operation,
         "module_validate");
     const d = await fixture(t, manifest(), "export const plugin = ;");
-    const syntax = await new PluginRegistry().load(d.manifestPath);
+    const syntax = await new PluginRegistry(errorPort).load(d.manifestPath);
     assert.equal(syntax.error.operation, "module_import");
     assert.equal(field(syntax.error, "name"), "SyntaxError");
 });
 
 test("schema compilation keeps AJV exception and API context", async (t) => {
     const { manifestPath } = await fixture(t, manifest("schema", { type: "invalid" }));
-    const result = await new PluginRegistry().load(manifestPath);
+    const result = await new PluginRegistry(errorPort).load(manifestPath);
     assert.equal(result.error.operation, "schema_compile");
     assert.equal(field(result.error, "pluginId"), "schema");
     assert.equal(field(result.error, "apiId"), 1);
@@ -336,7 +338,7 @@ test("loadAll returns module import errors instead of treating them as absent ma
     const directory = path.join(root, "missing-entry");
     await mkdir(directory);
     await writeFile(path.join(directory, "plugin.json"), JSON.stringify(manifest("missing-entry")));
-    const loaded = await new PluginRegistry().loadAll(root);
+    const loaded = await new PluginRegistry(errorPort).loadAll(root);
     assert.deepEqual(loaded.plugins, []);
     assert.equal(loaded.error.operation, "module_import");
     assert.equal(field(loaded.error, "code"), "ERR_MODULE_NOT_FOUND");
@@ -364,7 +366,7 @@ test("duplicate registration does not replace the existing handle", async (t) =>
 
 test("loadAll skips absent manifests, retains partial progress and exposes directory errors", async (t) => {
     const { root } = await fixture(t);
-    const registry = new PluginRegistry();
+    const registry = new PluginRegistry(errorPort);
     await mkdir(path.join(root, "empty"));
     const skipped = await registry.loadAll(root);
     assert.deepEqual(skipped, { plugins: [], error: null });
@@ -397,7 +399,7 @@ test("loadAll surfaces manifest read errors instead of swallowing them", async (
     const directory = path.join(root, "broken");
     await mkdir(directory);
     await mkdir(path.join(directory, "plugin.json"));
-    const result = await new PluginRegistry().loadAll(root);
+    const result = await new PluginRegistry(errorPort).loadAll(root);
     assert.equal(result.error.operation, "manifest_read");
     assert.equal(field(result.error, "name"), "Error");
     assert.notEqual(field(result.error, "code"), "ENOENT");

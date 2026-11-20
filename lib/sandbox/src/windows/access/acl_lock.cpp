@@ -3,12 +3,15 @@
 #endif
 
 #include "acl_lock.h"
-#include "configs/registry_config.h"
 
 #include <Windows.h>
 
 namespace sandbox::detail::filesystem::windows
 {
+    namespace
+    {
+        inline constexpr DWORD registry_lock_timeout_ms = SANDBOX_REGISTRY_LOCK_TIMEOUT_MS;
+    }
     Result<void> acl_lock::acquire(std::wstring_view capability_sid)
     {
         name_ = acl_mutex_name;
@@ -28,7 +31,7 @@ namespace sandbox::detail::filesystem::windows
 
         const DWORD wait = WaitForSingleObject(
             handle,
-            configs::registry_lock_timeout_ms);
+            registry_lock_timeout_ms);
         if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED)
             return Result<void>::success();
 
@@ -44,7 +47,7 @@ namespace sandbox::detail::filesystem::windows
         failure.data.push_back({
             {"api", "WaitForSingleObject"},
             {"mutex", sandbox::detail::error_path_text(std::filesystem::path(name_))},
-            {"timeout_ms", configs::registry_lock_timeout_ms},
+            {"timeout_ms", registry_lock_timeout_ms},
             {"wait_result", wait},
         });
 

@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test"
 import { renderEntries } from "../src/package/database-render-projection.js"
 import type { RuntimeEvent } from "../src/runtime.js"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+
+const errors = { isError: is_hh_error, normalizeError: normalize_error }
 
 const event = (row: number, type: string, data: unknown): RuntimeEvent => ({
   kind: "event", row_position: BigInt(row), sequence: BigInt(row), timestamp_ms: BigInt(row),
@@ -11,7 +14,7 @@ const source = { type: "function", id: "image-1", function: {
 } }
 
 test("view_image metadata from multimodal tool_result projects to a TUI row without Base64", () => {
-  const projected = renderEntries([
+  const projected = renderEntries(errors, [
     event(1, "tool_snapshot", { call_id: "image-1", tool_call: source }),
     event(2, "tool_result", { call_id: "image-1", result: {
       role: "tool", tool_call_id: "image-1", content: [
@@ -32,7 +35,7 @@ test("view_image metadata from multimodal tool_result projects to a TUI row with
 test("view_image failed tool call remains visible with original nested HHError", () => {
   const error = { source: "view_image", operation: "read_file", type: "permission_denied",
     message: "File outside workspace", data: [{ file: "C:/secret.png" }], causes: [] }
-  const projected = renderEntries([
+  const projected = renderEntries(errors, [
     event(1, "tool_snapshot", { call_id: "image-1", tool_call: source }),
     event(2, "tool_result", { call_id: "image-1", result: {
       role: "tool", tool_call_id: "image-1", content: JSON.stringify({ ok: false, error }),

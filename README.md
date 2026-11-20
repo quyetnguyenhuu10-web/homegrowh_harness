@@ -10,6 +10,7 @@ HHError phải đối xứng qua C++/TypeScript/process, và mọi plugin phải
 ## Kiểm tra tự động
 
 Hướng dẫn đầy đủ: [docs/VERIFICATION.md](docs/VERIFICATION.md).
+Chạy các lệnh kiểm tra bên dưới từ thư mục gốc của repo bằng PowerShell.
 
 ```powershell
 npm ci
@@ -22,6 +23,10 @@ fixture cố tình vi phạm luật. `verify:semantic` chạy thêm typecheck v�
 contract test đang được duy trì; yêu cầu dependencies tương ứng đã cài.
 `verify:full` thử chạy toàn bộ legacy test, bao gồm các test Host trước
 refactor. CI chạy quick trên Windows/Linux và semantic trên Windows.
+
+Báo cáo [đợt dọn ≥100 finding include/import](docs/source-boundary-cleanup100.md)
+ghi rõ phạm vi gate, attribution độc lập, test và các blocker còn lại; không
+đồng nghĩa toàn bộ source-boundary hoặc semantic gate đã PASS.
 
 ## Build chung
 
@@ -83,6 +88,12 @@ Node phù hợp với hệ điều hành trong `configs/runtime.toml`.
 
 Các test của package tắt theo mặc định. Cấu hình với `-DHH_BUILD_TESTS=ON`
 nếu muốn tạo các target test.
+
+## Bộ cài Windows nội bộ
+
+Để đóng gói các artifact production đã build thành Setup `.exe` offline, xem
+[quy trình phát hành Windows x64](scripts/release/README.md) và
+[các nguồn tham khảo production](docs/INTERNAL_WINDOWS_SETUP.md).
 
 ## Dùng từ CLI C++ bên ngoài
 

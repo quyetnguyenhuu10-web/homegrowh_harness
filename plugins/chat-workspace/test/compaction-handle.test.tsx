@@ -1,8 +1,9 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { createCompactionHandle } from "../../../package/chat-workspace/src/presentation/chat_container/compaction_handle.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createCompactionHandle } from "../../../package/chat-ui-react/src/presentation/chat_container/compaction_handle.js"
 
 test("compaction handle updates one existing UI row without appending a second one", () => {
   const buffer = createChatRenderBuffer([{ id: "user-1", type: "user", content: "start" }])
@@ -14,7 +15,7 @@ test("compaction handle updates one existing UI row without appending a second o
   const running = buffer.snapshot()[1]
   expect(running).toMatchObject({ id: handle.id, type: "tool", name: "summary",
     payload: { status: "running", startedAtMs: 1500, seconds: 0 } })
-  const initialHtml = renderToStaticMarkup(<ChatContainer renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
+  const initialHtml = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
   expect(initialHtml).toContain('data-row-id="summary:request-42"')
   expect(initialHtml).toContain('data-status="running"')
 
@@ -26,7 +27,7 @@ test("compaction handle updates one existing UI row without appending a second o
   expect(handle.finish()).toBe(false)
   expect(buffer.snapshot()).toHaveLength(2)
   expect(buffer.snapshot()[1]).toMatchObject({ id: handle.id, payload: { status: "completed", seconds: 5 } })
-  const finishedHtml = renderToStaticMarkup(<ChatContainer renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
+  const finishedHtml = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
   expect(finishedHtml).toContain('data-row-id="summary:request-42"')
   expect(finishedHtml).toContain('data-status="finish"')
   expect(finishedHtml).not.toContain('data-status="running"')

@@ -20,7 +20,7 @@ test("Codex extension keeps its backend in a separate pid and queues stateful UI
       }
     `);
     const entry = pathToFileURL(fileURLToPath(new URL("../../../package/plugin/runtime/process_buffer.mjs", import.meta.url))).href;
-    const worker = pathToFileURL(fileURLToPath(new URL("../../../package/plugin/runtime/managed_worker.mjs", import.meta.url))).href;
+    const worker = pathToFileURL(fileURLToPath(new URL("../../../host/desktop/runtime/managed_worker.mjs", import.meta.url))).href;
     const manifest = fileURLToPath(new URL("../plugin.json", import.meta.url));
     const script = `
       import { createProcessBuffer } from ${JSON.stringify(entry)};
@@ -67,7 +67,7 @@ test("Codex extension keeps its backend in a separate pid and queues stateful UI
     assert.equal(pids.length, 1, "Host buffer must own one persistent extension process");
     assert.notEqual(pids[0], result.pid, "backend must have a different OS pid from caller");
     assert.equal(result.models.error, null);
-    assert.equal(result.models.value.length, 7);
+    assert.equal(result.models.value.length, 8);
     assert.equal(result.description.pluginId, "codex-gateway");
     assert.equal(result.opened.ready, true);
     assert.match(result.opened.url, /^http:\/\/127\.0\.0\.1:\d+\//);

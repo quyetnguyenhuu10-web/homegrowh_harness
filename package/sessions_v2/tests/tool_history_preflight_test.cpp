@@ -1,3 +1,4 @@
+#include <model_protocol>
 #include <session_v2>
 #include <util/build_protocol_request.h>
 #include <request/request.compaction.support_public.h>
@@ -38,7 +39,7 @@ int main()
         const auto invoke = [&protocol](const json& history)
         {
             return sessions_v2::detail::build_protocol_request(
-                protocol, "fixture", history, json::array(), "", json::object());
+                protocol, &model_protocol::history::convert, "fixture", history, json::array(), "", json::object());
         };
 
         const json partial = json::array({
@@ -75,6 +76,7 @@ int main()
 
         const auto failed = sessions_v2::detail::request_with_key(
             sessions_v2::TransportProvider::openai,
+            {},
             "not-a-valid-provider-url", "fixture", "fixture-key", "",
             json{{"messages", json::array({{{"role", "user"}, {"content", "hello"}}})}},
             json::array(), json::array(), {}, false, {}, nullptr, {}, "", json::object(),

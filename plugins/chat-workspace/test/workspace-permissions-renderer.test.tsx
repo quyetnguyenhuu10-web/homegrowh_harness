@@ -1,19 +1,20 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ChatComposer } from "../../../package/chat-workspace/src/presentation/chat_container/composer.public.js"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
+import { ChatComposer } from "../../../package/chat-ui-react/src/presentation/chat_container/composer.public.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
 import { choicesAt, initialSelection, selectedItems, selectOption, validateComposerItems } from
-  "../../../package/chat-workspace/src/presentation/chat_container/composer_state.js"
+  "../../../package/chat-workspace/src/ui/presentation.js"
 import { filesystemPermissionOptions, hostLoopbackPermissionOptions } from
-  "../../../package/chat-workspace/src/presentation/chat_container/permission_options.js"
+  "../../../package/chat-ui-react/src/presentation/chat_container/permission_options.js"
 import { approvalsForToolGroup, WorkspaceAccessInline, WorkspaceAccessPrompt } from
-  "../../../package/chat-workspace/src/presentation/chat_container/workspace_access_inline.js"
+  "../../../package/chat-ui-react/src/presentation/chat_container/workspace_access_inline.js"
 import type { ChatComposerItem, ChatRenderItem, WorkspaceAccessApprovalView } from
-  "../../../package/chat-workspace/src/presentation/chat_container/types.js"
-import { renderTool } from "../../../package/chat-workspace/src/presentation/tool_renderer.public.js"
+  "../../../package/chat-ui-react/src/presentation/chat_container/types.js"
+import { renderTool } from "../../../package/chat-ui-react/src/presentation/chat_container/container.public.js"
 
 const permissionItems: readonly ChatComposerItem[] = [
   { kind: "model", id: "model_id", label: "Model",
@@ -46,7 +47,7 @@ test("composer presents one permission trigger while preserving three independen
   expect(filesystemPermissionOptions.map(option => option.label)).toEqual([
     "Chỉ trong thư mục", "Hỏi trước khi sửa", "Tự động cho phép", "Chỉ đọc, có thể hỏi",
   ])
-  const html = renderToStaticMarkup(<ChatComposer composerItems={permissionItems}
+  const html = renderToStaticMarkup(<ChatComposer selectionCore={selectionCore} composerItems={permissionItems}
     inputBuffer={{ push() {} }} pinToBottom={() => {}}/>)
   expect(hostLoopbackPermissionOptions.map(option => option.value)).toEqual([false, true])
   expect(html.match(/class="chat-composer__sandbox"/g)).toHaveLength(1)
@@ -58,7 +59,7 @@ test("composer presents one permission trigger while preserving three independen
   expect(chevrons).toHaveLength(2) // Shared permission trigger and model
   for (const chevron of chevrons) expect(chevron).toContain('<path d="m6 9 6 6 6-6"')
   const css = readFileSync(resolve(import.meta.dir,
-    "../../../package/chat-workspace/src/presentation/chat_container/composer.css"), "utf8")
+    "../../../package/chat-ui-react/src/presentation/chat_container/composer.css"), "utf8")
   expect(css).not.toContain('[aria-expanded="true"] .chat-composer__sandbox-chevron')
   expect(css).not.toContain('[aria-expanded="true"] .chat-composer__model-chevron')
   expect(html).not.toContain("FILESYSTEM")
@@ -100,12 +101,12 @@ test("composer presents one permission trigger while preserving three independen
   expect(selectedItems(restored, initialSelection(restored))).toMatchObject({
     filesystem_mode: "workspace_rw_deny", access: "none", host_loopback: true,
   })
-  const restoredHtml = renderToStaticMarkup(<ChatComposer composerItems={restored}
+  const restoredHtml = renderToStaticMarkup(<ChatComposer selectionCore={selectionCore} composerItems={restored}
     inputBuffer={{ push() {} }} pinToBottom={() => {}}/>)
   expect(restoredHtml).toContain('aria-label="Quyền tệp: Chỉ trong thư mục. Mở bảng quyền"')
   const restoredFile = permissionItems.map(item => item.kind !== "context_window" && item.id === "filesystem_mode"
     ? { ...item, selectedIndex: 1 } : item)
-  const alternateHtml = renderToStaticMarkup(<ChatComposer composerItems={restoredFile}
+  const alternateHtml = renderToStaticMarkup(<ChatComposer selectionCore={selectionCore} composerItems={restoredFile}
     inputBuffer={{ push() {} }} pinToBottom={() => {}}/>)
   expect(alternateHtml).toContain('class="chat-composer__sandbox-label">Hỏi trước khi sửa</span>')
   expect(alternateHtml).toContain('aria-label="Quyền tệp: Hỏi trước khi sửa. Mở bảng quyền"')
@@ -114,7 +115,7 @@ test("composer presents one permission trigger while preserving three independen
 
 test("permission panel typography stays 13px with 14px summary and unclipped composer descenders", () => {
   const css = readFileSync(resolve(import.meta.dir,
-    "../../../package/chat-workspace/src/presentation/chat_container/composer.css"), "utf8")
+    "../../../package/chat-ui-react/src/presentation/chat_container/composer.css"), "utf8")
   const live = css.slice(css.indexOf("/* Permission panel — match the original composer popup"))
   expect(live).toMatch(/composer-popover\.composer-popover--access\s*\{[^}]*font-size: 13px;/)
   expect(live).toMatch(/composer-permission__choice-copy strong\s*\{[^}]*font: 500 13px\//)
@@ -129,7 +130,7 @@ test("permission panel typography stays 13px with 14px summary and unclipped com
 
 test("RequestWorkspaceAccess keeps transcript status and exposes consent trigger", () => {
   const buffer = createChatRenderBuffer([runningTool])
-  const html = renderToStaticMarkup(<ChatContainer renderBuffer={buffer}
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer}
     inputBuffer={{ push() {} }} pendingWorkspaceAccess={[approval]}
     activeSession={{ sendId: approval.sendId, startedAtMs: Date.now() - 12000,
       prompt: "Xin quyền sửa thư mục bên ngoài workspace" }}
@@ -142,12 +143,12 @@ test("RequestWorkspaceAccess keeps transcript status and exposes consent trigger
   expect(html).toContain('class="tool-heading__primary workspace-access-inline__title"')
   expect(html).not.toContain('data-tool-icon="shield-question"')
   expect(html).not.toContain("workspace-access-prompt__icon")
-  expect(html).toContain("Yêu cầu phê duyệt từ Agent")
+  expect(html).toContain("Yêu cầu từ Agent")
   expect(html).toContain('data-panel="approval" aria-expanded="false"')
   expect(html).not.toContain('class="workspace-access-prompt"')
   expect(html).not.toContain("workspace-access-inline__actions")
   expect(html.indexOf('class="composer-tool-pill"')).toBeGreaterThan(html.indexOf('class="chat-transcript-region"'))
-  expect(html.indexOf('class="composer-tool-pill"')).toBeLessThan(html.indexOf('class="composer-shell chat-composer"'))
+  expect(html.indexOf('class="composer-tool-pill"')).toBeGreaterThan(html.indexOf('class="composer-shell chat-composer"'))
 })
 
 test("workspace consent popup keeps the tool correlation and reason", () => {
@@ -169,13 +170,14 @@ test("workspace consent popup keeps the tool correlation and reason", () => {
 
 test("Todo and workspace approval surface text uses 14px consistently", () => {
   const composerCss = readFileSync(resolve(import.meta.dir,
-    "../../../package/chat-workspace/src/presentation/chat_container/composer.css"), "utf8")
+    "../../../package/chat-ui-react/src/presentation/chat_container/composer.css"), "utf8")
   const trayCss = readFileSync(resolve(import.meta.dir,
-    "../../../package/chat-workspace/src/presentation/chat_container/composer_tool_tray.css"), "utf8")
+    "../../../package/chat-ui-react/src/presentation/chat_container/composer_tool_tray.css"), "utf8")
   const todoCss = readFileSync(resolve(import.meta.dir,
-    "../../../package/chat-workspace/src/presentation/tools/todo_write/todo_popup.css"), "utf8")
+    "../../../package/chat-ui-react/src/presentation/tools/todo_write/todo_popup.css"), "utf8")
   expect(todoCss).toContain("font: 14px/1.45 var(--hh-interface-font)")
-  expect(todoCss).toMatch(/\.todo-write-popup__digit\s*\{[^}]*font-size: 14px;/)
+  expect(todoCss).not.toContain("todo-write-popup__digit")
+  expect(todoCss).toMatch(/\.todo-write-popup__ring\s*\{[^}]*width: 21px;/)
   expect(todoCss).toMatch(/\.todo-write-popup__content\s*\{[^}]*font-size: 14px;/)
   expect(composerCss).toMatch(/\.workspace-access-prompt__message\s*\{[^}]*font: 500 14px\//)
   expect(composerCss).toMatch(/\.workspace-access-prompt__path\s*\{[^}]*font-size: 14px;/)
@@ -200,7 +202,7 @@ test("approval is scoped to matching tool call; no row means no composer popup",
   const uncorrelated = { ...approval, requestId: "req-three", toolCallId: undefined }
   expect(approvalsForToolGroup([runningTool], [wrong, approval, uncorrelated])).toEqual([approval])
   expect(approvalsForToolGroup([], [approval])).toEqual([])
-  const html = renderToStaticMarkup(<ChatContainer renderBuffer={createChatRenderBuffer([
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={createChatRenderBuffer([
     { type: "reply", id: "answer", content: "No visible tool row" },
   ])} inputBuffer={{ push() {} }} pendingWorkspaceAccess={[approval]}/>)
   expect(html).not.toContain("workspace-access-prompt")
@@ -213,7 +215,7 @@ test("completed RequestWorkspaceAccess reports the final allow/deny result", () 
     ...runningTool, payload: { path: approval.path, status: "completed", success: true },
     lifecycle: { status: "completed", startedAtMs: 1000, finishedAtMs: 2000 },
   })).toBe(true)
-  const html = renderToStaticMarkup(<ChatContainer renderBuffer={buffer}
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer}
     inputBuffer={{ push() {} }} pendingWorkspaceAccess={[]}/>)
   expect(html).toContain('data-tool-status="completed"')
   expect(html).toContain("Đã xin quyền ghi vào D:\\outside\\approved-dir (kết quả: đã cho phép)")

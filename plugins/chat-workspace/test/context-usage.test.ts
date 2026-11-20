@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { contextUsageFromEvent } from "../../../package/chat-workspace/src/backend/context_usage.js"
+import { contextUsageFromEvent } from "../../../backend/src/backend/context_usage.js"
 import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.js"
 import type { SessionEvent } from "../../../package/chat-workspace/internal/session/dist/session.public.js"
 

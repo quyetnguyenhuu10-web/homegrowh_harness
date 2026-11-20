@@ -3,13 +3,14 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_library(secrets
-    src/credential/credential.cpp
-    src/credential/credential.h
+    src/credential/credential.public.cpp
     src/credential/validation.h
+    src/credential/validation.cpp
     src/memory/secure_string.cpp
     src/memory/secure_string.h
-    src/memory/wipe.h
-    src/error/error.h
+    src/memory/wipe.shared_leaf.h
+    src/memory/wipe.shared_leaf.cpp
+    src/error/error.shared_leaf.h
 )
 
 add_library(secrets::secrets ALIAS secrets)
@@ -48,8 +49,8 @@ if(WIN32)
     target_link_libraries(secrets PRIVATE Advapi32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(secrets PRIVATE
-        src/platform/linux/credential/linux_credential.cpp
-        src/platform/linux/credential/linux_credential.h
+        src/platform/linux/credential/credential.linux.support_public.cpp
+        src/platform/linux/credential/credential.linux.support_public.h
         src/platform/linux/credential/keyutils_api.cpp
         src/platform/linux/credential/keyutils_api.h
     )
@@ -65,6 +66,18 @@ option(SECRETS_BUILD_TESTS "Build secrets tests" OFF)
 
 if(SECRETS_BUILD_TESTS)
     enable_testing()
+    if(WIN32)
+        add_executable(secrets_public_boundary_test
+            tests/public_boundary_test.cpp
+            src/credential/credential.public.cpp
+            src/credential/validation.cpp
+            src/memory/wipe.shared_leaf.cpp
+            src/memory/secure_string.cpp)
+        target_include_directories(secrets_public_boundary_test PRIVATE include src)
+        target_compile_features(secrets_public_boundary_test PRIVATE cxx_std_20)
+        target_link_libraries(secrets_public_boundary_test PRIVATE nlohmann_json::nlohmann_json)
+        add_test(NAME secrets_public_boundary COMMAND secrets_public_boundary_test)
+    endif()
     add_executable(secrets_credential_test
         tests/credential_test.cpp
     )
@@ -73,8 +86,10 @@ if(SECRETS_BUILD_TESTS)
     # Run the Linux backend with deterministic API failures on either host OS.
     add_executable(secrets_linux_api_test
         tests/linux_api_test.cpp
-        src/platform/linux/credential/linux_credential.cpp
+        src/platform/linux/credential/credential.linux.support_public.cpp
         src/platform/linux/credential/keyutils_api.cpp
+        src/credential/validation.cpp
+        src/memory/wipe.shared_leaf.cpp
         src/memory/secure_string.cpp)
     target_include_directories(secrets_linux_api_test PRIVATE include src tests/fakes)
     target_compile_features(secrets_linux_api_test PRIVATE cxx_std_20)

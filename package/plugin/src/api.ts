@@ -1,9 +1,10 @@
-import { PluginErrorQueue } from "./error_queue.js";
+import { QueueStorage } from "./queue_storage.shared_leaf.js";
 import type { Plugin, PluginRequest } from "./plugin.js";
-import { makeError } from "./error.js";
+import { makeError } from "./error.shared_leaf.js";
 
 const Api = { getError: 1 } as const;
-const errors = new PluginErrorQueue();
+// All entries originate from makeError and already satisfy the six-field contract.
+const errors = new QueueStorage<ReturnType<typeof makeError>>();
 
 async function invoke(request: PluginRequest): Promise<unknown> {
     if (request.api === Api.getError) {

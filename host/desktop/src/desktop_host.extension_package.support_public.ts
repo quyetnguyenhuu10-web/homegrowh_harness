@@ -1,22 +1,29 @@
 import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
 import { readFile, realpath, stat } from "node:fs/promises"
-import { isAbsolute, relative, resolve, sep } from "node:path"
-import type { PluginHandle } from "../../../package/plugin/src/plugin.js"
-import { error, object } from "./desktop_protocol.public.js"
+import { delimiter, isAbsolute, relative, resolve, sep } from "node:path"
 import type { ExtensionSpec } from "./extension_catalog.owner.js"
 import type { createExtensionCatalog } from "./extension_catalog.owner.js"
 
 /** Owns package validation, publication integrity and package build operations.
  * Lifecycle of running extension instances stays in the Host, not this unit.
  */
-export function createExtensionPackageSupport(deps: {
+export function createExtensionPackageSupport<ExtensionHandle extends {
+  readonly manifest: { readonly id: string }
+  readonly apis: readonly { readonly name: string }[]
+}>(deps: {
   root: string
+  protocol: {
+    error(operation: string, message: string, data?: unknown[]): unknown
+    object(value: unknown): value is Record<string, unknown>
+  }
   extensionCatalog: ReturnType<typeof createExtensionCatalog>
-  resolveExtension: (spec: ExtensionSpec) => Promise<PluginHandle>
-  invoke: (plugin: PluginHandle, name: string, input: Record<string, unknown>) => Promise<unknown>
+  resolveExtension: (spec: ExtensionSpec) => Promise<ExtensionHandle>
+  invoke: (plugin: ExtensionHandle, name: string, input: Record<string, unknown>) => Promise<unknown>
 }) {
   const { root, extensionCatalog, resolveExtension, invoke } = deps
-  async function validateExtensionInstall(spec: ExtensionSpec, stagedHandle?: PluginHandle) {
+  const { error, object } = deps.protocol
+  async function validateExtensionInstall(spec: ExtensionSpec, stagedHandle?: ExtensionHandle) {
     const packageDirectory = spec.directory ?? spec.id
     if (spec.capability === "models.register") {
       const manifestPath = resolve(root, "plugins", packageDirectory, "plugin.json")
@@ -43,6 +50,9 @@ export function createExtensionPackageSupport(deps: {
       throw error("extension_install", "Extension provider ID mismatch", [
         { expected: spec.id, actual: handle.manifest.id },
       ])
+    if (!handle.apis.some(api => api.name === "uninstall"))
+      throw error("extension_install", "Extension must declare the uninstall API",
+        [{ extensionId: spec.id }])
     const descriptor = await invoke(handle, "describe", {})
     if (!object(descriptor) || descriptor.pluginId !== spec.id)
       throw error("extension_install", "Extension descriptor does not match its declaration", [
@@ -92,11 +102,37 @@ export function createExtensionPackageSupport(deps: {
     if (!object(manifest) || !object(manifest.scripts) ||
       typeof manifest.scripts.build !== "string" || !manifest.scripts.build.trim())
       throw error("extension_build", "Extension package has no build script", [{ extensionId }])
+    // An installed Desktop owns a bundled Node distribution, including npm.
+    // Never depend on the user's global npm, Node, Bun or PATH. npm's JS entry
+    // can be invoked without cmd.exe/shell quoting, and its child build scripts
+    // find the same packaged node/npm binaries via the prefixed PATH.
+    const runtimeBin = process.env.HH_EXECUTABLE_DIR
+    const nodeDirectory = runtimeBin ? resolve(runtimeBin, "node") : null
+    const nodeExecutable = nodeDirectory ? resolve(nodeDirectory, "node.exe") : null
+    const bundledNpmCli = nodeDirectory ? resolve(nodeDirectory, "node_modules/npm/bin/npm-cli.js") : null
+    if (runtimeBin && (!nodeExecutable || !bundledNpmCli ||
+        !existsSync(nodeExecutable) || !existsSync(bundledNpmCli)))
+      throw error("extension_build", "Packaged Node/npm runtime is missing", [{ extensionId }])
+    const npmCli = bundledNpmCli ?? process.env.npm_execpath
+    const explicitNpm = !!nodeExecutable || !!(npmCli && existsSync(npmCli))
+    const executable = nodeExecutable ?? (explicitNpm ? process.execPath : "npm")
+    const arguments_ = explicitNpm ? [npmCli!, "run", "build"] : ["run", "build"]
+    const packagedCompiler = resolve(root, "node_modules/esbuild/lib/main.js")
+    const developmentCompiler = resolve(root, "host/desktop/node_modules/esbuild/lib/main.js")
+    const sharedCompiler = existsSync(packagedCompiler) ? packagedCompiler : developmentCompiler
+    const env = {
+      ...process.env,
+      ...(nodeDirectory ? { PATH: [nodeDirectory, process.env.PATH || ""].join(delimiter) }
+        : { ELECTRON_RUN_AS_NODE: "1" }),
+      ...(existsSync(sharedCompiler) ? { HH_EXTENSION_ESBUILD_MODULE: sharedCompiler } : {}),
+    }
     await new Promise<void>((done, fail) => {
       // Fixed command and validated cwd: the extension cannot select an arbitrary
       // executable, working directory or shell argument through tool input.
-      const child = spawn("npm", ["run", "build"], {
-        cwd: directory, windowsHide: true, shell: process.platform === "win32",
+      const child = spawn(executable, arguments_, {
+        cwd: directory, windowsHide: true,
+        shell: !explicitNpm && process.platform === "win32",
+        env,
         stdio: ["ignore", "pipe", "pipe"],
       })
       let output = ""

@@ -1,2 +1,2 @@
-/** Compatibility facade for the render_edit leaf. */
-export * from "./render_edit.js"
+/** Public TUI rendering facade for edits. */
+export { edit } from "../../chat_container/container.public.js"

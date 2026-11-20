@@ -3,6 +3,12 @@
     "target": "ESNext",
     "module": "Preserve",
     "moduleResolution": "Bundler",
+    "paths": {
+      "@opentui/core": ["../tui/node_modules/@opentui/core"],
+      "@opentui/core/*": ["../tui/node_modules/@opentui/core/*"],
+      "@opentui/solid": ["../tui/node_modules/@opentui/solid"],
+      "@opentui/solid/*": ["../tui/node_modules/@opentui/solid/*"]
+    },
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,

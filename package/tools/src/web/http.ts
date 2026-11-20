@@ -1,17 +1,10 @@
+import type { FetchBytesOptions, FetchedBytes } from "./http.contract.js";
 const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 
-export interface FetchBytesOptions {
-  timeoutMs?: number;
-  maxBytes?: number;
-  signal?: AbortSignal;
-  headers?: Record<string, string>;
-}
+export type { FetchBytesOptions } from "./http.contract.js";
 
-export interface FetchedBytes {
-  response: Response;
-  bytes: Uint8Array;
-}
+export type { FetchedBytes } from "./http.contract.js";
 
 function positiveInteger(value: number | undefined, fallback: number): number {
   if (value === undefined) return fallback;

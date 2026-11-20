@@ -9,6 +9,12 @@
   scrollbar-width: thin;
   scrollbar-color: #414141 transparent;
 }
+/* react-window adds inline will-change:transform to Arborist's scroll viewport.
+ * Keeping the entire file tree in a composited layer softens glyphs and SVG
+ * icons on Windows/Chromium. This scroll list uses top-positioned virtual
+ * rows, not transform-driven movement; keep it in normal rasterization like
+ * Open File's tree. The inline style requires the scoped override. */
+.github-explorer [role="tree"] > div { will-change: auto !important; }
 .github-explorer-row {
   display: flex;
   align-items: center;

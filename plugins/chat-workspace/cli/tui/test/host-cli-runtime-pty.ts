@@ -15,7 +15,7 @@ try {
   await hub.register(`host.${id}.send`)
   await hub.register(`host.${id}.page`)
   const child = Bun.spawn([process.execPath, "--preload", "@opentui/solid/preload",
-    resolve(import.meta.dir, "../src/host_cli_runtime.tsx")], {
+    resolve(import.meta.dir, "../src/chat_container/container.public.tsx")], {
     cwd: resolve(import.meta.dir, ".."),
     stdin: "inherit", stdout: "inherit", stderr: "inherit",
     env: { ...process.env, HH_TUI_HUB_ENDPOINT: endpoint,

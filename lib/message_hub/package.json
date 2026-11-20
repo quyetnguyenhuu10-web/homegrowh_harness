@@ -1,0 +1,10 @@
+{
+  "name": "@hh/message-hub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./channel": "./ts/channel.public.ts"
+  },
+  "files": ["ts"]
+}

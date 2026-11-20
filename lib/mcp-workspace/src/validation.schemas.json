@@ -33,40 +33,6 @@
         "items": {
           "type": "string"
         }
-      },
-      "sandbox": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workspace",
-          "read_execute_roots",
-          "network"
-        ],
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "minLength": 1,
-            "pattern": "\\S"
-          },
-          "read_execute_roots": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "network": {
-            "enum": [
-              "none",
-              "internet_client"
-            ]
-          },
-          "deny_write_paths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
       }
     }
   },

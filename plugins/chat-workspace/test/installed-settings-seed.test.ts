@@ -2,54 +2,39 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { parse } from "smol-toml"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
-import { listModels } from "../../../lib/session-runtime-v2/src/static_config.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
 
 const root = resolve(import.meta.dir, "../../..")
 
-test.skipIf(process.platform !== "win32")("Desktop seeds missing installed settings once without resetting model choices", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "hh-desktop-settings-seed-"))
-  const installedBin = join(directory, "bin")
-  const configDir = join(directory, "configs")
-  const originalExecutableDir = process.env.HH_EXECUTABLE_DIR
+test("Chat Workspace reads only the chosen TOML files; installation scripts own path relocation", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "hh-explicit-config-"))
+  const configDir = join(directory, "config")
   try {
-    await mkdir(installedBin, { recursive: true })
     await mkdir(configDir, { recursive: true })
-    const originalRuntime = await readFile(join(root, "configs/runtimev2.toml"), "utf8")
-    await writeFile(join(configDir, "runtimev2.toml"),
-      originalRuntime.replaceAll("../executable/", "../bin/"))
-    process.env.HH_EXECUTABLE_DIR = installedBin
-    const config = await readConfig({ root })
-    expect(config.runtimePath).toBe(resolve(configDir, "runtimev2.toml"))
-    expect(config.nativeExecutable).toBe(resolve(installedBin, "homegrowth_harness.exe"))
-
-    const settingsPath = join(configDir, "settings.toml")
-    const settings = await readFile(settingsPath, "utf8")
-    const loaded = parse(settings)
-    expect(loaded.active_model).toBe("gpt-5.6-sol")
-    expect(loaded.tool_definitions_path).toBe(resolve(installedBin,
-      "tool_runtime_tools/src/tool_groups/standard.json").replaceAll("\\", "/"))
-    const models = await listModels(config.runtimePath)
-    expect(models.error).toBeNull()
-    expect(models.value?.length).toBeGreaterThan(0)
-    expect(await readFile(join(configDir, "COMPACTION.md"), "utf8"))
-      .toBe(await readFile(join(root, "COMPACTION.md"), "utf8"))
-
-    const customized = settings.replace('active_model = "gpt-5.6-sol"', 'active_model = "custom-user-choice"')
-    await writeFile(settingsPath, customized)
-    await readConfig({ root })
-    expect(await readFile(settingsPath, "utf8")).toBe(customized)
-
-    const customDir = join(directory, "custom")
-    await mkdir(customDir)
-    const customRuntime = join(customDir, "runtimev2.toml")
-    await writeFile(customRuntime, originalRuntime)
-    await readConfig({ root, runtimePath: customRuntime })
-    expect(await Bun.file(join(customDir, "settings.toml")).exists()).toBe(false)
+    const template = await readFile(join(root, "configs/runtimev2.toml"), "utf8")
+    const runtimePath = join(configDir, "runtimev2.toml")
+    await writeFile(runtimePath, template.replaceAll("../executable/", "../native-bin/"))
+    const selectedDatabase = join(directory, "user-selected-db")
+    await writeFile(join(configDir, "conversation.toml"),
+      `[storage]\nconversation_db_directory = ${JSON.stringify(selectedDatabase.replaceAll("\\", "/"))}\n`)
+    const settings = join(configDir, "settings.toml")
+    await writeFile(settings, "custom user model settings\n")
+    const config = await readConfig({ root, runtimePath })
+    expect(config.runtimePath).toBe(runtimePath)
+    expect(config.nativeExecutable).toBe(resolve(directory, "native-bin/homegrowth_harness.exe"))
+    expect(config.databaseRoot).toBe(resolve(selectedDatabase))
+    expect(await readFile(settings, "utf8")).toBe("custom user model settings\n")
+    // The runtime must not select a different config using environment vars.
+    const former = process.env.HH_EXECUTABLE_DIR
+    try {
+      process.env.HH_EXECUTABLE_DIR = join(directory, "wrong-binary-dir")
+      const again = await readConfig({ root, runtimePath })
+      expect(again.nativeExecutable).toBe(config.nativeExecutable)
+    } finally {
+      if (former === undefined) delete process.env.HH_EXECUTABLE_DIR
+      else process.env.HH_EXECUTABLE_DIR = former
+    }
   } finally {
-    if (originalExecutableDir === undefined) delete process.env.HH_EXECUTABLE_DIR
-    else process.env.HH_EXECUTABLE_DIR = originalExecutableDir
     await rm(directory, { recursive: true, force: true })
   }
-}, 20000)
+}, 15000)

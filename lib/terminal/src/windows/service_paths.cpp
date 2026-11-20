@@ -16,10 +16,10 @@ namespace terminal::detail
             return b.size() == a.size() || b[a.size()] == L'\\' || b[a.size()] == L'/';
         }
     }
-    trusted_service_paths resolve_trusted_service_paths(const service_launch& request)
+    trusted_service_paths resolve_trusted_service_paths(const service_launch& launch_config)
     {
-        auto executable = std::filesystem::canonical(request.executable);
-        auto workspace = std::filesystem::canonical(request.workspace);
+        auto executable = std::filesystem::canonical(launch_config.executable);
+        auto workspace = std::filesystem::canonical(launch_config.workspace);
         if (inside(workspace, executable))
             throw ErrorException(Error{"terminal", "launch_service", "validation_error",
                 "Trusted service executable must be immutable and outside the workspace",

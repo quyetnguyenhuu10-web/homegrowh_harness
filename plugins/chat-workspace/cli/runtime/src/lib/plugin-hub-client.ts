@@ -2,16 +2,16 @@ import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { resolve } from "node:path"
 import { serialize, deserialize } from "node:v8"
-import { is_hh_error, normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
-import {
-  SERVICE_REQUEST_ADDRESS, SERVICE_READY_ADDRESS,
-} from "../../../../../../package/plugin/src/protocol.js"
-import type { ServiceRequest, ServiceResult } from "../../../../../../package/plugin/src/protocol.js"
-import type { HubChannel } from "../../../../../../lib/message_hub/ts/hub-channel.js"
-import { isJsonObject } from "./json-object.js"
+import type { HHError } from "../error.contract.js"
+import type { PluginHubTransport } from "./plugin-hub-transport.contract.js"
+import { isJsonObject } from "./json-object.shared_leaf.js"
+import type {
+  PluginHubService, PluginServiceRequest, PluginServiceResult,
+} from "./plugin-hub-client.contract.js";
+
 
 /** Host-facing handle: no Loader manifest, implementation path or Loader type. */
-export type RemotePluginResult<T> = ServiceResult<T>
+export type RemotePluginResult<T> = PluginServiceResult<T>
 export type RemotePluginHandle = {
   readonly capability: string
   readonly instance_id: string
@@ -28,7 +28,16 @@ export type RemotePluginRegistry = {
   resolve(capability: string, version?: string): Promise<RemotePluginResult<RemotePluginHandle>>
   close(): void
 }
-export type PluginHubService = { close(): Promise<void> }
+export type { PluginHubService } from "./plugin-hub-client.contract.js";
+
+/** The owner of the Plugin Service supplies its canonical error semantics and
+ * wire addresses. This transport consumes neither owning Public API. */
+export type PluginHubClientPorts = {
+  isError(value: unknown): value is HHError
+  normalizeError(cause: unknown, context: { source: string; operation: string }): HHError
+  requestAddress: string
+  readyAddress: string
+}
 
 let activeRegistry: RemotePluginRegistry | null = null
 /** Host bootstrap configures this once after the Plugin service is ready. */
@@ -43,17 +52,19 @@ export function configuredRemotePluginRegistry(): RemotePluginRegistry {
   return activeRegistry
 }
 
-const validResult = (value: unknown): value is RemotePluginResult<unknown> => {
+const validResult = (value: unknown, isError: PluginHubClientPorts["isError"]): value is RemotePluginResult<unknown> => {
   if (typeof value !== "object" || value === null) return false
   if (!("error" in value) || !("value" in value)) return false
   if (value.error === null) return true
-  return value.value === null && is_hh_error(value.error)
+  return value.value === null && isError(value.error)
 }
-const errorFrom = (cause: unknown, operation: string): HHError =>
-  normalize_error(cause, { source: "host_plugin_hub", operation })
+const errorFrom = (cause: unknown, operation: string, ports: PluginHubClientPorts): HHError =>
+  ports.normalizeError(cause, { source: "host_plugin_hub", operation })
 
 /** Correlated Plugin Service RPC over Message Hub; no Loader import or manifest path. */
-export async function createRemotePluginRegistry(hub: HubChannel): Promise<RemotePluginRegistry> {
+export async function createRemotePluginRegistry(
+  hub: PluginHubTransport, ports: PluginHubClientPorts,
+): Promise<RemotePluginRegistry> {
   const replyAddress = `host.plugin.reply.${randomUUID()}`
   const handle = await hub.register(replyAddress)
   const pending = new Map<string, Pending>()
@@ -63,7 +74,7 @@ export async function createRemotePluginRegistry(hub: HubChannel): Promise<Remot
   let broken: HHError | null = null
 
   const failAll = (cause: unknown): void => {
-    const error = errorFrom(cause, "receive")
+    const error = errorFrom(cause, "receive", ports)
     broken = error
     for (const operation of pending.values()) operation.reject(error)
     pending.clear()
@@ -98,7 +109,7 @@ export async function createRemotePluginRegistry(hub: HubChannel): Promise<Remot
       const decoded: unknown = deserialize(packet.payload)
       if (typeof decoded !== "object" || decoded === null || !("id" in decoded)
         || typeof decoded.id !== "string" || !("result" in decoded)
-        || !validResult(decoded.result)) throw new Error("Invalid Plugin Hub response envelope")
+        || !validResult(decoded.result, (value): value is HHError => ports.isError(value))) throw new Error("Invalid Plugin Hub response envelope")
       const response = { id: decoded.id, result: decoded.result }
       const operation = pending.get(response.id)
       if (operation) {
@@ -111,7 +122,7 @@ export async function createRemotePluginRegistry(hub: HubChannel): Promise<Remot
     }
   })().catch(cause => { if (!closed) failAll(cause) })
 
-  const rpc = (request: ServiceRequest): Promise<RemotePluginResult<unknown>> => {
+  const rpc = (request: PluginServiceRequest): Promise<RemotePluginResult<unknown>> => {
     if (broken) return Promise.reject(broken)
     if (closed) return Promise.reject({
       source: "host_plugin_hub", operation: "request", type: "state_error",
@@ -119,7 +130,7 @@ export async function createRemotePluginRegistry(hub: HubChannel): Promise<Remot
     } satisfies HHError)
     return new Promise<RemotePluginResult<unknown>>((complete, reject) => {
       pending.set(request.id, { resolve: complete, reject })
-      void hub.send(SERVICE_REQUEST_ADDRESS, serialize(request), replyAddress)
+      void hub.send(ports.requestAddress, serialize(request), replyAddress)
         .then(messageId => {
           if (!pending.has(request.id)) return undefined
           const early = earlyFailures.get(messageId)
@@ -139,7 +150,7 @@ export async function createRemotePluginRegistry(hub: HubChannel): Promise<Remot
           const operation = pending.get(request.id)
           if (operation) {
             pending.delete(request.id)
-            operation.reject(errorFrom(cause, "send"))
+            operation.reject(errorFrom(cause, "send", ports))
           }
         })
     })
@@ -187,15 +198,17 @@ export async function createRemotePluginRegistry(hub: HubChannel): Promise<Remot
 }
 
 /** Start the independent Plugin Service after Host owns Message Hub. */
-export async function startPluginHubService(hub: HubChannel): Promise<PluginHubService> {
-  const readyAddress = SERVICE_READY_ADDRESS
+export async function startPluginHubService(
+  hub: PluginHubTransport, ports: PluginHubClientPorts,
+): Promise<PluginHubService> {
+  const readyAddress = ports.readyAddress
   const readyHandle = await hub.register(readyAddress)
-  const entry = resolve(import.meta.dir, "../../../../../../package/plugin/src/service/main.ts")
+  const entry = resolve(import.meta.dir, "../../../service/plugin_service.public.ts")
   const child = spawn(process.execPath, [entry], {
     cwd: resolve(import.meta.dir, "../../../../../.."),
     env: { ...process.env, HH_PLUGIN_HUB_ENDPOINT: hub.endpoint,
       HH_PLUGIN_HUB_EXECUTABLE: hub.executable,
-      HH_PLUGIN_HUB_SERVICE_ADDRESS: SERVICE_REQUEST_ADDRESS },
+      HH_PLUGIN_HUB_SERVICE_ADDRESS: ports.requestAddress },
     windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
   })
   let stderr = ""
@@ -235,7 +248,7 @@ export async function startPluginHubService(hub: HubChannel): Promise<PluginHubS
     if (!ready) throw new Error("Plugin Hub was not ready")
   } catch (cause) {
     await terminate()
-    throw errorFrom(cause, "service_start")
+    throw errorFrom(cause, "service_start", ports)
   }
   return { close: terminate }
 }

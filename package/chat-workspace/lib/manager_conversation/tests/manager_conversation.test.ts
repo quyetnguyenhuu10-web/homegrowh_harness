@@ -55,7 +55,9 @@ test("an existing conversation ID is never overwritten", async () => {
   const previous = await readFile(first.repo_json_path, "utf8")
   await expect(addRepo(workspace, "chat-1", storage)).rejects.toMatchObject({
     source: "desktop_manager_conversation", operation: "add_repo", type: "state_error",
-    causes: [],
+    causes: [expect.objectContaining({ data: expect.arrayContaining([
+      expect.objectContaining({ code: "EEXIST", syscall: expect.any(String) }),
+    ]) })],
   })
   expect(await readFile(first.repo_json_path, "utf8")).toBe(previous)
 })
@@ -91,4 +93,22 @@ test("concurrent creation of the same ID admits exactly one owner", async () => 
   const saved = JSON.parse(await readFile(join(folder, "repo.json"), "utf8"))
   expect(saved.conversation_id).toBe("unique-id")
   expect((await stat(join(folder, "terminal_logs"))).isDirectory()).toBe(true)
+})
+
+test("addRepo with vendorExtensionId persists chat_vendor.extension_id in repo.json", async () => {
+  const { workspace, storage } = await fixture()
+  const created = await addRepo(workspace, "chat-1", storage, "chat-vendor-1")
+  
+  const saved = JSON.parse(await readFile(created.repo_json_path, "utf8"))
+  expect(saved.conversation_id).toBe(created.conversation_id)
+  expect(saved.chat_vendor?.extension_id).toBe("chat-vendor-1")
+})
+
+test("addRepo without vendorExtensionId omits chat_vendor from repo.json", async () => {
+  const { workspace, storage } = await fixture()
+  const created = await addRepo(workspace, "chat-2", storage)
+  
+  const saved = JSON.parse(await readFile(created.repo_json_path, "utf8"))
+  expect(saved.conversation_id).toBe(created.conversation_id)
+  expect(saved.chat_vendor).toBeUndefined()
 })

@@ -13,9 +13,23 @@ const { parse } = toml;
 export function checkConfig(root = DEFAULT_ROOT) {
   const violations = [];
   const settingsPath = path.join(root, "configs/settings.toml");
+  const providersPath = path.join(root, "configs/providers.toml");
+  const protocolsPath = path.join(root, "configs/model_protocol.json");
   const runtimePath = path.join(root, "configs/runtime.toml");
   const runtimeV2Path = path.join(root, "configs/runtimev2.toml");
-  let settings, runtime;
+  let settings, runtime, providerIds, protocolIds;
+  try {
+    const providers = parse(fs.readFileSync(providersPath, "utf8")).provider;
+    if (!Array.isArray(providers) || !providers.length) throw new Error("Missing provider definitions");
+    providerIds = new Set();
+    for (const entry of providers) {
+      if (typeof entry.id !== "string" || !entry.id
+        || entry.transport !== "http_sse" || providerIds.has(entry.id))
+        throw new Error("Invalid or duplicate provider; only http_sse is currently implemented");
+      providerIds.add(entry.id);
+    }
+    protocolIds = new Set(Object.keys(JSON.parse(fs.readFileSync(protocolsPath, "utf8")).protocols));
+  } catch (e) { violations.push({ code: "INVALID_PROVIDER_REGISTRY", detail: e.message }); }
   try { settings = parse(fs.readFileSync(settingsPath, "utf8")); }
   catch (e) { violations.push({ code: "INVALID_SETTINGS", detail: e.message }); }
   try { runtime = parse(fs.readFileSync(runtimePath, "utf8")); }
@@ -63,12 +77,17 @@ export function checkConfig(root = DEFAULT_ROOT) {
   const ids = new Set();
   for (const [i, model] of models.entries()) {
     const field = `model[${i}]`;
-    for (const required of ["model_id", "active_endpoint", "credential_id", "name", "compaction_prompt_path"]) {
+    for (const required of ["model_id", "active_endpoint", "credential_id", "name", "compaction_prompt_path",
+      "provider_id", "protocol_id"]) {
       if (typeof model?.[required] !== "string" || !model[required].trim())
         violations.push({ code: "INVALID_MODEL_FIELD", detail: `${field}.${required}` });
     }
     if (ids.has(model?.model_id)) violations.push({ code: "DUPLICATE_MODEL", detail: String(model.model_id) });
     ids.add(model?.model_id);
+    if (providerIds && !providerIds.has(model.provider_id))
+      violations.push({ code: "UNKNOWN_PROVIDER", detail: `${field}.provider_id` });
+    if (protocolIds && !protocolIds.has(model.protocol_id))
+      violations.push({ code: "UNKNOWN_PROTOCOL", detail: `${field}.protocol_id` });
     if (!Number.isSafeInteger(model?.context_limit) || model.context_limit <= 0)
       violations.push({ code: "INVALID_CONTEXT_LIMIT", detail: field });
     if (!Number.isSafeInteger(model?.compact_threshold) || model.compact_threshold <= 0

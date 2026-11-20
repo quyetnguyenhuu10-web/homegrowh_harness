@@ -1,3 +1,4 @@
+#include "event_port_fixture.h"
 #include <tool/tool_worker.h>
 #include <tool/tool_call.h>
 #include <tool/computer_resident.h>
@@ -70,7 +71,7 @@ namespace
             definitions.push_back({{"type", "function"},
                 {"function", {{"name", name}, {"parameters", nlohmann::json::object()}}}});
 
-        sessions_v2::detail::ToolCallHandler handler(std::filesystem::current_path(),
+        sessions_v2::detail::ToolCallHandler handler(test_event_port(), std::filesystem::current_path(),
             runtime, definitions, 12000);
         require(content(handler.execute(tool("ComputerScanWindows"))).dump().find("session_inactive")
             != std::string::npos, "Computer Use allowed a command before registration");

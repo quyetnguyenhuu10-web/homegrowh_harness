@@ -1,13 +1,32 @@
 import { resolve } from "node:path"
 import { serialize, deserialize } from "node:v8"
-import { HubChannel } from "../../../../../../lib/message_hub/ts/hub-channel.js"
-import { createConversationStore } from "../../../../../../lib/conversation-store/dist/index.js"
-
-import { normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
-import { hostError } from "../error.js"
+import { hostError } from "../error.shared_leaf.js"
 import type { RuntimeEvent } from "../runtime.js"
-import { isJsonObject } from "./json-object.js"
+import { isJsonObject } from "./json-object.shared_leaf.js"
 
+type HHError = ReturnType<typeof hostError>
+type DatabaseStore = {
+  invoke(name: string, input: Record<string, unknown>): Promise<{
+    value: unknown; error: HHError | null
+  }>
+}
+type WorkerHubConnection = {
+  register(address: string): Promise<string>
+  send(address: string, payload: Uint8Array, replyAddress?: string): Promise<string>
+  receive(handle: string): Promise<{
+    kind: "data" | "receipt"; status: string; message_id: string; payload: Uint8Array
+  }>
+}
+/** The process entry supplies the canonical native Message Hub, SQLite owner
+ * and error contract. This implementation alone owns the existing RPC
+ * validation, per-ID concurrency, ACKs and complete error propagation. */
+export async function runDatabaseWorker(ports: {
+  connectHub(endpoint: string, executable: string): Promise<WorkerHubConnection>
+  createConversationStore(): DatabaseStore
+  normalizeError(cause: unknown, context: {
+    source: string; operation: string; data?: unknown[]
+  }): HHError
+}): Promise<void> {
 const PROTOCOL_REGISTRY = resolve(import.meta.dir, "../../../../../../configs/model_protocol.json")
 
 type DatabaseWorkerMethod =
@@ -40,7 +59,7 @@ function fail(error: HHError): never {
   throw error
 }
 
-function unwrapResult(result: Awaited<ReturnType<ReturnType<typeof createConversationStore>["invoke"]>>): unknown {
+function unwrapResult(result: Awaited<ReturnType<DatabaseStore["invoke"]>>): unknown {
   if (result.error !== null) return fail(result.error)
   return result.value
 }
@@ -87,16 +106,16 @@ const requestsAddress = process.env.HH_DB_REQUESTS_ADDRESS
 const responsesAddress = process.env.HH_DB_RESPONSES_ADDRESS
 if (!hubEndpoint || !hubExecutable || !requestsAddress || !responsesAddress)
   throw hostError("database_worker", "configuration_error", "Missing Message Hub worker addressing")
-const hub = await HubChannel.connect(hubEndpoint, hubExecutable)
+const hub = await ports.connectHub(hubEndpoint, hubExecutable)
 const receiver = await hub.register(requestsAddress)
 // The Worker owns its in-process Store handle. Message Hub stays the
 // correlated transport to Host while SQLite operations execute here.
-let database: ReturnType<typeof createConversationStore> | null = null
+let database: DatabaseStore | null = null
 let startupError: HHError | null = null
 try {
-  database = createConversationStore()
+  database = ports.createConversationStore()
 } catch (error) {
-  startupError = normalize_error(error, {
+  startupError = ports.normalizeError(error, {
     source: "host_database_worker", operation: "create_conversation_store",
   })
 }
@@ -199,13 +218,14 @@ void (async () => {
       try {
         response = { id: request.id, ok: true, value: await invoke(request) }
       } catch (error) {
-        response = { id: request.id, ok: false, error: normalize_error(error, { source: "host_database_worker", operation: request.method }) }
+        response = { id: request.id, ok: false, error: ports.normalizeError(error, { source: "host_database_worker", operation: request.method }) }
       }
       await hub.send(responsesAddress, serialize(response), requestsAddress)
     })().catch(error => {
-      throw normalize_error(error, { source: "host_database_worker", operation: "send_response" })
+      throw ports.normalizeError(error, { source: "host_database_worker", operation: "send_response" })
     })
   }
 })().catch(error => {
-  throw normalize_error(error, { source: "host_database_worker", operation: "receive" })
+  throw ports.normalizeError(error, { source: "host_database_worker", operation: "receive" })
 })
+}

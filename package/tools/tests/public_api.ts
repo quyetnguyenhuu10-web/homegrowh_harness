@@ -10,11 +10,11 @@ assert.deepEqual(
   Object.keys(tools).sort(),
   [
     "Shell",
+    "TerminalInput",
     "TerminalKill",
     "TerminalList",
     "TerminalManager",
     "TerminalRun",
-    "TerminalWrite",
     "edit_file",
     "glob",
     "grep",
@@ -51,29 +51,32 @@ assert(!registered.some(tool => tool.function.name === "Shell"),
 assert.throws(() => toolDefinition("Shell"), /Tool definition not found/);
 assert.equal(tools.TerminalRun.definition.function.name, "TerminalRun");
 assert.equal("TerminalRead" in tools, false);
-assert.deepEqual(tools.TerminalRun.definition.function.parameters.required, ["command"]);
-assert.deepEqual(tools.TerminalWrite.definition.function.parameters.required, ["terminalId"]);
-assert.deepEqual(tools.TerminalWrite.definition.function.parameters.properties.commands, {
+assert.deepEqual(tools.TerminalRun.definition.function.parameters.required, ["commands"]);
+assert.deepEqual(tools.TerminalRun.definition.function.parameters.properties.commands, {
   type: "array", items: { type: "string", minLength: 1 }, minItems: 1, maxItems: 32,
-  description: tools.TerminalWrite.definition.function.parameters.properties.commands.description,
+  description: tools.TerminalRun.definition.function.parameters.properties.commands.description,
 });
-assert.deepEqual(tools.TerminalManager.definition.function.parameters.required, ["terminalId"]);
+assert.equal(tools.TerminalRun.definition.function.parameters.properties.sandbox?.type, "boolean");
+assert.match(tools.TerminalRun.definition.function.parameters.properties.sandbox?.description ?? "", /approved by the user/i);
+assert.deepEqual(tools.TerminalInput.definition.function.parameters.required, ["terminalId", "text"]);
+assert.equal(tools.TerminalInput.definition.function.parameters.properties.text?.minLength, 1);
+assert.equal(tools.TerminalInput.definition.function.parameters.properties.text?.maxLength, 65536);
+assert.equal(tools.TerminalInput.definition.function.parameters.properties.commandId, undefined);
+assert.deepEqual(tools.TerminalManager.definition.function.parameters.required, undefined);
 const terminalNames: readonly string[] = TERMINAL_TOOL_NAMES;
 assert.equal(terminalNames.includes("TerminalRead"), false);
 assert.throws(() => toolDefinition("TerminalRead"), /Tool definition not found/);
 assert.equal(tools.TerminalRun.definition.function.parameters.properties.stopBefore, undefined);
-assert.equal(tools.TerminalWrite.definition.function.parameters.properties.stopBefore?.type, "boolean");
-for (const terminal of [tools.TerminalRun, tools.TerminalWrite]) {
-  const delay = terminal.definition.function.parameters.properties.yield_time_ms;
-  assert.equal(delay?.type, "integer");
-  assert.equal(delay?.minimum, 0);
-  assert.equal(delay?.maximum, 300000);
-  assert.match(delay?.description ?? "", /pty=false/i,
-    "Model-facing yield_time_ms must say that pipes ignore the argument");
-  assert.match(delay?.description ?? "", /300000/,
-    "Model-facing pipe mode must advertise its fixed five-minute ceiling");
-}
-assert.equal(tools.TerminalWrite.definition.function.strict, false);
+assert.equal(tools.TerminalInput.definition.function.parameters.properties.stopBefore, undefined);
+const delay = tools.TerminalRun.definition.function.parameters.properties.yield_time_ms;
+assert.equal(delay?.type, "integer");
+assert.equal(delay?.minimum, 0);
+assert.equal(delay?.maximum, 300000);
+assert.match(delay?.description ?? "", /pty=false/i,
+  "Model-facing yield_time_ms must say that pipes ignore the argument");
+assert.match(delay?.description ?? "", /420000/,
+  "Model-facing pipe mode must advertise its fixed seven-minute ceiling");
+assert.equal(tools.TerminalInput.definition.function.strict, false);
 assert.equal("TerminalClose" in tools, false);
 assert.equal(terminalNames.includes("TerminalClose"), false);
 assert.throws(() => toolDefinition("TerminalClose"), /Tool definition not found/);

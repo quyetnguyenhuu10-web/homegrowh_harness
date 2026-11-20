@@ -1,12 +1,13 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
 import { latestTodoTasks, TodoWritePopup } from
-  "../../../package/chat-workspace/src/presentation/tools/todo_write/todo_popup.js"
+  "../../../package/chat-ui-react/src/presentation/tools/todo_write/todo_popup.js"
 import type { ChatRenderItem, WorkspaceAccessApprovalView } from
-  "../../../package/chat-workspace/src/presentation/chat_container/types.js"
+  "../../../package/chat-ui-react/src/presentation/chat_container/types.js"
 
 const first: ChatRenderItem = {
   id: "todo-1", type: "tool", name: "todowrite",
@@ -21,14 +22,14 @@ const session = { sendId: "current-send", startedAtMs: Date.now() - 5000,
 const user: ChatRenderItem = { id: "current-user", inputId: session.sendId,
   type: "user", content: session.prompt }
 const render = (rows: readonly ChatRenderItem[], approvals: readonly WorkspaceAccessApprovalView[] = []) =>
-  renderToStaticMarkup(<ChatContainer
+  renderToStaticMarkup(<ChatContainer selectionCore={selectionCore}
     renderBuffer={createChatRenderBuffer([user, ...rows])} activeSession={session} inputBuffer={{ push() {} }}
     pendingWorkspaceAccess={approvals}/>)
 
 test("Todo tool keeps its transcript row and exposes a closed pill above composer", () => {
   const html = render([first])
   expect(html).toContain('data-row-id="todo-1"')
-  expect(html).toContain("Updated the to-do list")
+  expect(html).toContain("Đã cập nhật danh sách việc cần làm")
   expect(html).toContain('data-panel="todo" aria-expanded="false"')
   expect(html).toContain("Danh sách công việc")
   expect(html).not.toContain('class="todo-write-popup"')
@@ -62,9 +63,9 @@ test("permission and Todo share one pill with independent toggles", () => {
     payload: { path: approval.path, status: "running" },
   }
   const html = render([first, pending], [approval])
-  expect(html.match(/class="composer-tool-pill__item"/g)).toHaveLength(2)
+  expect(html.match(/class="composer-tool-pill__item"/g)).toHaveLength(4)
   expect(html).toContain("Danh sách công việc")
-  expect(html).toContain("Yêu cầu phê duyệt từ Agent")
+  expect(html).toContain("Yêu cầu từ Agent")
   expect(html).not.toContain('class="workspace-access-prompt"')
   expect(html).not.toContain('class="todo-write-popup"')
 })
@@ -91,7 +92,7 @@ test("Todo presenter owns latest state, accepts both tool aliases and clears wit
 test("Todo popup follows buffer update and never keeps an old conversation's tasks", () => {
   const buffer = createChatRenderBuffer([user, first])
   let running = true
-  const html = () => renderToStaticMarkup(<ChatContainer renderBuffer={buffer}
+  const html = () => renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer}
     inputBuffer={{ push() {} }} activeSession={running ? session : null}/>)
   expect(html()).toContain("Danh sách công việc")
   expect(buffer.update("todo-1", {
@@ -105,11 +106,12 @@ test("Todo popup follows buffer update and never keeps an old conversation's tas
   running = false
   expect(html()).not.toContain('class="composer-tool-pill"')
   expect(html()).not.toContain('class="composer-session-bar"')
+  expect(html()).not.toContain('class="composer-tool-tray__bar"')
 })
 
 test("Todo popup uses composer background, 21px neutral circles and a centered gray-white completion tick", () => {
   const css = readFileSync(new URL(
-    "../../../package/chat-workspace/src/presentation/tools/todo_write/todo_popup.css", import.meta.url), "utf8")
+    "../../../package/chat-ui-react/src/presentation/tools/todo_write/todo_popup.css", import.meta.url), "utf8")
   expect(css).toContain("background: var(--md-composer)")
   expect(renderToStaticMarkup(<TodoWritePopup tasks={first.payload.todos}/>))
     .toContain('data-status="completed"')

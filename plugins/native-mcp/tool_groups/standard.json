@@ -1,0 +1,419 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "view_image",
+      "description": "Read 1 to 100 images in one call, each from a workspace path or public HTTPS URL. Always supply images as an array, including for one image. Returns ordered image metadata and vision input_image parts. Supported formats: PNG, JPEG, WebP; maximum 10 MiB per image.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "images": {
+            "type": "array", "minItems": 1, "maxItems": 100,
+            "description": "Ordered images (a single image is a one-element array).",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "minProperties": 1, "maxProperties": 1,
+              "properties": {
+                "path": { "type": "string", "minLength": 1, "description": "Image path inside the workspace." },
+                "url": { "type": "string", "minLength": 1, "description": "Public HTTPS image URL." }
+              }
+            }
+          }
+        },
+        "required": ["images"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read",
+      "description": "Read one or more files or directories in a single call. Always use the nonempty reads array, including for a single path. Each entry has its own filePath and optional 1-indexed offset and line limit (default 2000); each result is reported separately in order, with individual errors. File lines are numbered, directory names end in /, and long lines are truncated.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reads": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Read requests in order. A single path is an array with one element.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "filePath": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "File or directory path relative to the workspace, or an absolute path"
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "First line or directory entry (1-indexed, default 1)"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Maximum number of lines or entries (default 2000)"
+                }
+              },
+              "required": ["filePath"]
+            }
+          }
+        },
+        "required": [
+          "reads"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write",
+      "description": "Write one or more files in a single call using the nonempty writes array, even for a single file. Entries execute in order with per-path results; one failed entry does not stop later writes. Overwrites existing files without requiring a prior read tool call; use edit_file for small changes. Creates parent directories for new files.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "writes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Ordered file writes; even a single write is a one-element array.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "filePath": { "type": "string", "minLength": 1, "description": "Path relative to workspace or absolute path." },
+                "content": { "type": "string", "description": "Complete new file contents." }
+              },
+              "required": ["filePath", "content"]
+            }
+          }
+        },
+        "required": ["writes"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "edit_file",
+      "description": "Thay thế chính xác nhiều đoạn trong một hoặc nhiều file. Truyền edits là mảng không rỗng; sửa một đoạn cũng dùng mảng một phần tử. Thực hiện theo thứ tự và trả kết quả riêng cho từng edit/path; các edit trước có thể thành công dù edit sau thất bại.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "edits": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Các thay thế áp dụng theo đúng thứ tự, có thể lặp lại path.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "path": { "type": "string", "minLength": 1, "description": "Đường dẫn file cần sửa." },
+                "old_content": { "type": "string", "description": "Đoạn nội dung cũ phải xuất hiện đúng một lần." },
+                "new_content": { "type": "string", "description": "Nội dung thay thế." }
+              },
+              "required": ["path", "old_content", "new_content"]
+            }
+          }
+        },
+        "required": ["edits"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web",
+      "description": "Search the public web by keyword or read a URL.\n\nActions:\n- search: returns ranked title/url/snippet results. engine defaults to auto. auto queries DuckDuckGo and Bing together, deduplicates them, and consults Google only when more results are needed.\n- fetch: reads one http(s) URL and returns readable content plus discovered links. HTML is reduced to the main readable page content and defaults to Markdown.\n\nUse search to discover URLs, then fetch to read a selected result.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "search",
+              "fetch"
+            ],
+            "description": "Operation to perform."
+          },
+          "query": {
+            "type": "string",
+            "description": "Keyword query. Required for action=search."
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "duckduckgo",
+              "bing",
+              "google"
+            ],
+            "description": "Search engine. Defaults to auto."
+          },
+          "max_results": {
+            "type": "number",
+            "description": "Maximum search results, 1-50. Defaults to 10."
+          },
+          "language": {
+            "type": "string",
+            "description": "Optional search language/locale hint such as en or vi."
+          },
+          "url": {
+            "type": "string",
+            "description": "Fully-qualified http(s) URL. Required for action=fetch."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "text",
+              "html"
+            ],
+            "description": "Fetch output format. Defaults to markdown."
+          },
+          "timeout": {
+            "type": "number",
+            "description": "Per-request timeout in seconds, maximum 120."
+          },
+          "max_chars": {
+            "type": "number",
+            "description": "Maximum returned fetch content characters, maximum 500000."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalRun",
+      "description": "Run 1 to 32 independent commands. Each command receives its own terminalId, process, log, and native completion signal. sandbox defaults to true (per-process PSEC policy). sandbox=false requires explicit Desktop Session approval; this standalone MCP has no such consent channel and rejects sandbox=false. No terminalId or commandId input is accepted. Use the returned terminalId with TerminalInput, TerminalManager, or TerminalKill. A single yield_time_ms applies to the entire PTY batch; pipe calls wait up to 420000ms for completion.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "minItems": 1,
+            "maxItems": 32,
+            "description": "Required list of 1 to 32 separate commands. A single command is a one-element array."
+          },
+          "pty": {
+            "type": "boolean",
+            "description": "Defaults to true (ConPTY). false uses non-interactive pipes, disables resizing, ignores yield_time_ms and waits for native completion up to 7 minutes without terminating unfinished commands."
+          },
+          "sandbox": {
+            "type": "boolean",
+            "description": "Defaults to true: run under native PSEC. false is only available through an explicitly approved Desktop Session and is rejected by this standalone MCP server. A model argument never grants permission."
+          },
+          "shell": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "pwsh",
+              "powershell",
+              "cmd",
+              "bash",
+              "sh"
+            ],
+            "description": "Interactive shell for run. Defaults to auto, choosing the first available supported shell. Explicit selection never falls back."
+          },
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional shell startup arguments for run; omitted keeps interactive defaults."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Optional working directory for run; defaults to workspace."
+          },
+          "yield_time_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300000,
+            "description": "Only applies when pty=true: wait at most this many milliseconds (default 0 = immediate), returning sooner on native completion. Ignored when pty=false, which always waits up to 420000 ms, then returns running without killing the command."
+          }
+        },
+        "required": [
+          "commands"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalInput",
+      "description": "Queue exact UTF-8 text to the one running PTY process owned by terminalId. One terminalId identifies one command; no commandId is accepted or needed. Never starts another process. Rejects pipes, completed terminals and foreign IDs. A successful response acknowledges queueing, not consumption.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "description": "Unique terminal ID returned for this command by TerminalRun; identifies its only native process."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "Raw UTF-8 text to queue to this command's stdin. Include \\n explicitly to submit a line; it is not automatically appended."
+          }
+        },
+        "required": [
+          "terminalId", "text"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalManager",
+      "description": "Inspect individual native terminalId statuses, exit codes and log paths. One terminalId owns one command. Supply terminalId, terminalIds, or {} to inspect ALL conversation-owned terminals. Uses native completion state, not log headers; logs live under conversation DB terminal_logs/<terminalId>/terminal.log.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "description": "Optional single terminal ID. Omit this and terminalIds to inspect ALL terminals belonging to the conversation."
+          },
+          "terminalIds": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "description": "Optional array of 1–64 terminal IDs to inspect together. Mutually exclusive with terminalId."
+          }
+        },
+        "not": { "required": ["terminalId", "terminalIds"] }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalList",
+      "description": "List terminal IDs owned by the current conversation, including running and exited terminals whose output is retained. The conversation scope is enforced by Session V2; no terminalId or conversationId argument is accepted. Does not start a terminal.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "TerminalKill",
+      "description": "Forcibly terminate a conversation-owned terminal and delete all of its command log files/directories. Requires terminalId. This operation cannot be undone.",
+      "strict": false,
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "description": "Persistent terminal identifier returned by run; required for all other actions."
+          }
+        },
+        "required": [
+          "terminalId"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "todowrite",
+      "description": "Create and maintain a structured task list for the current coding session.\n\nStates:\n- pending\n- in_progress\n- completed\n- cancelled",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "todos": {
+            "type": "array",
+            "description": "The updated todo list",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "content": {
+                  "type": "string",
+                  "description": "Brief description of the task"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "Current status: pending, in_progress, completed, cancelled"
+                },
+                "priority": {
+                  "type": "string",
+                  "description": "Priority: high, medium, low"
+                }
+              },
+              "required": [
+                "content",
+                "status",
+                "priority"
+              ]
+            }
+          }
+        },
+        "required": [
+          "todos"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "SessionPermissions",
+      "description": "Read the active repository and current Session permissions: network_access, host_loopback (local connectivity), filesystem_access, additional_writable_directories (paths granted extra write access beyond workspace defaults), and filesystem_overrides. No redundant read_only flag or directory-root inventory. Read-only; takes no arguments. Never infer the repository from cwd.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "RequestWorkspaceAccess",
+      "description": "Request user approval for write access to an existing directory. Use a SINGLE-CALL Execute batch for this tool, then a later Execute for writes. Grants do not apply retroactively.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "reason": {"type": "string"}
+        },
+        "required": ["path"]
+      }
+    }
+  }
+]

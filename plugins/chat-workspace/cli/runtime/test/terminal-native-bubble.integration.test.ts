@@ -4,12 +4,13 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { join, resolve } from "node:path"
-import { HubChannel } from "../src/package/hub-channel.js"
+import { HubChannel } from "@hh/message-hub/channel"
 import { createTerminalBridge } from "../src/package/terminal-bridge.js"
 import { createTerminalToolStream } from "../src/package/terminal-tool-stream.public.js"
 import { createUiHubOutbound } from "../src/package/ui-hub-outbound.js"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { createHostChatRenderBuffer } from "../src/package/host-ui-buffers.js"
-import { createTuiHubRuntime } from "../../tui/src/host_cli_hub.js"
+import { createTuiHubRuntime } from "../../tui/src/chat_container/container.public.js"
 
 const repo = resolve(import.meta.dir, "../../../../..")
 const executable = join(repo, "executable", "homegrowth_harness.exe")
@@ -24,7 +25,7 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable) || !existsSy
     const hub = await HubChannel.own(`\\\\.\\pipe\\hh-pty-bubble-${randomUUID()}`, executable)
     const errors: unknown[] = []
     const saved: string[] = []
-    const outward = createUiHubOutbound(hub, ownerId, error => errors.push(error))
+    const outward = createUiHubOutbound(hub, ownerId, error => errors.push(error), is_hh_error)
     let receiver: HubChannel | undefined
     let tui: ReturnType<typeof createTuiHubRuntime> | undefined
     let bridge: ReturnType<typeof createTerminalBridge> | undefined
@@ -66,6 +67,8 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable) || !existsSy
       } })
       // PTY process has exited; only NOW subscribe to the native daemon.
       bridge = createTerminalBridge({
+        isError: is_hh_error, normalizeError: normalize_error,
+        connectHub: (hubEndpoint, hubExecutable) => HubChannel.connect(hubEndpoint, hubExecutable),
         ownerId, workspace, runtimePath,
         conversationDbPath: join(workspace, "conversation-data", ownerId),
         networkAccess: () => "none",

@@ -1,0 +1,6 @@
+/* Keep actual GitHubChanges markup, stack its two panes inside a narrow review. */
+.github-review-body.github-split-layout{flex-direction:column!important}
+.github-review-body.github-split-layout>.github-split-pane--right{order:0;flex:0 0 min(238px,43%)!important;width:100%!important;height:auto!important;min-height:0!important;border-bottom:1px solid #292d30}
+.github-review-body.github-split-layout>.github-split-pane--left{order:1;flex:1 1 auto!important;width:100%!important;height:auto!important;min-height:0!important}
+.github-review-body.github-split-layout>.github-split-bar{display:none!important}
+.github-review-tree-panel{height:100%;min-height:0}

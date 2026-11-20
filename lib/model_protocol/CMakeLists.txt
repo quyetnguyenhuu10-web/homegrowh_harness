@@ -19,6 +19,7 @@ add_library(model_protocol
     src/history/history.public.cpp
     src/history/history_rules.cpp
     src/history/history_rules.h
+    src/output_images/output_images.public.cpp
     src/tool_results/tool_results.public.cpp
     src/tool_results/tool_rules.cpp
     src/tool_results/tool_rules.h
@@ -64,5 +65,10 @@ if(MODEL_PROTOCOL_BUILD_TESTS)
     add_executable(model_protocol_tool_results_test tests/tool_results_test.cpp)
     target_link_libraries(model_protocol_tool_results_test PRIVATE model_protocol)
     add_test(NAME model_protocol_tool_results COMMAND model_protocol_tool_results_test)
+    add_executable(model_protocol_output_images_test tests/output_images_test.cpp)
+    target_link_libraries(model_protocol_output_images_test PRIVATE model_protocol)
+    target_compile_definitions(model_protocol_output_images_test PRIVATE
+        HH_IMAGE_RULES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/src/output_images/rules.json")
+    add_test(NAME model_protocol_output_images COMMAND model_protocol_output_images_test)
     set_tests_properties(model_protocol_tool_results PROPERTIES TIMEOUT 25)
 endif()

@@ -5,9 +5,19 @@
   "type": "module",
   "exports": {
     ".": {
-      "types": "./error.d.mts",
-      "default": "./error.mjs"
+      "types": "./dist/error.public.d.ts",
+      "default": "./dist/error.public.js"
     }
   },
-  "files": ["error.mjs", "error.d.mts"]
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepare": "npm run build",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "files": ["dist", "error.mjs", "error.d.mts"],
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
 }

@@ -1,0 +1,45 @@
+import CompactionLifecycle
+
+/-!
+The runner rejects `sorryAx` and `Lean.ofReduceBool` in these kernel reports.
+No custom axiom, `sorry`, `admit`, or `native_decide` is used in the model.
+-/
+
+#print axioms CompactionLifecycle.compact_summarizes_only_history
+#print axioms CompactionLifecycle.compact_keeps_current_exact
+#print axioms CompactionLifecycle.summary_excludes_active_request_ids
+#print axioms CompactionLifecycle.compact_preserves_origin_ids
+#print axioms CompactionLifecycle.compact_preserves_count
+#print axioms CompactionLifecycle.compact_preserves_no_duplicates
+#print axioms CompactionLifecycle.compact_twice_preserves_origin_ids
+#print axioms CompactionLifecycle.record_extends_origin_ids
+#print axioms CompactionLifecycle.finish_preserves_effective
+#print axioms CompactionLifecycle.restore_checkpoint
+#print axioms CompactionLifecycle.restart_after_compaction
+#print axioms CompactionLifecycle.restart_retains_pending_tool_results
+#print axioms CompactionLifecycle.snapshot_event_contract
+#print axioms CompactionLifecycle.no_proof_emits_nothing
+#print axioms CompactionLifecycle.proven_output_emits_snapshot_once
+#print axioms CompactionLifecycle.unproven_output_emits_no_snapshot
+#print axioms CompactionLifecycle.summary_then_snapshot_before_continuation
+#print axioms CompactionLifecycle.missing_snapshot_rejected
+#print axioms CompactionLifecycle.swapped_events_rejected
+#print axioms CompactionLifecycle.mismatched_loop_rejected
+#print axioms CompactionLifecycle.replay_producer_events_exact
+#print axioms CompactionLifecycle.replay_exact_checkpoint
+#print axioms CompactionLifecycle.replay_checkpoint_restores_exact
+#print axioms CompactionLifecycle.replay_checkpoint_has_exact_current
+#print axioms CompactionLifecycle.session_entry_summarizes_completed
+#print axioms CompactionLifecycle.after_tool_results_preserve_current
+#print axioms CompactionLifecycle.next_turn_may_summarize_completed_request
+#print axioms CompactionLifecycle.execute_turn_preserves_origin_ids
+#print axioms CompactionLifecycle.run_turns_no_loss_or_duplication
+#print axioms CompactionLifecycle.run_turns_preserves_unique_ids
+#print axioms CompactionLifecycle.provider_replaces_prior_history_estimate
+#print axioms CompactionLifecycle.post_response_usage_exact_plus_new_local
+#print axioms CompactionLifecycle.post_response_ignores_previous_estimate
+#print axioms CompactionLifecycle.additional_local_result_only_increases_delta
+#print axioms CompactionLifecycle.compaction_after_provider_uses_exact_plus_local
+#print axioms CompactionLifecycle.reopened_session_exact_plus_user
+#print axioms CompactionLifecycle.reopened_session_independent_of_old_history_estimate
+#print axioms CompactionLifecycle.reopened_session_compaction_uses_exact_plus_user

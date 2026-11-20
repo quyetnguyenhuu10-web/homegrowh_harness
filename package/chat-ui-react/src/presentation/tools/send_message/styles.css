@@ -1,0 +1,57 @@
+/* The collapsed message is a single ellipsized row, never a horizontal
+ * scroller. Its opened counterpart uses TerminalRun's full-width bubble. */
+.hh-chat-container .send-message-tool .send-message__heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.hh-chat-container .send-message-tool .shell-tool__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hh-chat-container .send-message-tool .send-message__preview {
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hh-chat-container .send-message-tool .send-message__details {
+  max-height: none;
+  overflow: clip;
+}
+.hh-chat-container .send-message__bubble {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 10px 14px;
+  color: #e5e5e5;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  overflow: visible;
+}
+.hh-chat-container .send-message__error {
+  margin: 0;
+  padding: 9px 14px 11px;
+  border-top: 1px solid #393939;
+  color: #e6a1a1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hh-chat-container .conversation-list__table { width:100%; border-collapse:collapse; color:#c8c8c8; font-size:13px; }
+.hh-chat-container .conversation-list__table :is(th,td) { padding:7px 10px; text-align:left; border-bottom:1px solid #303030; overflow-wrap:anywhere; }
+.hh-chat-container .conversation-list__table [data-session-status="active"] { color:#b7d4f8; }
+.hh-chat-container .conversation-list__caller { display:inline-block; margin-inline-start:8px; padding:1px 6px; border:1px solid #434b58; border-radius:6px; color:#b7d4f8; font-size:11px; }
+
+.hh-chat-container .send-message__deliveries { padding-left:20px; overflow-wrap:anywhere; }
+.hh-chat-container .send-message__deliveries [data-delivery-status="failed"] { color:#e6a1a1; }

@@ -1,5 +1,8 @@
 #pragma once
 
+// @shared-leaf-reason: Provides apartment and COM RAII wrappers used across multiple UIAutomation interaction leaves.
+// @shared-leaf-alternatives: Duplicating thread COM initialization and smart pointer wrappers in each leaf would risk mismatched apartment state and leak resources.
+
 #include <Windows.h>
 #include <OleAuto.h>
 #include <UIAutomation.h>

@@ -1,19 +1,27 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { createTranscript, textRowId } from "../../../package/chat-workspace/src/backend/transcript.js"
-import { projectHistory } from "../../../package/chat-workspace/src/backend/history.js"
+import { createTranscript, textRowId } from "../../../backend/src/backend/transcript.js"
+import { createTokenDeltaParser } from "@hh/parse-token"
+import { createTextTranscript } from "@hh/conversation-timeline/transcript"
+import { error, object } from "@hh/desktop-protocol"
+import { projectHistory } from "../../../backend/src/backend/display_projection.js"
 import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.js"
-import { createHistoryPaging, MAX_RENDER_ROWS } from "../../../package/chat-workspace/src/backend/paging.js"
+import { createHistoryPaging, MAX_RENDER_ROWS } from "../../../backend/src/backend/paging.js"
 import type { SessionEvent } from "../../../package/chat-workspace/internal/session/dist/session.public.js"
-import type { ChatRenderItem } from "../../../package/chat-workspace/src/presentation/index.js"
+import type { ChatRenderItem } from "../../../package/chat-ui-react/src/presentation/index.js"
 
-const tokenDocument: unknown = JSON.parse(readFileSync(new URL("../../../package/chat-workspace/lib/parse_token/src/token.json", import.meta.url), "utf8"))
-const toolDocument: unknown = JSON.parse(readFileSync(new URL("../../../package/chat-workspace/lib/tool_status/tool_status.json", import.meta.url), "utf8"))
+const tokenDocument: unknown = JSON.parse(readFileSync(new URL(import.meta.resolve("@hh/parse-token/token.json")), "utf8"))
+const toolDocument: unknown = JSON.parse(readFileSync(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
 const event = (type: string, data: unknown, sequence = 0): SessionEvent => ({ kind: "event", source: "provider", type,
   sequence, timestamp_ms: 1, level: 2, references: [{ type: "stream_id", value: "1" }, { type: "desktop_run_id", value: "send" }], data })
 
 test("parse-token streams immediately with exactly the ID reconstructed from the DB snapshot", () => {
-  const transcript = createTranscript(tokenDocument)
+  const transcript = createTranscript({
+    parser: createTokenDeltaParser(tokenDocument),
+    accumulator: createTextTranscript({ rowId: input =>
+      textRowId(input.conversationId, input.sendId, input.streamId, input.channel) }),
+    error, object,
+  })
   const profile = { vendor: "openai", endpoint: "responses" }
   const first = transcript.consume("a", "send", event("data", { phase: "request", delta_sequence: 0,
     raw: JSON.stringify({ type: "response.output_text.delta", delta: "xin ", output_index: 0 }) }), profile)[0]

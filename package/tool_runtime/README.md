@@ -139,12 +139,13 @@ installation.
 
 ## Source ownership and dependency boundaries
 
-The executable entry tool_runtime.public.cpp owns the one-shot/stream protocol,
-including parsing the outer request and invoking one tool at a time. Runtime
-execution.public.cpp owns preparation, dispatch, native process execution,
-error preservation and result normalization. Its named execution.*.support_public.cpp
-files handle only dispatch/normalization branches. Each leaf .cpp includes its
-own leaf .h and may not include or call another leaf.
+The executable entry `main.cpp` delegates to `tool_runtime.public.cpp`,
+the sole Public runtime owner of the one-shot/stream protocol, request
+preparation, tool dispatch, error preservation, and result normalization.
+This avoids separate Public owners calling each other for each tool request.
+Its `tool_runtime.execution_*.support_public.cpp` groups contain the process,
+dispatch, and normalization operations directly owned by that Public runtime.
+Each leaf .cpp includes its own leaf .h and may not include or call another leaf.
 
 Shared primitives are deliberately limited:
 
@@ -158,7 +159,10 @@ Shared primitives are deliberately limited:
 - runtime/runtime_types.shared_leaf.h and process/process_types.shared_leaf.h:
   plain transport types with no orchestration or policy.
 
-The older internal error/error.h, platform/platform.h, runtime/terminal.h and
-runtime/response.h remain compatibility declarations for existing callers.
-Implementation leaves never include those compatibility facades.
+Unused private compatibility barrels `error/error.h`, `platform/platform.h`,
+`runtime/terminal.h` and `runtime/response.h` have been removed. Tests include
+specific operation headers, like production callers. Process execution is the
+`tool_runtime.execution_process.support_public.h/.cpp` group owned by
+`tool_runtime.public.cpp`;
+each platform's `run_platform.h/.cpp` is a directly included operation pair.
 tests/leaf_architecture_test.py checks all internal leaf include boundaries.

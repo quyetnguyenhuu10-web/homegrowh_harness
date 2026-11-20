@@ -1,37 +1,16 @@
-import { isUInt64, type UInt64 } from "./uint64.shared_leaf.js";
-import { failure, isHHError, makeError, normalizeError, success, type HHError, type Result } from "./error.shared_leaf.js";
+import { isUInt64 } from "./uint64.shared_leaf.js";
+import { failure, isHHError, makeError, normalizeError, success } from "./error.shared_leaf.js";
+import type { HHError, Result } from "./error.contract.js";
+import type { EventReference, RuntimeEventKind, RuntimeEvent, EventParseResult } from "./events.contract.js";
 
-export type EventReference = { type: string; value: string };
 
-export type RuntimeEventKind =
-    | "event"
-    | "ready"
-    | "protocol_error"
-    | "runtime_failed"
-    | "command_finished"
-    | "command_failed"
-    | "provider_http_error"
-    | "provider_failed"
-    | "session_failed"
-    | "session_secondary_error";
+export type { EventReference } from "./events.contract.js";
 
-export type RuntimeEvent = {
-    kind: RuntimeEventKind;
-    sequence: UInt64;
-    timestamp_ms: UInt64;
-    source: string;
-    level: number;
-    type: string;
-    references: EventReference[];
-    data: unknown;
-    command_id?: UInt64;
-    state?: string;
-    result?: unknown;
-    protocol_version?: number;
-    exit_code?: number;
-};
+export type { RuntimeEventKind } from "./events.contract.js";
 
-export type EventParseResult = Result<RuntimeEvent>;
+export type { RuntimeEvent } from "./events.contract.js";
+
+export type { EventParseResult } from "./events.contract.js";
 
 export const EventLevel = {
     trace: 0, debug: 1, info: 2, warning: 3, error: 4, critical: 5,

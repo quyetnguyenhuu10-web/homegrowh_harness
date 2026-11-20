@@ -1,0 +1,32 @@
+{
+  "name": "@hh/harness-web-mobile-host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5174",
+    "build": "tsc --noEmit && vite build",
+    "build:server": "node ../../package/chat-workspace-mobile/scripts/build.mjs",
+    "prestart": "npm run build && npm run build:server",
+    "start": "node scripts/start-server.mjs",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview --host 127.0.0.1 --port 4174",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@hh/chat-client": "file:../../package/chat-client",
+    "@hh/chat-presentation-core": "file:../../package/chat-presentation-core",
+    "@hh/chat-ui-react": "file:../../package/chat-ui-react",
+    "@hh/composer-selection-core": "file:../../package/composer-selection-core",
+    "@hh/desktop-protocol": "file:../../package/desktop_protocol",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  }
+}

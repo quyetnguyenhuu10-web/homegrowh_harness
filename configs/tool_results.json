@@ -2,6 +2,21 @@
   "rules": [
     {
       "when": [
+        {"path": ["modelText"], "type": "string"},
+        {"path": ["results"], "type": "array"}
+      ],
+      "text": ["modelText"]
+    },
+    {
+      "when": [
+        {"path": ["content"], "length": 1},
+        {"path": ["content", 0, "type"], "equals": "text"},
+        {"path": ["content", 0, "text"], "type": "string"}
+      ],
+      "text": ["content", 0, "text"]
+    },
+    {
+      "when": [
         {"path": ["results"], "length": 1},
         {"path": ["results", 0, "ok"], "equals": true},
         {"path": ["results", 0, "error"], "equals": null},

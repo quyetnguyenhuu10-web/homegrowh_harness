@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test"
-import { sessionEventFailure } from "../src/package/event-failure.js"
-import type { SessionEvent } from "../src/package/session-runner.js"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+import { sessionEventFailure as classifySessionFailure } from "../src/package/event-failure.js"
+import type { SessionEvent } from "../src/package/host_chat.public.js"
+
+const sessionEventFailure = (event: SessionEvent) => classifySessionFailure(event,
+  { isError: is_hh_error, normalizeError: normalize_error })
 
 const event = (type: string, data: unknown, level = 2): SessionEvent => ({
   sequence: 1, timestamp_ms: 1, source: "provider", level, type, references: [], data,

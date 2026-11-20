@@ -13,6 +13,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  source-boundaries:
+    name: Strict source only / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install parser/checker only (no application build)
+        run: npm ci --ignore-scripts --no-audit
+      - name: Audit all authored production C++ and TypeScript source
+        run: npm run verify:source
+
   guardrails:
     name: Guardrails / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

@@ -3,11 +3,7 @@
 #include "safe_utf8.h"
 #include "strip_ansi.h"
 #include "output_tail.h"
-#if defined(_WIN32)
-#include "windows/run_native_process.h"
-#elif defined(__linux__)
-#include "linux/run_native_process.h"
-#endif
+#include "run_native_process.h"
 #include <algorithm>
 #include <cctype>
 #include <exception>

@@ -6,7 +6,15 @@ app.setPath("userData", resolve(audit, "profile"))
 app.disableHardwareAcceleration()
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1200, height: 850,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+      backgroundThrottling: false, offscreen: true } })
+  win.webContents.setFrameRate(60)
+  win.webContents.on("console-message", details => {
+    if (details.level === "error") console.error("First Send renderer:", details.message)
+  })
+  win.webContents.on("did-fail-load", (_event, code, description) => {
+    console.error("First Send load failed:", code, description)
+  })
   try {
     await win.loadFile(resolve(audit, "index.html"))
     let result
@@ -15,7 +23,11 @@ app.whenReady().then(async () => {
       if (raw) { result = JSON.parse(raw); break }
       await new Promise(done => setTimeout(done, 50))
     }
-    if (!result?.pass) throw Error("Initial Send status hidden before model response: " + JSON.stringify(result))
+    if (!result?.pass) {
+      const diagnostic = result ?? await win.webContents.executeJavaScript(
+        '({ ready: document.readyState, body: document.body.innerText.slice(0, 450) })')
+      throw Error("Initial Send follow/visibility regression: " + JSON.stringify(diagnostic))
+    }
     console.log(JSON.stringify(result))
     win.destroy()
     app.exit(0)
@@ -24,4 +36,5 @@ app.whenReady().then(async () => {
     win.destroy()
     app.exit(1)
   }
+  return undefined
 }).catch(error => { console.error(error); app.exit(1) })

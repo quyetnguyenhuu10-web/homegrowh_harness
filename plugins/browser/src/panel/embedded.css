@@ -1,0 +1,57 @@
+.hh-browser { position:absolute; top:0; left:0; width:100%; height:100%; box-sizing:border-box; background:#101010; color-scheme:dark; overflow:hidden; }
+.hh-browser-page { position:absolute; inset:0; display:flex; flex-direction:column; min-width:0; min-height:0; }
+.hh-browser-page[hidden],.hh-browser-start[hidden],.hh-browser-notice[hidden],.hh-browser-loading[hidden],.hh-browser-recent[hidden],.hh-browser-suggestions[hidden] { display:none !important; }
+.hh-browser-start { position:absolute; inset:0; display:grid; align-content:center; min-width:0; box-sizing:border-box; padding:24px; background:#101010; }
+.hh-browser-start-content { width:100%; min-width:0; }
+#hh-extension-view .hh-browser-start-input { width:100%; box-sizing:border-box; height:40px; border-radius:20px; border:1px solid #444; background:#292929; outline:none; color:#f0f0f0; padding:0 14px; font:13px system-ui; }
+#hh-extension-view .hh-browser-start-input:focus { border-color:#888; }
+.hh-browser-recent { margin-top:18px; max-height:min(45vh,330px); overflow:auto; }
+.hh-browser-recent-items { display:flex; flex-direction:column; gap:2px; }
+#hh-extension-view .hh-browser-history-item { display:block; width:100%; min-width:0; padding:8px 12px; border:0; border-radius:9px; background:transparent; color:#d9d9d9; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:13px system-ui,sans-serif; cursor:pointer; }
+#hh-extension-view .hh-browser-history-item:hover,#hh-extension-view .hh-browser-history-item:focus-visible { background:#292929; outline:none; }
+.hh-browser-toolbar {
+  position:relative; z-index:3; display:flex; align-items:center; gap:9px; flex:none; height:55px;
+  padding:9px 12px; box-sizing:border-box;
+  border-bottom:1px solid #242424; color:#aaa; background:#101010;
+}
+.hh-browser-nav-group {
+  display:flex; flex:none; align-items:center; gap:1px; height:34px; padding:3px;
+  box-sizing:border-box; border-radius:18px; background:#292929;
+}
+#hh-extension-view .hh-browser-nav {
+  display:grid; place-items:center; flex:none; width:28px; height:28px;
+  padding:0; border:0; border-radius:14px;
+  background:transparent; color:#bdbdbd; cursor:pointer;
+}
+.hh-browser-nav svg { display:block; width:16px; height:16px; pointer-events:none; }
+#hh-extension-view .hh-browser-nav:hover:not(:disabled) { background:#393939; color:#eee; }
+#hh-extension-view .hh-browser-nav:disabled { color:#595959; cursor:default; }
+.hh-browser-address-wrap { position:relative; flex:1; min-width:0; }
+#hh-extension-view .hh-browser-address {
+  width:100%; min-width:0; height:34px; box-sizing:border-box; border:0; border-radius:18px;
+  padding:0 12px; background:#2a2a2a; outline:none;
+  color:#e5e5e5; font:13px system-ui,sans-serif;
+}
+#hh-extension-view .hh-browser-address:focus-visible { outline:1px solid #606060; }
+.hh-browser-suggestions { position:absolute; top:40px; left:0; right:0; max-height:290px; box-sizing:border-box; overflow:auto; padding:5px; border:1px solid #353535; border-radius:12px; background:#202020; box-shadow:0 12px 30px #0009; }
+.hh-browser-recent,.hh-browser-suggestions {
+  scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.16) transparent;
+  overscroll-behavior:contain;
+}
+/* Preserve Electron webview's flex layout so its internal iframe fills the guest. */
+.hh-browser-guest { display:flex; width:100%; flex:1 1 auto; min-width:0; max-width:100%; min-height:0; box-sizing:border-box; background:#101010; color-scheme:dark; }
+.hh-browser-notice { position:absolute; z-index:2; top:57px; left:10px; right:10px; padding:10px; border:1px solid #5c3b3b; border-radius:8px; background:#302020; color:#f1c4c4; font:12px/1.5 system-ui; }
+.hh-browser-loading {
+  position:absolute; z-index:1; inset:55px 0 0; display:flex;
+  align-items:center; justify-content:center;
+  background:#101010;
+}
+.hh-browser-spinner {
+  width:30px; height:30px; box-sizing:border-box;
+  border:2.5px solid #414141; border-top-color:#ededed; border-radius:50%;
+  animation:hh-browser-spinner-turn .75s linear infinite;
+}
+@keyframes hh-browser-spinner-turn { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) {
+  .hh-browser-spinner { animation-duration:2s; }
+}

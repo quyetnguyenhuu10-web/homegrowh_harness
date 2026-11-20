@@ -7,8 +7,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolve } from "node:path"
 import { Decoder, Encoder } from "cbor-x"
-import { HubChannel } from "../src/package/hub-channel.js"
+import { HubChannel } from "@hh/message-hub/channel"
 import { createTerminalBridge } from "../src/package/terminal-bridge.js"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { createTerminalDisplayBuffer } from "../../tui/src/terminal/buffers.js"
 
 const repo = resolve(import.meta.dir, "../../../../..")
@@ -62,6 +63,8 @@ test.skipIf(process.platform !== "win32"
     const display = createTerminalDisplayBuffer()
     const bridgeErrors: unknown[] = []
     const bridge = createTerminalBridge({
+      isError: is_hh_error, normalizeError: normalize_error,
+      connectHub: (hubEndpoint, hubExecutable) => HubChannel.connect(hubEndpoint, hubExecutable),
       ownerId: owner, workspace, runtimePath,
       conversationDbPath: resolve(repo, "build", "terminal-hub", owner),
       networkAccess: () => "none",

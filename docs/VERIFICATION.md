@@ -14,6 +14,9 @@ dependencies are installed separately when running the extended suites.
 
 | Command | Scope |
 | --- | --- |
+| `npm run gate:all` | Sequential, fail-fast aggregate: `check:source` → `verify:full` (includes quick + semantic, guardrail tests, architecture/contracts/security, SDK/typechecks and tool runtime tests) → `lint:all` (all TS/C++). Requires extended package dependencies and the configured LLVM/C++ toolchain. Does not run native CTest, Electron/e2e, Lean or release operations; run those separately with their required build/environment. Existing debt can make this gate fail. |
+| `npm run verify:source` / `npm run check:source` | Strict authored production C++/TypeScript role/include/import/owner graph only; no tests, build or artifact validation. See [source gate](SOURCE_BOUNDARY_GATE.md). |
+| `npm run check:source:cpp` / `npm run check:source:ts` | Language-filtered source diagnostics; full graph still discovered to prevent cross-language/owner bypass |
 | `npm run verify` | Fast architecture, manifest, config, secret checks **plus negative tests** |
 | `npm run verify:semantic` | Fast gates + current V2 typechecks, Session API V2 peer/IPC contracts, Host CLI V2 and TUI regression suites |
 | `npm run verify:full` | Semantic gates + tool runtime tests; native Session handoff is verified separately |
@@ -34,8 +37,20 @@ dependencies are installed separately when running the extended suites.
 | `npm --prefix lib/mcp-workspace run test:contracts` | Direct MCP library validation, config rollback, generation/error/cleanup contracts; no native peer required (also in `verify:semantic`) |
 | `npm --prefix lib/mcp-workspace test` | Library owner tests; native HTTP/stdio transport integration now belongs to package/chat-workspace/integration-tests |
 | `bun test plugins/chat-workspace/test/mcp-plugin-boundary.test.ts` | MCP public root consumer and independent provider boundaries (also in `verify:semantic`) |
+| `npm --prefix lib/tool-status test` | Standalone tool projection SDK: canonical events, Execute/MCP/media/error/lifecycle, artifacts and offline packed consumer outside the repository |
+| `npm --prefix lib/tool-status run verify:lean` | Separate Lean 4 proofs/reference gate; requires pinned Lean toolchain |
+| `npm --prefix package/chat-workspace run test:tool-status-contract` | Exhaustive public UI renderer type + DSL coverage; no SDK dependency on React source |
+| `npm --prefix lib/parse-token test` | Independent text-delta SDK: build, vendor/error/boundary tests and offline packed ESM/types/rules consumer outside the repo (also in `verify:semantic`) |
+| `npm --prefix lib/parse-token run verify:lean` | Separate Lean 4 reference/proof gate over the same source rules; requires Lean on PATH |
+| `npm --prefix package/conversation-timeline test` | Independent Timeline SDK: ordering/ordinals/handoff, bounded cursors, text accumulation and source-isolated offline packed ESM/types consumer |
+| `npm --prefix package/chat-client test` | Headless Client SDK: viewport/Send/resync contracts and offline real-tarball ESM/types consumer without DOM/React (also in `verify:semantic`) |
+| `npm --prefix package/chat-presentation-core test` | Independent headless buffers/activity/retry/image contracts; offline source-denied tarball consumer, ES2022-only NodeNext/Bundler declarations |
+| `npm --prefix package/composer-selection-core test` | Independent dependent selections/restore/search; offline source-denied tarball consumer, explicit empty-catalog/cascade policy |
+| `npm --prefix package/chat-ui-react test` | Independent UI SDK build, dependency boundary, real packed ESM/types/assets consumer with caller-composed ports for browser and Node SSR |
+| `npm --prefix plugins/chat-workspace run test:client-sdk` | Client SDK integration: optimistic Send/Cancel, recovery, focus resync, paging, persistence and transport adapters |
+| `npm --prefix plugins/chat-workspace test` | UI/application regressions with the consumer's real React peers shared across source roots |
 | `npm test` | Unit/negative tests of the guardrail implementations |
-| `npm run check:architecture` | Dependency ownership rules only |
+| `npm run check:architecture` | Dependency ownership rules, including unconditional Host ↔ extension import/include isolation (also tests, `.mts/.cts`, type imports and public package aliases); use neutral public protocol/API packages and invoke/IPC |
 | `npm run check:contracts` | Manifest/config rules only |
 | `npm run check:security` | Source/secret detection only |
 | `npm run lint:ts` | Type-aware Oxlint/tsgolint. Rejects any diagnostic (the TypeScript debt baseline is empty) |
@@ -174,3 +189,26 @@ Security note: OS-specific filesystem ACL, process credentials, system
 clipboard and secrets are **never modified** by these checkers. Do not put
 API keys into CLI arguments; command-line secrets can be exposed in process
 list/history even if the OS stores them securely after startup.
+
+## Native File Lock / File Change Ledger SDKs
+
+Run each producer independently with npm:
+
+```sh
+npm --prefix package/native-file-lock run typecheck
+npm --prefix package/native-file-lock test
+npm --prefix package/file-change-ledger run typecheck
+npm --prefix package/file-change-ledger test
+```
+
+Both suites pack and install a real tarball offline with an empty cache. Fixtures
+stay inside the SDK project in ignored `.test-artifacts/` and are cleaned after
+tests. Permission-restricted consumers cannot read repository source. Public types
+are checked in NodeNext and Bundler using ES2022 without Node/DOM typings.
+
+Quick includes source and integration boundaries. Semantic additionally runs both
+SDK lifecycles and native File Lock / File Change / Undo owner regressions. CLI
+native tests honor the existing `HH_EXECUTABLE_DIR` build/installation override.
+Do not skip native checks or force peer dependencies to obtain PASS.
+
+See [SDK integration boundaries](FILE_LOCK_LEDGER_SDK_INTEGRATION.md).

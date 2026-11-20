@@ -225,6 +225,41 @@ inspect           -X-> create / spawn       (không leaf → leaf)
 - Không tạo thêm một chuỗi `manager → service → handler → helper` chỉ để chuyển tiếp lời gọi; nếu tầng trung gian không có trách nhiệm hoặc contract riêng, cân nhắc bỏ nó.
 - Khi một operation thực sự phức tạp, tách leaf theo trách nhiệm và giữ orchestration nhìn thấy được tại entrypoint, thay vì giấu orchestration vào một leaf lớn.
 
+### Gate source-only nghiêm ngặt cho C++ và TypeScript
+
+Theo profile strict của repo, cùng ranh giới vai trò được áp dụng cho `.ts`,
+`.tsx`, `.mts`, `.cts` như C++: `<name>.public.*`,
+`<public>.<group>.support_public.*`, `<name>.shared_leaf.*`; implementation
+không có suffix vai trò được audit như leaf. TS declaration-only contract được
+xác nhận bằng AST; `types.ts` không tự có quyền chứa runtime implementation.
+`index` chỉ là explicit public export facade, không phải nơi giấu orchestration.
+`import type` từ implementation Public/support khác vẫn là dependency và không
+được dùng để lách luật.
+
+**Support Public chỉ điều phối leaf** trong phần việc của mình. Các dependency
+phục vụ contract vẫn hợp lệ: header C++ cùng nhóm, Shared Leaf đúng điều kiện
+cuối cùng, declaration-only contracts và thư viện chuẩn/OS/third-party hợp lệ.
+Support không import/include Public implementation, support khác hoặc barrel
+che các implementation đó, kể cả qua package alias. Chỉ Public owner xác định
+bằng tên file được gọi support của mình. Independent library không phụ thuộc
+capability/library khác trong repo; application compose tại Public entry.
+
+`npm run verify:source` / `npm run check:source` kiểm toàn bộ authored production
+source, kể cả file chưa tracked; không scan test, fixture, vendor, dependency,
+build output hay artifact và không chạy compiler/runtime tests. Import từ source
+production vào các vùng bị loại vẫn thất bại. Strict audit áp dụng cả file cũ,
+không dùng baseline hoặc grandfather whitelist để che vi phạm; không tự rename
+hoặc refactor diện rộng chỉ để PASS. Các profile verify cũ là workflow riêng.
+
+Mỗi unit Shared Leaf phải lưu cả `@shared-leaf-reason:` và
+`@shared-leaf-alternatives:` trong source để reviewer đối chiếu điều kiện ngoại lệ
+cuối cùng; comment không miễn dependency rule và không chứng minh lý do là đúng.
+Giới hạn static analysis (đặc biệt binding C++ template/macros/ADL/callback) phải
+được báo rõ, không đồng nhất audit PASS với chứng minh semantic hoàn chỉnh.
+
+Chi tiết ma trận, parser, phạm vi, giới hạn và lệnh JSON/SARIF:
+[SOURCE_BOUNDARY_GATE.md](SOURCE_BOUNDARY_GATE.md).
+
 ## 3. Lỗi phải giữ nguyên nhân từ điểm phát sinh
 
 Toàn repo dùng **một** schema có 6 field: `source`, `operation`, `type`, `message`, `data[]`, `causes[]`. C++ `Error` và TypeScript `HHError` phải có cùng semantic qua process, IPC, plugin và UI.

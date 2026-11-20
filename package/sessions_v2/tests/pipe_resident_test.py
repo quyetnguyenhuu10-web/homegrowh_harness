@@ -67,6 +67,16 @@ try:
         waited_write = call("pipe_write_ignore_yield", started["terminalId"])
         assert waited_write["running"] is False and waited_write["exitCode"] == 0
         assert "PIPE_WRITE_YIELD_IGNORED" in waited_write["stdout"]
+        # Executing Python/pytest-like exit(2) is a VALID TerminalRun result.
+        nonzero = call("pipe_exit_nonzero", started["terminalId"])
+        assert nonzero["running"] is False and nonzero["status"] == "exited"
+        assert nonzero["exitCode"] == 2 and nonzero["error"] is None
+        assert "PYTEST_COLLECTION_ERROR" in nonzero["stdout"]
+        assert "DLL_LOAD_FAILED" in nonzero["stderr"]
+        assert "exitCode: 2\n" in nonzero["modelText"]
+        replayed = call("manager", started["terminalId"])
+        assert any(entry["exitCode"] == 2 and entry["status"] == "completed"
+                   for entry in replayed["commands"])
         closed = call("close", started["terminalId"])
         assert closed["action"] == "close"
         assert "action: close\n" in closed["modelText"]

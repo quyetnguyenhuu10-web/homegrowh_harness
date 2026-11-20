@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createProcessBuffer } from "../../../package/plugin/runtime/process_buffer.mjs";
 
 test("Host-owned Git worker serves embedded UI through buffered IPC", async () => {
-  const worker = createProcessBuffer(new URL("../../../package/plugin/runtime/managed_worker.mjs", import.meta.url), {
+  const worker = createProcessBuffer(new URL("../../../host/desktop/runtime/managed_worker.mjs", import.meta.url), {
     args: [fileURLToPath(new URL("../plugin.json", import.meta.url)), "parallel"],
   });
   const invoke = async (api, input) => {

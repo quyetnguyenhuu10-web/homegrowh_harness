@@ -1,3 +1,7 @@
+// @shared-leaf-reason: Independent Shell and Terminal renderers must apply the
+// same stateless ANSI contrast calculation to preserve readable output.
+// @shared-leaf-alternatives: Duplicating the calculation would cause visual
+// drift; Public UI orchestration cannot own per-fragment synchronous colors.
 import { RGBA } from "@opentui/core"
 
 // Keep Shell output subordinate to the reply: preserve the ANSI hue, but pull

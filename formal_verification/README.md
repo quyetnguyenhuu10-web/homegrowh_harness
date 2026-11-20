@@ -379,3 +379,47 @@ Next integration milestone: connect a production inbound decoder to the current
 response-item/SSE adapter, including native Responses structured text and
 reasoning payloads; compare C++/TypeScript behavior with these Lean reference
 rules rather than assuming the proofs already establish implementation equivalence.
+
+## Two stable provider tools: Load and Execute
+
+`UniversalToolDSL.lean` verifies each child of an `Execute.calls` batch.
+The trusted router preserves `{"tool":"mcp_alias","data":{...}}` exactly.
+The provider sees one `Execute` call/result pair, while native child IDs
+are derived from its call ID and batch index. The field selectors are in
+`rules/tool_dispatch/universal.json`.
+
+`Load` and `Execute` are the **only provider-visible tools**, both fixed:
+
+```json
+Load({"action":"list_mcp"})
+Load({"action":"mcp","servers":["connected-server-id"]})
+Load({"action":"native","group":"computer_use"})
+Execute({"calls":[
+  {"id":"one","tool":"ComputerScanWindows","data":{}},
+  {"id":"two","tool":"mcp_server_tool","data":{"arbitrary":"original arguments"}}
+]})
+```
+
+`Load(action=list_mcp)` returns the connected server list directly in its result.
+`Load(action=mcp)` returns the selected server aliases and `definitions` containing
+their complete normalized schemas, with `function.parameters` equal to the
+server's original `inputSchema`. `Load(action=native)` returns the group
+and its definitions as readable text with full JSON schema. No log files,
+schema paths or dynamically appended provider definitions are needed.
+The provider-facing tool definitions never gain dynamic MCP or optional native
+tool definitions; the Session-owned execution catalog does.
+
+Kernel-checked Lean theorems prove lossless JSON `data` and call-ID
+projection, exact trusted route targeting, unknown-route rejection, arbitrary
+MCP schema preservation, independent manager result schemas, and unchanged
+provider tool definitions when the modeled catalog grows. Test fixtures cover
+complex nested MCP fields, Computer Use, Extension and missing/invalid data.
+The child DSL and actual production `Load`/`Execute` definitions are checked by
+`UniversalToolRuleFile.lean`, with `UniversalToolAxiomAudit.lean` rejecting
+`sorryAx` and `Lean.ofReduceBool`.
+
+Run `tests/experment_1/run-universal.ps1` with Lean 4 v4.21.0.
+The formal model does **not** prove the C++ router, permission checks,
+extension Host approval or real MCP transport correct; those must be verified
+by native integration tests. Model-specific support for non-strict, open JSON
+function arguments remains an integration requirement.

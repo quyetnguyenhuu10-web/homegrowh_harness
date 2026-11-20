@@ -28,7 +28,7 @@ test("CLI composes direct Store and Session library facades with named inputs", 
   const root = resolve(import.meta.dir, "../src")
   const consumers = [
     "lib/model-api.ts", "lib/session-config-api.ts", "lib/database-worker.ts",
-    "package/session-runner-local.ts",
+    "package/host_chat.public.ts",
   ]
   for (const file of consumers) {
     const source = await readFile(join(root, file), "utf8")
@@ -40,9 +40,20 @@ test("CLI composes direct Store and Session library facades with named inputs", 
   const database = await readFile(join(root, "lib/database-worker.ts"), "utf8")
   const model = await readFile(join(root, "lib/model-api.ts"), "utf8")
   const config = await readFile(join(root, "lib/session-config-api.ts"), "utf8")
-  const session = await readFile(join(root, "package/session-runner-local.ts"), "utf8")
-  const startup = await readFile(join(root, "main.tsx"), "utf8")
+  const session = await readFile(join(root, "package/host_chat.public.ts"), "utf8")
+  // Runtime entry now lives with the actual Host CLI service owner.
+  const startup = await readFile(join(root, "package/host_chat.public.ts"), "utf8")
   expect(database).toContain("createConversationStore")
+  expect(database).toContain("await database.invoke(")
+  // The actual Host Public root owns the worker constructor and composes
+  // the single canonical Store/Hub implementation on its own worker entry.
+  expect(startup).toContain('from "@hh/conversation-store"')
+  expect(startup).toContain('from "@hh/message-hub/channel"')
+  expect(startup).toContain("await runDatabaseWorker(")
+  expect(startup).toContain("new Worker(new URL(import.meta.url)")
+  expect(startup).toContain('process.env.HH_HOST_DATABASE_WORKER === "1"')
+  expect(database).not.toContain('from "@hh/conversation-store"')
+  expect(database).not.toContain('from "@hh/message-hub/channel"')
   expect(model).toContain("sessionModel")
   expect(config).toContain("sessionRuntime")
   expect(session).toContain("sessionRuntime")

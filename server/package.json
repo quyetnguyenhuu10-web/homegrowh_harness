@@ -1,0 +1,54 @@
+{
+  "name": "@hh/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-owned local Gateway composition root; hosts remain thin clients",
+  "main": "./dist/app.public.js",
+  "exports": {
+    ".": {
+      "types": "./dist/app.public.d.ts",
+      "import": "./dist/app.public.js"
+    },
+    "./app": {
+      "types": "./dist/app.public.d.ts",
+      "import": "./dist/app.public.js"
+    },
+    "./config": {
+      "types": "./dist/config.public.d.ts",
+      "import": "./dist/config.public.js"
+    },
+    "./private-http": {
+      "types": "./dist/private_http.public.d.ts",
+      "import": "./dist/private_http.public.js"
+    },
+    "./backend-process": {
+      "types": "./dist/backend_process.public.d.ts",
+      "import": "./dist/backend_process.public.js"
+    },
+    "./backend-events": {
+      "types": "./dist/backend_event_relay.public.d.ts",
+      "import": "./dist/backend_event_relay.public.js"
+    },
+    "./view-runtime": {
+      "types": "./dist/view_runtime.public.d.ts",
+      "import": "./dist/view_runtime.public.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && npm --prefix runner run build",
+    "typecheck": "tsc --noEmit -p tsconfig.json && npm --prefix runner run typecheck",
+    "test": "npm run build && npm --prefix ../package/chat-client run build && node --test tests/*.test.mjs",
+    "start": "node runner/dist/main.public.js"
+  },
+  "dependencies": {
+    "@hh/draft-id-ledger": "file:../lib/draft-id-ledger",
+    "@hh/view-id-ledger": "file:../lib/view-id-ledger",
+    "@hh/harness-gateway": "file:../package/harness-gateway",
+    "@hh/send-id-ledger": "file:../lib/send-id-ledger"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "typescript": "^7.0.2"
+  }
+}

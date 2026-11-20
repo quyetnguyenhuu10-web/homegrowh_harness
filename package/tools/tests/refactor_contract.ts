@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 import { runOpenAITypeScriptTool } from "../src/_shared/openai_typescript_tool.js";
 import { isHHError, toolError } from "../src/_shared/tool_error.shared_leaf.js";
 import type { OpenAIFunctionToolCall } from "../src/_shared/openai_executable_tool.js";
-import { executeWebToolCall } from "../src/web/logic.js";
+import { executeWebToolCall } from "../src/_runtime/tool_host_operation.web.support_public.js";
 import { mergeResults } from "../src/web/merge.js";
 import type { WebSearchResult } from "../src/web/types.js";
 import { ToolRegistry } from "../src/registry/index.js";
 import { requireShellDirectory } from "../src/shell/workdir.js";
-import { executeWebfetchToolCall } from "../src/webfetch/logic.js";
+import { executeWebfetchToolCall } from "../src/_runtime/tool_host_operation.webfetch.support_public.js";
 
 function call(name: string, id: string, args: Record<string, unknown>): OpenAIFunctionToolCall {
   return { type: "function", id, function: { name, arguments: args } };
@@ -29,7 +29,7 @@ assert.deepEqual(JSON.parse(JSON.stringify(wrapped)), wrapped, "Native cause sur
 
 // The real worker must forward native failure facts, not stringify them into source_error.
 const nonexistent = resolve(process.cwd(), "__hh_tools_missing_refactor_test__");
-const result = await runOpenAITypeScriptTool({
+const result = await runOpenAITypeScriptTool({ toolHostUrl: new URL("../src/_runtime/tool_host_operation.public.js", import.meta.url),
   toolName: "glob",
   toolCall: call("glob", "child-stat-error", { path: nonexistent, pattern: "**/*" }),
   context: { repositoryPath: process.cwd(), conversationId: "test-refactor-boundary" },

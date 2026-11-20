@@ -8,6 +8,8 @@ add_library(shell STATIC
     src/safe_utf8.cpp
     src/strip_ansi.cpp
     src/output_tail.cpp
+    src/run_native_process.h
+    src/run_native_process.cpp
 )
 add_library(shell::shell ALIAS shell)
 find_package(Threads REQUIRED)
@@ -15,12 +17,9 @@ target_compile_features(shell PUBLIC cxx_std_20)
 target_include_directories(shell PUBLIC include PRIVATE src)
 target_link_libraries(shell PUBLIC nlohmann_json::nlohmann_json Threads::Threads)
 
-if(WIN32)
-    target_sources(shell PRIVATE src/windows/run_native_process.cpp)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(shell PRIVATE src/linux/run_native_process.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(shell PRIVATE _GNU_SOURCE)
-else()
+elseif(NOT WIN32)
     message(FATAL_ERROR "Shell supports Windows and Linux only")
 endif()
 if(MSVC)

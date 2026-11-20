@@ -11,7 +11,6 @@ async function fixture(callback?: () => void) {
   const directory = await mkdtemp(join(tmpdir(), "hh-mcp-direct-")), path = join(directory, "mcp.toml")
   const peer = fakePeer(), errors: unknown[] = [], catalogs: unknown[] = []
   const options = { path, endpoint: "fixture", executable: "fixture.exe",
-    sandbox: { workspace: directory, read_execute_roots: [directory], network: "none" as const, deny_write_paths: [path] },
     onCatalog(servers: unknown, revision: number) { callback?.(); catalogs.push({ servers, revision }) },
     onError(error: unknown) { errors.push(error) },
   }
@@ -22,16 +21,17 @@ async function fixture(callback?: () => void) {
   }
 }
 
-test("public local facade owns config/catalog and preserves the explicit sandbox without Plugin Service", async () => {
+test("public local facade owns config/catalog without Plugin Service or sandbox policy", async () => {
   const f = await fixture()
   try {
     const manager = await f.open()
-    expect(f.peer.options?.sandbox).toBe(f.options.sandbox)
+    expect(f.peer.options).not.toHaveProperty("sandbox")
     const added = await manager.create(server), id = added.servers[0].id
     expect(added.servers[0]).toMatchObject({ name: "Fixture", connected: false })
     expect(f.peer.requests).toEqual([])
     expect(await readFile(f.path, "utf8")).toContain("connected = false")
     const connected = await manager.connect(id, true)
+    expect(f.peer.requests[0].input.entry).toMatchObject({ timeout_ms: 30_000 })
     expect(connected.servers[0].connected).toBe(true)
     expect(connected.revision).toBeGreaterThan(added.revision)
     expect(await readFile(f.path, "utf8")).toContain("connected = true")

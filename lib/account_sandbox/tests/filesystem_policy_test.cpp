@@ -1,4 +1,4 @@
-#include "policy/filesystem_policy.h"
+#include "policy/filesystem_policy.shared_leaf.h"
 
 #include <array>
 #include <iostream>

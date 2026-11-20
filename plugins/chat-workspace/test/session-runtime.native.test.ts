@@ -2,8 +2,8 @@ import { expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { randomUUID } from "node:crypto"
 import { resolve } from "node:path"
-import { createLibraryRegistry } from "../../../package/chat-workspace/src/library_registry.public.js"
-import { object } from "../src/protocol.js"
+import { createLibraryRegistry } from "../../../backend/src/runtime.public.js"
+import { object } from "@hh/desktop-protocol"
 
 const root = resolve(import.meta.dir, "../../..")
 const executable = resolve(root, "executable/homegrowth_harness.exe")
@@ -14,6 +14,11 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable) || process.e
     const clients = [createLibraryRegistry(), createLibraryRegistry()]
     let runtimeId: number | bigint | undefined
     let runtime: Awaited<ReturnType<typeof clients[0]["resolve"]>>["value"] | undefined
+    const closeRuntime = async () => {
+      if (runtimeId === undefined || !runtime) return
+      const closed = await runtime.invoke("close_runtime", { runtime_id: runtimeId })
+      if (closed.error !== null) throw closed.error
+    }
     try {
       const first = await clients[0].resolve("session.runtime")
       const second = await clients[1].resolve("session.runtime")
@@ -82,10 +87,7 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable) || process.e
       await call("release_persistent_runtime", { runtime_id: runtimeId })
     } finally {
       try {
-        if (runtimeId !== undefined && runtime) {
-          const closed = await runtime.invoke("close_runtime", { runtime_id: runtimeId })
-          if (closed.error !== null) throw closed.error
-        }
+        await closeRuntime()
       } finally {
         for (const client of clients) client.close()
       }

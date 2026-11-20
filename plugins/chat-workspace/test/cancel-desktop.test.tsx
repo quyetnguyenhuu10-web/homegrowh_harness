@@ -1,18 +1,21 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.public.js'
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ChatComposer } from "../../../package/chat-workspace/src/presentation/chat_container/composer.public.js"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { groupToolRuns } from "../../../package/chat-workspace/src/presentation/chat_container/tool_group_scroll.js"
+import { ChatComposer } from "../../../package/chat-ui-react/src/presentation/chat_container/composer.public.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.public.js"
+import { groupToolRuns } from "../../../package/chat-ui-react/src/presentation/chat_container/tool_group_scroll.js"
 
-test("Desktop composer shows Stop for an active Session, and Send after its owner finishes", () => {
+test("Desktop composer shows Stop and Pause for an active Session, then only Send", () => {
   const props = { composerItems: [], inputBuffer: { push() {} }, pinToBottom() {} }
-  const running = renderToStaticMarkup(<ChatComposer {...props} canCancel/>)
+  const running = renderToStaticMarkup(<ChatComposer selectionCore={selectionCore} {...props} canCancel/>)
   expect(running).toContain('aria-label="Dừng phiên hiện tại"')
-  expect(running).not.toContain('aria-label="Send message"')
-  const idle = renderToStaticMarkup(<ChatComposer {...props}/>)
-  expect(idle).toContain('aria-label="Send message"')
+  expect(running).toContain('aria-label="Tạm dừng phiên hiện tại"')
+  expect(running).not.toContain('aria-label="Gửi tin nhắn"')
+  const idle = renderToStaticMarkup(<ChatComposer selectionCore={selectionCore} {...props}/>)
+  expect(idle).toContain('aria-label="Gửi tin nhắn"')
   expect(idle).not.toContain('aria-label="Dừng phiên hiện tại"')
+  expect(idle).not.toContain('aria-label="Tạm dừng phiên hiện tại"')
 })
 
 test("Native failed Cancel is displayed as failure, never a successful completion", () => {
@@ -21,7 +24,7 @@ test("Native failed Cancel is displayed as failure, never a successful completio
     payload: { status: "failed", error: { message: "native cancellation failure" } },
     lifecycle: { status: "failed", startedAtMs: 100, finishedAtMs: 130 },
   }])
-  const markup = renderToStaticMarkup(<ChatContainer renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
+  const markup = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
   expect(markup).toContain('data-row-id="cancel:owner:send:18"')
   expect(markup).toContain('data-tool-status="failed"')
   expect(markup).toContain('data-status="failed"')
@@ -38,7 +41,7 @@ test("Cancel separator stays outside collapsed or scrollable tool groups", () =>
   const groups = groupToolRuns([task, cancellation, anotherTask])
   expect(groups).toHaveLength(3)
   expect(groups[1]).toEqual([cancellation])
-  const markup = renderToStaticMarkup(<ChatContainer
+  const markup = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore}
     renderBuffer={createChatRenderBuffer([task, cancellation, anotherTask])}
     inputBuffer={{ push() {} }}/>)
   expect(markup).toContain('data-row-id="cancel:owner:send:18"')

@@ -1,0 +1,43 @@
+{
+  "name": "@hh/conversation-timeline",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Headless ordered conversation timeline, bounded view cursor and streaming text accumulation",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./timeline": {
+      "types": "./dist/timeline.public.d.ts",
+      "import": "./dist/timeline.public.js"
+    },
+    "./viewport": {
+      "types": "./dist/viewport.public.d.ts",
+      "import": "./dist/viewport.public.js"
+    },
+    "./transcript": {
+      "types": "./dist/transcript.public.d.ts",
+      "import": "./dist/transcript.public.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "check:source": "node scripts/check-source.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "npm run check:source && tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

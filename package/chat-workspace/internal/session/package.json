@@ -9,10 +9,14 @@
     ".": {
       "types": "./dist/session.public.d.ts",
       "import": "./dist/session.public.js"
+    },
+    "./types": {
+      "types": "./src/session.types.ts"
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src/session.types.ts"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -22,9 +26,6 @@
   },
   "engines": {
     "node": ">=22.13.0"
-  },
-  "dependencies": {
-    "@hh/error-contract": "file:../../../error_contract"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

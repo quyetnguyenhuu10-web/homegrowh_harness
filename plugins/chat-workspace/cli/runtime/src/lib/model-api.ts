@@ -1,32 +1,21 @@
-import { sessionModel } from "../../../../../../lib/session-runtime-v2/dist/index.js"
-import { isJsonObject } from "./json-object.js"
-import { hostError } from "../error.js"
-import { installedRuntimeConfig } from "./runtime-install.js"
+import { isJsonObject } from "./json-object.shared_leaf.js"
+import { hostError } from "../error.shared_leaf.js"
+import { installedRuntimeConfig } from "./runtime-install.shared_leaf.js"
+import type { ModelOption, ModelApi } from "./model-api.contract.js";
+import type { SessionNativeInvoker } from "./session-native.contract.js"
 
-export type ModelOption = {
-  provider: string
-  model_id: string
-  name: string
-  credential_signature: string
-  context_limit: number
-  reasoning_efforts?: string[]
-  reasoning_effort?: string
-}
 
-export type ModelApi = {
-  listModels(): Promise<ModelOption[]>
-  activeModel(): Promise<ModelOption>
-  setActiveModel(modelId: string, reasoningEffort: string | null): Promise<void>
-  setErrorHandler(handler: (error: unknown) => void): void
-}
+export type { ModelOption } from "./model-api.contract.js";
+
+export type { ModelApi } from "./model-api.contract.js";
 
 const RUNTIME_CONFIG = installedRuntimeConfig()
 
-function fail(error: NonNullable<Awaited<ReturnType<typeof sessionModel.invoke>>["error"]>): never {
+function fail(error: NonNullable<Awaited<ReturnType<SessionNativeInvoker["invoke"]>>["error"]>): never {
   throw error
 }
 
-function unwrapResult(result: Awaited<ReturnType<typeof sessionModel.invoke>>): unknown {
+function unwrapResult(result: Awaited<ReturnType<SessionNativeInvoker["invoke"]>>): unknown {
   if (result.error !== null) return fail(result.error)
   return result.value
 }
@@ -45,7 +34,7 @@ function modelOption(value: unknown): value is ModelOption {
   return true
 }
 
-export async function createModelApi(): Promise<ModelApi> {
+export async function createModelApi(sessionModel: SessionNativeInvoker): Promise<ModelApi> {
   let errorHandler: ((error: unknown) => void) | null = null
 
   async function run<T>(operation: () => Promise<T>): Promise<T> {

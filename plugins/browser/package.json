@@ -1,0 +1,26 @@
+{
+  "name": "@hh/browser",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "typecheck": "tsc --noEmit --project tsconfig.json",
+    "check:source": "node scripts/check-source.ts",
+    "pretest": "npm run build",
+    "test": "node --test tests/*.test.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "peerDependencies": {
+    "electron": "^40.0.0"
+  },
+  "peerDependenciesMeta": {
+    "electron": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/node": "24.10.0",
+    "typescript": "7.0.2"
+  }
+}

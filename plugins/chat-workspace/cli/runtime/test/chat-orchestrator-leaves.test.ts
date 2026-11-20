@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
+import { is_hh_error } from "@hh/error-contract"
 import type { ChatInput } from "../../tui/src/index.js"
 import type { ModelOption } from "../src/lib/model-api.js"
 import type { AccessOption } from "../src/lib/access-api.js"
-import type { SessionEvent } from "../src/package/session-runner.js"
+import type { SessionEvent } from "../src/package/host_chat.public.js"
 import { WakeEventBuffer } from "../src/package/wake-event-buffer.js"
 import { selectedModel, selectedAccess } from "../src/package/chat-input-selection.js"
 import { userEvent } from "../src/package/user-message-event.js"
@@ -68,5 +69,5 @@ test("event classification follows Session semantics and safe uint64 usage", () 
   expect(refreshesTranscript(event("provider", "data"), null)).toBe(false)
   const root = { source: "sessions_v2", operation: "request", type: "cancelled",
     message: "cancelled", data: [], causes: [] }
-  expect(isCancellation({ ...root, type: "dependency_error", causes: [root] })).toBe(true)
+  expect(isCancellation({ ...root, type: "dependency_error", causes: [root] }, is_hh_error)).toBe(true)
 })

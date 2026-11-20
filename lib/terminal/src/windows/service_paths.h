@@ -12,6 +12,6 @@ namespace terminal
             std::filesystem::path executable;
             std::filesystem::path workspace;
         };
-        [[nodiscard]] trusted_service_paths resolve_trusted_service_paths(const service_launch& request);
+        [[nodiscard]] trusted_service_paths resolve_trusted_service_paths(const service_launch& launch_config);
     }
 }

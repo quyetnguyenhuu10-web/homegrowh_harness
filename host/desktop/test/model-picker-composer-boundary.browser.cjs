@@ -11,7 +11,7 @@ if (!process.versions.electron) {
   // Share the exact React instance used by ChatComposer; a fixture under the
   // repo root would resolve a second React copy through root/node_modules.
   const directory = fs.mkdtempSync(path.join(root, "package/chat-workspace/.verify-audit-model-picker-"))
-  const source = path.join(root, "package/chat-workspace/src/presentation/chat_container").replaceAll("\\", "/")
+  const source = path.join(root, "package/chat-ui-react/src/presentation/chat_container").replaceAll("\\", "/")
   try {
     fs.writeFileSync(path.join(directory, "fixture.tsx"), `
 import { createElement } from "react"

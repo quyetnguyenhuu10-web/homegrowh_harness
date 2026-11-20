@@ -74,17 +74,29 @@ export function projectImageHistory(
 
     const project = (messages: unknown[]): unknown[] => messages.flatMap(message => {
         if (!record(message)) return [message];
+        let row: RecordValue = message;
+        // A completed model image is not an ordinary function call. Do not
+        // replay an opaque native image output to a text-only model.
+        if (message.role === "assistant" && record(message.response_item)
+            && message.response_item.type === "image_generation_call") return [];
         if (message.role === "tool") {
             // Also suppress orphaned image results that cannot be paired by ID.
             if ((typeof message.tool_call_id === "string" && removedIds.has(message.tool_call_id))
                 || imageToolResult(message)) return [];
             return [message];
         }
-        if (message.role !== "assistant" || !Array.isArray(message.tool_calls)) return [message];
-        const calls = message.tool_calls.filter(call => !isImageTool(toolName(call))
+        if (message.role === "assistant" && Array.isArray(message.content)) {
+            const content = message.content.filter(part => !imagePart(part));
+            if (content.length !== message.content.length) {
+                if (content.length === 0 && !Array.isArray(message.tool_calls)) return [];
+                row = { ...message, ...(content.length ? { content } : { content: undefined }) };
+            }
+        }
+        if (row.role !== "assistant" || !Array.isArray(row.tool_calls)) return [row];
+        const calls = row.tool_calls.filter(call => !isImageTool(toolName(call))
             && !(record(call) && typeof call.id === "string" && removedIds.has(call.id)));
-        if (calls.length === message.tool_calls.length) return [message];
-        const result = { ...message };
+        if (calls.length === row.tool_calls.length) return [row];
+        const result = { ...row };
         if (calls.length > 0) result.tool_calls = calls;
         else delete result.tool_calls;
         // An assistant row containing only the excluded calls has no model content.

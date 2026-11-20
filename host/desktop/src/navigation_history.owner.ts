@@ -1,22 +1,22 @@
-import type { DesktopNavigationLocation } from "./desktop_protocol.public.js"
+import type { NavigationLocation } from "./navigation_history.contract.js"
 
-const same = (a: DesktopNavigationLocation, b: DesktopNavigationLocation) =>
+const same = (a: NavigationLocation, b: NavigationLocation) =>
   a.view === b.view && a.conversationId === b.conversationId
 
 /** Host-owned in-app navigation. No browser history, plugin imports or
  * session execution. A failed restore leaves the cursor unchanged.
  */
 export function createNavigationHistory() {
-  const entries: DesktopNavigationLocation[] = []
+  const entries: NavigationLocation[] = []
   let index = -1
   let pending = false
-  let onNavigate: ((location: DesktopNavigationLocation) => Promise<void>) | null = null
+  let onNavigate: ((location: NavigationLocation) => Promise<void>) | null = null
   let onChange: () => void = () => undefined
   const snapshot = () => ({ current: entries[index] ?? null, canBack: !pending && index > 0,
     canForward: !pending && index >= 0 && index < entries.length - 1,
     pending, entries: [...entries], index })
-  const visit = (location: DesktopNavigationLocation) => {
-    if (!location.conversationId || !["home", "mcp"].includes(location.view))
+  const visit = (location: NavigationLocation) => {
+    if (!location.conversationId || !["home", "mcp", "personalization"].includes(location.view))
       throw Error("Invalid Desktop navigation location")
     if (pending || (index >= 0 && same(entries[index]!, location))) return
     entries.splice(index + 1)
@@ -50,7 +50,7 @@ export function createNavigationHistory() {
   }
   return { snapshot, visit, forgetConversation, travel,
     setChangeListener(callback: () => void) { onChange = callback; onChange() },
-    setNavigateHandler(callback: (location: DesktopNavigationLocation) => Promise<void>) {
+    setNavigateHandler(callback: (location: NavigationLocation) => Promise<void>) {
       onNavigate = callback
       return () => { if (onNavigate === callback) onNavigate = null }
     },

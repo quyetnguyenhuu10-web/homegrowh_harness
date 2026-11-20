@@ -1,7 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { decode as decodeCbor, encode as encodeCbor } from "cbor-x";
-import { failure, lastHHErrorFromText, makeError, normalizeError, success, type HHError, type Result } from "../error.shared_leaf.js";
+import { failure, lastHHErrorFromText, makeError, normalizeError, success } from "../error.shared_leaf.js";
+
+// Only the Message Hub CLI envelope is decoded here. The Hub itself owns
+// addresses, delivery, ACKs, queues and the platform transport. Session's
+// existing CBOR command/event payload is carried unchanged.
+import type { HHError, Result } from "../error.contract.js";
 
 // Only the Message Hub CLI envelope is decoded here. The Hub itself owns
 // addresses, delivery, ACKs, queues and the platform transport. Session's

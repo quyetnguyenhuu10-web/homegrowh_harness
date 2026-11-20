@@ -8,7 +8,7 @@ const executable = resolve(process.env.HH_EXECUTABLE_DIR ?? (process.platform ==
   ? resolve(process.env.LOCALAPPDATA ?? "", "Programs/Homegrowh Harness/bin")
   : resolve(workspaceCli, "../../../../executable")), "job_owner.exe")
 const child = spawn(executable, [
-  "--", "bun", "--preload", "@opentui/solid/preload", "src/main.tsx",
+  "--", "bun", "--preload", "@opentui/solid/preload", "src/package/host_chat.public.ts",
   ...process.argv.slice(2),
 ], { cwd: workspaceCli, env: process.env, stdio: "inherit", windowsHide: false })
 child.once("error", cause => {

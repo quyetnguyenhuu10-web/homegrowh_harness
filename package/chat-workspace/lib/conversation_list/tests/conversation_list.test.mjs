@@ -1,3 +1,4 @@
+import { normalize_error } from "../../../../error_contract/error.mjs"
 import { afterEach, test } from "node:test"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -45,7 +46,7 @@ test("lists repository conversations and the first user message without creating
     { type: "user_message", data: { content: "", model_id: "model-a" } },
   ])
 
-  const result = await listConversations(root)
+  const result = await listConversations(root, normalize_error)
   assert.deepEqual(result.map(item => ({
     ...item, first_user_messages: { ...item.first_user_messages },
   })), [
@@ -61,7 +62,7 @@ test("lists repository conversations and the first user message without creating
 test("empty root returns no conversations", async () => {
   const root = await mkdtemp(join(tmpdir(), "hh-conversation-list-"))
   roots.push(root)
-  assert.deepEqual(await listConversations(root), [])
+  assert.deepEqual(await listConversations(root, normalize_error), [])
 })
 
 test("first user message follows an arbitrary active database filename", async () => {
@@ -74,18 +75,18 @@ test("first user message follows an arbitrary active database filename", async (
   const oldDb = join(dir, "conversation.db")
   const { rename } = await import("node:fs/promises")
   await rename(oldDb, join(dir, "custom.sqlite3"))
-  assert.equal((await listConversations(root))[0].first_user_messages.id, "obsolete")
+  assert.equal((await listConversations(root, normalize_error))[0].first_user_messages.id, "obsolete")
   writeEvents(root, "repo", "id", [{ type: "user_message", data: { content: "new" } }])
   await writeFile(join(dir, "database_owner.json"), JSON.stringify({ database_file: "conversation.db" }))
-  assert.equal((await listConversations(root))[0].first_user_messages.id, "new")
+  assert.equal((await listConversations(root, normalize_error))[0].first_user_messages.id, "new")
 })
 
 test("invalid root and missing filesystem path preserve the error contract", async () => {
-  await assert.rejects(listConversations(" "), {
+  await assert.rejects(listConversations(" ", normalize_error), {
     source: "desktop_conversation_list", operation: "list_conversations",
     type: "validation_error", causes: [],
   })
-  await assert.rejects(listConversations(join(tmpdir(), "hh-missing-" + randomUUID())), {
+  await assert.rejects(listConversations(join(tmpdir(), "hh-missing-" + randomUUID()), normalize_error), {
     source: "desktop_conversation_list", operation: "list_conversations",
     type: "system_error", causes: [],
   })
@@ -98,7 +99,7 @@ test("malformed first user message returns an attributable error", async () => {
   await mkdir(directory, { recursive: true })
   await writeFile(join(directory, "repo.json"), "{}")
   writeEvents(root, "repo", "id", [{ type: "user_message", data: { content: 123 } }])
-  await assert.rejects(listConversations(root), {
+  await assert.rejects(listConversations(root, normalize_error), {
     source: "desktop_conversation_list", operation: "list_conversations",
     type: "exception", message: "First user message has invalid content",
   })

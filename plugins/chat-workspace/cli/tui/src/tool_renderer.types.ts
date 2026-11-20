@@ -1,4 +1,4 @@
-import type { TuiError } from "./error.js"
+import type { TuiError } from "./error.contract.js";
 import type { CancelRenderPayload } from "./tools/cancel/types.js"
 import type { GlobResult } from "./tools/glob/types.js"
 import type { GrepResult } from "./tools/grep/types.js"

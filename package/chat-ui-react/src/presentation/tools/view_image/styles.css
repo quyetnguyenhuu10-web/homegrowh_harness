@@ -1,0 +1,32 @@
+.hh-chat-container .view-image-tool__header {
+  width: fit-content;
+  max-width: 100%;
+}
+.hh-chat-container .view-image-tool__chevron {
+  flex: none;
+  margin-left: 2px;
+  color: #999;
+  transition: transform 120ms ease;
+}
+.hh-chat-container .view-image-tool__chevron.is-open {
+  transform: rotate(90deg);
+}
+.hh-chat-container .view-image-tool__content {
+  padding: 7px 0 11px;
+  max-width: 100%;
+}
+.hh-chat-container .view-image-tool__grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  width: min(100%, 588px);
+  max-width: 100%;
+}
+.hh-chat-container .view-image-tool__image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgb(127 127 127 / 10%);
+}

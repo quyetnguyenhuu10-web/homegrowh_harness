@@ -11,7 +11,7 @@ try { babel = requireFromRoot("@babel/parser"); }
 catch { babel = createRequire(new URL("../../host/cli/package.json", import.meta.url))("@babel/parser"); }
 const { parse } = babel;
 const DEFAULT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".cpp", ".cc", ".c", ".h", ".hpp"]);
+const EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".cpp", ".cc", ".c", ".h", ".hpp"]);
 const EXCLUDES = new Set(["node_modules", "dist", "build", ".git", "out", ".deps"]);
 const PACKAGE_ALIASES = new Map([
   ["@hh/tools", "package/tools"],
@@ -48,9 +48,20 @@ function references(file) {
   }
   const tree = parse(source, { sourceType: "unambiguous", plugins: ["typescript", "jsx"], errorRecovery: false });
   const found = [];
+  const staticString = (node) => {
+    if (node?.type === "StringLiteral") return node.value;
+    if (node?.type === "TemplateLiteral" && node.expressions.length === 0)
+      return node.quasis[0].value.cooked;
+    if (node?.type === "BinaryExpression" && node.operator === "+") {
+      const left = staticString(node.left), right = staticString(node.right);
+      if (typeof left === "string" && typeof right === "string") return left + right;
+    }
+    return null;
+  };
   const add = (literal) => {
-    if (literal && literal.type === "StringLiteral") {
-      found.push({ specifier: literal.value, line: literal.loc?.start.line ?? 1 });
+    const specifier = staticString(literal);
+    if (typeof specifier === "string") {
+      found.push({ specifier, line: literal.loc?.start.line ?? 1 });
     }
   };
   const visit = (node) => {
@@ -61,6 +72,7 @@ function references(file) {
         || (node.callee?.type === "Identifier" && node.callee.name === "require")) add(node.arguments[0]);
     }
     if (node.type === "ImportExpression") add(node.source);
+    if (node.type === "TSImportType") add(node.argument);
     for (const [key, value] of Object.entries(node)) {
       if (key === "loc" || key === "comments" || key === "extra" || key === "tokens" || key === "errors") continue;
       if (Array.isArray(value)) {
@@ -92,10 +104,11 @@ function packageNames(root) {
 }
 
 function targetOwner(root, sourceFile, specifier, aliases) {
-  const alias = [...aliases].find(([name]) => specifier === name || specifier.startsWith(name + "/"));
+  const alias = [...aliases].sort(([a], [b]) => b.length - a.length)
+    .find(([name]) => specifier === name || specifier.startsWith(name + "/"));
   if (alias) return alias[1];
-  if (specifier.startsWith(".")) return ownerOf(root, path.resolve(path.dirname(sourceFile), specifier));
   const normalized = specifier.replaceAll("\\", "/");
+  if (normalized.startsWith(".")) return ownerOf(root, path.resolve(path.dirname(sourceFile), normalized));
   const explicit = normalized.match(/(?:^|\/)(lib|host|plugins|package)\/([^/]+)/);
   if (explicit) return `${explicit[1]}/${explicit[2]}`;
   return null;
@@ -110,14 +123,16 @@ export function checkOwnership(root = DEFAULT_ROOT) {
       const owner = ownerOf(root, file);
       if (!owner) continue;
       checked++;
-      // Integration tests intentionally cross layers to verify wire contracts.
-      // These imports must not become production dependencies.
+      // Some historical layer rules allow integration tests. Host/extension
+      // isolation below is unconditional: tests use public protocols/mocks too.
       const isTest = /(?:^|[\\/])(?:tests?|__tests__)(?:[\\/])/.test(path.relative(root, file));
       for (const { specifier, line } of references(file)) {
         const target = targetOwner(root, file, specifier, aliases);
         if (!target || target === owner) continue;
         let code = null;
-        if (owner.startsWith("lib/") && target.startsWith("lib/")) code = "LIB_DEPENDS_ON_LIB";
+        if (owner.startsWith("host/") && target.startsWith("plugins/")) code = "HOST_IMPORTS_EXTENSION";
+        else if (owner.startsWith("plugins/") && target.startsWith("host/")) code = "EXTENSION_IMPORTS_HOST";
+        else if (owner.startsWith("lib/") && target.startsWith("lib/")) code = "LIB_DEPENDS_ON_LIB";
         else if (!isTest && owner.startsWith("lib/") && /^(host|plugins|package)\//.test(target)) code = "LIB_DEPENDS_ON_UPPER_LAYER";
         else if (!isTest && owner === "plugins/tui" && /^(host|package\/sessions|plugins\/(database|session-api))/.test(target)) code = "UI_DEPENDS_ON_DOMAIN";
         else if (!isTest && ["package/sessions", "package/sessions_v2"].includes(owner) && /^(host|plugins)\//.test(target)) code = "SESSION_DEPENDS_ON_HOST_OR_PLUGIN";

@@ -1,0 +1,29 @@
+/* Scope overrides to the owner's text. Unset preferences preserve the theme,
+ * technical/code output, icon colors, semantic diffs and hover feedback. */
+.hh-chat-container .transcript-row--reply :is(.markdown, [data-markdown-renderer="streamdown"]),
+.hh-chat-container .chat-header__title {
+  font-family: var(--chat-ai-font, var(--hh-interface-font));
+  color: var(--chat-ai-color, var(--md-text));
+}
+.hh-chat-container .transcript-row--reply .markdown :is(strong, h1, h2, h3, h4, h5, h6) {
+  color: var(--chat-ai-color, var(--md-text));
+}
+.hh-chat-container .transcript-row--reply .markdown :not(pre) > code {
+  font-family: var(--chat-ai-font, var(--hh-interface-font));
+  color: var(--chat-ai-color, var(--md-text));
+}
+.hh-chat-container .user-bubble {
+  font-family: var(--chat-user-font, var(--hh-interface-font));
+  color: var(--chat-user-color, var(--md-text));
+}
+.hh-chat-container .transcript-row--tool .tool-row {
+  --tool-heading-color: var(--chat-tool-color, #929292);
+}
+.hh-chat-container .transcript-row--tool .tool-header,
+.hh-chat-container .transcript-row--tool .tool-header :where(span, div, a),
+.hh-chat-container .tool-group__statistics {
+  font-family: var(--chat-tool-font, var(--hh-interface-font));
+}
+.hh-chat-container .tool-group__statistics {
+  color: var(--chat-tool-color, #929292);
+}

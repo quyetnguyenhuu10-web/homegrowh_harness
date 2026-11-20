@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import type { HHError } from "../_shared/tool_error.shared_leaf.js";
+import type { HHError } from "../_shared/tool_error.contract.js";
 
 /** Shell-only filesystem leaf. It validates one explicit cwd, without changing it. */
 export async function requireShellDirectory(path: string): Promise<void> {

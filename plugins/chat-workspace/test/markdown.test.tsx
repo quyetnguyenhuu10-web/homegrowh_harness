@@ -1,9 +1,11 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ChatContainer, createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { copyMarkdownCode, createMarkdownPipeline, markdownTokenToHtml, renderMarkdown } from "../../../package/chat-workspace/src/presentation/chat_container/markdown.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { copyMarkdownCode, createMarkdownPipeline, markdownTokenToHtml, renderMarkdown } from "../../../package/chat-ui-react/src/presentation/chat_container/markdown.js"
 
 test("Markdown pipeline supports CommonMark and GitHub formatting", () => {
   const html = markdownTokenToHtml([
@@ -86,18 +88,19 @@ test("Streaming Markdown pipeline accepts tokens and returns cumulative HTML", (
   expect(pipeline.push("# New")).toContain("<h1>New</h1>")
 })
 
-test("Reply renderer uses the same token-to-HTML pipeline", () => {
+test("Reply renderer uses Streamdown while the legacy Markdown pipeline stays callable", () => {
   const markdown = "### Formatted\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"
   const standalone = renderToStaticMarkup(renderMarkdown(markdown))
   expect(standalone).toContain('<div class="markdown">')
   expect(standalone).toContain("<table>")
-  const html = renderToStaticMarkup(<ChatContainer
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore}
     renderBuffer={createChatRenderBuffer([{ type: "reply", id: "reply", content: markdown }])}
     inputBuffer={{ push() {} }}/>)
-  expect(html).toContain("<h3>Formatted</h3>")
-  expect(html).toContain("<table>")
+  expect(html).toContain('data-markdown-renderer="streamdown"')
+  expect(html).toContain('data-streamdown="heading-3"')
+  expect(html).toContain('data-streamdown="table"')
   expect(html).not.toContain("md-list")
-  const theme = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/theme.css"), "utf8")
+  const theme = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/theme.css"), "utf8")
   for (const selector of [".markdown h1", ".markdown blockquote", ".markdown ul",
     ".markdown ol", ".markdown table", ".markdown pre", ".markdown img", ".task-list-item-checkbox"]) {
     expect(theme).toContain(selector)

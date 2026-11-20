@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test scripts/verification/test/*.test.mjs",
+    "gate:all": "npm run check:source && npm run verify:full && npm run lint:all",
     "verify": "node scripts/verify.mjs quick",
     "verify:quick": "node scripts/verify.mjs quick",
     "verify:semantic": "node scripts/verify.mjs semantic",
@@ -16,9 +17,15 @@
     "release:audit": "node scripts/release/audit.mjs",
     "release:plan": "node scripts/release/stage.mjs --plan",
     "release:stage": "node scripts/release/stage.mjs",
+    "release:publish": "node scripts/release/publish-update.mjs",
     "release:trim": "node scripts/release/trim-modules.mjs",
     "release:smoke": "node scripts/release/smoke.mjs",
     "check:architecture": "node scripts/architecture/check_lib_boundaries.mjs && node scripts/architecture/check_ownership.mjs",
+    "check:source": "node scripts/architecture/check_source_boundaries.mjs",
+    "source:fix-types": "node scripts/architecture/type_contract_codemod.mjs",
+    "check:source:cpp": "node scripts/architecture/check_source_boundaries.mjs --language cpp",
+    "check:source:ts": "node scripts/architecture/check_source_boundaries.mjs --language ts",
+    "verify:source": "node scripts/verify.mjs source",
     "check:contracts": "node scripts/contracts/check_manifests.mjs && node scripts/contracts/check_config.mjs",
     "check:security": "node scripts/quality/check_secrets.mjs",
     "lint": "node scripts/quality/lint_all.mjs changed",
@@ -32,7 +39,11 @@
     "lint:cpp": "node scripts/quality/cpp_tools.mjs tidy-changed",
     "lint:cpp:all": "node scripts/quality/cpp_tools.mjs tidy-all",
     "lint:format": "node scripts/quality/cpp_tools.mjs format-changed",
-    "lint:format:all": "node scripts/quality/cpp_tools.mjs format-all"
+    "lint:format:all": "node scripts/quality/cpp_tools.mjs format-all",
+    "chat:install": "node scripts/chat-workspace/install.mjs",
+    "chat:build": "npm --prefix plugins/chat-workspace run build:desktop",
+    "chat:check": "npm --prefix package/chat-presentation-core test && npm --prefix package/composer-selection-core test && npm --prefix package/native-file-lock test && npm --prefix package/file-change-ledger test && npm --prefix package/conversation-timeline test && npm --prefix package/chat-client test && npm --prefix package/chat-ui-react test && npm --prefix package/chat-workspace run typecheck && npm --prefix plugins/chat-workspace run typecheck && npm --prefix plugins/chat-workspace run typecheck:backend && npm --prefix plugins/chat-workspace run test:ui-sdk && npm --prefix plugins/chat-workspace run test:client-sdk",
+    "verify:scroll-paging": "node plugins/chat-workspace/scripts/verify-scroll-paging.mjs"
   },
   "repository": {
     "type": "git",
@@ -53,12 +64,16 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
+    "@babel/generator": "^7.29.12",
     "@babel/parser": "^7.29.9",
+    "@babel/traverse": "^7.29.12",
+    "@babel/types": "^7.29.11",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "ajv": "^8.17.1",
     "oxlint": "1.87.0",
     "oxlint-tsgolint": "7.0.2003",
+    "rcedit": "5.0.2",
     "smol-toml": "^1.9.0",
     "typescript": "^7.0.2"
   }

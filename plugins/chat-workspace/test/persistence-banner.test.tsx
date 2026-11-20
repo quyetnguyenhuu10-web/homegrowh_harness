@@ -2,9 +2,9 @@ import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { createElement } from "react"
 import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.js"
-import { createResyncController } from "../../../package/chat-workspace/src/ui/resync_controller.js"
-import { createErrorBanner, ErrorBanner } from "../../../package/chat-workspace/src/presentation/error_banner/banner.public.js"
-import type { DesktopResync, PersistenceIssue } from "../src/protocol.js"
+import { createResyncController } from "../../../package/chat-client/src/resync.public.js"
+import { createErrorBanner, ErrorBanner } from "../../../package/chat-ui-react/src/presentation/error_banner/banner.public.js"
+import type { DesktopResync, PersistenceIssue } from "@hh/desktop-protocol"
 
 const failure: PersistenceIssue["failure"] = {
   source: "desktop_dispatcher", operation: "append_delivery", type: "timeout",

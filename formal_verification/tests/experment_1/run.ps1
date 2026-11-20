@@ -21,10 +21,10 @@ try {
     Push-Location -LiteralPath $workspace
     $enteredWorkspace = $true
     foreach ($name in @(
-        "Request", "History", "ToolCall", "ToolProjection", "Wire",
+        "Request", "History", "ToolCall", "ToolBatch", "ToolProjection", "Wire",
         "BatchFraming", "GlobalFraming", "ProtocolNeutrality",
         "VendorDispatch", "ToolRuleJson", "HistoryRuleJson", "UsageFormula",
-        "ProtocolHistoryRoundTrip", "CanonicalHistoryCodec", "ToolResultJson"
+        "ProtocolHistoryRoundTrip", "CanonicalHistoryCodec", "ToolResultJson", "UniversalToolDSL"
     )) {
         Write-Output "Lean check: $name"
         & $command.Source -o (Join-Path $output "$name.olean") (Join-Path $src "$name.lean")
@@ -37,7 +37,7 @@ try {
         "Examples", "RequestProviders", "CompletedProviders",
         "StreamProviders", "BatchProviders", "ProtocolEquivalence",
         "VendorDispatch", "ToolRuleJsonCases", "HistoryRuleJsonCases", "UsageFormulaCases",
-        "ProtocolHistoryRoundTripCases", "ToolResultJsonCases"
+        "ProtocolHistoryRoundTripCases", "ToolResultJsonCases", "UniversalToolDSLCases"
     )) {
         Write-Output "Lean test: $suite"
         & $command.Source -o (Join-Path $output "$suite.olean") (Join-Path $PSScriptRoot "$suite.lean")
@@ -80,7 +80,17 @@ try {
         throw "Tool-result proof must pass the kernel without sorryAx or native_decide"
     }
     Write-Output "PASS: tool-result kernel audit found no sorryAx or Lean.ofReduceBool"
-    Write-Output "PASS: 15 formal modules and 12 verification suites"
+    Write-Output "Verify universal tool JSON DSL and schema"
+    & $command.Source --run (Join-Path $PSScriptRoot "UniversalToolRuleFile.lean")
+    if ($LASTEXITCODE -ne 0) { throw "UniversalTool JSON rule file check failed" }
+    Write-Output "Lean universal tool axiom audit"
+    $universalAudit = & $command.Source (Join-Path $PSScriptRoot "UniversalToolAxiomAudit.lean") 2>&1
+    if ($LASTEXITCODE -ne 0 -or ($universalAudit | Out-String) -match 'sorryAx|Lean\.ofReduceBool') {
+        $universalAudit | ForEach-Object { Write-Output $_ }
+        throw "UniversalTool proof must pass without sorryAx or native_decide"
+    }
+    Write-Output "PASS: universal tool kernel audit found no sorryAx or Lean.ofReduceBool"
+    Write-Output "PASS: 17 formal modules and 13 verification suites"
 }
 finally {
     if ($enteredWorkspace) { Pop-Location }

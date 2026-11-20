@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { deserialize, serialize } from "node:v8"
 import { resolve } from "node:path"
 import { HubChannel } from "../../../../../lib/message_hub/ts/hub-channel.js"
-import { createTuiHubRuntime } from "../src/host_cli_hub.js"
+import { createTuiHubRuntime } from "../src/chat_container/container.public.js"
 
 const native = process.platform === "win32" && process.env.HH_TEST_NATIVE_TUI_HUB === "1"
 

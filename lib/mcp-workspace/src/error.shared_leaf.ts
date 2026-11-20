@@ -2,9 +2,16 @@
  * The six-field shape is intentionally compatible with the public HHError wire.
  * Existing structured failures are returned by identity.
  */
-export type HHError = {
-  source: string; operation: string; type: string; message: string;
-  data: unknown[]; causes: HHError[]
+
+import type { HHError } from "./error.contract.js";
+export type { HHError } from "./error.contract.js";
+// @shared-leaf-reason: Public MCP, TOML persistence and schema-validation leaves
+// must produce the same unmodified six-field MCP validation envelope.
+// @shared-leaf-alternatives: Importing validation errors from the storage leaf
+// couples independent schema validation to file persistence; duplicating this
+// envelope would allow the same API failure to diverge across owners.
+export function mcpError(operation: string, message: string, data: unknown[] = []) {
+  return { source: "desktop_mcp", operation, type: "validation_error", message, data, causes: [] }
 }
 export function is_hh_error(value: unknown): value is HHError {
   if (!value || typeof value !== "object") return false

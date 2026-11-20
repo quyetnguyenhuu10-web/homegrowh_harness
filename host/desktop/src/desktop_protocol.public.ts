@@ -1,1 +1,1 @@
-export * from "../../../package/desktop_protocol/src/protocol.public.js"
+export * from "@hh/desktop-protocol"

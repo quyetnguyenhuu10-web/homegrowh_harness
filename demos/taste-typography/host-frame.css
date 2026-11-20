@@ -1,0 +1,9 @@
+/* Demo-only sizing and mounting for independently bundled plugin documents.
+   No change to the production Host shell's placement or layout rules. */
+#hh-extension-view > iframe {
+  position:absolute;inset:0;width:100%;height:100%;border:0;background:#101010;
+}
+#hh-extension-view > iframe[hidden] {display:none!important}
+/* The mock transport's banner is not a production Host element.
+   The outer demo already identifies the preview. */
+#hh-production-web-controls > .hh-production-preview__label {display:none}

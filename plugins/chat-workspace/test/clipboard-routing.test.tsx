@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { renderTool } from "../../../package/chat-workspace/src/presentation/tool_renderer.public.js"
+import { renderTool } from "../../../package/chat-ui-react/src/presentation/chat_container/container.public.js"
 
 test("every copyable tool receives the caller-owned clipboard operation", () => {
   const copyText = async (_text: string) => {}

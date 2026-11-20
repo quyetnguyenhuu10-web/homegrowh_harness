@@ -7,8 +7,8 @@ const root=fileURLToPath(new URL('../../..',import.meta.url))
 const suite=process.argv.includes('--first-send')?'first_send':'stream_scroll'
 const audit=resolve(root,'.verify-audit');await mkdir(audit,{recursive:true})
 const temporary=await mkdtemp(resolve(audit,'stream-scroll-'))
-const built=spawnSync('bun',['build',resolve(root,`plugins/chat-workspace/test/${suite}/fixture.tsx`),
- '--target=browser','--production','--outdir',temporary],{stdio:'inherit',windowsHide:true})
+const built=spawnSync('bun',[resolve(root,'plugins/chat-workspace/test/stream_scroll/build-fixture.ts'),
+ resolve(root,`plugins/chat-workspace/test/${suite}/fixture.tsx`),temporary],{stdio:'inherit',windowsHide:true})
 if(built.error)throw built.error
 if(built.status!==0)throw Error('Stream scroll fixture build failed')
 await writeFile(resolve(temporary,'index.html'),'<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./fixture.css"><style>#root{display:flex;flex-direction:column}</style></head><body><div id="root"></div><script type="module" src="./fixture.js"></script></body></html>')

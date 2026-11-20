@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite"
+import { DatabaseSync } from "node:sqlite"
 import { mkdirSync, readdirSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
@@ -286,8 +286,8 @@ function transform(rows: Row[]): { rows: Row[]; segments: number; removed: numbe
   }
 }
 
-function databaseRows(db: Database): Row[] {
-  const query = db.query(`
+function databaseRows(db: DatabaseSync): Row[] {
+  const query = db.prepare(`
     SELECT row_position, kind, sequence, timestamp_ms, source, level, type,
            references_json, data_json, command_id, state, result_json,
            protocol_version, exit_code
@@ -301,7 +301,7 @@ function sqlString(value: string): string {
   return `'${value.replaceAll("'", "''")}'`
 }
 
-function writeRows(db: Database, rows: Row[]): void {
+function writeRows(db: DatabaseSync, rows: Row[]): void {
   const insert = db.prepare(`
     INSERT INTO events (
       row_position, kind, sequence, timestamp_ms, source, level, type,
@@ -348,7 +348,7 @@ const databasePaths = readdirSync(root, { withFileTypes: true })
   .map((entry) => join(root, entry.name, "conversation.db"))
 
 for (const path of databasePaths) {
-  const db = new Database(path)
+  const db = new DatabaseSync(path)
   try {
     const beforeRows = databaseRows(db)
     const migration = transform(beforeRows)

@@ -1,9 +1,11 @@
 import { resolve } from "node:path";
 import { deserialize, serialize } from "node:v8";
-import { normalize_error } from "./error.js";
-import { PluginRegistry } from "./loader/registry.js";
+import { requireErrorPort } from "./error.shared_leaf.js";
+import type { ErrorPort } from "./error_port.contract.js";
 import type { PluginHandle } from "./plugin.js";
-import type { HHError, PluginResult } from "./result.js";
+import type { HHError, PluginResult } from "./result.contract.js";
+import type { PluginHubRequest } from "./hub_service.contract.js";
+
 
 type HubPacket = { kind: "data" | "receipt"; payload: Uint8Array; status: string; message_id: string };
 type HubPort = {
@@ -14,14 +16,7 @@ type HubPort = {
 };
 type HubConstructor = { connect(endpoint: string, executable: string): Promise<HubPort> };
 
-export type PluginHubRequest = {
-    id: string;
-    manifest: string;
-    method: "load" | "call" | "invoke";
-    name?: string;
-    args?: unknown[];
-    reply_address: string;
-};
+export type { PluginHubRequest } from "./hub_service.contract.js";
 export type PluginHubResponse = {
     id: string;
     result: PluginResult<unknown>;
@@ -42,14 +37,10 @@ function isRequest(value: unknown): value is PluginHubRequest {
             && "args" in value && Array.isArray(value.args)));
 }
 
-function isHubModule(value: unknown): value is { HubChannel: HubConstructor } {
-    return typeof value === "object" && value !== null && "HubChannel" in value
-        && typeof value.HubChannel === "function"
-        && "connect" in value.HubChannel && typeof value.HubChannel.connect === "function";
-}
-
 /** One resident Loader registry per service, with stable handles across multiple clients. */
-export function createPluginHubDispatcher(registry: Pick<PluginRegistry, "load"> = new PluginRegistry()) {
+type PluginRegistryPort = { load(manifest: string): Promise<PluginResult<PluginHandle>> };
+
+export function createPluginHubDispatcher(registry: PluginRegistryPort) {
     const handles = new Map<string, Promise<PluginResult<PluginHandle>>>();
     const load = (manifest: string): Promise<PluginResult<PluginHandle>> => {
         const path = resolve(manifest);
@@ -92,20 +83,20 @@ export function createPluginHubDispatcher(registry: Pick<PluginRegistry, "load">
     };
 }
 
-export async function runPluginHubService(): Promise<void> {
+/** The executable Public root supplies the single resident Loader instance. */
+export async function runPluginHubService(
+    registry: PluginRegistryPort, HubChannel: HubConstructor, errorPort: ErrorPort,
+): Promise<void> {
+    const { normalize_error } = requireErrorPort(errorPort);
     const endpoint = process.env.HH_PLUGIN_HUB_ENDPOINT;
     const executable = process.env.HH_PLUGIN_HUB_EXECUTABLE;
     const address = process.env.HH_PLUGIN_HUB_SERVICE_ADDRESS ?? "plugin.registry.requests";
     if (!endpoint || !executable) throw new Error("Plugin Hub endpoint or executable is not configured");
 
-    // Runtime import avoids a compile-time dependency from Loader's own TypeScript
-    // project into lib/message_hub. The protocol and implementation are shared.
-    const hubModulePath = "../../../lib/message_hub/ts/hub-channel.ts";
-    const hubModule: unknown = await import(hubModulePath);
-    if (!isHubModule(hubModule)) throw new Error("Shared Message Hub client was not exported");
-    const { HubChannel } = hubModule;
+    // The actual executable Public root supplies the established Message Hub
+    // constructor. No runtime loader or second Hub implementation is needed.
     const hub = await HubChannel.connect(endpoint, executable);
-    const dispatch = createPluginHubDispatcher();
+    const dispatch = createPluginHubDispatcher(registry);
     let handle: string;
     try {
         handle = await hub.register(address);
@@ -168,8 +159,4 @@ export async function runPluginHubService(): Promise<void> {
     } finally {
         hub.close();
     }
-}
-
-if (import.meta.main) {
-    await runPluginHubService();
 }

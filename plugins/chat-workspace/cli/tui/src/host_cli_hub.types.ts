@@ -1,10 +1,24 @@
-import type { HubChannel } from "../../../../../lib/message_hub/ts/hub-channel.js"
 import type {
   ChatInput, ChatRequestBuffer, MutableChatRenderBuffer,
   MutableChatActivityBuffer, MutableChatContextUsageBuffer,
 } from "./chat_container/types.js"
 
-export type TuiHubConnection = Pick<HubChannel, "register" | "send" | "receive" | "close">
+// TUI owns only these four Hub capabilities. The native transport and its
+// binary framing remain entirely owned by the Host's Message Hub client.
+export type TuiHubMessage = {
+  kind: "data" | "receipt"
+  message_id: string
+  address: string
+  status: string
+  payload: Uint8Array
+}
+
+export type TuiHubConnection = {
+  register(address: string): Promise<string>
+  send(address: string, payload: Uint8Array, reply_address?: string): Promise<string>
+  receive(handle: string): Promise<TuiHubMessage>
+  close(): void
+}
 
 export type TuiBootstrapInit = {
   models: readonly {

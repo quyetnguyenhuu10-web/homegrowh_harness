@@ -1,0 +1,12 @@
+import experment_1.UniversalToolDSL
+
+#print axioms Experiment1.UniversalToolDSL.decode_keeps_data
+#print axioms Experiment1.UniversalToolDSL.arbitrary_mcp_schema_is_preserved
+#print axioms Experiment1.UniversalToolDSL.dispatch_preserves_exact_data_and_id
+#print axioms Experiment1.UniversalToolDSL.unknown_tool_is_rejected
+#print axioms Experiment1.UniversalToolDSL.trusted_route_is_exact
+#print axioms Experiment1.UniversalToolDSL.arbitrary_schema_same_dispatch
+#print axioms Experiment1.UniversalToolDSL.loading_never_changes_provider_definitions
+#print axioms Experiment1.UniversalToolDSL.list_result_is_not_transformed
+#print axioms Experiment1.UniversalToolDSL.group_load_returns_full_schema
+#print axioms Experiment1.UniversalToolDSL.mcp_load_returns_full_schema

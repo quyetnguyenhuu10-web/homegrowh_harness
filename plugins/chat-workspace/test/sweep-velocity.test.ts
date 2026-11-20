@@ -4,7 +4,7 @@ import { join } from "node:path"
 import {
   RUNNING_SWEEP_MS, FINISH_SWEEP_MS, runningSweepPlaybackRate,
   finishSweepPlaybackRate, remainingSweepMs,
-} from "../../../package/chat-workspace/src/presentation/chat_container/sweep_velocity.js"
+} from "../../../package/chat-ui-react/src/presentation/chat_container/sweep_velocity.js"
 
 const durationMs = 2400
 const visibleFraction = 1
@@ -63,7 +63,7 @@ test("completion preserves the running gradient's exact phase, completing only t
 })
 
 test("Thinking shares the exact tool gradient, geometry timing and finish-phase continuation", () => {
-  const root = join(import.meta.dir, "../../../package/chat-workspace/src/presentation")
+  const root = join(import.meta.dir, "../../../package/chat-ui-react/src/presentation")
   const thinking = readFileSync(join(root, "status_response/thinking.tsx"), "utf8")
   const css = readFileSync(join(root, "tools/styles.css"), "utf8")
   const oldCss = readFileSync(join(root, "status_response/thinking.css"), "utf8")
@@ -82,9 +82,9 @@ test("Thinking shares the exact tool gradient, geometry timing and finish-phase 
 })
 
 test("animation scans real text width without a dead interval and retains mounted CSS animation", () => {
-  const css = readFileSync(join(import.meta.dir, "../../../package/chat-workspace/src/presentation/tools/styles.css"), "utf8")
-  const summaryCss = readFileSync(join(import.meta.dir, "../../../package/chat-workspace/src/presentation/tools/summary/styles.css"), "utf8")
-  const cancelCss = readFileSync(join(import.meta.dir, "../../../package/chat-workspace/src/presentation/tools/cancel/styles.css"), "utf8")
+  const css = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/tools/styles.css"), "utf8")
+  const summaryCss = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/tools/summary/styles.css"), "utf8")
+  const cancelCss = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/tools/cancel/styles.css"), "utf8")
   expect(css).toMatch(/\.read-tool__heading \{[^}]*flex: 0 1 auto;[^}]*width: fit-content;/s)
   expect(css).toMatch(/\.tool-heading__primary \{[^}]*width: fit-content;/s)
   expect(css).toContain("--tool-sweep-pass: 2.4s")
@@ -94,7 +94,7 @@ test("animation scans real text width without a dead interval and retains mounte
   expect(css).toContain(".cancel-tool__text")
   expect(cancelCss).not.toContain("cancel-text-scan")
   expect(cancelCss).not.toContain("animation:")
-  const renderer = readFileSync(join(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/render_tool_row.tsx"), "utf8")
+  const renderer = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/container.public.tsx"), "utf8")
   expect(renderer).toContain("getBoundingClientRect().width")
   expect(renderer).toContain("runningSweepPlaybackRate(geometry.values)")
   expect(renderer).toContain("finishSweepPlaybackRate(geometry.values)")

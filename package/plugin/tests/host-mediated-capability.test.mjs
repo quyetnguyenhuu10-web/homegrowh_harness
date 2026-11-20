@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { discoverCapabilityPlugins } from "../src/service/discovery.ts";
-import { createPluginService } from "../src/service/service.ts";
+import { discoverCapabilityPlugins, createPluginService } from "../dist/service/service.js";
+import { is_hh_error, normalize_error } from "../../error_contract/error.mjs";
+const errorPort = { is_hh_error, normalize_error };
 
 const manifest = (id, provides, requires) => ({
   id, version: "1.0.0", capabilities: { provides, ...(requires ? { requires } : {}) },
@@ -37,7 +38,7 @@ test("host-routed capability permits multiple declared owners but is never resol
       provided("alpha.health", ["health"])]),
     manifest("beta", [provided("models.register", ["register"], "host")]),
   ], async directory => {
-    const discovery = await discoverCapabilityPlugins(directory);
+    const discovery = await discoverCapabilityPlugins(directory, errorPort);
     assert.equal(discovery.error, null);
     assert.deepEqual(discovery.value.hostProviders.get("models.register").map(x => x.owner.id),
       ["alpha", "beta"]);
@@ -53,7 +54,7 @@ test("host-routed capability permits multiple declared owners but is never resol
         ...api, async invoke() { return { value: api.name, error: null }; },
       })) } };
     } };
-    const service = await createPluginService(directory, registry);
+    const service = await createPluginService(directory, registry, errorPort);
     assert.equal(service.error, null);
     const host = await service.value.dispatch({ method: "resolve", capability: "models.register" });
     assert.equal(host.error.message, "Capability is host-mediated");
@@ -75,12 +76,12 @@ test("discovery rejects conflicting routing and dependencies on host-only capabi
   const alpha = manifest("alpha", [provided("models.register", ["register"], "host")]);
   await withManifests([alpha, manifest("beta", [provided("models.register", ["register"])])],
     async directory => {
-      const found = await discoverCapabilityPlugins(directory);
+      const found = await discoverCapabilityPlugins(directory, errorPort);
       assert.equal(found.error.message, "Capability has conflicting routing");
     });
   await withManifests([alpha, manifest("consumer", [provided("consumer.read", ["read"])],
     [{ capability: "models.register" }])], async directory => {
-    const found = await discoverCapabilityPlugins(directory);
+    const found = await discoverCapabilityPlugins(directory, errorPort);
     assert.equal(found.error.message, "Required capability is host-mediated");
   });
 });

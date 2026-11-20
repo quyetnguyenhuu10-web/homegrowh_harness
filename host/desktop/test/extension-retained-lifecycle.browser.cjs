@@ -28,7 +28,7 @@ async function run() {
     win.setPosition(-2000, -2000)
     win.showInactive()
     const js = buildSync({ stdin: { contents:
-      'import { createExtensionWorkspace } from "./host/desktop/src/extension_workspace.owner.ts"; window.createExtensionWorkspace = createExtensionWorkspace;',
+      'import { createExtensionWorkspace } from "./host/desktop/src/extension_workspace.owner.ts"; import { createExtensionTabs, EXTENSION_STORE_ID } from "./host/desktop/src/extension_tabs.owner.ts"; import { createExtensionNotifications } from "./host/desktop/src/extension_notifications.owner.ts"; window.createExtensionWorkspace = (execute, contributions, copyRaw, catalogChanged, searchHistory) => createExtensionWorkspace(execute, contributions, copyRaw, catalogChanged, searchHistory, { createTabs: createExtensionTabs, createNotifications: createExtensionNotifications, extensionStoreId: EXTENSION_STORE_ID });',
       resolveDir: root, sourcefile: "retained-test.ts", loader: "ts" },
       bundle: true, format: "iife", platform: "browser", write: false,
       target: "chrome130" }).outputFiles[0].text
@@ -54,7 +54,8 @@ async function run() {
       }
       const entries = ['alpha', 'beta'].map(id => ({ id, installed: true,
         name: id, description: id, version: '1', location: 'Right Panel',
-        icon: 'git', capability: 'panel.right', view: 'right.panel' }))
+        icon: 'git', capability: 'panel.right', view: 'right.panel',
+        ...(id === 'alpha' ? { startup: 'retain' } : {}) }))
       const calls = []
       let activeBackend = null
       let nextId = 0
@@ -152,8 +153,16 @@ async function run() {
       }
       const workspace = window.createExtensionWorkspace(execute, contributions)
       workspace.setConversation('same-conversation')
-      await until(() => document.querySelectorAll('[data-extension-id]').length === 2, 'catalog')
-      const button = id => document.querySelector('[data-extension-id="' + id + '"]')
+      await until(() => document.querySelectorAll('.extension-rail-items [data-extension-id]').length === 2, 'catalog')
+      if (mounted.length || calls.some(call => call.method === 'open'))
+        throw Error('Retained extension started before workspace success')
+      workspace.workspaceReady()
+      await until(() => parkedViews.has('alpha') && parkedBackend.has('alpha'), 'retain startup after workspace ready')
+      if (shown !== null || !document.getElementById('hh-extension-view').hidden)
+        throw Error('Auto-start incorrectly opened the Right Panel')
+      if (mounted.join(',') !== 'alpha' || calls.filter(call => call.method === 'open').length !== 1)
+        throw Error('Startup did not mount exactly one retained extension')
+      const button = id => document.querySelector('.extension-rail-items [data-extension-id="' + id + '"]')
       const outlet = () => document.getElementById('hh-extension-view')
       const catalog = document.getElementById('hh-extension-catalog')
       const invisible = () => catalog.hidden && getComputedStyle(catalog).display === 'none'
@@ -221,7 +230,7 @@ async function run() {
     assert.deepEqual(result.disposed, [], JSON.stringify(result))
     assert.deepEqual(result.opens, ["alpha", "beta"], JSON.stringify(result))
     assert.equal(result.closes, 0, JSON.stringify(result))
-    assert.equal(result.fastSwitches, 21, JSON.stringify(result))
+    assert.equal(result.fastSwitches, 22, JSON.stringify(result))
     assert.equal(result.noHostToggleWork, true, JSON.stringify(result))
     assert.equal(result.collapsed, true, JSON.stringify(result))
     assert.equal(result.hiddenStore, true, JSON.stringify(result))

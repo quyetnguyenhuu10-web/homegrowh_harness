@@ -1,18 +1,24 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.public.js'
 import { createRoot } from "react-dom/client"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { ChatContainer, ConversationSplitLayout, createConversationNavigationState, createChatActivityBuffer, createChatContextUsageBuffer, createChatRenderBuffer, createCompactionHandle, createThinkingHandle, createToolHandle, Icon, menuItems } from "../../../package/chat-workspace/src/presentation/index.js"
-import type { ChatComposerAddItem, ChatComposerItem, ChatRenderItem, ChatInput, ChatContainerMenuData } from "../../../package/chat-workspace/src/presentation/index.js"
-import type { ConversationNavigationItem, ConversationNavigationRequestBuffer, NavigationConversation, NavigationRepository } from "../../../package/chat-workspace/src/presentation/index.js"
+import { ChatContainer, ChatComposer, ConversationSplitLayout, createConversationNavigationState, createCompactionHandle, createThinkingHandle, createToolHandle, Icon, menuItems } from "@hh/chat-ui-react"
+// Validate the new capability against authored SDK source while the demo's
+// previously installed file: dependency may still expose older declarations.
+import type { ChatContainerOptions as CurrentChatContainerOptions } from "../../../package/chat-ui-react/src/presentation/chat_container/types.contract.js"
+import { createChatActivityBuffer, createChatContextUsageBuffer, createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.public.js"
+import type { ChatComposerAddItem, ChatComposerItem, ChatRenderItem, ChatInput, ChatContainerMenuData } from "@hh/chat-ui-react"
+import type { ConversationNavigationItem, ConversationNavigationRequestBuffer, NavigationConversation, NavigationRepository } from "@hh/chat-ui-react"
 // oxlint-disable-next-line import/no-unassigned-import -- stylesheet side effect bundled into the demo
-import "../../../package/chat-workspace/src/presentation/chat_container/styles.css"
+import "@hh/chat-ui-react/chat.css"
 // oxlint-disable-next-line import/no-unassigned-import -- stylesheet side effect bundled into the demo
 import "./shell.css"
 import { toolFixtures } from "./tool-fixtures.js"
 import { scrollFixtures } from "./scroll-fixtures.js"
 import { createScrollDemoPaging, SCROLL_PAGE_SIZE } from "./scroll-paging.js"
 import { ScrollLab } from "./scroll-lab.js"
-import type { TodoTask } from "../../../package/chat-workspace/src/presentation/tool_renderer.types.js"
-import type { WorkspaceAccessApprovalView } from "../../../package/chat-workspace/src/presentation/chat_container/types.js"
+import { WorkSessionTimerDemo } from "./work-session-timer.js"
+import type { TodoTask } from "@hh/chat-ui-react/tool-types"
+import type { WorkspaceAccessApprovalView } from "@hh/chat-ui-react/types"
 
 const architectureConversation: ChatRenderItem[] = [
   { id: "u1", type: "user", content: "Review the project architecture and suggest how to keep tools isolated from the host." },
@@ -455,7 +461,7 @@ function Demo() {
       </header>}
       <div className="md-demo-chat">
         <ConversationSplitLayout navigation={{ items: navigationItems, state: navigationState, requestBuffer: navigationRequests }}>
-        <ChatContainer key={current ?? "new"} renderBuffer={renderBuffer} inputBuffer={inputBuffer} scrollMode="tui"
+        <ChatContainer {...({ composerComponent: ChatComposer } satisfies Pick<CurrentChatContainerOptions, "composerComponent">)} selectionCore={selectionCore} key={current ?? "new"} renderBuffer={renderBuffer} inputBuffer={inputBuffer} scrollMode="tui"
           conversationId={current ?? undefined} conversationTitle={selected?.title ?? "Đoạn chat mới"} canSend={current !== null}
           workspacePath={repoPath ?? undefined}
           requestBuffer={current === "scroll-stress" ? scrollPaging.requestBuffer : undefined}
@@ -479,4 +485,7 @@ function Demo() {
     </main>
   </div>
 }
-createRoot(document.getElementById("root")!).render(<Demo/>)
+createRoot(document.getElementById("root")!).render(
+  ["work-duration", "work-duration-sdk"].includes(
+    new URLSearchParams(window.location.search).get("demo") ?? "")
+    ? <WorkSessionTimerDemo/> : <Demo/>)

@@ -5,7 +5,7 @@ import type { JSX } from "@opentui/solid"
 import { For, Show, createMemo, createSignal } from "solid-js"
 
 import type { WebAction, WebResult } from "./types.js"
-export type { WebSearchEngine, ConcreteWebSearchEngine, WebFetchFormat, WebAction, WebSearchResult, WebSearchResponse, WebLink, WebFetchResponse, WebResult } from "./types.js"
+export type { WebSearchEngine, ConcreteWebSearchEngine, WebFetchFormat, WebAction, WebSearchResult, WebSearchResponse, WebLink, WebFetchResponse, WebResult } from "./types.js";
 
 const theme = {
   toolTitle: "#e8ecf4",

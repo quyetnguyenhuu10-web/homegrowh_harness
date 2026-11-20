@@ -7,7 +7,7 @@ if (!process.versions.electron) {
   const { spawnSync } = require("node:child_process")
   const directory = fs.mkdtempSync(path.join(root, "package/chat-workspace/.verify-todo-ring-"))
   try {
-    const source = path.join(root, "package/chat-workspace/src/presentation/tools/todo_write/todo_popup.tsx")
+    const source = path.join(root, "package/chat-ui-react/src/presentation/tools/todo_write/todo_popup.tsx")
       .replaceAll("\\", "/")
     fs.writeFileSync(path.join(directory, "fixture.tsx"), `
 import { createElement } from "react"

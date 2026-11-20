@@ -1,8 +1,8 @@
 import type { RuntimeEvent } from "./types.js";
-import {
-    isStreamFragment, loadDatabaseProjection, projectEvent,
-    type ProtocolRules, type LogicalEvent,
-} from "./protocol_projection.js";
+import { isStreamFragment, loadDatabaseProjection, projectEvent } from "./protocol_projection.shared_leaf.js";
+
+/** Streaming fragments are never durable; only cumulative canonical events are. */
+import type { ProtocolRules, LogicalEvent } from "./protocol_projection.contract.js";
 
 /** Streaming fragments are never durable; only cumulative canonical events are. */
 export function isStreamingDelta(

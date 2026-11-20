@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createMonotonicHeight } from "../../../package/chat-workspace/src/presentation/chat_container/monotonic_height.js"
+import { createMonotonicHeight } from "../../../package/chat-ui-react/src/presentation/chat_container/monotonic_height.js"
 
 function fixture(initialHeight: number) {
   const properties = new Map<string, string>()

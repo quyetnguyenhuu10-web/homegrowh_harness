@@ -4,8 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createCredentialManager, getAccountId, sealCredentials, openCredentials,
-} from "../src/credentials.mjs";
+  getAccountId, sealCredentials, openCredentials,
+} from "../dist/backend/gateway.mjs";
+import { createCredentialManager } from "../dist/backend/plugin.public.mjs";
 
 const KEY = "test-key-0123456789abcdef0123456789abcdef";
 function idToken(accountId) {
@@ -43,6 +44,9 @@ test("OAuth refresh is serialized and persists rotated refresh token", async () 
       access_token: "access_1", refresh_token: "refresh_1",
       id_token: idToken("account_1"), expires_in: 1,
     });
+    const [account] = manager.status().accounts;
+    assert.equal(manager.status().activeAccountId, null, "OAuth login alone never connects");
+    await manager.selectAccount(account.id);
     const result = await Promise.all([manager.access(), manager.access(), manager.access()]);
     assert.equal(requests, 1);
     assert.deepEqual(result.map(x => x.token), ["access_2", "access_2", "access_2"]);

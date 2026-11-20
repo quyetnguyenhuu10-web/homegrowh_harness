@@ -1,0 +1,8 @@
+dist/
+build.log
+.taste-skill/inspect/
+.taste-skill/inspect-edge/
+.taste-skill/chrome-preview/
+.taste-skill/git-inspect*/
+.taste-skill/*.png
+.taste-skill/*.jpg

@@ -28,6 +28,9 @@ the file on each call. The input array and configuration are not mutated.
   shape as OpenAI; this is a separate, independently selectable config file.
 - src/history/deepseek.json: chat_completions rules, preserving optional
   reasoning_content.
+- src/history/antigravity.json: Responses rules for the Antigravity extension's
+  local Responses gateway. Text and inline images remain canonical Responses
+  content; tool call IDs and native thought signatures survive history replay.
 - tests/history_conversion_test.cpp: positive and negative C++ conformance
   cases, including a comparison to the Lean-verified rule documents in
   formal_verification/rules/history/.
@@ -113,10 +116,12 @@ is validated before processing history; a failure returns no partial output.
 
 ## Proof boundary
 
-The JSON documents in this directory are copies of the corresponding Lean
-experiment fixtures. The C++ conformance test verifies that both copies
-match and exercises their behavior; the Lean proofs verify properties of the
-abstract JSON interpreter and two-tool-call mappings. Neither constitutes
+The OpenAI, DeepSeek and NanoGPT JSON documents are copies of their corresponding
+Lean experiment fixtures. The Antigravity rule file is independent and has C++
+conformance tests, but has no matching Lean proof fixture. The C++ conformance
+test verifies that the three proof-backed copies match and exercises their
+behavior; the Lean proofs verify properties of the abstract JSON interpreter
+and two-tool-call mappings. Neither constitutes
 a formal refinement proof of the C++ implementation against Lean.
 
 Converting history is separate from request-envelope construction and cannot
@@ -124,3 +129,29 @@ invent missing original provider state. OpenAI Responses replays native
 reasoning and encrypted state only when these items were actually collected
 from the upstream completed response. New multimodal part types and additional
 protocol variations still require explicit rules and conformance verification.
+
+## Replaying model-generated images
+
+OpenAI Responses `assistant` rules preserve original provider-native
+`response_item`s unchanged. For canonical assistant content arrays containing
+images, the rules convert `input_image` parts into top-level
+`image_generation_call` items with `id`, `status`, and Base64 `result`.
+Responses does not permit `input_image` within assistant output content.
+Canonical history and original image assets remain untouched.
+
+The Session materializes `hhasset:` references before the C++ history
+conversion. Database-only history projection may retain an `hhasset:` symbol;
+that intermediate representation is **not** ready to send to a provider.
+
+The generic DSL supports `array` (array constructor), `choose` (case dispatch),
+`after` (substring after a delimiter; its optional `on_missing.preserve_prefix`
+can preserve only a configured symbolic reference prefix),
+`concat` (string concatenation), `hash64` (64-bit FNV-1a over UTF-8 bytes,
+16 lowercase hex characters), `root_path`/`optional_root_path` (the original
+message during a per-part `each`) and `when_type` (`array` or `not_array`
+selection). The C++ and TypeScript interpreters use the same operators and
+provider-specific output schemas live only in JSON rules.
+
+Generated image fallback IDs are locally reconstructed, not server-issued.
+The original `response_item` always takes priority when available, preserving
+its native ID, phase and opaque reasoning state.

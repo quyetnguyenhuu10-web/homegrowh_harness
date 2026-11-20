@@ -1,0 +1,48 @@
+{
+  "name": "@hh/chat-presentation-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Framework-free presentation buffers and caller-driven display handles",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./buffers": {
+      "types": "./dist/buffers.public.d.ts",
+      "import": "./dist/buffers.public.js"
+    },
+    "./activity": {
+      "types": "./dist/activity.public.d.ts",
+      "import": "./dist/activity.public.js"
+    },
+    "./image": {
+      "types": "./dist/image.public.d.ts",
+      "import": "./dist/image.public.js"
+    },
+    "./retry": {
+      "types": "./dist/retry.public.d.ts",
+      "import": "./dist/retry.public.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "check:source": "node scripts/check-source.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "npm run check:source && tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

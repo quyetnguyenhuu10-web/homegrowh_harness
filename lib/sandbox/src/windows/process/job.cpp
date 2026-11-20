@@ -1,40 +1,37 @@
 #include "job.h"
-#include "../../error/error_schema.h"
+#include "../../error/error.shared_leaf.h"
 
 #include <system_error>
 
 namespace sandbox::detail::process::windows
 {
-    Result<unique_handle> create_process_job()
+Result<unique_handle> create_process_job()
+{
+    unique_handle job = own_handle(CreateJobObjectW(nullptr, nullptr));
+    if (!job)
     {
-        unique_handle job = own_handle(CreateJobObjectW(nullptr, nullptr));
-        if (!job)
-        {
-            return Result<unique_handle>::failure(sandbox::detail::make_native_error(
-                "CreateJobObjectW(sandbox process)", GetLastError()));
-        }
-
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!SetInformationJobObject(
-                static_cast<HANDLE>(job.get()),
-                JobObjectExtendedLimitInformation,
-                &limits,
-                sizeof(limits)))
-        {
-            return Result<unique_handle>::failure(sandbox::detail::make_native_error(
-                "SetInformationJobObject(sandbox process)", GetLastError()));
-        }
-        return Result<unique_handle>::success(std::move(job));
+        return Result<unique_handle>::failure(
+            sandbox::detail::make_native_error("CreateJobObjectW(sandbox process)", GetLastError()));
     }
 
-    Result<void> assign_process_to_job(HANDLE job, HANDLE process)
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(static_cast<HANDLE>(job.get()), JobObjectExtendedLimitInformation, &limits,
+                                 sizeof(limits)))
     {
-        if (!AssignProcessToJobObject(job, process))
-        {
-            return Result<void>::failure(sandbox::detail::make_native_error(
-                "AssignProcessToJobObject(sandbox process)", GetLastError()));
-        }
-        return Result<void>::success();
+        return Result<unique_handle>::failure(
+            sandbox::detail::make_native_error("SetInformationJobObject(sandbox process)", GetLastError()));
     }
+    return Result<unique_handle>::success(std::move(job));
 }
+
+Result<void> assign_process_to_job(HANDLE job, HANDLE process_handle)
+{
+    if (!AssignProcessToJobObject(job, process_handle))
+    {
+        return Result<void>::failure(
+            sandbox::detail::make_native_error("AssignProcessToJobObject(sandbox process)", GetLastError()));
+    }
+    return Result<void>::success();
+}
+} // namespace sandbox::detail::process::windows

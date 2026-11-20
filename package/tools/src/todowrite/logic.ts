@@ -1,13 +1,10 @@
 import type {
   OpenAIFunctionToolCall,
   OpenAIToolResultMessage,
-} from "../_shared/openai_executable_tool.js";
-import {
-  requireArguments,
-  requireString,
-  resultMessage,
-  type ToolExecutionContext,
-} from "../_shared/native_tool.js";
+} from "../_shared/tool_types.js";
+import { requireArguments, requireString } from "../_shared/native_tool.shared_leaf.js";
+import { resultMessage } from "../_shared/tool_result.shared_leaf.js";
+import type { ToolExecutionContext } from "../_shared/native_tool.contract.js";
 
 interface TodoItem {
   content: string;

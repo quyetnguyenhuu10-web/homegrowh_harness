@@ -89,22 +89,42 @@ test("Host rejects obsolete revisions and prevents stale retained panels after n
   expect(await lifecycle.activateRetained("alpha", 2)).toBe(false)
 })
 
-test("Active repository updates route to the retained Git owner and remain serialized", async () => {
-  const { lifecycle, mount, operations, paths } = fixture()
+test("Retained Git panel lifecycle does not invoke plugin repository changes", async () => {
+  const { lifecycle, mount, operations } = fixture()
   await lifecycle.clear(1)
   await mount("github", 1)
   lifecycle.setLifecycle("github", "retain")
   await lifecycle.clear(2)
-  const selected = await lifecycle.selectActiveRepository({
-    conversationId: "chat-b", repositoryPath: paths.get("chat-b"),
-  })
-  expect(selected.error).toBeNull()
-  expect(selected.value).toEqual({ changed: true, repositoryPath: "D:\\repo-b" })
-  expect(lifecycle.getActiveRepositoryPath()).toBe("D:\\repo-b")
-  expect(operations.filter(item => item.operation === "set_repository")).toHaveLength(1)
-  const again = await lifecycle.selectActiveRepository({
-    conversationId: "chat-b", repositoryPath: paths.get("chat-b"),
-  })
-  expect(again.value).toEqual({ changed: false, repositoryPath: "D:\\repo-b" })
+  expect(lifecycle.getRetainedExtensionIds()).toContain("github")
+  const reused = await lifecycle.activateRetained("github", 2)
+  expect(reused).not.toBe(false)
+  expect(operations.filter(item => item.operation === "open")).toHaveLength(1)
+  expect(operations.filter(item => item.operation === "set_repository")).toHaveLength(0)
   await lifecycle.closeAll()
+})
+
+test("Dispose policy keeps the instance alive on tab switches and releases only on explicit close", async () => {
+  const { lifecycle, mount, operations } = fixture()
+  await lifecycle.clear(1)
+  const alpha = await mount("alpha", 1)
+  lifecycle.setLifecycle("alpha", "dispose")
+  await lifecycle.clear(2)
+  expect(lifecycle.getRetainedExtensionIds()).toContain("alpha")
+  expect(operations.filter(item => item.operation === "close")).toHaveLength(0)
+  await mount("beta", 2)
+  lifecycle.setLifecycle("beta", "retain")
+  await lifecycle.clear(3)
+  expect(await lifecycle.activateRetained("alpha", 3)).toEqual({
+    reused: true, assetUrl: alpha.assetUrl,
+  })
+  expect(operations.filter(item => item.operation === "open")).toHaveLength(2)
+  expect(operations.filter(item => item.operation === "close")).toHaveLength(0)
+  await lifecycle.close("alpha")
+  expect(lifecycle.getPanel()).toBeNull()
+  expect(operations.filter(item => item.operation === "close")).toHaveLength(1)
+  expect(lifecycle.getRetainedExtensionIds()).toEqual(["beta"])
+  await lifecycle.activateRetained("beta", 4)
+  expect(operations.filter(item => item.operation === "close")).toHaveLength(1)
+  await lifecycle.closeAll()
+  expect(operations.filter(item => item.operation === "close")).toHaveLength(2)
 })

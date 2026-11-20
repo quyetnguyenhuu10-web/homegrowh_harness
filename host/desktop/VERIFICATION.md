@@ -13,7 +13,7 @@ npm --prefix host/desktop run build:js
 node host/desktop/test/chat-workspace.e2e.mjs --git
 ```
 
-The Git layout test reads `src/preload.ts`,
+The Git layout test reads the `src/desktop_preload.public.ts` Electron entrypoint,
 `src/view_contributions.owner.ts`, `src/extension_workspace.owner.ts`,
 `src/panel_layout.css` and the Git embedded view/CSS. It checks the generic
 Host-owned right-panel outlet, plugin-owned toolbar/diff/tree DOM, mount/dispose

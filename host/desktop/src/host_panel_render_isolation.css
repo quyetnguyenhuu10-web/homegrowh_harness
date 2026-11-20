@@ -1,0 +1,39 @@
+/* Host-issued render/paint boundaries, independent of plugin code and SDK.
+ *
+ * React reconciliation isolation comes from distinct Host DOM owners/root
+ * lifecycles. These containments additionally keep the browser's style,
+ * layout and paint invalidation inside fixed Host surfaces where safe.
+ *
+ * Do NOT apply size/layout/paint containment to .host-contributed-view or
+ * .hh-owner-page: those are opaque plugin views and may use viewport-anchored
+ * menus, dialogs and editors. Host never changes their positioning model.
+ */
+
+/* Host dock is a separate DOM owner from the central React chat root.
+ * Style-only containment avoids rebasing plugin position:fixed descendants. */
+#hh-host-shell > #hh-host-panel {
+  contain: style;
+  isolation: isolate;
+}
+
+/* The Host owns both dimensions of these surfaces; size containment cannot
+ * change their intrinsic measurement, but isolates expensive tab/catalog
+ * rerenders and transitions from neighboring Host UI. */
+#hh-host-panel .hh-right-panel-header,
+#hh-extension-content > :is(.extension-catalog, .extension-home) {
+  contain: size layout style paint;
+  isolation: isolate;
+}
+
+/* Overview is independent Host DOM, but its height is content-sized:
+ * intentionally OMIT size containment so rows can grow/shrink normally. */
+#hh-host-workspace .hh-chat-container > .hh-overview-panel {
+  contain: layout style paint;
+  isolation: isolate;
+}
+
+/* Menus have intrinsic size. Scope their paint and style, not their size. */
+#hh-host-panel .extension-more-menu,
+#hh-host-panel .hh-extension-search-history {
+  contain: layout style paint;
+}

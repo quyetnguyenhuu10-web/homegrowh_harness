@@ -6,8 +6,8 @@ import {
     type PluginHandle,
     type HHError,
     PluginRegistry,
-    normalize_error,
 } from "@hh/plugin";
+import { is_hh_error, normalize_error } from "@hh/error-contract";
 
 import { runWithStreams } from "./session_runtime_cli/lifecycle.ts";
 import { ToolApprovalGate } from "./session_runtime_cli/approval.ts";
@@ -459,7 +459,7 @@ async function main(): Promise<void> {
     let failure: HHError | null = null;
     terminal.start();
     try {
-        const pluginRegistry = new PluginRegistry();
+        const pluginRegistry = new PluginRegistry({ normalize_error, is_hh_error });
         const loadedSessionApi = await pluginRegistry.load(sessionApiManifest);
         if (loadedSessionApi.error !== null) {
             terminal.raw(loadedSessionApi.error, "[plugin_load_error]");

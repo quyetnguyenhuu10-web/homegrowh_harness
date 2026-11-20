@@ -69,8 +69,10 @@ def main(repository, executable):
         # JS runtime/Node must remain separate, not routed to a C++ module.
         for field, expected in (
             ("node_executable", executable.parent / "node" / "node.exe"),
-            ("tool_host", executable.parent / "tool_runtime_tools" / "src" / "_runtime" / "tool_host.js"),
-            ("tool_definitions", executable.parent / "tool_runtime_tools" / "src" / "tool_definitions.json"),
+            ("tool_host", executable.parent / "tool_runtime_tools" / "src" / "_runtime" / "tool_host_operation.public.js"),
+            ("tool_definitions", repository / "package" / "tools" / "src" / "tool_definitions.json"
+             if configs.resolve() == (repository / "configs").resolve()
+             else executable.parent / "tool_runtime_tools" / "src" / "tool_definitions.json"),
         ):
             actual = Path(runtime[field]["path"])
             if not actual.is_absolute():

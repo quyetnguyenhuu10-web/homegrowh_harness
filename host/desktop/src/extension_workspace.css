@@ -4,6 +4,10 @@
   border: 0; border-radius: 9px; background: transparent; color: #999; cursor: pointer;
 }
 .host-contributed-action .icon { width: 19px; height: 19px; }
+.extension-asset-icon {
+  display:inline-block; flex:none; width:20px; height:20px;
+  object-fit:contain;
+}
 #hh-host-panel .host-contributed-action:is(:hover,:focus-visible) { background: #292929; color: #f0f0f0; }
 #hh-host-panel .host-contributed-action[data-active="true"] { background: #292929; color: #f2f2f2; }
 #host-actions-chat-header, #host-actions-navigation-header { display: flex; flex: none; align-items: center; gap: 4px; }
@@ -91,15 +95,16 @@
   transition:height 220ms cubic-bezier(.22,1,.36,1),opacity 160ms ease,padding 220ms cubic-bezier(.22,1,.36,1); }
 .extension-group-items[data-expanded="false"] { height:0; padding-top:0; padding-bottom:0; opacity:0; }
 @media (prefers-reduced-motion:reduce) { .extension-group-items { transition:none; } }
-.extension-entry {
-  display: flex; align-items: flex-start; gap: 10px; width: 100%; min-width: 0;
-  padding: 7px 10px 8px 16px; background: transparent;
+#hh-extension-catalog .extension-entry {
+  display: flex; align-items: flex-start; gap: 10px; width: calc(100% - 16px); min-width: 0;
+  margin: 3px 8px; padding: 7px 10px 8px 16px;
+  border-radius: 8px; background: transparent;
 }
-/* Item and Install button have independent hover surfaces. */
-.extension-entry:hover:not(:has(.extension-install-button:hover)) { background: #1c1c1c; }
+/* Store entries have no card surface, including on hover. Other views keep theirs. */
+#hh-extension-catalog .extension-entry:hover:not(:has(.extension-install-button:hover)) { background: transparent; }
 .extension-entry-icon {
   display: grid; place-items: center; flex: 0 0 39px; width: 39px; height: 39px;
-  color: #d7d7d7; border-radius: 6px; background: #292929;
+  color: #d7d7d7; border-radius: 6px; background: #383838;
 }
 .extension-entry-icon .icon { width: 23px; height: 23px; }
 .extension-entry-information { flex: 1 1 0; min-width: 0; }

@@ -1,7 +1,8 @@
 #include <event_port>
 
-#include "port.public.h"
-#include "error/error.h"
+#include "mailbox/mailbox.h"
+#include "registry/registry.h"
+#include "error/error.shared_leaf.h"
 #include "filter/matches.h"
 #include "metadata/clock.h"
 #include "metadata/sequence.h"
@@ -13,6 +14,13 @@
 
 namespace event_port::detail
 {
+    // Public owns the adapter between the registration's storage and mailbox
+    // leaf, so neither independent leaf needs to include the other.
+    MailboxView mailbox_for(RegistrationState& state) noexcept
+    {
+        return {state.mutex, state.readable, state.writable, state.pending, state.closed};
+    }
+
     // Construction needs private Event access; it belongs to the public layer
     // so independent leaves never depend on the public Event representation.
     struct EventAccess
@@ -170,5 +178,119 @@ namespace event_port::detail
                     {{{"package", state->package}}}, std::move(*result.error)));
             return result;
         });
+    }
+}
+
+namespace event_port
+{
+Result<Registration> port(Register&& operation)
+{
+    return detail::PortDispatch::apply(std::move(operation));
+}
+
+Result<EventPtr> port(Read&& operation)
+{
+    return detail::PortDispatch::apply(std::move(operation));
+}
+
+Result<EventPtr> port(Emit&& operation)
+{
+    return detail::PortDispatch::apply(std::move(operation));
+}
+
+Result<void> port(Close&& operation)
+{
+    return detail::PortDispatch::apply(std::move(operation));
+}
+
+Registration::Registration(std::shared_ptr<detail::RegistrationState>&& state) noexcept
+    : state_(std::move(state))
+{
+}
+
+Registration::~Registration() { release(); }
+
+Registration::Registration(Registration&& other) noexcept
+    : state_(std::move(other.state_)), cleanup_error_(std::move(other.cleanup_error_))
+{
+    other.cleanup_error_.reset();
+}
+
+Registration& Registration::operator=(Registration&& other) noexcept
+{
+    if (this == &other)
+    {
+        return *this;
+    }
+
+    release();
+    state_ = std::move(other.state_);
+    if (other.cleanup_error_)
+        record_cleanup_error(std::move(*other.cleanup_error_));
+    other.cleanup_error_.reset();
+    return *this;
+}
+
+const Error* Registration::cleanup_error() const noexcept
+{
+    return cleanup_error_ ? &*cleanup_error_ : nullptr;
+}
+
+void Registration::release() noexcept
+{
+    if (state_ == nullptr)
+        return;
+
+    auto result = detail::close_mailbox(detail::mailbox_for(*state_), true);
+    if (result.error)
+        record_cleanup_error(std::move(*result.error));
+    state_.reset();
+}
+
+void Registration::record_cleanup_error(Error&& error) noexcept
+{
+    if (!cleanup_error_)
+    {
+        cleanup_error_.emplace(std::move(error));
+        return;
+    }
+
+    std::vector<Error> causes;
+    causes.emplace_back(std::move(*cleanup_error_));
+    causes.emplace_back(std::move(error));
+    cleanup_error_.emplace(Error{"event_port",
+                                 "release_registration",
+                                 "cleanup_error",
+                                 "Multiple registration cleanup operations failed",
+                                 {},
+                                 std::move(causes)});
+}
+} // namespace event_port
+
+// Event and Reference constructors are owned by the same public Port implementation.
+namespace event_port
+{
+    Reference::Reference(std::string&& type, std::string&& value) noexcept
+        : type(std::move(type)),
+          value(std::move(value))
+    {
+    }
+
+    Event::Event(
+        std::uint64_t sequence,
+        std::chrono::system_clock::time_point timestamp,
+        std::string&& package,
+        Level level,
+        std::string&& type,
+        References&& references,
+        nlohmann::json&& data)
+        : sequence(sequence),
+          timestamp(timestamp),
+          package(std::move(package)),
+          level(level),
+          type(std::move(type)),
+          references(std::move(references)),
+          data(std::move(data))
+    {
     }
 }

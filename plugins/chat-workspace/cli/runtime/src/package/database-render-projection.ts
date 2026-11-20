@@ -1,8 +1,13 @@
 import type { ChatRenderItem, RenderToolPayloadMap } from "./ui-contract.js"
 import type { RuntimeEvent } from "../runtime.js"
-import { is_hh_error, normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
-import { hostError } from "../error.js"
-import { isJsonObject } from "../lib/json-object.js"
+import { hostError } from "../error.shared_leaf.js"
+import { isJsonObject } from "../lib/json-object.shared_leaf.js"
+
+type HHError = ReturnType<typeof hostError>
+export type ProjectionErrors = {
+  isError(value: unknown): value is HHError
+  normalizeError(value: unknown, context: { source: string; operation: string }): HHError
+}
 
 export type RenderEntry = {
   row_position: bigint
@@ -29,18 +34,18 @@ type ComputerResult = { success: boolean; value: unknown; failureMessage: string
 
 /** Unwrap the standard native Tool Runtime envelope. The image tool may also
  * expose the inner result directly via input_text + input_image parts. */
-function computerResult(data: Record<string, unknown>): ComputerResult {
-  const parsed = parseToolResult(data)
+function computerResult(data: Record<string, unknown>, errors: ProjectionErrors): ComputerResult {
+  const parsed = parseToolResult(data, errors)
   if (!parsed.success) return parsed
   const native = objectValue(parsed.value)
   const first = Array.isArray(native?.results) ? objectValue(native.results[0]) : null
   if (first === null) return parsed
   if (first.ok === false) {
-    const error = toolResultError(first.error, "Computer Use operation failed")
+    const error = toolResultError(first.error, "Computer Use operation failed", errors)
     return { success: false, value: null, failureMessage: error.message, error }
   }
   if (first.ok !== true) {
-    const error = toolResultError(null, "Computer Use result has no status")
+    const error = toolResultError(null, "Computer Use result has no status", errors)
     return { success: false, value: null, failureMessage: error.message, error }
   }
   return { success: true, value: first.value, failureMessage: "", error: null }
@@ -97,11 +102,11 @@ function numberValue(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback
 }
 
-function toolResultError(value: unknown, message: string): HHError {
-  if (is_hh_error(value)) return value
+function toolResultError(value: unknown, message: string, errors: ProjectionErrors): HHError {
+  if (errors.isError(value)) return value
   if (value === null || value === undefined)
     return hostError("parse_tool_result", "protocol_error", message)
-  return normalize_error(value, { source: "host_cli", operation: "parse_tool_result" })
+  return errors.normalizeError(value, { source: "host_cli", operation: "parse_tool_result" })
 }
 
 function rowPosition(event: RuntimeEvent): bigint | null {
@@ -128,7 +133,7 @@ function toolArguments(call: ToolCall): Record<string, unknown> {
   return objectValue(raw) ?? {}
 }
 
-function parseToolResult(data: Record<string, unknown>): ToolResultValue {
+function parseToolResult(data: Record<string, unknown>, errors: ProjectionErrors): ToolResultValue {
   const result = objectValue(data.result)
   // Screenshot observations use a multimodal content array. Only its short
   // input_text metadata is rendered; never place the full image data URL in UI.
@@ -138,7 +143,7 @@ function parseToolResult(data: Record<string, unknown>): ToolResultValue {
         return value?.type === "input_text" && typeof value.text === "string" ? [value.text] : []
       })[0] : null
   if (content === null || content === undefined) {
-    const error = toolResultError(null, "Tool result is missing content")
+    const error = toolResultError(null, "Tool result is missing content", errors)
     return { success: false, value: null, failureMessage: error.message, error }
   }
 
@@ -160,7 +165,7 @@ function parseToolResult(data: Record<string, unknown>): ToolResultValue {
 
   if (parsed.ok === false) {
     const error = objectValue(parsed.error)
-    const original = toolResultError(error, "Tool execution failed")
+    const original = toolResultError(error, "Tool execution failed", errors)
     return {
       success: false,
       value: null,
@@ -177,7 +182,7 @@ function parseToolResult(data: Record<string, unknown>): ToolResultValue {
     const failed = records.find((entry) => entry.ok === false)
     if (failed !== undefined) {
       const error = objectValue(failed.error)
-      const original = toolResultError(error, "Tool execution failed")
+      const original = toolResultError(error, "Tool execution failed", errors)
       return {
         success: false,
         value: null,
@@ -255,7 +260,8 @@ function rememberToolCall(
   event: RuntimeEvent,
   calls: Map<string, ToolCall>,
 ): void {
-  if (event.source !== "sessions_v2" || event.type !== "tool_snapshot") return
+  if (event.source !== "sessions_v2"
+    || (event.type !== "tool_snapshot" && event.type !== "tool_batch_snapshot")) return
   const data = objectValue(event.data)
   if (data === null) return
   const call = objectValue(data.tool_call) as ToolCall | null
@@ -264,14 +270,14 @@ function rememberToolCall(
   if (callId !== null) calls.set(callId, call)
 }
 
-function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | null {
+function toolRenderItem(event: RuntimeEvent, call: ToolCall, errors: ProjectionErrors): ChatRenderItem | null {
   const data = objectValue(event.data)
   if (data === null) return null
   const name = supportedToolName(call?.function?.name)
   if (name === null) return null
 
   const args = toolArguments(call)
-  const result = parseToolResult(data)
+  const result = parseToolResult(data, errors)
   const value = result.value
   const errorPayload = result.error === null ? {} : { error: result.error }
   const metadata = objectValue(value?.metadata)
@@ -279,7 +285,7 @@ function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | n
   const id = itemId(event)
 
   if (isComputerActionToolName(name)) {
-    const response = computerResult(data)
+    const response = computerResult(data, errors)
     const payload: RenderToolPayloadMap[ComputerActionToolName] = {
         window: computerWindow(args.window),
         target: computerTarget(args),
@@ -292,7 +298,7 @@ function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | n
   switch (name) {
     case "ComputerRegisterSession":
     case "ComputerCancelSession": {
-      const response = computerResult(data)
+      const response = computerResult(data, errors)
       const state = objectValue(response.value)
       const expectedActive = name === "ComputerRegisterSession"
       const valid = response.success && state?.active === expectedActive
@@ -306,7 +312,7 @@ function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | n
       return { id, type: "tool", name, payload }
     }
     case "ComputerListElements": {
-      const response = computerResult(data)
+      const response = computerResult(data, errors)
       const resultValue = objectValue(response.value)
       const entries = Array.isArray(resultValue?.elements) ? resultValue.elements : []
       const elements = entries.flatMap(entry => {
@@ -325,7 +331,7 @@ function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | n
       return { id, type: "tool", name, payload }
     }
     case "ComputerScreenshotWindow": {
-      const response = computerResult(data)
+      const response = computerResult(data, errors)
       const image = objectValue(response.value)
       const mime = stringValue(image?.mime)
       const width = numberValue(image?.width, -1)
@@ -343,7 +349,7 @@ function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | n
       return { id, type: "tool", name, payload }
     }
     case "ComputerGetWindow": {
-      const response = computerResult(data)
+      const response = computerResult(data, errors)
       const resultValue = objectValue(response.value)
       const elements = Array.isArray(resultValue?.elements) ? resultValue.elements.flatMap((entry) => {
         const element = objectValue(entry)
@@ -370,7 +376,7 @@ function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | n
       return { id, type: "tool", name, payload }
     }
     case "ComputerScanWindows": {
-      const response = computerResult(data)
+      const response = computerResult(data, errors)
       const list = Array.isArray(response.value) ? response.value : []
       const windows = list.flatMap((entry) => {
         const window = objectValue(entry)
@@ -653,6 +659,7 @@ function toolRenderItem(event: RuntimeEvent, call: ToolCall): ChatRenderItem | n
 }
 
 export function renderItemFromDatabaseEvent(
+  errors: ProjectionErrors,
   event: RuntimeEvent,
   toolCalls: Map<string, ToolCall> = new Map(),
   includeStreamId = false,
@@ -670,11 +677,11 @@ export function renderItemFromDatabaseEvent(
       return { id: itemId(event), type: "tool", name: "cancel", payload: { status: "completed" } }
     }
     const original = data.error
-    if (is_hh_error(original)) {
+    if (errors.isError(original)) {
       return { id: itemId(event), type: "tool", name: "cancel", payload: { status: "failed", error: original } }
     }
     if (errorWithMessage(original)) {
-      const error = normalize_error(original, { source: "host_cli", operation: "render_cancel" })
+      const error = errors.normalizeError(original, { source: "host_cli", operation: "render_cancel" })
       return { id: itemId(event), type: "tool", name: "cancel", payload: { status: "failed", error } }
     }
     return null
@@ -721,12 +728,16 @@ export function renderItemFromDatabaseEvent(
     && event.type === "started"
     && data.phase === "summary"
   ) {
+    const start = data.started_at_ms
+    const emittedAt = Number(event.timestamp_ms)
+    const startedAtMs = typeof start === "number" && Number.isSafeInteger(start)
+      && start >= 0 && start <= emittedAt ? start : emittedAt
     return {
       id: itemId(event), type: "tool", name: "summary",
       payload: {
         status: "running",
-        startedAtMs: Number(event.timestamp_ms),
-        seconds: Math.max(0, Math.floor((Date.now() - Number(event.timestamp_ms)) / 1000)),
+        startedAtMs,
+        seconds: Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)),
       },
     }
   }
@@ -735,7 +746,9 @@ export function renderItemFromDatabaseEvent(
     && event.type === "summary_snapshot"
     && data.phase === "summary"
   ) {
-    const seconds = data.seconds
+    const nativeDuration = data.duration_ms
+    const seconds = typeof nativeDuration === "number" && Number.isSafeInteger(nativeDuration)
+      && nativeDuration >= 0 ? Math.floor(nativeDuration / 1000) : data.seconds
     return {
       id: itemId(event), type: "tool", name: "summary",
       payload: {
@@ -744,15 +757,16 @@ export function renderItemFromDatabaseEvent(
       },
     }
   }
-  if (event.type === "tool_result") {
+  if (event.type === "tool_result" || event.type === "tool_batch_result") {
     const callId = callIdFromData(data)
     const call = callId === null ? undefined : toolCalls.get(callId)
-    return call === undefined ? null : toolRenderItem(event, call)
+    return call === undefined ? null : toolRenderItem(event, call, errors)
   }
   return null
 }
 
 export function renderEntries(
+  errors: ProjectionErrors,
   events: readonly RuntimeEvent[],
   includeToolCallId = false,
 ): { entries: RenderEntry[]; unresolvedCallIds: Set<string> } {
@@ -766,7 +780,7 @@ export function renderEntries(
     const row = rowPosition(event)
     const data = objectValue(event.data)
     rememberToolCall(event, toolCalls)
-    const item = renderItemFromDatabaseEvent(event, toolCalls, includeToolCallId)
+    const item = renderItemFromDatabaseEvent(errors, event, toolCalls, includeToolCallId)
     if (item?.type === "tool" && item.name === "cancel" && event.source === "sessions_v2") {
       const commandId = data?.command_id
       if (typeof commandId === "number" || typeof commandId === "bigint") {

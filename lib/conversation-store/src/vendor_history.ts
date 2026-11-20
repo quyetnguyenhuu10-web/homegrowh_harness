@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { isJsonObject } from "./json_object.js";
+import { isJsonObject } from "./json_object.shared_leaf.js";
 
 /**
  * HH-DB-CANONICAL-20261010: Library counterpart of the formally modelled
@@ -12,9 +12,9 @@ import { isJsonObject } from "./json_object.js";
  */
 type ObjectValue = Record<string, unknown>;
 type Path = readonly (string | number)[];
-const DEFAULT_REGISTRY = fileURLToPath(
-    new URL("../../../configs/model_protocol.json", import.meta.url),
-);
+const DEFAULT_REGISTRY = process.env.HH_DESKTOP_ROOT
+    ? resolve(process.env.HH_DESKTOP_ROOT, "configs/model_protocol.json")
+    : fileURLToPath(new URL("../../../configs/model_protocol.json", import.meta.url));
 const OMIT = Symbol("optional history field absent");
 
 function record(value: unknown, name: string): ObjectValue {
@@ -74,8 +74,55 @@ function validateExpression(expr: unknown, remaining = 32): void {
         return;
     case "path":
     case "optional_path":
+    case "root_path":
+    case "optional_root_path":
         path(rule[operators[0]]);
         return;
+    case "array":
+        if (!Array.isArray(rule.array)) throw new TypeError("History array expression requires an array");
+        for (const child of rule.array) validateExpression(child, remaining - 1);
+        return;
+    case "concat":
+        if (!Array.isArray(rule.concat) || rule.concat.length === 0)
+            throw new TypeError("History concat requires a nonempty array");
+        for (const child of rule.concat) validateExpression(child, remaining - 1);
+        return;
+    case "hash64":
+        validateExpression(rule.hash64, remaining - 1);
+        return;
+    case "after": {
+        const spec = record(rule.after, "history expression.after");
+        if ((Object.keys(spec).length !== 2 && Object.keys(spec).length !== 3)
+            || !Object.hasOwn(spec, "source")
+            || typeof spec.delimiter !== "string" || !spec.delimiter)
+            throw new TypeError("History after requires source and a nonempty delimiter");
+        if (Object.keys(spec).length === 3) {
+            const fallback = record(spec.on_missing, "history after on_missing");
+            if (Object.keys(fallback).length !== 1 || typeof fallback.preserve_prefix !== "string"
+                || !fallback.preserve_prefix)
+                throw new TypeError("History after on_missing requires preserve_prefix");
+        }
+        validateExpression(spec.source, remaining - 1);
+        return;
+    }
+    case "choose": {
+        const spec = record(rule.choose, "history expression.choose");
+        if (Object.keys(spec).length !== 1 || !Array.isArray(spec.cases) || !spec.cases.length)
+            throw new TypeError("History choose requires nonempty cases");
+        for (const candidate of spec.cases) {
+            const entry = record(candidate, "history choose case");
+            if (Object.keys(entry).length !== 2 || !Object.hasOwn(entry, "when")
+                || !Object.hasOwn(entry, "emit"))
+                throw new TypeError("History choose case requires when and emit");
+            const predicate = record(entry.when, "history choose predicate");
+            if (Object.keys(predicate).length !== 2 || !Object.hasOwn(predicate, "path")
+                || !Object.hasOwn(predicate, "equals"))
+                throw new TypeError("History choose predicate requires path and equals");
+            path(predicate.path);
+            validateExpression(entry.emit, remaining - 1);
+        }
+        return;
+    }
     case "object":
         for (const child of Object.values(record(rule.object, "history expression.object")))
             validateExpression(child, remaining - 1);
@@ -110,7 +157,7 @@ function validateExpression(expr: unknown, remaining = 32): void {
     }
 }
 
-function evaluate(expr: unknown, input: unknown, remaining = 32): unknown {
+function evaluate(expr: unknown, input: unknown, remaining = 32, root: unknown = input): unknown {
     if (remaining < 1) throw new Error("Protocol expression nesting limit reached");
     const rule = record(expr, "history expression");
     if (Object.hasOwn(rule, "const")) return rule.const;
@@ -121,9 +168,68 @@ function evaluate(expr: unknown, input: unknown, remaining = 32): unknown {
     }
     if (Object.hasOwn(rule, "optional_path"))
         return atPath(input, path(rule.optional_path));
+    if (Object.hasOwn(rule, "root_path"))
+    {
+        const found = atPath(root, path(rule.root_path));
+        if (found === OMIT) throw new Error("Required root history field is missing");
+        return found;
+    }
+    if (Object.hasOwn(rule, "optional_root_path"))
+        return atPath(root, path(rule.optional_root_path));
+    if (Object.hasOwn(rule, "array")) {
+        if (!Array.isArray(rule.array)) throw new TypeError("History array expression requires an array");
+        return rule.array.map(child => {
+            const value = evaluate(child, input, remaining - 1, root);
+            if (value === OMIT) throw new Error("History array expression cannot omit an item");
+            return value;
+        });
+    }
+    if (Object.hasOwn(rule, "concat")) {
+        if (!Array.isArray(rule.concat)) throw new TypeError("History concat requires an array");
+        return rule.concat.map(child => {
+            const value = evaluate(child, input, remaining - 1, root);
+            if (typeof value !== "string") throw new TypeError("History concat requires string parts");
+            return value;
+        }).join("");
+    }
+    if (Object.hasOwn(rule, "hash64")) {
+        const source = evaluate(rule.hash64, input, remaining - 1, root);
+        if (typeof source !== "string") throw new TypeError("History hash64 requires a string");
+        let digest = 14695981039346656037n;
+        for (const byte of Buffer.from(source, "utf8")) {
+            digest ^= BigInt(byte);
+            digest = BigInt.asUintN(64, digest * 1099511628211n);
+        }
+        return digest.toString(16).padStart(16, "0");
+    }
+    if (Object.hasOwn(rule, "after")) {
+        const spec = record(rule.after, "history expression.after");
+        const source = evaluate(spec.source, input, remaining - 1, root);
+        if (typeof source !== "string") throw new TypeError("History after source must be a string");
+        const delimiter = text(spec.delimiter, "history after delimiter");
+        const index = source.indexOf(delimiter);
+        if (index < 0 && isJsonObject(spec.on_missing)
+            && typeof spec.on_missing.preserve_prefix === "string"
+            && source.startsWith(spec.on_missing.preserve_prefix)) return source;
+        if (index < 0 || index + delimiter.length === source.length)
+            throw new Error("History after delimiter not found or empty suffix");
+        return source.slice(index + delimiter.length);
+    }
+    if (Object.hasOwn(rule, "choose")) {
+        const spec = record(rule.choose, "history expression.choose");
+        if (!Array.isArray(spec.cases)) throw new TypeError("History choose requires cases");
+        for (const raw of spec.cases) {
+            const candidate = record(raw, "history choose case");
+            const predicate = record(candidate.when, "history choose predicate");
+            const found = atPath(input, path(predicate.path));
+            if (found !== OMIT && isDeepStrictEqual(found, predicate.equals))
+                return evaluate(candidate.emit, input, remaining - 1, root);
+        }
+        throw new Error("History choose has no matching case");
+    }
     if (Object.hasOwn(rule, "map_if_array")) {
         const mapping = record(rule.map_if_array, "history expression.map_if_array");
-        const source = evaluate(mapping.source, input, remaining - 1);
+        const source = evaluate(mapping.source, input, remaining - 1, root);
         if (source === OMIT || !Array.isArray(source)) return source;
         const cases: unknown = mapping.cases;
         if (!Array.isArray(cases) || cases.length === 0)
@@ -149,7 +255,7 @@ function evaluate(expr: unknown, input: unknown, remaining = 32): unknown {
                     throw new Error("History array item has no matching mapping case");
                 selected = mapping.otherwise;
             }
-            const output = evaluate(selected, item, remaining - 1);
+            const output = evaluate(selected, item, remaining - 1, root);
             if (output === OMIT) throw new Error("History array mapping cannot omit an item");
             return output;
         });
@@ -157,7 +263,7 @@ function evaluate(expr: unknown, input: unknown, remaining = 32): unknown {
     const fields = record(rule.object, "history expression.object");
     const output: ObjectValue = {};
     for (const [key, child] of Object.entries(fields)) {
-        const value = evaluate(child, input, remaining - 1);
+        const value = evaluate(child, input, remaining - 1, root);
         if (value !== OMIT) {
             Object.defineProperty(output, key, {
                 value, writable: true, configurable: true, enumerable: true,
@@ -176,7 +282,7 @@ export function convertCanonicalHistory(
             throw new TypeError("Each history role requires an action array");
         for (const rawAction of rawActions) {
             const action = record(rawAction, "history rule action");
-            if (Object.keys(action).some(key => !["emit", "each", "when_present", "when_absent"].includes(key)))
+            if (Object.keys(action).some(key => !["emit", "each", "when_present", "when_absent", "when_type"].includes(key)))
                 throw new TypeError("Unknown history action option");
             if (!Object.hasOwn(action, "emit"))
                 throw new TypeError("History rule action requires emit");
@@ -185,6 +291,13 @@ export function convertCanonicalHistory(
             if (Object.hasOwn(action, "each")) path(action.each);
             if (Object.hasOwn(action, "when_present")) path(action.when_present);
             if (Object.hasOwn(action, "when_absent")) path(action.when_absent);
+            if (Object.hasOwn(action, "when_type")) {
+                const predicate = record(action.when_type, "history action.when_type");
+                if (Object.keys(predicate).length !== 2 || !Object.hasOwn(predicate, "path")
+                    || (predicate.equals !== "array" && predicate.equals !== "not_array"))
+                    throw new TypeError("History when_type requires path and array/not_array");
+                path(predicate.path);
+            }
             validateExpression(action.emit);
         }
     }
@@ -200,13 +313,18 @@ export function convertCanonicalHistory(
                 throw new Error("History rule action requires emit");
             if (Object.hasOwn(action, "when_absent")
                 && atPath(row, path(action.when_absent)) !== OMIT) continue;
+            if (Object.hasOwn(action, "when_type")) {
+                const predicate = record(action.when_type, "history action.when_type");
+                const selected = atPath(row, path(predicate.path));
+                if (selected === OMIT || Array.isArray(selected) !== (predicate.equals === "array")) continue;
+            }
             if (Object.hasOwn(action, "each")) {
                 const collection = atPath(row, path(action.each));
                 if (collection === OMIT) continue;
                 if (!Array.isArray(collection))
                     throw new TypeError("History rule each must select an array");
                 for (const item of collection) {
-                    const emitted = evaluate(action.emit, item);
+                    const emitted = evaluate(action.emit, item, 32, row);
                     if (emitted === OMIT) throw new Error("Top-level history emission omitted");
                     result.push(emitted);
                 }

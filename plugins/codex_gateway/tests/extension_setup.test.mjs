@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extensionModels } from "../src/models.mjs";
-import { probeCodexGateway, testCodexResponse } from "../src/setup-service.mjs";
-import { plugin } from "../src/index.mjs";
+import { extensionModels } from "../dist/backend/websocket.mjs";
+import { probeCodexGateway, testCodexResponse } from "../dist/setup-local-key.mjs";
+import { plugin } from "../dist/index.mjs";
 
-test("Codex extension is the sole owner of seven in-memory models; no persisted catalog write", async () => {
+test("Codex extension owns eight in-memory models including the compaction test alias", async () => {
   const first = await plugin.invoke({ api: 13, input: {} });
   assert.equal(first.error, null);
   assert.deepEqual(first.value, extensionModels());
-  assert.equal(first.value.length, 7);
+  assert.equal(first.value.length, 8);
   assert.ok(first.value.every(model => model.model_id.startsWith("codex/")));
   assert.equal((await plugin.invoke({ api: 14, input: {} })).pluginId, "codex-gateway");
 });
@@ -23,6 +23,29 @@ test("read-only probe verifies legacy live Gateway without sending a prompt or c
   } });
   assert.deepEqual({ running: value.running, verified: value.verified }, { running: true, verified: true });
   assert.equal(calls, 1);
+});
+
+test("a stopped local Gateway is a normal status, not an error banner", async () => {
+  const refusal = Object.assign(new TypeError("fetch failed"), {
+    cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:20128"), {
+      code: "ECONNREFUSED", syscall: "connect", address: "127.0.0.1", port: 20128,
+    }),
+  });
+  const value = await probeCodexGateway({ key: "a".repeat(40), fetchImpl: async () => { throw refusal; } });
+  assert.equal(value.running, false);
+  assert.equal(value.verified, false);
+  assert.deepEqual(value.errors, []);
+});
+
+test("unexpected probe transport errors remain visible", async () => {
+  const denied = Object.assign(new TypeError("fetch failed"), {
+    cause: Object.assign(new Error("connect EACCES 127.0.0.1:20128"), { code: "EACCES" }),
+  });
+  const value = await probeCodexGateway({ key: "a".repeat(40), fetchImpl: async () => { throw denied; } });
+  assert.equal(value.running, false);
+  assert.equal(value.errors.length, 1);
+  assert.equal(value.errors[0].operation, "probe_gateway");
+  assert.equal(value.errors[0].causes[0].data[0].code, "EACCES");
 });
 
 test("Codex smoke test only marks a complete Responses stream successful", async () => {

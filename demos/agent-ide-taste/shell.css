@@ -1,0 +1,129 @@
+/* Agent-first IDE styling. Only this demo consumes it. */
+:root{color-scheme:dark;--bg:#131518;--bar:#1a1c20;--raised:#22252a;--edge:#303237;--fg:#e8eaeb;--muted:#9b9fa7;--faint:#777c84;--accent:#a6c7ba;--agent-width:clamp(410px,37vw,610px);--review-width:clamp(380px,27vw,480px);font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+*,*::before,*::after{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px "Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit}
+button{border:0;color:inherit;background:transparent;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.push{flex:1;min-width:0}
+.dim,.muted{color:var(--faint)}
+.ide{height:100%;width:100%;display:flex;flex-direction:column;overflow:hidden}
+.ide-titlebar{height:46px;min-height:46px;display:flex;align-items:center;gap:20px;padding:0 14px 0 17px;background:var(--bar);border-bottom:1px solid var(--edge)}
+.brand{flex:0 1 340px;min-width:0;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.brand img{width:22px;height:22px;flex:none}
+.brand strong{font-size:13px;font-weight:650;letter-spacing:-.02em}
+.brand-slash{color:#636870;font-size:16px}
+.brand-path{font-size:12.5px;color:#b1b5bb;overflow:hidden;text-overflow:ellipsis}
+.search-trigger{height:30px;min-width:180px;max-width:485px;flex:1;display:flex;align-items:center;gap:11px;padding:0 10px;text-align:left;border:1px solid #383b41;border-radius:7px;background:#1f2226;color:#a2a7ae}
+.search-trigger:hover{background:#282b30;color:#f0f0f0}
+.search-trigger>span:first-child{font-size:23px}
+.search-trigger>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+kbd{font:11px "Segoe UI",sans-serif;border:1px solid #3f444b;border-radius:4px;padding:1px 5px;color:#9ca3aa}
+.search-trigger kbd{margin-left:auto}
+.top-actions{margin-left:auto;display:flex;align-items:center;flex:none;gap:4px}
+.top-actions>button{padding:6px 10px;border-radius:5px;color:#afb4bb}
+.top-actions>button:hover,.top-actions>button[aria-pressed="true"]{background:#2b2e34;color:#fff}
+.action-divider{height:18px;width:1px;background:#35393d;margin:0 7px}
+.mode-switch{display:flex;gap:2px;padding:3px;background:#121417;border-radius:6px}
+.mode-switch button{padding:5px 9px;font-size:12px;color:#aaaeb5;border-radius:4px}
+.mode-switch button.selected{background:#36393f;color:#f4f4f4}
+.workspace-bar{height:31px;min-height:31px;display:flex;align-items:center;gap:9px;padding:0 17px;background:#16181b;border-bottom:1px solid #282a2e;color:#b7bcc2;font-size:12px}
+.branch-mark,.branch-color,.context-preview{color:var(--accent)}
+.branch-mark{font-size:17px}
+.context-faint{color:#888e96;margin-left:8px}
+.workbench{flex:1;min-height:0;min-width:0;position:relative;display:flex;overflow:hidden}
+.agent-pane{min-width:0;min-height:0;flex:0 0 var(--agent-width);display:flex;flex-direction:column;border-right:1px solid var(--edge);background:#101010}
+.pane-heading{display:flex;align-items:center;gap:8px;height:42px;min-height:42px;padding:0 15px;background:#1a1c1f;border-bottom:1px solid var(--edge)}
+.pane-heading strong{font-size:13px;font-weight:650;color:#e6e8ea}
+.pane-heading span:not(.push){font-size:12px;color:#878c95}
+.pane-heading small{font-size:11.5px;color:#afc3b9}
+.agent-pane iframe{width:100%;flex:1;min-height:0;border:0;background:#101010}
+.resize-agent{position:relative;z-index:4;flex:0 0 4px;margin:0 -2px;cursor:col-resize;background:transparent}
+.resize-agent::after{content:"";position:absolute;inset:0 1px;background:transparent}
+.resize-agent:hover::after,.resize-agent:focus-visible::after,.resize-agent.is-dragging::after{background:#729b8d}
+.editor-pane{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;background:#16181b}
+.editor-tabs{height:42px;min-height:42px;display:flex;align-items:stretch;background:#1a1c20;border-bottom:1px solid var(--edge)}
+.file-tabs{min-width:0;flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.file-tabs::-webkit-scrollbar{display:none}
+.file-tab{display:flex;align-items:center;gap:8px;flex:none;padding:0 15px;border-right:1px solid #282b30;color:#a3a8af;white-space:nowrap;font-size:12.5px}
+.file-tab:hover{color:#e9eaec;background:#23262a}
+.file-tab.selected{color:#f1f1f1;background:#16181b;box-shadow:inset 0 2px var(--accent)}
+.lang-css{font-weight:650;font-size:17px;color:#a9c5da}
+.lang-ts{font-size:10px;color:#a7cad0;font-weight:650}
+.mini-tool{flex:none;width:29px;height:29px;display:grid;place-items:center;margin:auto 2px;border-radius:5px;color:#a2a8b0;font-size:17px}
+.mini-tool:hover,.mini-tool[aria-pressed="true"]{background:#30343a;color:#fff}
+.editor-tabs>.mini-tool:last-child{margin-right:9px}
+.breadcrumbs{height:37px;min-height:37px;display:flex;align-items:center;gap:9px;padding:0 20px;color:#afb4bb;overflow:hidden;white-space:nowrap;font-size:12px}
+.breadcrumbs>span:first-child{color:#818790}
+#active-path{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.readonly{color:#9a9fa6;font-size:11px}
+.source{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#373c41 transparent}
+.loading{padding:25px;color:#a6abb3}
+.source-lines{width:max-content;min-width:100%;padding:8px 0 38px;font:13px/22px "Cascadia Code","Cascadia Mono",Consolas,monospace;font-variant-ligatures:none}
+.source-row{display:flex;min-height:22px;white-space:pre;padding-right:28px}
+.source-row:hover{background:#ffffff08}
+.source-number{position:sticky;left:0;flex:0 0 61px;text-align:right;padding-right:20px;background:#16181b;color:#646b75;user-select:none;font-size:12px}
+.source-row:hover .source-number{background:#202327}
+.source-text{color:#d6dadd}
+.syntax-comment{color:#849a90}.syntax-keyword{color:#c6add5}.syntax-string{color:#d1b78f}.syntax-number{color:#acbdab}.syntax-property{color:#b4c9dd}
+.output{height:188px;min-height:124px;display:flex;flex-direction:column;background:#131518;border-top:1px solid var(--edge)}
+.output-header{height:36px;min-height:36px;display:flex;align-items:center;gap:16px;padding:0 12px;border-bottom:1px solid #303236}
+.output-header strong{font-weight:600}.output-header span:not(.push){color:#959da4;font-size:12px}
+.output-header button{font-size:20px;color:#a7abb3}
+.output-log{flex:1;overflow:auto;padding:12px 17px;white-space:pre-wrap;font:12px/22px "Cascadia Code",Consolas,monospace;color:#a6adb5}
+.review-pane{position:relative;flex:0 0 var(--review-width);min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--edge);background:#101010}
+.review-tabs{position:relative;top:auto;left:auto;right:auto;height:49px;min-height:49px;flex:none;padding:0 8px;background:#111315}
+.review-content{flex:1;min-height:0;margin-right:50px;position:relative}
+.review-content iframe{position:absolute;inset:0;border:0;width:100%;height:100%;background:#101010}
+.review-rail{position:absolute;top:91px;right:0;bottom:0;width:50px;min-width:50px;padding:11px 5px;display:flex;flex-direction:column;gap:8px;align-items:center;border-left:1px solid #2b2e32;background:#101010}
+.review-rail button{flex:0 0 38px;width:38px;display:grid;place-items:center;border-radius:8px;font-size:16px;color:#adb0b5}
+.review-rail button.on,.review-rail button:hover{background:#292c31;color:#f0f0f0}
+.workbench.review-closed .review-pane{display:none}
+.statusbar{height:26px;min-height:26px;padding:0 14px;display:flex;align-items:center;gap:16px;background:#1d2326;border-top:1px solid #30363b;color:#aeb4bc;font-size:11.5px;white-space:nowrap}
+.status-path{color:#969da5}
+.palette-backdrop{position:fixed;inset:0;z-index:100;display:flex;justify-content:center;align-items:flex-start;padding:82px 12px 12px;background:#050608a8}
+.palette{width:min(615px,100%);max-height:min(520px,calc(100vh - 100px));display:flex;flex-direction:column;background:#23262b;border:1px solid #454950;border-radius:10px;box-shadow:0 22px 55px #000a;overflow:hidden}
+.palette-search{height:54px;min-height:54px;display:flex;align-items:center;gap:10px;padding:0 13px;border-bottom:1px solid #3c4046}
+.palette-search>span{font-size:22px;color:#adc4bb}
+.palette-search input{min-width:0;flex:1;background:transparent;border:0;outline:0;color:#f0f1f2;font-size:14px}
+.palette-search input::placeholder{color:#9298a1}
+.palette-results{padding:6px;overflow:auto;min-height:38px}
+.palette-entry{width:100%;display:flex;gap:12px;align-items:center;text-align:left;padding:10px;border-radius:5px;color:#e0e2e5}
+.palette-entry:hover,.palette-entry[aria-selected="true"]{background:#373c41}
+.palette-entry>small{margin-left:auto;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9ea4ac}
+.palette-empty{color:#aeb4bb;padding:10px}
+.palette-help{border-top:1px solid #3a3d43;color:#9499a1;padding:7px 13px;font-size:11px}
+@media(max-width:1540px){
+ :root{--agent-width:clamp(405px,38vw,550px)}
+ .review-pane{position:absolute;right:0;top:0;bottom:0;z-index:20;width:min(480px,calc(100% - 180px));box-shadow:-14px 0 35px #0008}
+}
+@media(max-width:980px){
+ .agent-pane,.resize-agent{display:none}
+ .ide.show-agent .agent-pane{position:absolute;inset:0 auto 0 0;z-index:19;display:flex;width:min(660px,calc(100% - 65px));box-shadow:14px 0 36px #0008}
+ .editor-pane{flex:1}
+ .brand{flex-basis:210px}
+ .search-trigger{min-width:35px;max-width:none}
+ .search-trigger>span:nth-child(2),.search-trigger kbd{display:none}
+ .search-trigger>span:first-child{margin:auto}
+ .context-faint,.status-path{display:none}
+}
+@media(max-width:670px){
+ .ide-titlebar{gap:7px;padding:0 8px}
+ .brand{flex:0 0 auto;max-width:125px}
+ .brand-path,.brand-slash{display:none}
+ .brand strong{font-size:12px}
+ .search-trigger{flex:0 0 34px;padding:0;min-width:34px}
+ .top-actions{gap:0}
+ .top-actions{margin-left:0}
+ .top-actions>button{font-size:11px;padding:5px}
+ .action-divider{margin:0 3px}
+ .mode-switch button{font-size:11px;padding:4px 6px}
+ .mode-switch{padding:2px}
+ .workspace-bar{padding:0 11px}
+ .context-preview,.status-safe,.status-encoding,#file-kind{display:none}
+ .review-pane{width:min(420px,95vw)}
+ .statusbar{gap:9px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}

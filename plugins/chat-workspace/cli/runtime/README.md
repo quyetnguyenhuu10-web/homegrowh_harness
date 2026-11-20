@@ -12,7 +12,7 @@ start, or fall back to Session V1. The legacy `host/cli` is independent.
   supplied only from the trusted conversation ID; do not remove it from the
   manifest's `input.required` list.
 - `src/package/session-runner-worker.ts` owns the V2 plugin handle across
-  Sends; `session-runner-local.ts` opens or reuses a persistent runtime with
+  Sends; the isolated `host_chat.public.ts` Session Worker mode opens or reuses a persistent runtime with
   `open_persistent_runtime` (API 31), and registers each Send as a new native
   Session in the same runtime. It closes only the Session and calls
   `release_persistent_runtime` (API 32) after clean completion/cancel.

@@ -1,14 +1,11 @@
 import { readdir } from "node:fs/promises"
 import { join } from "node:path"
 
-import { normalize_error } from "@hh/error-contract"
 import { firstUserMessage } from "./first_user_message.js"
+import type { RepoConversations } from "./conversation_list.contract.js";
 
-export type RepoConversations = {
-  repo: string
-  conversation_ids: string[]
-  first_user_messages: Record<string, string | null>
-}
+
+export type { RepoConversations } from "./conversation_list.contract.js";
 
 /**
  * List conversations beneath the storage.conversation_db_directory root in
@@ -18,7 +15,9 @@ export type RepoConversations = {
  * not exist yet. Only direct, non-symlink directories are enumerated. The
  * first user message comes from the earliest user_message event in the DB.
  */
-export async function listConversations(rootPath: string): Promise<RepoConversations[]> {
+export async function listConversations(rootPath: string, normalize_error:
+  (cause: unknown, context: { source: string; operation: string; data?: unknown[] }) => unknown
+): Promise<RepoConversations[]> {
   if (typeof rootPath !== "string" || rootPath.trim().length === 0) {
     throw {
       source: "desktop_conversation_list", operation: "list_conversations",

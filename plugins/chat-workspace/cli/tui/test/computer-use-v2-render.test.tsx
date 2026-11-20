@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
-import { renderTool } from "../src/tool_renderer.js"
+import { renderTool } from "../src/chat_container/container.public.js"
 
 test("Computer Use V2 renders dedicated action tools and native action details", async () => {
   const ui = await testRender(() => (

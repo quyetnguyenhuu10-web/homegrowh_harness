@@ -2,7 +2,19 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createConversation, readCatalog } from "../src/backend/catalog.js"
+import { createCatalog } from "../../../backend/src/backend/catalog.js"
+import { error, object, filesystemModes } from "../src/protocol.public.js"
+import { normalize_error } from "@hh/error-contract"
+import { createNativeFileLockClient, isFileLockContention } from "@hh/native-file-lock"
+import { addRepo } from "../lib/manager_conversation/src/manager_conversation.public.js"
+import { listConversations } from "@hh/conversation-list"
+
+const { createConversation: createConversationOwner, readCatalog: readCatalogOwner } = createCatalog({
+  error, object, filesystemModes, normalizeError: normalize_error,
+  createNativeFileLockClient, isFileLockContention })
+const createConversation = (databaseRoot: string, workspace: string, id = "new") =>
+  createConversationOwner(addRepo, databaseRoot, workspace, id)
+const readCatalog = (databaseRoot: string) => readCatalogOwner(databaseRoot, listConversations)
 
 test("catalog resolves the active owner filename after repeated migration while retaining legacy metadata", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "hh-catalog-db-"))

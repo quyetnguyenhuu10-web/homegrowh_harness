@@ -4,10 +4,8 @@ endif()
 
 add_library(mcp_client
     src/connection.public.cpp
-    src/load_server_configs.public.cpp
     src/read_toml.h
     src/read_toml.cpp
-    src/server_config.public.cpp
     src/stdio_channel.h
     src/stdio_channel.cpp
     src/http_exchange.h

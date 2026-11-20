@@ -1,2 +1,2 @@
-/** Compatibility for parser tests and direct consumers; implementation is private to render_terminal. */
-export { parseTerminalOutput } from "./render_terminal.js"
+/** Compatibility path for the shared ANSI/VT terminal snapshot parser. */
+export { parseTerminalOutput } from "../_shared/ansi.shared_leaf.js";

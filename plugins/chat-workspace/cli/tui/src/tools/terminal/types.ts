@@ -11,4 +11,4 @@ export type TerminalRenderPayload = {
   failureMessage?: string
   error?: TuiError
 }
-import type { TuiError } from "../../error.js"
+import type { TuiError } from "../../error.contract.js";

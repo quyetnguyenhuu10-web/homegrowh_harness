@@ -7,7 +7,8 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js",
-    "./protocol": "./dist/protocol.js"
+    "./protocol": "./dist/protocol.public.js",
+    "./process-buffer": "./dist/process_buffer.public.js"
   },
   "files": [
     "dist",
@@ -19,7 +20,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@hh/error-contract": "file:../error_contract",
     "ajv": "^8.17.1"
   },
   "devDependencies": {

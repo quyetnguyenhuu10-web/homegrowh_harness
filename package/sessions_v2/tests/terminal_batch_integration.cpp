@@ -1,3 +1,4 @@
+#include "event_port_fixture.h"
 #include <session/runtime_requirements.h>
 #include <tool/terminal/broker.h>
 #include <tool/terminal/registry.h>
@@ -28,7 +29,7 @@ int main()
         std::mutex mutex;
         std::map<std::uint64_t, bool> completed;
         std::map<std::pair<std::string, std::uint64_t>, std::string> raw_streams;
-        sessions_v2::detail::TerminalRegistry registry(workspace, requirements, 15000,
+        sessions_v2::detail::TerminalRegistry registry(test_event_port(), workspace, requirements, 15000,
             [&](const std::string& terminal_id, std::uint64_t id, std::string_view bytes, bool done) {
                 std::lock_guard lock(mutex);
                 if (done) completed[id] = true;

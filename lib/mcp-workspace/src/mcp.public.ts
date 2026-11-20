@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto"
-import { normalize_error, is_hh_error } from "./error.shared_leaf.js"
-import { object } from "./mcp.types.js"
-import type { McpCreate, McpDependencies, McpManager, McpManagerOptions } from "./api.js"
+import { normalize_error, is_hh_error, mcpError } from "./error.shared_leaf.js"
+import { object } from "./record.shared_leaf.js"
+import type { McpDependencies, McpManager, McpManagerOptions } from "./api.js";
+import type { McpCreate } from "./mcp.types.contract.js";
 import { validateLocal } from "./validation.js"
-import { createMcpEntry, mcpError, mcpItems, readMcpConfig, writeMcpConfig } from "./mcp_store.js"
+import { createMcpEntry, mcpItems, readMcpConfig, writeMcpConfig } from "./mcp_store.js"
+
+export { mcpError } from "./error.shared_leaf.js"
 
 export async function createMcpManager(input: McpManagerOptions, dependencies: McpDependencies = {}): Promise<McpManager> {
   try { return await openManager(input, dependencies) }
@@ -17,8 +20,7 @@ async function openManager(input: McpManagerOptions, dependencies: McpDependenci
   // unbound functions and obscure the caller-owned observer contract.
   const options = { path: input.path, endpoint: input.endpoint, executable: input.executable,
     ...(input.hubExecutable === undefined ? {} : { hubExecutable: input.hubExecutable }),
-    ...(input.arguments === undefined ? {} : { arguments: input.arguments }),
-    ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }) }
+    ...(input.arguments === undefined ? {} : { arguments: input.arguments }) }
   validateLocal("open", options)
   const connected = new Set<string>(), generations = new Map<string, string>()
   let document = await readMcpConfig(input.path)

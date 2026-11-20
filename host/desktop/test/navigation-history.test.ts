@@ -84,3 +84,18 @@ test("Back/Forward preserves repeated destinations instead of jumping to their f
   await history.travel(1)
   expect(history.snapshot().index).toBe(2)
 })
+
+// Navigation state is tested by its Host owner, not by an extension.
+test("Home navigation history records and restores Personalization independently of MCP", async () => {
+  const history = createNavigationHistory()
+  const locations: string[] = []
+  history.setNavigateHandler(async location => { locations.push(location.view) })
+  history.visit({ view: "home", conversationId: "one" })
+  history.visit({ view: "personalization", conversationId: "one" })
+  history.visit({ view: "mcp", conversationId: "one" })
+  await history.travel(-1)
+  expect(locations).toEqual(["personalization"])
+  await history.travel(-1)
+  expect(locations).toEqual(["personalization", "home"])
+})
+

@@ -2,10 +2,12 @@
 // process so the React mock cannot affect any renderer tests in the main suite.
 import { mock } from "bun:test"
 import assert from "node:assert/strict"
+import { createRequire } from "node:module"
+const sdkRequire = createRequire(new URL("../../../../package/chat-ui-react/package.json", import.meta.url))
 
 type Owner = { state: boolean; effect?: () => (() => void); cleanup?: () => void }
 let owner: Owner = { state: false }
-mock.module("react", () => ({
+mock.module(sdkRequire.resolve("react"), () => ({
   useState(initial: boolean) {
     const current = owner
     return [initial, (value: boolean) => { current.state = value }]
@@ -15,7 +17,7 @@ mock.module("react", () => ({
   useEffect(effect: () => (() => void)) { owner.effect = effect },
 }))
 
-const { useCopyFeedback } = await import("../../../../package/chat-workspace/src/presentation/copy_feedback.js")
+const { useCopyFeedback } = await import("../../../../package/chat-ui-react/src/presentation/copy_feedback.js")
 let now = 0, nextId = 0
 const timers = new Map<number, { at: number; callback: () => void }>()
 const nativeSetTimeout = globalThis.setTimeout, nativeClearTimeout = globalThis.clearTimeout

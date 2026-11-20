@@ -1,4 +1,4 @@
-import type { PluginResult } from "./result.js";
+import type { PluginResult } from "./result.contract.js";
 
 export type PluginReference = readonly [
     type: string,
@@ -18,7 +18,7 @@ export type PluginSandbox = {
 
 export type PluginExecution = {
     mode: "module";
-    runtimes: Array<"node" | "bun">;
+    runtimes: Array<"node" | "bun" | "electron">;
     entry: string;
 };
 

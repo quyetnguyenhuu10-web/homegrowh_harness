@@ -1,0 +1,27 @@
+{
+  "name": "@hh/draft-id-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Durable SQLite claim fence for native draft identifiers",
+  "main": "./dist/ledger.public.js",
+  "types": "./dist/ledger.public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/ledger.public.d.ts",
+      "import": "./dist/ledger.public.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint src tests",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "stress": "npm run build && node --test tests/stress.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,30 +1,32 @@
 import { randomUUID } from "node:crypto"
 import { serialize, deserialize } from "node:v8"
-import { normalize_error } from "../../../../../../package/error_contract/error.mjs"
-import { HubChannel } from "./hub-channel.js"
-import type { WorkerRequest, WorkerResponse, RunnerWorker } from "./session-runner.public.js"
+import type { hostError } from "../error.shared_leaf.js"
+import type { WorkerRequest, WorkerResponse, RunnerWorker, RunnerHubTransport } from "./session-runner.contract.js";
 import { decodeRunnerResponse } from "./session-runner-response.shared_leaf.js"
-import { isJsonObject } from "../lib/json-object.js"
+import { isJsonObject } from "../lib/json-object.shared_leaf.js"
 
 function hasUnref(value: unknown): value is { unref(): void } {
   return isJsonObject(value) && typeof value.unref === "function"
 }
 
-/** Host owns the response mailbox and Worker lifetime; the Hub owns delivery. */
-export async function createHubRunnerWorker(hub: HubChannel): Promise<RunnerWorker> {
+/** Host Public composition owns the executable Worker entrypoint; the Hub
+ * transport owns message addresses, delivery, and error propagation only. */
+export async function createHubRunnerWorker(
+  hub: RunnerHubTransport,
+  spawnWorker: (environment: NodeJS.ProcessEnv) => Worker,
+  normalizeError: (cause: unknown, context: { source: string; operation: string }) => ReturnType<typeof hostError>,
+): Promise<RunnerWorker> {
   const id = randomUUID()
   const requests = "host.runner." + id + ".requests"
   const responses = "host.runner." + id + ".responses"
   const handle = await hub.register(responses)
-  const worker = new Worker(new URL("./session-runner-worker.ts", import.meta.url).href, {
-    env: { ...process.env, HH_RUNNER_HUB_ENDPOINT: hub.endpoint,
-      HH_RUNNER_HUB_EXECUTABLE: hub.executable, HH_RUNNER_REQUESTS_ADDRESS: requests,
-      HH_RUNNER_RESPONSES_ADDRESS: responses },
-  })
+  const worker = spawnWorker({ ...process.env, HH_RUNNER_HUB_ENDPOINT: hub.endpoint,
+    HH_RUNNER_HUB_EXECUTABLE: hub.executable, HH_RUNNER_REQUESTS_ADDRESS: requests,
+    HH_RUNNER_RESPONSES_ADDRESS: responses })
   const pending: WorkerResponse[] = []
   let listener: ((event: MessageEvent<WorkerResponse>) => void) | null = null
   let errorListener: ((event: ErrorEvent) => void) | null = null
-  let earlyFailure: ReturnType<typeof normalize_error> | null = null
+  let earlyFailure: ReturnType<typeof hostError> | null = null
   const bridge = {
     get onmessage() { return listener },
     set onmessage(handler: ((event: MessageEvent<WorkerResponse>) => void) | null) {
@@ -49,7 +51,7 @@ export async function createHubRunnerWorker(hub: HubChannel): Promise<RunnerWork
     },
   }
   const fail = (error: unknown) => {
-    const failure = normalize_error(error, { source: "host_session_worker", operation: "hub_transport" })
+    const failure = normalizeError(error, { source: "host_session_worker", operation: "hub_transport" })
     if (bridge.onerror) bridge.onerror(new ErrorEvent("error", { error: failure, message: failure.message }))
     else earlyFailure ??= failure
   }

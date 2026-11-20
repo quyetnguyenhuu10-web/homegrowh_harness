@@ -1,7 +1,7 @@
 import type {
   ActiveModelSelection, Bootstrap, ChatRenderItem, Conversation, DesktopBridge,
   DesktopRequest, HostEvent, Result, McpServer, QueuedUserMessage,
-} from "../../../../package/desktop_protocol/src/protocol.public.js"
+} from "@hh/desktop-protocol/types"
 
 /** Browser-only imitation of the Electron boundary. Never used by the Desktop application. */
 const project = "D:\\homegrowh_harness"
@@ -39,6 +39,7 @@ const bootstrap: Bootstrap = {
     ? "sandbox" : "mcp-integration",
   activeModelId: "gpt-6",
   activeSends: [], pendingWorkspaceAccess: [],
+  uiPreferences: { locale: "vi", showTodoList: true, userBubbleColor: "#212225" },
 }
 
 // The actual production ChatContainer/ToolGroupScroll/WorkspaceAccessInline
@@ -117,6 +118,7 @@ const selections = new Map<string, ActiveModelSelection>()
 const permissions = new Map<string, string>()
 const filesystemPermissions = new Map<string, string>([["sandbox", "workspace_rw_ask"]])
 const hostLoopbackPermissions = new Map<string, boolean>()
+const readOnlyFolders = new Map<string, string[]>()
 const views = new Map<string, string>()
 const listeners = new Set<(event: HostEvent) => void>()
 const running = new Map<string, { sendId: string; timers: number[] }>()
@@ -138,8 +140,8 @@ const previewDrafts = new Map<string, QueuedUserMessage[]>([["sandbox", [
   "Đánh giá giao diện pill chia ba trên màn hình hẹp.",
   "Kiểm tra panel không làm composer thay đổi chiều cao.",
 ].map((text, index) => ({
-  type: "send" as const, id: `demo-draft-${index + 1}`, conversationId: "sandbox",
-  text, items: {}, status: "queued" as const,
+  type: "intervention" as const, id: `demo-draft-${index + 1}`, conversationId: "sandbox",
+  text, status: "queued" as const,
 }))]])
 
 const ok = <T>(value: T): Result<T> => ({ value, error: null })
@@ -160,6 +162,10 @@ const finish = (conversationId: string, status: "completed" | "failed") => {
 function send(input: Extract<DesktopRequest, { method: "send" }>["input"]) {
   const conversationId = input.conversationId
   if (!conversationId || running.has(conversationId)) return
+  if (typeof input.items.model_id === "string") {
+    selections.set(conversationId, { model_id: input.items.model_id,
+      ...(typeof input.items.reasoning_effort === "string" ? { reasoning_effort: input.items.reasoning_effort } : {}) })
+  }
   const history = rows.get(conversationId) ?? []
   const user: ChatRenderItem = { type: "user", id: input.id, inputId: input.id, content: input.text }
   history.push(user)
@@ -234,18 +240,87 @@ const desktop: DesktopBridge = {
             data: [], causes: [] } }
       }
       case "bootstrap": return ok({ ...bootstrap, conversations: [...conversations] })
+      case "set_ui_preferences":
+        bootstrap.uiPreferences = { ...request.preferences }
+        return ok(bootstrap.uiPreferences)
       case "draft_queue_list": return ok([...(previewDrafts.get(request.conversationId) ?? [])])
-      case "remove_draft":
+      case "queue_draft": {
+        const conversationId = request.input.conversationId
+        if (!conversationId || !conversations.some(item => item.id === conversationId)
+          || (!running.has(conversationId) && !bootstrap.activeSends.some(activity =>
+            activity.conversationId === conversationId && activity.status === "running")))
+          return { value: null, error: { source: "ui_preview", operation: request.method,
+            type: "state_error", message: "Không có phiên đang chạy để nhận tin nhắn chờ",
+            data: [], causes: [] } }
+        const drafts = previewDrafts.get(conversationId) ?? []
+        if (drafts.some(item => item.id === request.input.id))
+          return { value: null, error: { source: "ui_preview", operation: request.method,
+            type: "validation_error", message: "Tin nhắn chờ đã tồn tại", data: [], causes: [] } }
+        const draft: QueuedUserMessage = { ...request.input, type: "intervention",
+          conversationId, status: "queued" }
+        const next = [...drafts, draft]
+        previewDrafts.set(conversationId, next)
+        emit({ type: "draft_queue", conversationId, drafts: next })
+        return ok(draft)
+      }
+      case "remove_draft": {
+        const drafts = previewDrafts.get(request.conversationId) ?? []
+        const draft = drafts.find(item => item.id === request.draftId)
+        if (!draft || draft.status !== "queued") return { value: null, error: {
+          source: "ui_preview", operation: request.method, type: "state_error",
+          message: "Tin nhắn không còn ở trạng thái chờ", data: [], causes: [],
+        } }
+        const next = drafts.filter(item => item.id !== request.draftId)
+        previewDrafts.set(request.conversationId, next)
+        emit({ type: "draft_queue", conversationId: request.conversationId, drafts: next })
+        return ok({ removed: true })
+      }
+      case "edit_draft": {
+        const drafts = previewDrafts.get(request.conversationId) ?? []
+        const draft = drafts.find(item => item.id === request.draftId)
+        if (!draft || draft.status !== "queued") return { value: null, error: {
+          source: "ui_preview", operation: request.method, type: "state_error",
+          message: "Tin nhắn không còn có thể sửa", data: [], causes: [],
+        } }
+        const updated = { ...draft, text: request.text }
+        const next = drafts.map(item => item.id === draft.id ? updated : item)
+        previewDrafts.set(request.conversationId, next)
+        emit({ type: "draft_queue", conversationId: request.conversationId, drafts: next })
+        return ok(updated)
+      }
       case "confirm_draft": {
         const drafts = previewDrafts.get(request.conversationId) ?? []
-        if (!drafts.some(draft => draft.id === request.draftId)) return { value: null, error: {
+        const draft = drafts.find(item => item.id === request.draftId)
+        if (!draft) return { value: null, error: {
           source: "ui_preview", operation: request.method, type: "validation_error",
           message: "Không tìm thấy tin nhắn chờ mẫu", data: [], causes: [],
         } }
-        const next = drafts.filter(draft => draft.id !== request.draftId)
-        previewDrafts.set(request.conversationId, next)
-        emit({ type: "draft_queue", conversationId: request.conversationId, drafts: next })
-        return ok(true)
+        if (draft.status === "submitting") return ok({ accepted: true, draftId: draft.id })
+        // Follow the production protocol's UI sequence: queued -> submitting ->
+        // native inclusion proof. Only the proof creates the user bubble.
+        const submitting = drafts.map(item => item.id === draft.id
+          ? { ...item, status: "submitting" as const } : item)
+        previewDrafts.set(request.conversationId, submitting)
+        emit({ type: "draft_queue", conversationId: request.conversationId, drafts: submitting })
+        window.setTimeout(() => {
+          const current = previewDrafts.get(request.conversationId) ?? []
+          if (!current.some(item => item.id === draft.id && item.status === "submitting")) return
+          const history = rows.get(request.conversationId) ?? []
+          if (!history.some(item => item.type === "user" && item.inputId === draft.id)) {
+            const user: ChatRenderItem = { type: "user", id: draft.id, inputId: draft.id,
+              content: draft.text }
+            history.push(user)
+            rows.set(request.conversationId, history)
+            render(request.conversationId, { type: "append", items: [user] })
+          }
+          const remaining = current.filter(item => item.id !== draft.id)
+          previewDrafts.set(request.conversationId, remaining)
+          emit({ type: "draft_queue", conversationId: request.conversationId, drafts: remaining })
+          emit({ type: "draft_confirmed", conversationId: request.conversationId,
+            draft: { id: draft.id, conversationId: request.conversationId,
+              text: draft.text } })
+        }, 900)
+        return ok({ accepted: true, draftId: draft.id })
       }
       case "mcp_list": return ok({ servers: [...mockMcpServers], revision: mockMcpRevision })
       case "mcp_create": {
@@ -284,6 +359,14 @@ const desktop: DesktopBridge = {
         emit({ type: "catalog", conversations: [...conversations] })
         return ok(conversation)
       }
+      case "get_conversation_database_path": {
+        const conversation = conversations.find(item => item.id === request.conversationId)
+        if (!conversation) return { value: null, error: { source: "ui_preview",
+          operation: "get_conversation_database_path", type: "state_error",
+          message: "Unknown conversation", data: [], causes: [] } }
+        return ok({ conversationId: conversation.id,
+          databasePath: `C:\\preview\\${conversation.id}\\conversation.db` })
+      }
       case "rename_conversation": {
          const conversation = conversations.find(item => item.id === request.conversationId)
          const title = request.title.trim()
@@ -307,17 +390,19 @@ const desktop: DesktopBridge = {
         permissions.delete(request.conversationId)
         filesystemPermissions.delete(request.conversationId)
         hostLoopbackPermissions.delete(request.conversationId)
+        readOnlyFolders.delete(request.conversationId)
         views.delete(request.conversationId)
         if (bootstrap.selectedId === request.conversationId) bootstrap.selectedId = conversations[0]?.id ?? ""
         emit({ type: "catalog", conversations: [...conversations] })
         return ok({ deletedId: request.conversationId, conversations: [...conversations],
           selectedId: bootstrap.selectedId || null })
       }
-      case "set_model": selections.set(request.conversationId, request.selection); return ok(true)
       case "get_access": return ok(permissions.get(request.conversationId) ?? "none")
       case "set_access": permissions.set(request.conversationId, request.access); return ok(true)
       case "get_filesystem_mode": return ok(filesystemPermissions.get(request.conversationId) ?? "workspace_rw_deny")
       case "set_filesystem_mode": filesystemPermissions.set(request.conversationId, request.mode); return ok(true)
+      case "get_read_only_folders": return ok(readOnlyFolders.get(request.conversationId) ?? [])
+      case "set_read_only_folders": readOnlyFolders.set(request.conversationId, request.paths); return ok(request.paths)
       case "get_host_loopback": return ok(hostLoopbackPermissions.get(request.conversationId) ?? false)
       case "set_host_loopback": hostLoopbackPermissions.set(request.conversationId, request.enabled); return ok(true)
       case "workspace_access_pending": return ok([...bootstrap.pendingWorkspaceAccess])

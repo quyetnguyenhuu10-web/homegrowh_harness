@@ -1,2 +1,2 @@
-/** Compatibility facade for the render_read leaf. */
-export * from "./render_read.js"
+/** Public TUI rendering facade for file reads. */
+export { read } from "../../chat_container/container.public.js"

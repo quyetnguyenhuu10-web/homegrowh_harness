@@ -116,6 +116,55 @@ Native child chỉ nhận các biến hệ thống Windows cùng PATH/PATHEXT đ
 home/cache/temp được đặt trong workspace, không copy môi trường credential của host.
 Terminal vẫn thuộc resident runtime/conversation và sống qua việc đóng Session.
 
+### Native processing-loop correlation
+
+Mỗi lần native Session V2 `register_session` cấp một `loop_id` opaque mới bằng
+OS CSPRNG. Native Session sở hữu identity này đến EOF/cancel/close; mọi provider
+Request, tool continuation, queued user intervention và compaction của cùng
+Session dùng cùng ID. `turn_id` vẫn là token của từng RequestStage, không đổi
+nghĩa. Đăng ký mới sau restart cấp ID mới; hiện không có API resume native loop
+checkpoint nên không suy diễn/phục hồi loop cũ từ transcript hay gateway state.
+
+Native HTTP gửi `X-HH-Loop-Id` là transport correlation metadata, không chèn vào
+model body/history/prompt. Native request start/finish/failure và session EOF
+phát thêm `data.loop_id` để đối chiếu cùng ID gốc. Chat Workspace không cấp hoặc
+suy luận ID. Gateway dùng nó để scope turn-routing token, không thay conversation
+cache identity. `model_protocol::endpoint_client::request` chỉ chuyển optional
+caller-supplied headers theo public contract, không biết Session/Codex/cache.
+
+### Model-owned compaction transcript policy
+
+Mỗi model khai báo optional boolean `transcript` trong `[[model]]` của
+`configs/settings.toml`, hoặc trong definition do extension sở hữu. Mặc định
+`true` giữ luồng compaction render transcript hiện hành. Giá trị sai kiểu bị
+reject, không ép kiểu. Cấu hình đi qua `SessionConfigV2.model.transcript` tới
+`SessionConfig::transcript`; không đưa field policy này vào provider body.
+
+Với `transcript = false`, native Session tạo summary bằng cùng request builder,
+model/endpoint, request options (gồm reasoning), tools, context/system prompt,
+workspace projection và `loop_id` như request thường. Input là native history
+cộng current messages đã có đủ tool results, rồi nối user compaction prompt;
+không render lại thành transcript văn bản và không tạo loop/model phụ. Gateway
+không nhận diện prompt hay bỏ history: continuation vẫn chỉ dùng khi prefix
+khớp chính xác. Prompt/summary không được tự đưa vào tool execution. Summary
+request vẫn có stream/usage/error riêng, không retry/fallback ngầm khi thất bại.
+Sau summary, replacement history và current messages được xử lý như luồng cũ;
+current messages vẫn được giữ nguyên cho response request kế tiếp. Không cam
+kết cache hit: backend quyết định cache và request sau khi thay history bằng
+summary có thể cần full replay.
+
+### Native Session V2 pause/resume
+
+Native Session owns a non-cancelling provider-dispatch gate. Pause never interrupts
+an admitted provider request or current tool-result processing; every subsequent
+HTTP dispatch (including summary/response compaction) waits for explicit resume.
+There is no pause timeout; session deadline accounting excludes accepted pause to
+resume, independently of tool-result timeout. Native `session_paused`, correlated
+to pause command ID and loop_id, is the sole proof that dispatch is waiting.
+Runtime V2 single-Session protocol is now 5 (previously 3), adding reader-priority
+opcodes 20/21 for pause/resume. Existing opcodes remain unchanged. Host/UI only
+forward controls and project native state. Details: [PAUSE.md](package/sessions_v2/PAUSE.md).
+
 ## 2. Error contract đối xứng
 
 C++ `Error` và TypeScript `HHError` là các representation của **cùng một
@@ -172,7 +221,7 @@ Không được trả đồng thời một success value có nghĩa và một er
 - [`lib/event_port/include/event_port`](lib/event_port/include/event_port)
 - [`lib/message_hub/include/message_hub`](lib/message_hub/include/message_hub)
 - [`package/sessions/include/session_contract.h`](package/sessions/include/session_contract.h)
-- [`lib/sandbox/src/error/error.h`](lib/sandbox/src/error/error.h)
+- [`lib/sandbox/include/sandbox_error_contract.h`](lib/sandbox/include/sandbox_error_contract.h)
 - [`lib/secrets/include/secrets`](lib/secrets/include/secrets)
 - [`package/error_contract/error.mjs`](package/error_contract/error.mjs)
 - [`package/plugin/src/result.ts`](package/plugin/src/result.ts)
@@ -233,6 +282,20 @@ Luật:
   được Chat Workspace gọi trực tiếp. MCP không còn manifest plugin; Host không
   import thư viện này và native peer do `package/chat-workspace` inject.
 
+### Host ↔ extension: không có source dependency
+
+- `host/**` và `plugins/**` không được import/include mã của nhau ở cả hai
+  chiều, kể cả public entry của extension/Host, type-only import, re-export,
+  dynamic import, require hoặc mã test. Không dùng barrel trung gian để lách.
+- Hai bên giao tiếp bằng API công khai: capability/`invoke`, Host bridge hoặc
+  IPC có contract rõ ràng. Các type/protocol dùng chung thuộc public package
+  trung lập (ví dụ `@hh/desktop-protocol`, `@hh/plugin/protocol`), không re-export
+  implementation hay type riêng của Host/extension.
+- Host được resolve manifest/assets và yêu cầu Plugin Service nạp extension theo
+  lifecycle; đây không phải quyền import trực tiếp implementation vào Host.
+- `check:architecture` / `verify:quick` / `verify:semantic` chặn dependency trực
+  tiếp qua ownership gate; `check:source` còn kiểm tra graph qua facade/contract.
+
 ### Plugin Service capability boundary (V2 Host)
 
 - `package/plugin/src/service/` là **owner của capability registry và các plugin instance**;
@@ -286,39 +349,25 @@ Luật:
 
 ## 4. Streaming request và cấp phép tool
 
-### Per-Request runtime context (terminal + TODO)
+### Không chèn terminal/TODO snapshot vào model context
 
-- Chat Workspace backend owns a RAM state map keyed by trusted conversation ID,
-  not by Send/Session or the active renderer tab. Per-Send facades share that map;
-  deletion/Host shutdown releases it. A cold conversation restores TODO from the
-  latest successful raw `todowrite` result in DB (bounded backwards event pages),
-  not from tool arguments, compaction summaries or rendered history. Restore is
-  lazy before the first model Request; a warm owner never overwrites live RAM
-  with a potentially lagging persistence lane.
-- Successful `todowrite` results replace RAM using `metadata.todos` with the actual
-  tool fields `content`, `status`, `priority`; failed calls leave it unchanged.
-  Context includes the whole current list if any item is not `completed`.
-  An empty or all-`completed` list is omitted from context, but remains the latest
-  RAM/DB state and prevents resurrection of an older unfinished list.
-- Before `declare_request`, the caller reads native `runtime_terminals`, builds a
-  value snapshot and calls `set_runtime_context`. Native accepts replacement only
-  in request state before declaration, recalculates fixed context usage, and copies
-  the context into the next provider turn. It is separate from `context_prompt`,
-  history and compaction; updates cannot mutate an already-declared/running turn.
-- Terminal state comes from conversation-owned native RAM, never scans logs for
-  model context and never starts a daemon just to observe it. Running commands stay
-  visible. Final states expire from subsequent snapshots five minutes after the
-  first successfully started Request containing that final state, not command exit.
-  Repeated observations do not restart the clock. Expiry does not kill a process,
-  delete logs or edit the context of a running Request. Visibility clocks are RAM
-  only; the TODO restore rule does not restore terminal clocks from DB.
-- Additive native CBOR opcodes: `[id,15,{runtime_context:string}]` replaces context
-  (empty string clears); `[id,16]` returns command facts with string `commandId`,
-  `terminalId`, `command`, `status` (`running/completed/failed/killed`), nullable
-  `exitCode`. Existing opcodes/envelope/version remain unchanged. Original native
-  six-field errors are preserved through the public TS adapter.
+- Session V2 dùng `context_prompt` cố định. Không có `runtime_context` thay đổi
+  theo Request, không có map RAM hay cơ chế restore TODO để tạo prompt.
+- `todowrite` và terminal tools vẫn phát kết quả, sự kiện, log và dữ liệu
+  lịch sử theo cơ chế chuẩn. Không tự tạo thêm tool result hoặc thay đổi
+  vòng đời terminal.
+- CBOR opcode 15 (`set_runtime_context`) và 16 (`runtime_terminals`) đã
+  ngừng hỗ trợ. Các opcode khác giữ nguyên số và hợp đồng.
 
 ### Terminal completion không tự sinh tool result mới
+
+Trong một provider response, các tool call đã được chuẩn hóa theo DSL
+được xử lý theo cùng `turn_id`. Các call thường độc lập có thể thực thi theo
+batch tối đa 4 native worker đồng thời, nhưng model chỉ được gọi lại sau khi
+tất cả `tool_call_id` nhận đúng một tool result. Thứ tự result đưa vào history
+theo chỉ số provider, bất kể thứ tự hoàn thành worker. Các tool quản lý
+quyền, danh mục, MCP/Computer và extension giữ thứ tự xử lý tuần tự.
+Không tự tạo provider Request giữa các tool call trong cùng response.
 
 - **Tool call, native terminal command và provider Request là ba vòng đời khác nhau.**
   `TerminalRun`/`TerminalInput` trả kết quả cho **tool call đã cấp phép** theo đúng
@@ -336,12 +385,14 @@ Luật:
   chờ native completion tối đa 300000 ms (quá hạn trả `running` nhưng không kill);
   `pty: true` trả theo `yield_time_ms` (mặc định 0) và cho phép quan sát tiếp.
   `TerminalRun` bắt buộc nhận `commands` gồm 1–32 lệnh, kể cả khi chỉ chạy
-  một lệnh; có `terminalId` thì tái dùng chính sách/shell/workdir/PTY của owner,
-  không có thì tạo owner mới. Mỗi command luôn có tiến trình, `commandId`,
-  completion, log riêng. Không có `command`, `stopBefore`, `rows` hay
+  một lệnh. **Mỗi command luôn tạo một terminalId mới**, có đúng một tiến trình,
+  `commandId=1`, completion và log riêng dưới thư mục DB hội thoại. Nếu có
+  `terminalId` trong đầu vào, nó chỉ là mẫu shell/workdir/PTY từ terminal
+  cùng hội thoại; mỗi terminal mới nhận chính sách PSEC hiện hành của Session,
+  không ghi thêm vào terminal cũ. Không có `command`, `stopBefore`, `rows` hay
   `columns` trong public schema. Không tự kill command cũ khi chạy batch mới;
   batch dùng **một** ngân sách chờ chung, không nhân theo số lệnh.
-  `TerminalInput` yêu cầu `terminalId`, `commandId` và `text`; chỉ
+  `TerminalInput` chỉ yêu cầu `terminalId` và `text`; không nhận `commandId`. Chỉ
   đưa bytes vào hàng đợi stdin của **chính command PTY còn sống** đó. ACK
   chỉ xác nhận đã enqueue, không khẳng định chương trình đã xử lý input.
 
@@ -365,6 +416,21 @@ Lý do, ví dụ tool-loop và quy tắc thực thi: [`docs/TERMINAL_TOOL_RESULT
   responsibilities of the caller or sandbox; the low-level tool and protocol
   do not grant permissions or start a public URL server.
 - See docs/MULTIMODAL.md for image V1 scope and the source/output contract.
+
+**Model-generated image history (separate from view_image and user images):**
+- The model_protocol output-images DSL projects provider image output to the
+  canonical `output_images` event. Chat Workspace stores the bytes under its
+  conversation-owned assets and commits a `generated_image` metadata event;
+  the provider Base64 event is not a persistent display row.
+- The database event DSL maps `generated_image` to historical **assistant**
+  `input_image` parts holding only `hhasset:<sha256>.<ext>` references. Session
+  resolves these references to size- and MIME-validated local bytes when preparing a model
+  Request, not while storing the canonical history. A text-only model excludes
+  assistant images from its projected history without editing persistent rows.
+- When a completed native Responses item already contains that generated image,
+  keep the exact native item (ID, phase/result) and suppress the redundant
+  metadata-derived image in model history. UI history still uses the persisted
+  `generated_image` asset row. Do not relabel generated images as user uploads.
 
 Session chỉ có một flow công khai: request streaming với cấp phép từng tool.
 
@@ -519,7 +585,7 @@ Nếu chỉ sửa implementation mà semantic public không đổi, **không s�
 
 ## 6. Desktop tool-event delivery
 
-- Desktop dùng JSON DSL tại `host/desktop/lib/tool_status/tool_status.json` để
+- Desktop dùng JSON DSL tại `@hh/tool-status/tool_status.json` (SDK tại `lib/tool-status`) để
   đọc event chuẩn của Session V2. Chọn provider/endpoint và chuẩn hóa wire vẫn
   thuộc native model protocol; Host không chạy lại tool hoặc tạo session flow mới.
 - Host giữ liên kết conversation/run/turn/call tới row ID ổn định. Run identity
@@ -595,6 +661,28 @@ Nếu chỉ sửa implementation mà semantic public không đổi, **không s�
   status. Host giữ native repo.json lease tới sau Session cleanup.
 
 
+
+## Vendor conversation service
+
+- Chat Workspace owns every conversation, metadata, renderer and viewport. Optional
+  `repo.json.chat_vendor.extension_id` is a vendor association, never extension
+  ownership of SQLite, history or Session. Conversation Store and Session Runtime
+  V2 retain their existing responsibilities and schemas.
+- Host-scoped `EmbeddedViewContext.conversations` (desktop protocol 1.2) provides
+  create/list/open/close. Host binds
+  identity to the authorized mount, checks installed/requested capability and keeps
+  its backend authorization private. No vendor identity or arbitrary DOM outlet is
+  trusted from an extension API payload.
+- Host grants an inline child outlet inside the existing extension tab; vendor
+  open/close never creates another HostPagePort page/tab. Chat Workspace owns its
+  portal, viewport and paging in that outlet. Existing ordinary sidebar tabs are
+  unchanged. Close releases presentation only, not Session. There is one shared
+  catalog/navigation system. Account popups remain inside the extension panel,
+  not the Host-wide modal/top layer.
+- Vendor model scope is enforced in backend Send/model persistence, not merely UI.
+  Missing models/vendors preserve history and saved model/reasoning IDs; no silent
+  migration/fallback is persisted. Icons come from the current Host catalog.
+- Public service details and errors: [VENDOR_CONVERSATIONS.md](docs/VENDOR_CONVERSATIONS.md).
 
 ## MCP Desktop / Session runtime
 

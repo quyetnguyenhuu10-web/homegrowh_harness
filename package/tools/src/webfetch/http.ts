@@ -1,4 +1,5 @@
-export type WebfetchFormat = "markdown" | "text" | "html";
+import type { WebfetchFormat } from "./http.contract.js";
+export type { WebfetchFormat } from "./http.contract.js";
 
 const MAX_WEBFETCH_BYTES = 5 * 1024 * 1024;
 

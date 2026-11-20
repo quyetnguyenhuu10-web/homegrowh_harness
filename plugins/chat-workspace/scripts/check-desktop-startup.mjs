@@ -17,7 +17,9 @@ if(menu){
 const require=createRequire(resolve(root,'host/desktop/package.json'))
 if(!menu){
  const {build}=require('esbuild')
- await build({entryPoints:[resolve(root,'host/desktop/src/preload.ts')],bundle:true,platform:'node',format:'cjs',outfile:resolve(temporary,'preload.cjs'),external:['electron'],loader:{'.css':'text'},sourcemap:false})
+ // Exercise the identical authoritative Public preload entry used by the
+ // production Desktop bundle, not a retired forwarding shim.
+ await build({entryPoints:[resolve(root,'host/desktop/src/desktop_preload.public.ts')],bundle:true,platform:'node',format:'cjs',outfile:resolve(temporary,'preload.cjs'),external:['electron'],loader:{'.css':'text'},sourcemap:false})
 }
 const env={...process.env,HH_UI_STARTUP_AUDIT:temporary};delete env.ELECTRON_RUN_AS_NODE
 const child=spawn(require('electron'),[resolve(root,`plugins/chat-workspace/test/desktop_startup/${menu?'model_menu.cjs':'browser.cjs'}`),...process.argv.slice(2)],{env,windowsHide:true,stdio:'inherit'})

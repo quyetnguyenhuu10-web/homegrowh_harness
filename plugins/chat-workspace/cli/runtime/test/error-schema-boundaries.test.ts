@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test"
-import { is_hh_error } from "@hh/plugin"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { buildContextPrompt } from "../src/lib/context-prompt-api.js"
-import { sessionEventFailure } from "../src/package/event-failure.js"
-import { renderItemFromDatabaseEvent } from "../src/package/database-chat-caller.js"
+import { sessionEventFailure as classifySessionFailure } from "../src/package/event-failure.js"
+import { renderItemFromDatabaseEvent } from "../src/package/host_chat.public.js"
 import { menuItems } from "../../tui/src/chat_container/menu_data.js"
 import type { RuntimeEvent } from "../src/runtime.js"
+
+const sessionEventFailure = (event: Parameters<typeof classifySessionFailure>[0]) =>
+  classifySessionFailure(event, { isError: is_hh_error, normalizeError: normalize_error })
 
 const native = {
   source: "account_sandbox",
@@ -49,7 +52,7 @@ test("Tool results preserve six-field errors all the way into TUI render payload
 
 test("Host and TUI validation failures use the same six-field schema", () => {
   let hostFailure: unknown
-  try { buildContextPrompt({ workspacePath: "", workspaceActiveTemplate: "{{WORKSPACE_PATH}}", guideToolPrompt: "rules" }) }
+  try { buildContextPrompt({ guideToolPrompt: "" }) }
   catch (error) { hostFailure = error }
   expect(is_hh_error(hostFailure)).toBe(true)
   expect(hostFailure).toMatchObject({ source: "host_cli", operation: "build_context_prompt", type: "validation_error" })

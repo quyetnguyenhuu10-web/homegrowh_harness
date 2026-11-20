@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { revealSelectedConversation } from "../../../package/chat-workspace/src/presentation/navigation/visibility.js"
+import { revealSelectedConversation } from "../../../package/chat-ui-react/src/presentation/navigation/visibility.js"
 
 function fixture({ listTop = 40, rowOffset = 600, listScroll = 0, navHeight = 300,
   listHeight = 160 }: { listTop?: number; rowOffset?: number; listScroll?: number;

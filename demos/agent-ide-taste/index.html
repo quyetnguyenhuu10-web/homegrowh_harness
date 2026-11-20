@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="vi" data-mode="taste">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Homegrowh Agent Workbench · Taste Demo</title>
+  <link rel="icon" href="/homegrowth_harness.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/source/extension_tabs.css">
+  <link rel="stylesheet" href="/source/extension_workspace.css">
+  <link rel="stylesheet" href="/shell.css">
+  <link rel="stylesheet" href="/typography.css">
+  <script defer src="/ui.js"></script>
+</head>
+<body>
+<div id="ide" class="ide" data-ui="agent-workbench">
+  <header class="ide-titlebar">
+    <div class="brand"><img src="/homegrowth_harness.svg" alt="" width="22" height="22"><strong>Homegrowh</strong><span class="brand-slash">/</span><span class="brand-path">homegrowh_harness</span></div>
+    <button id="open-files" type="button" class="search-trigger" aria-label="Mở nhanh file trong repo"><span aria-hidden="true">⌕</span><span>Tìm tệp, chuyển tác vụ...</span><kbd>Ctrl P</kbd></button>
+    <div class="top-actions">
+      <button type="button" id="toggle-agent" aria-pressed="false" title="Hiện Agent (hoặc hội thoại khi ở desktop)">Agent</button>
+      <button type="button" id="toggle-review" aria-pressed="true" title="Hiện hoặc ẩn panel Review">Review</button>
+      <div class="action-divider"></div>
+      <div class="mode-switch" aria-label="Chế độ so sánh">
+        <button data-mode="original" type="button" aria-pressed="false">Gốc</button>
+        <button data-mode="taste" type="button" class="selected" aria-pressed="true">Taste</button>
+      </div>
+    </div>
+  </header>
+  <div class="workspace-bar">
+    <span class="branch-mark" aria-hidden="true">⑂</span><span>main</span><span class="dim">/</span><span class="context-name">Agent workspace</span>
+    <span class="push"></span><span class="context-preview">Preview độc lập</span><span class="context-faint">Dữ liệu mô phỏng, source thật</span>
+  </div>
+  <main id="workbench" class="workbench">
+    <section id="agent-pane" class="agent-pane" aria-label="Agent">
+      <div class="pane-heading"><strong>Agent</strong><span>Chat Workspace</span><span class="push"></span><small>Local session</small></div>
+      <iframe id="workspace" src="/workspace/index.html" title="Chat Workspace production với backend mô phỏng" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe>
+    </section>
+    <div id="resize-agent" class="resize-agent" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Kéo để thay đổi chiều rộng Agent" aria-valuenow="560" aria-valuemin="320" aria-valuemax="900"></div>
+    <section id="editor-pane" class="editor-pane" aria-label="Source editor">
+      <div class="editor-tabs">
+        <div id="file-tabs" class="file-tabs" role="tablist" aria-label="Tệp nguồn">
+          <button type="button" data-file="tabs" role="tab" aria-selected="true" class="file-tab selected"><span class="lang-css">#</span>extension_tabs.css</button>
+          <button type="button" data-file="rail" role="tab" aria-selected="false" class="file-tab"><span class="lang-css">#</span>home_rail.css</button>
+          <button type="button" data-file="browser" role="tab" aria-selected="false" class="file-tab"><span class="lang-ts">TS</span>embedded.ts</button>
+        </div>
+        <button type="button" class="mini-tool" id="copy-file" title="Sao chép đường dẫn file" aria-label="Sao chép đường dẫn file">⧉</button>
+        <button type="button" class="mini-tool" id="toggle-output" aria-pressed="false" title="Hiện Output" aria-label="Hiện Output">⌑</button>
+      </div>
+      <div class="breadcrumbs"><span>homegrowh_harness</span><span class="dim">›</span><span id="active-path"></span><span class="push"></span><span class="readonly">Read only</span></div>
+      <div id="source" class="source" role="region" aria-label="Nội dung mã nguồn" tabindex="0"><p id="source-loading" class="loading">Đang đọc mã nguồn...</p><div id="source-lines" class="source-lines"></div></div>
+      <div id="output" class="output" hidden>
+        <div class="output-header"><strong>Output</strong><span>Taste preview</span><span class="push"></span><button id="close-output" type="button" aria-label="Đóng Output">×</button></div>
+        <div id="output-log" class="output-log" role="log" aria-live="polite"></div>
+      </div>
+    </section>
+    <aside id="hh-host-panel" class="review-pane" aria-label="Git và Browser">
+      <div class="pane-heading"><strong>Review</strong><span>Git &amp; Browser</span><span class="push"></span><button type="button" class="mini-tool" id="close-review" aria-label="Ẩn Review">×</button></div>
+      <div class="review-tabs hh-right-panel-header">
+        <div class="hh-extension-tabs" role="tablist" aria-label="Plugin tabs">
+          <div class="hh-extension-tab" data-active="true"><button class="hh-extension-tab-select" type="button" data-plugin="github" role="tab" aria-selected="true"><span class="hh-extension-tab-title">Changes</span></button></div>
+          <div class="hh-extension-tab" data-active="false"><button class="hh-extension-tab-select" type="button" data-plugin="browser" role="tab" aria-selected="false"><span class="hh-extension-tab-title">Browser</span></button></div>
+        </div>
+      </div>
+      <div class="review-content">
+        <iframe id="github" src="/github/index.html" title="GitHubChanges gốc sử dụng fixture" sandbox="allow-scripts allow-same-origin"></iframe>
+        <iframe id="browser" src="/browser/index.html" title="Browser plugin gốc với webview mô phỏng" sandbox="allow-scripts allow-same-origin" hidden></iframe>
+      </div>
+      <nav class="review-rail extension-rail" aria-label="Plugin nhanh">
+        <button type="button" data-rail="github" class="on" title="Git changes">G</button>
+        <button type="button" data-rail="browser" title="Browser">◎</button>
+      </nav>
+    </aside>
+  </main>
+  <footer class="statusbar"><span class="branch-color">⑂ main</span><span class="muted">· demo</span><span class="status-path">D:\homegrowh_harness</span><span class="push"></span><span id="line-count">Đang tải...</span><span id="file-kind">CSS</span><span class="status-encoding">UTF-8</span><span class="branch-color status-safe">Không kết nối production</span></footer>
+</div>
+<div id="palette-backdrop" class="palette-backdrop" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Mở nhanh file">
+    <div class="palette-search"><span aria-hidden="true">⌕</span><label class="sr-only" for="palette-input">Tìm tệp</label><input id="palette-input" placeholder="Nhập tên file hoặc > để chọn lệnh" type="search" autocomplete="off"><kbd>Esc</kbd></div>
+    <div id="palette-results" class="palette-results" role="listbox"></div>
+    <div class="palette-help">↑ ↓ Chọn &nbsp;&nbsp; Enter Mở &nbsp;&nbsp; Esc Đóng</div>
+  </div>
+</div>
+</body>
+</html>

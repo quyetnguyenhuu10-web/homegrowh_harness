@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from "electron"
 import type { FSWatcher } from "node:fs"
 import { join } from "node:path"
-import { openRepository } from "../src/repository/directory.public.js"
+import { openRepository } from "../src/panel/plugin.public.js"
 import { watchRepository } from "../src/repository/watch.js"
 
 function repositoryArgument(args: readonly string[]): string | null {

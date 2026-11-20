@@ -48,6 +48,26 @@ int main(int argc, char** argv)
             require(rejected, "malformed terminal identifier was not rejected");
         }
 
+#if defined(_WIN32)
+        // An executable within its writable workspace is rejected before any
+        // process is created. Keep the original validation Error and metadata.
+        terminal::service_launch unsafe_launch;
+        unsafe_launch.executable = std::filesystem::canonical(argv[0]);
+        unsafe_launch.workspace = unsafe_launch.executable.parent_path();
+        unsafe_launch.bootstrap = "{}";
+        bool rejected_unsafe_service = false;
+        try { (void)terminal::launch_service(unsafe_launch); }
+        catch (const terminal::ErrorException& error)
+        {
+            const auto& failure = error.error();
+            rejected_unsafe_service = failure.source == "terminal" &&
+                failure.operation == "launch_service" && failure.type == "validation_error" &&
+                failure.causes.empty() && failure.data.size() == 1 &&
+                failure.data.at(0).at("path") == unsafe_launch.executable.string();
+        }
+        require(rejected_unsafe_service, "unsafe service launch lost validation error or started a process");
+#endif
+
         // An explicit externally created worker can be passed as an optional
         // argument. Normal CTest requires no pre-existing processes or IPC.
         if (argc == 2)

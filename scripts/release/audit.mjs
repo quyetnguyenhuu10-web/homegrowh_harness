@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse, stringify } from "smol-toml";
 
 export const sourceRoot = resolve(import.meta.dirname, "../..");
 export const releasePaths = {
@@ -9,28 +10,52 @@ export const releasePaths = {
       ? join(process.env.LOCALAPPDATA, "Programs", "Homegrowh Harness", "bin")
       : join(sourceRoot, "executable")),
   desktop: join(sourceRoot, "host", "desktop"),
-  bun: process.env.HH_RELEASE_BUN || process.env.HH_DESKTOP_BUN || "",
 };
 
-export const appPackages = [
+// Package the actual declared extensions, rather than maintaining a second
+// shorter hand-written list that can silently omit a required process entry.
+const extensions = parse(readFileSync(join(sourceRoot, "configs/extension.toml"), "utf8")).extension;
+if (!Array.isArray(extensions)) throw new Error("Missing configs/extension.toml extensions");
+// Terminal is distributed independently in development, but is preinstalled
+// in the internal release. Do not import a developer profile/published store.
+const terminal = parse(readFileSync(join(sourceRoot, "plugins/terminal/extension.toml"), "utf8")).extension;
+if (!extensions.some(item => item.id === "terminal")) extensions.push(...terminal);
+export const releaseExtensionConfig = stringify({ version: 1, extension: extensions });
+const extensionPackages = extensions.map(item => {
+  const directory = item.directory ?? item.id;
+  if (typeof directory !== "string" || !/^[a-z][a-z0-9_-]*$/.test(directory))
+    throw new Error("Invalid configured extension directory");
+  return "plugins/" + directory;
+});
+export const appPackages = [...new Set([
   "package/chat-workspace", "package/plugin", "package/error_contract",
   "package/desktop_protocol", "package/tools",
   "lib/conversation-store", "lib/session-runtime-v2", "lib/mcp-workspace",
   "lib/message_hub", "lib/model_protocol",
-  "plugins/chat-workspace", "plugins/github", "plugins/chatgpt-web",
-  "plugins/codex_gateway",
-];
+  "plugins/chat-workspace", ...extensionPackages,
+])];
 export const requiredFiles = [
+  "lib/tool-status/package.json", "lib/tool-status/dist/tool_status.public.js",
+  "lib/tool-status/dist/tool_status.public.d.ts", "lib/tool-status/dist/json_failure.js",
+  "lib/tool-status/dist/json_failure.d.ts", "lib/tool-status/dist/tool_status.json",
+  "lib/parse-token/package.json", "lib/parse-token/dist/parse_token.public.js",
+  "lib/parse-token/dist/parse_token.public.d.ts", "lib/parse-token/dist/token.json",
   "host/desktop/dist/main.cjs", "host/desktop/dist/preload.cjs",
   "host/desktop/homegrowth_harness.ico", "plugins/chat-workspace/dist/plugin.mjs",
   "plugins/chat-workspace/dist/desktop/index.html",
-  "plugins/chat-workspace/desktop/backend/main.ts",
+  "plugins/chat-workspace/dist/backend/main.mjs",
+  "plugins/chat-workspace/dist/backend/runtime.mjs",
+  "plugins/chat-workspace/dist/backend/database_service.worker.mjs",
+  "plugins/chat-workspace/dist/backend/session_row_ram.worker.js",
+  "plugins/chat-workspace/dist/backend/terminal_delta.worker.js",
   "package/chat-workspace/src/runtime.public.ts",
-  "package/plugin/dist/index.js", "configs/model_protocol.json",
+  "package/plugin/dist/index.js", "package/plugin/dist/process_buffer.public.js",
+  "package/plugin/runtime/process_buffer.mjs", "host/desktop/runtime/managed_worker.mjs",
+  "configs/model_protocol.json",
   "configs/tool_results.json", "configs/extension.toml", "COMPACTION.md",
 ];
 const requiredBin = ["homegrowth_harness.exe", "job_owner.exe", "node/node.exe",
-  "tool_runtime_tools/src/_runtime/tool_host.js", "computer_use_overlay", "cursors"];
+  "tool_runtime_tools/src/_runtime/tool_host_operation.public.js", "computer_use_overlay", "cursors"];
 
 /** Pure checks; do not build or alter the developer checkout. */
 export function audit(root = sourceRoot, nativeBin = releasePaths.nativeDir) {
@@ -38,6 +63,13 @@ export function audit(root = sourceRoot, nativeBin = releasePaths.nativeDir) {
   if (process.platform !== "win32") warnings.push("Windows x64 distribution must be built/tested on Windows");
   for (const name of [...requiredFiles, ...appPackages]) {
     if (!existsSync(join(root, name))) errors.push(`Missing app artifact: ${name}`);
+  }
+  for (const extension of extensions) {
+    const directory = join(root, "plugins", extension.directory ?? extension.id);
+    const artifacts = ["plugin.json", ...(extension.logic === "process" ? [extension.process_entry] : []),
+      ...(extension.view === "right.panel" ? [`dist/${extension.script}`, `dist/${extension.style}`] : [])];
+    for (const artifact of artifacts)
+      if (!existsSync(join(directory, artifact))) errors.push(`Missing extension artifact: ${extension.id}/${artifact}`);
   }
   for (const name of requiredBin) {
     if (!existsSync(join(nativeBin, name))) errors.push(`Missing native artifact: ${name}`);

@@ -14,7 +14,7 @@ export interface ProcessBuffer {
 
 export declare function createProcessBuffer(
   workerUrl: URL | string,
-  options?: { args?: string[] },
+  options?: { args?: string[]; executable?: string; electron?: boolean },
 ): ProcessBuffer;
 
 export declare function serveProcessBuffer(

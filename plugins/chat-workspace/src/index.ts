@@ -1,2 +1,2 @@
-/** Stable plugin-facing UI exports; the implementation is owned by package/chat-workspace. */
-export * from "../../../package/chat-workspace/src/presentation/index.js"
+/** Compatibility facade; reusable presentation is owned by @hh/chat-ui-react. */
+export * from "@hh/chat-ui-react"

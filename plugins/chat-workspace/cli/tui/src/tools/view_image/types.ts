@@ -1,4 +1,4 @@
-import type { TuiError } from "../../error.js"
+import type { TuiError } from "../../error.contract.js";
 
 export type ViewImageRenderPayload = {
   source: string

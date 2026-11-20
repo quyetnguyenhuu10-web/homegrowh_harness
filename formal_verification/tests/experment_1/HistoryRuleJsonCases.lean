@@ -28,7 +28,17 @@ def chatSpec : Json := json% {
     }}}],
     "assistant": [{"when_present": ["content"], "emit": {"object": {
       "role": {"const": "assistant"},
-      "content": {"optional_path": ["content"]},
+      "content": {"map_if_array": {
+        "source": {"optional_path": ["content"]},
+        "cases": [
+          {"when": {"path": ["type"], "equals": "input_text"},
+           "emit": {"object": {"type": {"const": "text"}, "text": {"path": ["text"]}}}},
+          {"when": {"path": ["type"], "equals": "input_image"},
+           "emit": {"object": {"type": {"const": "image_url"},
+                              "image_url": {"object": {"url": {"path": ["image_url"]}}}}}}
+        ],
+        "otherwise": {"path": []}
+      }},
       "tool_calls": {"optional_path": ["tool_calls"]}
     }}}, {"when_present": ["tool_calls"], "when_absent": ["content"], "emit": {"object": {
       "role": {"const": "assistant"},
@@ -90,7 +100,17 @@ def deepSeekSpec : Json := json% {
     }}}],
     "assistant": [{"when_present": ["content"], "emit": {"object": {
       "role": {"const": "assistant"},
-      "content": {"optional_path": ["content"]},
+      "content": {"map_if_array": {
+        "source": {"optional_path": ["content"]},
+        "cases": [
+          {"when": {"path": ["type"], "equals": "input_text"},
+           "emit": {"object": {"type": {"const": "text"}, "text": {"path": ["text"]}}}},
+          {"when": {"path": ["type"], "equals": "input_image"},
+           "emit": {"object": {"type": {"const": "image_url"},
+                              "image_url": {"object": {"url": {"path": ["image_url"]}}}}}}
+        ],
+        "otherwise": {"path": []}
+      }},
       "tool_calls": {"optional_path": ["tool_calls"]},
       "reasoning_content": {"optional_path": ["reasoning_content"]}
     }}}, {"when_present": ["tool_calls"], "when_absent": ["content"], "emit": {"object": {

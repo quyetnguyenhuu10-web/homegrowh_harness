@@ -1,10 +1,10 @@
 import type { ChildProcess } from "node:child_process";
-import { combineFailures, failure, lastHHErrorFromText, makeError, normalizeError, success, type HHError, type Result } from "../error.shared_leaf.js";
+import { combineFailures, failure, lastHHErrorFromText, makeError, normalizeError, success } from "../error.shared_leaf.js";
+import type { HHError, Result } from "../error.contract.js";
+import type { RuntimeCloseResult } from "./process.contract.js";
 
-export type RuntimeCloseResult = {
-    code: number | null;
-    signal: NodeJS.Signals | null;
-};
+
+export type { RuntimeCloseResult } from "./process.contract.js";
 
 // Owns process listeners for the full process lifetime, including late errors.
 export class RuntimeProcess {

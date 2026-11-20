@@ -2,11 +2,11 @@
 
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
-import { renderTool } from "../src/tool_renderer.public.js"
+import { renderTool } from "../src/chat_container/container.public.js"
 import { parseTerminalOutput } from "../src/tools/terminal/render_terminal.js"
 import type { TerminalRenderPayload } from "../src/tools/terminal/types.js"
 import { createChatContainer } from "../src/chat_container/index.js"
-import { createChatRenderBuffer } from "../src/chat_container/buffers.js"
+import { createChatRenderBuffer } from "../src/chat_container/buffers.public.js"
 
 const id = "t-0123456789abcdef_p1234"
 const cases: TerminalRenderPayload[] = [

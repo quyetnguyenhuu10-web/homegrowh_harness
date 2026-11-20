@@ -3,7 +3,6 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { executeWriteFileToolCall, writeFileToolDefinition } from "../src/write_file/index.js";
-import { markFileRead } from "../src/_shared/read_state.js";
 import type { OpenAIFunctionToolCall } from "../src/_shared/tool_types.js";
 
 const schema = writeFileToolDefinition.function.parameters as {
@@ -42,29 +41,29 @@ try {
   assert.equal(await readFile(first, "utf8"), "");
   assert.equal(single.modelText, `<path>${first}</path>\nWrote file successfully.`);
 
-  // Duplicate paths execute in order. The new file becomes read-authorized
-  // after its first write; an unread pre-existing file still fails independently.
+  // Pre-existing files overwrite directly without a read call. A failing
+  // entry (directory rather than file) does not stop later writes.
   const partial = await run({ writes: [
     { filePath: first, content: "first" },
-    { filePath: existing, content: "MUST NOT OVERWRITE" },
+    { filePath: existing, content: "OVERWRITTEN WITHOUT READ" },
+    { filePath: directory, content: "cannot write to a directory" },
     { filePath: first, content: "final" },
     { filePath: second, content: "line 1\nline 2" },
   ] });
   assert.equal(partial.ok, false);
   assert.deepEqual(partial.results?.map(item => [item.filePath, item.ok]), [
-    [first, true], [existing, false], [first, true], [second, true],
+    [first, true], [existing, true], [directory, false], [first, true], [second, true],
   ]);
-  assert.match(partial.results![1]!.error!.message, /read tool before overwriting/);
-  assert.equal(await readFile(existing, "utf8"), "original");
+  assert.match(partial.results![2]!.error!.message, /Path is a directory/);
+  assert.equal(await readFile(existing, "utf8"), "OVERWRITTEN WITHOUT READ");
   assert.equal(await readFile(first, "utf8"), "final");
   assert.equal(await readFile(second, "utf8"), "line 1\nline 2");
-  assert.match(partial.modelText!, /<error>You must use the read tool before overwriting/);
-  assert.equal(partial.modelText!.split("\n\n").length, 4);
+  assert.match(partial.modelText!, /<error>Path is a directory/);
+  assert.equal(partial.modelText!.split("\n\n").length, 5);
   assert(partial.modelText!.indexOf(`<path>${existing}</path>`) <
     partial.modelText!.lastIndexOf(`<path>${first}</path>`));
 
-  // Preserve the old file's line endings when overwrite has read approval.
-  markFileRead(existing, context.conversationId);
+  // Preserve the old file's line endings without pre-reading through the tool.
   await writeFile(existing, "old\r\ncontent\r\n");
   const authorized = await run({ writes: [{ filePath: existing, content: "new\ncontent\n" }] });
   assert.equal(authorized.ok, true);

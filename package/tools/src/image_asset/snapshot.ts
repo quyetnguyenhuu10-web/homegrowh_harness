@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ImageAsset, InspectedImage } from "./types.js";
+import type { ImageAsset, InspectedImage } from "./types.contract.js";
 
 /** In-memory image snapshot; the normal tool_result row owns persistence. */
 export function snapshotImage(bytes: Uint8Array, inspected: InspectedImage): ImageAsset {

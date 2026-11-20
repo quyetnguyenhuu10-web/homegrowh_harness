@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 
 const chatSource = (name: string) => readFileSync(
-  new URL(`../../../package/chat-workspace/src/presentation/chat_container/${name}`, import.meta.url), "utf8")
+  new URL(`../../../package/chat-ui-react/src/presentation/chat_container/${name}`, import.meta.url), "utf8")
 
 test("composer's upper edge fades the transcript like the tool-group scroll mask", () => {
   const theme = chatSource("theme.css")

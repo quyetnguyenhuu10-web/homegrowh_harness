@@ -17,12 +17,12 @@ test("CLI Session model and config use the public libraries without a Plugin Ser
   expect(Array.isArray(listed.value)).toBe(true)
   expect((active.value as { model_id: string }).model_id).toBeTruthy()
 
-  const modelApi = await createModelApi()
+  const modelApi = await createModelApi(sessionModel)
   expect((await modelApi.listModels()).length).toBeGreaterThan(0)
   const current = await modelApi.activeModel()
   expect(current.model_id).toBeTruthy()
 
-  const config = await createSessionConfigApi().build(repo, "direct-session-fixture", current.model_id,
+  const config = await createSessionConfigApi(sessionRuntime).build(repo, "direct-session-fixture", current.model_id,
     [], { model_id: current.model_id, messages: [{ role: "user", content: "fixture" }] })
   expect(config.conversation.terminal_owner_id).toBe("direct-session-fixture")
 

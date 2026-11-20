@@ -1,17 +1,24 @@
-#include "../transport_read.h"
+#include "transport_read.h"
 #include <array>
 #include <cerrno>
-namespace message_hub::detail {
-Result<Frame> transport_read(Transport& conn) {
-    auto exact = [&](char* p, std::size_t remaining) -> std::optional<Error> {
-        while (remaining) {
+namespace message_hub::detail::linux_transport
+{
+Result<Frame> transport_read(Transport& conn)
+{
+    auto exact = [&](char* p, std::size_t remaining) -> std::optional<Error>
+    {
+        while (remaining)
+        {
             auto bytes = ::recv(conn.native, p, remaining, 0);
-            if (bytes < 0) {
-                if (errno == EINTR) continue;
+            if (bytes < 0)
+            {
+                if (errno == EINTR)
+                    continue;
                 return system_failure("read_frame", "recv", errno);
             }
             const auto read = static_cast<std::size_t>(bytes);
-            if (!read) return failure("read_frame", "connection_closed", "Peer closed the stream");
+            if (!read)
+                return failure("read_frame", "connection_closed", "Peer closed the stream");
             remaining -= read;
             p += read;
         }
@@ -29,4 +36,4 @@ Result<Frame> transport_read(Transport& conn) {
         return Result<Frame>::failure(std::move(*e));
     return decode_frame(body);
 }
-}
+} // namespace message_hub::detail::linux_transport

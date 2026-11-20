@@ -1,14 +1,13 @@
 import { expect, test } from "bun:test"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import { createConversationStore } from "../../../lib/conversation-store/dist/index.js"
-import { createDisplayProjection, displayPayloadTypes, isDisplayTool, isDisplayEvent, type DisplayEvent } from "../../../package/chat-workspace/src/backend/display_projection.js"
-import { isRenderItem, object, type ChatRenderItem } from "../src/protocol.js"
+import { createDisplayProjection, displayPayloadTypes, isDisplayTool, isDisplayEvent, type DisplayEvent } from "../../../backend/src/backend/display_projection.js"
+import { isRenderItem, object, type ChatRenderItem } from "@hh/desktop-protocol"
 
-const root = resolve(import.meta.dir, "../../..")
 const store = createConversationStore()
-const document: unknown = JSON.parse(await readFile(join(root, "package/chat-workspace/lib/tool_status/tool_status.json"), "utf8"))
+const document: unknown = JSON.parse(await readFile(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
 
 test("payload selection follows public tool DSL selectors and retains chat/cancel payloads", () => {
   if (!object(document) || !object(document.events)) throw Error("Missing DSL event selectors")
@@ -26,6 +25,42 @@ function requireObject(value: unknown): Record<string, unknown> {
   if (!object(value)) throw Error("Expected an object from Database")
   return value
 }
+
+test("user message timestamp comes from the existing DB event without a second store", async () => {
+  const projector = createDisplayProjection("owner", document, {
+    tool: async () => null, row: async () => null,
+    terminal: async () => ({ ansiBase64: "", completed: true }),
+  })
+  await projector.event({
+    row_position: 1, timestamp_ms: "1793254898675", source: "host_desktop", type: "user_message",
+    references: [], data: { input_id: "send-1", content: "Nội dung từ DB" },
+  })
+  expect(projector.changes().rows).toEqual([{ id: "send-1", row: {
+    id: "send-1", inputId: "send-1", type: "user", content: "Nội dung từ DB",
+    timestampMs: 1793254898675, sendId: "legacy-history",
+  } }])
+})
+
+test("restored display history ignores only explicitly failed user rows", async () => {
+  const projector = createDisplayProjection("owner", document, {
+    tool: async () => null, row: async () => null,
+    terminal: async () => ({ ansiBase64: "", completed: true }),
+  })
+  const create = (position: number, inputId: string,
+    failed?: boolean, stage?: string) => ({
+    row_position: position, timestamp_ms: "1793254898675",
+    source: "host_desktop", type: "user_message", references: [],
+    data: { input_id: inputId, content: inputId,
+      ...(failed === undefined ? {} : { user_message_failed: failed }),
+      ...(stage === undefined ? {} : { user_message_failure_stage: stage }) },
+  })
+  await projector.event(create(1, "failed", true, "before_request"))
+  await projector.event(create(2, "success"))
+  await projector.event(create(3, "explicit-success", false))
+  await projector.event(create(4, "legacy-started-failure", true))
+  expect(projector.changes().rows.map(item => item.id))
+    .toEqual(["success", "explicit-success", "legacy-started-failure"])
+})
 function requireString(value: Record<string, unknown>, field: string): string {
   if (typeof value[field] !== "string") throw Error(`Invalid Database field ${field}`)
   return value[field]
@@ -270,10 +305,14 @@ test("durable incremental replay equals full replay for Web Search and PTY, with
     expect(toolStatus(terminalCompleted)).toBe("completed")
     expect(finished.rows.map(x => x.id)).toEqual(pending.rows.map(x => x.id))
     expect(reads).toBe(1)
-    // LoadTool and UnloadTool are real Session orchestration tools, but they
-    // are not presentation renderers. Neither result may abort history replay.
-    for (const [name, id, turn] of [["LoadTool", "load-1", 3], ["UnloadTool", "unload-1", 4]] as const) {
-      await db("append", { event: toolEvent(name, id, { group: "standard" }, turn) })
+    // ToolCatalog is lookup-only and has no visual tool row. Legacy
+    // bootstrap calls likewise remain correlated but nonvisual in DB history.
+    for (const [name, id, turn, args] of [
+      ["ToolCatalog", "catalog-1", 3, { action: "list_native" }],
+      ["LoadTool", "load-1", 4, { group: "standard" }],
+      ["UnloadTool", "unload-1", 5, { group: "standard" }],
+    ] as const) {
+      await db("append", { event: toolEvent(name, id, args, turn) })
       await replay()
       await db("append", { event: resultEvent(name, id, { status: "ok" }) })
       await replay()

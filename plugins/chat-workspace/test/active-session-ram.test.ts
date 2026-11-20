@@ -1,13 +1,14 @@
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { expect, test } from "bun:test"
-import { createSessionRowRam, ROW_BUFFER_WORKERS } from "../../../package/chat-workspace/src/backend/session_row_ram.js"
-import { createIndexedHistoryPaging, PAGE_SIZE } from "../../../package/chat-workspace/src/backend/paging.js"
+import { createSessionRowRam, ROW_BUFFER_WORKERS } from "../../../backend/src/backend/session_row_ram.js"
+import { createIndexedHistoryPaging, PAGE_SIZE } from "../../../backend/src/backend/paging.js"
 import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.js"
-import type { ChatRenderItem } from "../src/protocol.js"
+import type { ChatRenderItem } from "@hh/desktop-protocol"
 
 const reply = (id: string, content: string): ChatRenderItem => ({ type: "reply", id, content })
 
 test("active Session RAM never reads, consumes, or accepts replacement data from DB", async () => {
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   try {
   await ram.restoreRows("a", [reply("cold", "old row")])
   await ram.begin("a", "native-send")
@@ -38,9 +39,10 @@ test("active Session RAM never reads, consumes, or accepts replacement data from
   expect(mismatch).toMatchObject({ message: expect.stringContaining("identity mismatch") })
   // Handoff is explicit and must come from the Session owner after its native
   // terminal result. No paging or database callback is authorized to do this.
-  const transferred = await ram.handoff("a", "native-send")
-  expect(transferred).toHaveLength(PAGE_SIZE * 3)
-  expect(transferred.every(row => row.activeSessionId === undefined)).toBe(true)
+  expect(await ram.handoff("a", "native-send")).toBeUndefined()
+  const resident = await ram.rows("a")
+  expect(resident.filter(row => row.sendId === "native-send")).toHaveLength(PAGE_SIZE * 3)
+  expect(resident.every(row => row.activeSessionId === undefined)).toBe(true)
   expect(ram.isActive("a")).toBe(false)
   expect((await ram.rows("a")).at(-1)).toMatchObject({
     id: "native-" + (PAGE_SIZE * 3 - 1), content: "live:" + (PAGE_SIZE * 3 - 1),
@@ -94,16 +96,20 @@ test("unconfirmed optimistic Send survives view routing and the latest batch con
   const first = ui.open("a", "a:view-1")
   const retract = ui.optimistic("a", { id: "send", text: "local text" })
   const optimistic = first.buffer.snapshot()[0]
+  expect(optimistic?.type).toBe("user")
+  if (optimistic?.type !== "user") throw Error("Expected optimistic user row")
+  expect(optimistic.timestampMs).toBeNumber()
+  expect(Math.abs(Date.now() - optimistic.timestampMs!)).toBeLessThan(5000)
   ui.open("b", "b:view-1")
   const reopened = ui.open("a", "a:view-2")
   expect(reopened.buffer.snapshot()[0]).toBe(optimistic)
   ui.receive({ type: "render", conversationId: "a", viewId: reopened.viewId,
     change: { type: "batch", mutations: [{ type: "clear" }, { type: "append", items: [
-      { id: "send", inputId: "send", type: "user", content: "confirmed text" },
+      { id: "send", inputId: "send", type: "user", content: "confirmed text", timestampMs: 1793254898675 },
       reply("answer", "ready"),
     ] }] } })
   expect(reopened.buffer.snapshot().map(row => row.id)).toEqual(["send", "answer"])
-  expect(reopened.buffer.snapshot()[0]).toMatchObject({ content: "confirmed text" })
+  expect(reopened.buffer.snapshot()[0]).toMatchObject({ content: "confirmed text", timestampMs: 1793254898675 })
   retract()
   expect(reopened.buffer.snapshot().map(row => row.id)).toEqual(["send", "answer"])
 })
@@ -123,7 +129,7 @@ test("an active Session and its focus snapshot keep the single UI viewport bound
 })
 
 test("DB and native updates share one timeline and preserve chronological row positions", async () => {
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   try {
   await ram.restoreRows("one", [reply("db-4", "4"), reply("db-5", "5")])
   await ram.begin("one", "run")
@@ -141,7 +147,7 @@ test("DB and native updates share one timeline and preserve chronological row po
 })
 
 test("four real worker_threads distribute active conversation buffers with stable owner affinity", async () => {
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   try {
   expect(ram.workerCount).toBe(ROW_BUFFER_WORKERS)
   const threadIds = await ram.workerThreadIds()
@@ -167,7 +173,7 @@ test("four real worker_threads distribute active conversation buffers with stabl
 })
 
 test("a delayed DB page cannot move an updated old tool below a newer native reply", async () => {
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   try {
   await ram.restoreRows("owner", [reply("r1", "old 1"), reply("r2", "old 2")])
   await ram.begin("owner", "send")
@@ -180,15 +186,15 @@ test("a delayed DB page cannot move an updated old tool below a newer native rep
     reply("r2.5", "DB gap"), reply("r3", "stale")], "older")
   expect((await ram.rows("owner")).map(row => row.id)).toEqual(["r1", "r2", "r2.5", "r3", "r4"])
   expect(await ram.get("owner", "r2")).toMatchObject({ content: "native updates earlier row" })
-  const touched = await ram.handoff("owner", "send")
-  expect(touched.map(row => row.id)).toEqual(["r3", "r2", "r4"])
+  expect((await ram.activeRows("owner")).map(row => row.id)).toEqual(["r2", "r3", "r4"])
+  expect(await ram.handoff("owner", "send")).toBeUndefined()
   expect((await ram.rows("owner")).map(row => row.id)).toEqual(["r1", "r2", "r2.5", "r3", "r4"])
   expect((await ram.rows("owner")).every(row => !row.activeSessionId)).toBe(true)
   } finally { await ram.dispose() }
 })
 
 test("durable ordinals route disjoint DB pages around resident native rows", async () => {
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   try {
   await ram.restoreRows("one", [reply("db-10", "10")], "latest", [10n])
   await ram.begin("one", "session")
@@ -209,7 +215,7 @@ test("durable ordinals route disjoint DB pages around resident native rows", asy
 })
 
 test("worker RPC serializes same-owner writes, returns cloned payloads, and releases forgotten owners", async () => {
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   try {
     await ram.begin("owner", "native")
     const first = reply("a", "initial")
@@ -235,7 +241,7 @@ test("worker RPC serializes same-owner writes, returns cloned payloads, and rele
 })
 
 test("dispose rejects queued worker calls and future requests with structured errors", async () => {
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   // Attach the rejection handler before dispose settles in the same tick.
   const pending = ram.remember("closing", reply("queued", "unfinished"))
     .then(() => null, cause => cause as unknown)

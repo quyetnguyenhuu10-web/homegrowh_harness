@@ -2,10 +2,14 @@ import { expect, test } from "bun:test"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { createLibraryRegistry } from "../src/library_registry.public.js"
+import { createLibraryRegistry } from "../../../backend/src/runtime.public.js"
 
 test("Chat Workspace calls SQLite through its direct public library without any manifest or Plugin Service", async () => {
   const folder = await mkdtemp(join(tmpdir(), "hh-chat-lib-"))
+  // The real Desktop bootstrap supplies this trusted configuration root to its
+  // isolated Conversation Store Worker; source tests must supply it as well.
+  const previousRoot = process.env.HH_DESKTOP_ROOT
+  process.env.HH_DESKTOP_ROOT = resolve(import.meta.dir, "../../..")
   const registry = createLibraryRegistry()
   try {
     const resolved = await registry.resolve("database.events")
@@ -25,6 +29,8 @@ test("Chat Workspace calls SQLite through its direct public library without any 
     expect(declined.error?.type).toBe("validation_error")
   } finally {
     registry.close()
+    if (previousRoot === undefined) delete process.env.HH_DESKTOP_ROOT
+    else process.env.HH_DESKTOP_ROOT = previousRoot
     await rm(folder, { recursive: true, force: true })
   }
 })
@@ -54,11 +60,13 @@ test("provider promotion is enforced: direct imports, no provider plugin manifes
     await expect((await import("node:fs/promises")).stat(join(root, "lib", provider))).resolves.toBeDefined()
     await expect((await import("node:fs/promises")).access(join(root, "plugins", provider, "plugin.json"))).rejects.toBeDefined()
   }
-  const bootstrap = await readFile(join(root, "package/chat-workspace/src/runtime.public.ts"), "utf8")
-  const registry = await readFile(join(root, "package/chat-workspace/src/library_registry.public.ts"), "utf8")
+  const bootstrap = await readFile(join(root, "backend/src/runtime.public.ts"), "utf8")
+  const registry = await readFile(join(root, "backend/src/runtime.public.ts"), "utf8")
   expect(bootstrap).toContain("createLibraryRegistry()")
-  expect(registry).toContain('from "../../../lib/conversation-store/dist/index.js"')
-  expect(registry).toContain('from "../../../lib/session-runtime-v2/dist/index.js"')
-  expect(bootstrap).toContain('from "../../../lib/mcp-workspace/index.js"')
+  expect(registry).toContain('from "@hh/conversation-store"')
+  expect(registry).toContain('from "@hh/session-runtime-v2"')
+  expect(bootstrap).toContain('from "@hh/mcp-workspace"')
+  const manifest = JSON.parse(await readFile(join(root, "package/chat-workspace/package.json"), "utf8"))
+  expect(manifest.dependencies["@hh/mcp-workspace"]).toBe("file:../../lib/mcp-workspace")
   expect(bootstrap + registry).not.toMatch(/startPluginHubService|createRemotePluginRegistry|createPluginService|createLocalPluginRegistry|PluginLoader|plugin\.json/)
 })

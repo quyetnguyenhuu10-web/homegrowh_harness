@@ -1,8 +1,13 @@
 import { spawn } from "node:child_process"
 
-import { is_hh_error, normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
-import { isJsonObject } from "./json-object.js"
-import { installedExecutable } from "./runtime-install.js"
+import { hostError } from "../error.shared_leaf.js"
+type HHError = ReturnType<typeof hostError>
+type ErrorPort = {
+  isError(value: unknown): value is HHError
+  normalizeError(cause: unknown, context: { source: string; operation: string }): HHError
+}
+import { isJsonObject } from "./json-object.shared_leaf.js"
+import { installedExecutable } from "./runtime-install.shared_leaf.js"
 
 export type CredentialApi = {
   set(credentialSignature: string, apiKey: Buffer): Promise<HHError>
@@ -63,6 +68,7 @@ async function setCredential(
   executable: string,
   credentialSignature: string,
   apiKey: Buffer,
+  port: ErrorPort,
 ): Promise<HHError> {
   if (credentialSignature.length === 0) {
     apiKey.fill(0)
@@ -99,18 +105,18 @@ async function setCredential(
     })
     child.once("error", (cause) => {
       finish(error("set", "process_error", "Credential process failed", [],
-        [normalize_error(cause, { source: "cli_credential", operation: "spawn" })]))
+        [port.normalizeError(cause, { source: "cli_credential", operation: "spawn" })]))
     })
     child.stdin.once("error", (cause) => {
       finish(error("set", "process_error", "Credential request could not be sent", [],
-        [normalize_error(cause, { source: "cli_credential", operation: "stdin" })]))
+        [port.normalizeError(cause, { source: "cli_credential", operation: "stdin" })]))
     })
     child.once("close", (code, signal) => {
       const output = Buffer.concat(stdout)
       try {
         const parsed: unknown = JSON.parse(output.toString("utf8"))
         output.fill(0)
-        if (isJsonObject(parsed) && is_hh_error(parsed.error)) return finish(parsed.error)
+        if (isJsonObject(parsed) && port.isError(parsed.error)) return finish(parsed.error)
         return finish(error("set", "protocol_error", "Credential process returned no HHError result", [
           { exit_code: code, signal },
         ]))
@@ -118,7 +124,7 @@ async function setCredential(
         output.fill(0)
         return finish(error("set", "protocol_error", "Credential process output could not be parsed", [
           { exit_code: code, signal },
-        ], [normalize_error(cause, { source: "cli_credential", operation: "parse_result" })]))
+        ], [port.normalizeError(cause, { source: "cli_credential", operation: "parse_result" })]))
       }
     })
 
@@ -130,16 +136,16 @@ async function setCredential(
       })
     } catch (cause) {
       finish(error("set", "process_error", "Credential request could not be built or sent", [],
-        [normalize_error(cause, { source: "cli_credential", operation: "build_request" })]))
+        [port.normalizeError(cause, { source: "cli_credential", operation: "build_request" })]))
       child.stdin.destroy()
     }
   })
 }
 
-export async function createCredentialApi(): Promise<CredentialApi> {
+export async function createCredentialApi(port: ErrorPort): Promise<CredentialApi> {
   return {
     set(credentialSignature, apiKey) {
-      return setCredential(CREDENTIAL_EXECUTABLE, credentialSignature, apiKey)
+      return setCredential(CREDENTIAL_EXECUTABLE, credentialSignature, apiKey, port)
     },
   }
 }

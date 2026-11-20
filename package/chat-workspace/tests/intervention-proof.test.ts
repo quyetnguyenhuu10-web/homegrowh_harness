@@ -1,18 +1,18 @@
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createLibraryRegistry } from "../src/library_registry.public.js"
-import { createSessionRowRam } from "../src/backend/session_row_ram.js"
+import { createLibraryRegistry } from "../../../backend/src/runtime.public.js"
+import { createSessionRowRam } from "../../../backend/src/backend/session_row_ram.js"
 import { createToolEventDispatcher } from "../internal/event_dispatcher/dist/dispatcher.public.js"
-import { createInterventionQueue } from "../src/backend/intervention_queue.js"
-import { commitInterventionProof } from "../src/backend/intervention_proof.js"
+import { createInterventionQueue } from "../../../backend/src/backend/intervention_queue.js"
+import { commitInterventionProof } from "../../../backend/src/backend/intervention_proof.js"
 import type { ChatRenderItem } from "../src/protocol.public.js"
 
 const proof = { conversationId: "convA", sendId: "send-1", inputId: "draft-1", turnId: 2n }
 const expected = { conversationId: "convA", sendId: "send-1", modelId: "model-A", provider: "openai" }
-const message = { type: "send" as const, id: "draft-1", conversationId: "convA",
-  text: "The new user input", items: { model_id: "model-A", access: "none" } }
+const message = { id: "draft-1", conversationId: "convA", text: "The new user input" }
 const userRow: ChatRenderItem = { id: "draft-1", type: "user", inputId: "draft-1", content: "The new user input" }
 
 test("native proof commits user bubble in the existing 4-thread RAM timeline; DB independently follows the SAME Session event lane", async () => {
@@ -21,12 +21,13 @@ test("native proof commits user bubble in the existing 4-thread RAM timeline; DB
   const database = await registry.resolve("database.events")
   if (database.error !== null) throw database.error
   const location = { directory, file: "conversation.db" }
-  const rows = createSessionRowRam()
-  const toolDocument = JSON.parse(await readFile(new URL("../lib/tool_status/tool_status.json", import.meta.url), "utf8"))
+  const rows = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
+  const toolDocument = JSON.parse(await readFile(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
   const dispatcher = createToolEventDispatcher({ document: toolDocument, database: database.value,
     locateConversation: () => location, autoDispatch: false })
   const nativeSessionBuffer = dispatcher.sessionBuffer("convA", "send-1")
   const queue = createInterventionQueue(() => {})
+  const confirmations: string[] = []
   let now = 100n
   try {
     expect(rows.workerCount).toBe(4)
@@ -41,6 +42,7 @@ test("native proof commits user bubble in the existing 4-thread RAM timeline; DB
     expect(queue.list("convA")[0]?.status).toBe("submitting")
     const io = {
       render: async (owner: string, row: ChatRenderItem) => { await rows.remember(owner, row) },
+      confirmed: (draft: { id: string }) => { confirmations.push(draft.id) },
       follow: (event: unknown) => { nativeSessionBuffer.push(event) },
       persistenceError: (cause: unknown) => { throw cause },
       nextSequence: () => ++now,
@@ -48,9 +50,11 @@ test("native proof commits user bubble in the existing 4-thread RAM timeline; DB
     await commitInterventionProof(queue, proof, expected, io)
     expect(rows.isActive("convA")).toBe(true)
     expect(await rows.activeRows("convA")).toEqual([
-      { ...initial, activeSessionId: "send-1" }, { ...userRow, activeSessionId: "send-1" },
+      { ...initial, activeSessionId: "send-1", sendId: "send-1" },
+      { ...userRow, activeSessionId: "send-1", sendId: "send-1", timestampMs: 101 },
     ])
     expect(queue.list("convA")).toEqual([])
+    expect(confirmations).toEqual(["draft-1"])
     expect(nativeSessionBuffer.readBatch().events).toHaveLength(1)
 
     // No DB query, writer ACK or commit was required for the rendered row.
@@ -62,7 +66,8 @@ test("native proof commits user bubble in the existing 4-thread RAM timeline; DB
     await rows.remember("convA", { id: "model-row", type: "reply", content: "Assistant response" })
     expect((await rows.rows("convA")).map(row => row.id)).toEqual(["initial", "draft-1", "model-row"])
 
-    // An explicit follower pump eventually saves to DB independently.
+    // Only native Session EOF releases a whole-Session batch to SQLite.
+    dispatcher.sessionFinished("convA", "send-1")
     await dispatcher.flush("convA")
     const stored = await database.value.invoke("read_all", location)
     expect(stored.error).toBeNull()
@@ -72,13 +77,15 @@ test("native proof commits user bubble in the existing 4-thread RAM timeline; DB
       data: { content: "The new user input", input_id: "draft-1", model_id: "model-A",
         provider: "openai", native_turn_id: "2" } })
     await commitInterventionProof(queue, proof, expected, io)
+    expect(confirmations).toEqual(["draft-1"])
     expect(nativeSessionBuffer.readBatch().events).toHaveLength(0)
     expect((await database.value.invoke("read_all", location)).value).toHaveLength(1)
     expect((await rows.rows("convA")).map(row => row.id)).toEqual(["initial", "draft-1", "model-row"])
 
     // Only native Session completion authorizes active RAM handoff.
-    expect((await rows.handoff("convA", "send-1")).map(row => row.id))
-      .toEqual(["initial", "draft-1", "model-row"])
+    expect(await rows.handoff("convA", "send-1")).toBeUndefined()
+    expect((await rows.rows("convA")).map(row => row.id)).toEqual(["initial", "draft-1", "model-row"])
+    expect((await rows.rows("convA")).every(row => row.activeSessionId === undefined)).toBe(true)
     expect(rows.isActive("convA")).toBe(false)
   } finally {
     await dispatcher.dispose()
@@ -90,7 +97,7 @@ test("native proof commits user bubble in the existing 4-thread RAM timeline; DB
 
 test("DB follower failure never revokes native-proven user row, RAM ownership or Session progression", async () => {
   const queue = createInterventionQueue(() => {})
-  const rows = createSessionRowRam()
+  const rows = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   const failures: unknown[] = []
   let followCalls = 0
   try {
@@ -98,7 +105,7 @@ test("DB follower failure never revokes native-proven user row, RAM ownership or
     queue.add(message, "convA", "send-1")
     queue.beginConfirm("convA", "draft-1", "send-1")
     const io = {
-      render: (owner: string, row: ChatRenderItem) => rows.remember(owner, row).then(() => {}),
+      render: (owner: string, row: ChatRenderItem) => rows.remember(owner, row).then(() => undefined),
       follow: () => { followCalls++; throw { source: "database", operation: "append_delivery",
         type: "io_error", message: "Storage unavailable", data: [], causes: [] } },
       persistenceError: (cause: unknown) => { failures.push(cause) },
@@ -110,7 +117,9 @@ test("DB follower failure never revokes native-proven user row, RAM ownership or
     expect(followCalls).toBe(0)
 
     await commitInterventionProof(queue, proof, expected, io)
-    expect(await rows.get("convA", "draft-1")).toEqual({ ...userRow, activeSessionId: "send-1" })
+    expect(await rows.get("convA", "draft-1")).toEqual({
+      ...userRow, activeSessionId: "send-1", sendId: "send-1", timestampMs: 123,
+    })
     expect(rows.isActive("convA")).toBe(true)
     expect(queue.list("convA")).toEqual([])
     expect(followCalls).toBe(1)
@@ -120,5 +129,30 @@ test("DB follower failure never revokes native-proven user row, RAM ownership or
     expect(followCalls).toBe(1)
     await rows.remember("convA", { id: "following-model", type: "reply", content: "Continues" })
     expect((await rows.activeRows("convA")).map(row => row.id)).toEqual(["draft-1", "following-model"])
+  } finally { await rows.dispose() }
+})
+
+test("scheduled row compaction retains active native ownership and a bounded hydrated window", async () => {
+  const rows = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
+  try {
+    await rows.begin("bounded", "send-native")
+    for (let i = 0; i < 505; i++) await rows.remember("bounded", {
+      id: `row-${i}`, type: "reply", content: String(i),
+    })
+    // The DB has not ACKed native EOF yet: even a queued compaction cannot
+    // silently discard any active row or Session marker.
+    expect(await rows.compact("bounded", [], 240)).toBe(505)
+    expect((await rows.activeRows("bounded")).length).toBe(505)
+    await rows.handoff("bounded", "send-native")
+    expect(await rows.compact("bounded", ["row-100"], 240)).toBeLessThanOrEqual(240)
+    const resident = await rows.rows("bounded")
+    expect(resident.length).toBeLessThanOrEqual(240)
+    expect(resident.some(row => row.id === "row-100")).toBe(true)
+    expect(resident.at(-1)?.id).toBe("row-504")
+    // DB paging is allowed to rehydrate an older page after the release.
+    await rows.restoreRows("bounded", [{ id: "row-50", type: "reply", content: "50" }], "older")
+    expect((await rows.rows("bounded")).some(row => row.id === "row-50")).toBe(true)
+    await rows.begin("bounded", "next-send")
+    expect(rows.isActive("bounded")).toBe(true)
   } finally { await rows.dispose() }
 })

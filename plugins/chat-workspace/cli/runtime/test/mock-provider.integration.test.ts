@@ -4,13 +4,15 @@ import { randomUUID } from "node:crypto"
 import { mkdtemp, writeFile } from "node:fs/promises"
 import { createServer, type Server } from "node:http"
 import { join, resolve } from "node:path"
-import { normalize_error, type HHError } from "@hh/plugin"
+import { normalize_error } from "@hh/error-contract"
+import type { HHError } from "@hh/plugin"
 import { createChatRenderBuffer } from "../../tui/src/index.js"
 import type { ConversationApi } from "../src/lib/conversation-api.js"
-import { createDatabaseApi } from "../src/lib/database-api.js"
+import { createDatabaseApi } from "../src/package/host_chat.public.js"
+import { HubChannel } from "@hh/message-hub/channel"
 import type { PreparedSessionConfig } from "../src/lib/session-config-api.js"
-import { createChatOrchestrator } from "../src/package/chat-orchestrator.js"
-import { runSessionModel, type SessionRunControl } from "../src/package/session-runner.js"
+import { createChatOrchestrator } from "../src/package/host_chat.public.js"
+import { runSessionModel, type SessionRunControl } from "../src/package/host_chat.public.js"
 
 const root = resolve(import.meta.dir, "../../../../..")
 const enabled = process.platform === "win32" && process.env.HH_TEST_MOCK_PROVIDER === "1"
@@ -101,7 +103,7 @@ test.skipIf(!enabled)("Host persists a user message, calls the native V2 mock pr
     })
     const address = http.address()
     if (address === null || typeof address === "string") throw fixtureError("listen", "Missing mock provider address")
-    const database = await createDatabaseApi()
+    const database = await createDatabaseApi(undefined, normalize_error, HubChannel.own)
     const conversation: ConversationApi = {
       currentConversation: () => ({ conversation_id: conversationId,
         db_path: directory, db_file: "conversation.db", repository }),

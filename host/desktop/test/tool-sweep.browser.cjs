@@ -30,9 +30,9 @@ async function run() {
     win.setPosition(-2000, -2000)
     win.showInactive()
     const css = [
-      "plugins/chat-workspace/src/tools/styles.css",
-      "plugins/chat-workspace/src/tools/summary/styles.css",
-      "plugins/chat-workspace/src/tools/cancel/styles.css",
+      "package/chat-ui-react/src/presentation/tools/styles.css",
+      "package/chat-ui-react/src/presentation/tools/summary/styles.css",
+      "package/chat-ui-react/src/presentation/tools/cancel/styles.css",
     ].map(file => readFileSync(join(root, file), "utf8")).join("\n")
     const html = `<!doctype html><meta charset="utf-8"><style>${css}</style>
       <div class="hh-chat-container" style="--chat-font-size:14px;--hh-interface-font:Arial">
@@ -60,7 +60,7 @@ async function run() {
         ["short","tool-heading-sweep",".tool-heading__primary"],
         ["long","tool-heading-sweep",".tool-heading__primary"],
         ["summary","compaction-title-scan",".compaction-tool__title"],
-        ["cancel","cancel-text-scan",".cancel-tool__text"],
+        ["cancel","tool-heading-sweep",".cancel-tool__text"],
       ]) {
         const root = document.querySelector("#" + id)
         const animation = root.getAnimations({ subtree:true }).find(entry =>
@@ -85,7 +85,7 @@ async function run() {
     })()`)
     for (const key of ["short", "long", "summary", "cancel"]) {
       assert.equal(result.details[key].animation, key === "summary" ? "compaction-title-scan"
-        : key === "cancel" ? "cancel-text-scan" : "tool-heading-sweep")
+        : "tool-heading-sweep")
       assert(Math.abs(result.details[key].duration - 2400) < 3, `${key}: incorrect CSS duration`)
     }
     assert(result.details.long.width > result.details.short.width * 2, "Measured heading widths did not differ")

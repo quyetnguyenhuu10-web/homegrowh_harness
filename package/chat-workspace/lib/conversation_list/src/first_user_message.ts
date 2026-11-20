@@ -35,11 +35,8 @@ export async function firstUserMessage(conversationDirectory: string): Promise<s
     throw cause
   }
 
-  // Select the runtime's read-only SQLite driver explicitly. Bun does not
-  // implement node:sqlite; this is not a fallback after an I/O failure.
-  const connection = process.versions.bun
-    ? new (await import("bun:sqlite")).Database(file, { readonly: true })
-    : new (await import("node:sqlite")).DatabaseSync(file, { readOnly: true })
+  // Read-only Node SQLite never changes the active conversation database.
+  const connection = new (await import("node:sqlite")).DatabaseSync(file, { readOnly: true })
   const statement = connection.prepare(FIRST_USER)
   try {
     const row: unknown = statement.get()
@@ -51,7 +48,7 @@ export async function firstUserMessage(conversationDirectory: string): Promise<s
       throw new TypeError("First user message has invalid content")
     return data.content
   } finally {
-    if ("finalize" in statement) statement.finalize()
+    if ("finalize" in statement && typeof statement.finalize === "function") statement.finalize()
     connection.close()
   }
 }

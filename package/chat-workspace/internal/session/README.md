@@ -36,6 +36,15 @@ tác động conversation khác. `subscribe` chỉ báo availability, không ACK
 `reconnect(newHub)` explicit thay transport cùng endpoint và giữ nguyên
 worker, stream ID, buffer/cursor; không retry/reconnect ngầm.
 
+Request retry là chính sách **riêng** của Session composition, không phải
+transport reconnect hay provider SDK tự chạy lại. Khi `max_request_retries`
+được cấu hình (0–5), mỗi Request thất bại trước khi có phản hồi/tool được
+native Session xác nhận có thể được thử lại tối đa số lần đã chọn. Nếu tiếp
+tục lỗi, thời gian chờ sau **từng lần lỗi** là 5, 10, 15, 20, 25 giây; khi
+thành công dừng ngay. Native Session tự cấp turn ID mới, bảo toàn đầu vào,
+phát event retry đồng bộ trước khi Request tiếp theo bắt đầu. Nếu vẫn lỗi
+sau lần cuối, giữ nguyên lỗi gốc và bổ sung thông báo hết lượt retry.
+
 Worker được cân bằng theo **số conversation** khi gán lần đầu, không chia
 round-robin từng delta (sẽ phá thứ tự). Inbox chỉ giữ RAM; caller nối
 `host/desktop/package/event_dispatcher` để ghi DB và cập nhật UI độc lập;
@@ -121,26 +130,11 @@ chạy trả `state_error` thay vì tranh một native owner. Caller giữ buffe
 và vòng đời của nó; thư viện không giữ bản sao event, không gọi UI và không
 điều phối navigation. Lỗi giữ cấu trúc HHError 6 trường và bảo toàn lỗi gốc.
 
-## Runtime context theo conversation
+## Runtime state trong context
 
-Backend giữ `Map<string, RuntimeState>` suốt vòng đời Chat Workspace và truyền
-cùng map qua `options.runtime_states` cho các facade per-Send. Khi hội thoại
-chưa có RAM, `src/backend/runtime_state_restore.ts` đọc các trang event DB thô
-ngược về kết quả `todowrite` thành công gần nhất. Không khôi phục từ arguments,
-UI rows hoặc lịch sử đã compaction; lỗi DB giữ nguyên, không biến thành TODO rỗng.
-Map bị xóa theo owner khi xóa hội thoại và clear khi backend đóng.
-
-`metadata.todos` của tool thành công là nguồn cập nhật RAM. Context giữ nguyên
-`content/status/priority` và toàn bộ danh sách nếu còn ít nhất một mục không phải
-`completed`. Danh sách rỗng hoặc tất cả `completed` bị bỏ khỏi context, không bị
-xóa khỏi state. Kết quả lỗi không ghi đè state thành công trước đó.
-
-Mỗi vòng Request đọc `runtime_terminals`, tạo snapshot dạng chuỗi, gọi
-`set_runtime_context` trước `declare_request`, và chỉ commit đồng hồ hiển thị khi
-`start_request` thành công. Final command được giữ 5 phút từ Request đầu tiên
-nhìn thấy final state, không từ lúc process thoát; running không hết hạn.
-Snapshot đang chạy bất biến và không thuộc history/compaction. Tool-result reader
-bàn giao TODO vào RAM trước khi cho vòng lặp tạo snapshot Request tiếp theo.
+Không còn snapshot terminal/TODO được giữ trong RAM để đưa vào model context.
+Mỗi Request dùng context prompt cố định; `todowrite` và terminal tools vẫn
+phát tool result/event bình thường qua Session V2 và hệ thống hiển thị.
 
 ## Kiểm tra
 
@@ -156,3 +150,15 @@ cleanup lỗi và quyền. **Không phải test native end-to-end**;
 để tích hợp thực phải cung cấp Plugin Service và metadata conversation đang
 tồn tại, sau đó nối caller event buffer vào nơi lưu/render của Desktop.
 Module này chưa thay đổi pipeline UI/Host đang chạy.
+
+
+## Config diagnostic handoff
+
+`SessionOptions.on_session_config(config)` is an optional async Backend-owned
+handoff. It receives an isolated clone of the final config after per-Send
+permissions/routes/context have been applied and the access lease validated.
+Session awaits it exactly once before opening native, not once per tool-loop
+Request. Failure preserves the original error and releases the lease. Preflight
+Cancel can interrupt a pending handoff without registering a native Session.
+Chat Workspace uses it to commit its redacted `session_config` diagnostic row;
+that row is not appended again by the EOF event dispatcher.

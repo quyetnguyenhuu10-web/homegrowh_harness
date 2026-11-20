@@ -23,12 +23,12 @@ async function run() {
     const result = await win.webContents.executeJavaScript(`(async () => {
       const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
       for (let i = 0; i < 80 &&
-        document.querySelectorAll('.composer-reveal-text').length !== 3; i++) await sleep(100)
-      const prompt = document.querySelector('.composer-session-bar__prompt')
+        document.querySelectorAll('.composer-tool-pill__item').length !== 4; i++) await sleep(100)
+      const extension = document.querySelector('[data-panel="extension"] .composer-tool-pill__label')
       const todo = document.querySelector('[data-panel="todo"] .composer-tool-pill__label')
       const approval = document.querySelector('[data-panel="approval"] .composer-tool-pill__label')
-      if (!prompt || !todo || !approval) throw Error("Expected prompt and both tool labels")
-      const labels = [prompt, todo, approval]
+      if (!extension || !todo || !approval) throw Error("Expected all three tool labels")
+      const labels = [extension, todo, approval]
       labels.forEach(el => { el.style.width = '74px'; el.style.flex = '0 0 74px' })
       const shiftIsMeasured = el => {
         const content = el.querySelector('.composer-reveal-text__content')
@@ -66,7 +66,7 @@ async function run() {
       assert(Math.abs(parseFloat(label.shift) + (label.contentWidth - label.width)) <= 1,
         "Reveal must travel the complete clipped width: " + label.label)
     }
-    assert.deepEqual(result.expanded, ["false", "false"])
+    assert.deepEqual(result.expanded, ["false", "false", "false", "false"])
     assert.equal(result.fullWidth.isOverflowing, false)
     assert.equal(result.fullWidth.mask, "none")
     // A hidden BrowserWindow cannot receive real pointer hover. Force :hover
@@ -77,7 +77,7 @@ async function run() {
     await debuggerApi.sendCommand("CSS.enable")
     const { root } = await debuggerApi.sendCommand("DOM.getDocument")
     const { nodeId } = await debuggerApi.sendCommand("DOM.querySelector", {
-      nodeId: root.nodeId, selector: ".composer-session-bar__prompt",
+      nodeId: root.nodeId, selector: '[data-panel="extension"] .composer-tool-pill__label',
     })
     assert(nodeId)
     await debuggerApi.sendCommand("CSS.forcePseudoState", {
@@ -85,7 +85,7 @@ async function run() {
     })
     await new Promise(resolve => setTimeout(resolve, 80))
     const hover = await win.webContents.executeJavaScript(`(() => {
-      const label = document.querySelector('.composer-session-bar__prompt')
+      const label = document.querySelector('[data-panel="extension"] .composer-tool-pill__label')
       return { hovered: label.matches(':hover'),
         mask: getComputedStyle(label).maskImage,
         animation: getComputedStyle(label.querySelector('.composer-reveal-text__content')).animationName }

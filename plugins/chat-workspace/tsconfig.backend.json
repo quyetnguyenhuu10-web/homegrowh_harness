@@ -6,6 +6,6 @@
     "typeRoots": ["../../host/desktop/node_modules/@types"],
     "lib": ["ES2022", "DOM"]
   },
-  "include": ["desktop/backend/**/*.ts", "src/protocol.ts"],
+  "include": ["desktop/backend/**/*.ts", "cli/service/**/*.ts", "../../package/chat-workspace/src/protocol.public.ts"],
   "exclude": []
 }

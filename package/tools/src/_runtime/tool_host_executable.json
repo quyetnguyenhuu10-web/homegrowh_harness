@@ -1,0 +1,5 @@
+{
+  "protocol": 1,
+  "runtime": "node",
+  "entry": "./tool_host_operation.public.js"
+}

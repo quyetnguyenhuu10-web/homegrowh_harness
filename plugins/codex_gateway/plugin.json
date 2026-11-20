@@ -2,105 +2,504 @@
   "id": "codex-gateway",
   "version": "1.0.0",
   "api_version": 1,
-  "execution": { "mode": "module", "runtimes": ["node"], "entry": "./src/index.mjs" },
-  "lifecycle": { "scope": "host" },
-  "sandbox": { "enabled": false, "filesystem": [], "network": "internet_client" },
+  "execution": {
+    "mode": "module",
+    "runtimes": [
+      "node"
+    ],
+    "entry": "./dist/index.mjs"
+  },
+  "lifecycle": {
+    "scope": "host"
+  },
+  "sandbox": {
+    "enabled": false,
+    "filesystem": [],
+    "network": "internet_client"
+  },
   "references": [],
   "capabilities": {
     "provides": [
-      { "capability": "models.register", "routing": "host",
-        "apis": ["extension_models", "describe", "open", "close", "setup_status",
-          "setup_key", "setup_start", "setup_login", "setup_stop", "setup_test"] },
-      { "capability": "codex-gateway.provider",
-        "apis": ["start", "begin_login", "status", "stop", "get_error"] }
+      {
+        "capability": "models.register",
+        "routing": "host",
+        "apis": [
+          "extension_models",
+          "describe",
+          "open",
+          "close",
+          "setup_status",
+          "setup_key",
+          "setup_start",
+          "setup_login",
+          "setup_stop",
+          "setup_test",
+          "uninstall"
+        ]
+      },
+      {
+        "capability": "codex-gateway.provider",
+        "apis": [
+          "start",
+          "begin_login",
+          "status",
+          "stop",
+          "get_error"
+        ]
+      }
     ]
   },
   "apis": [
-    { "id": 22, "name": "setup_test",
-      "input": { "type": "object", "additionalProperties": false, "properties": {} },
-      "output": { "type": "object", "required": ["ok", "message"],
-        "properties": { "ok": { "type": "boolean" },
-          "message": { "type": "string" } } } },
-    { "id": 13, "name": "extension_models",
-      "input": { "type": "object", "additionalProperties": false, "properties": {} },
-      "output": { "type": "object", "required": ["value", "error"],
-        "properties": { "value": { "type": "array", "minItems": 1, "items": { "type": "object" } },
-          "error": { "type": "null" } } } },
-    { "id": 14, "name": "describe",
-      "input": { "type": "object", "additionalProperties": false, "properties": {} },
-      "output": { "type": "object", "required": ["pluginId", "entry"],
-        "properties": { "pluginId": { "const": "codex-gateway" },
-          "entry": { "const": "panel.html" } } } },
-    { "id": 15, "name": "open",
-      "input": { "type": "object", "required": ["instanceId", "rendererOrigin"],
-        "properties": { "instanceId": { "type": "string", "minLength": 1 },
-          "repositoryPath": { "type": "string" },
-          "rendererOrigin": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]+$" } } },
-      "output": { "type": "object", "required": ["ready", "url"],
-        "properties": { "ready": { "const": true }, "url": { "type": "string" } } } },
-    { "id": 16, "name": "close",
-      "input": { "type": "object", "required": ["instanceId"],
-        "properties": { "instanceId": { "type": "string", "minLength": 1 } } },
-      "output": { "type": "object", "required": ["closed"],
-        "properties": { "closed": { "const": true } } } },
-    { "id": 17, "name": "setup_status",
-      "input": { "type": "object", "additionalProperties": false, "properties": {} },
-      "output": { "type": "object", "required": ["hasKey", "authenticated", "authKnown", "running",
-        "verified", "ownedByPanel"],
-        "properties": { "hasKey": { "type": "boolean" }, "authenticated": { "type": "boolean" },
-          "authKnown": { "type": "boolean" }, "running": { "type": "boolean" },
-          "verified": { "type": "boolean" }, "ownedByPanel": { "type": "boolean" } } } },
-    { "id": 18, "name": "setup_key",
-      "input": { "type": "object", "additionalProperties": false, "properties": {} },
-      "output": { "type": "object", "required": ["created", "credential_id"],
-        "properties": { "created": { "type": "boolean" },
-          "credential_id": { "const": "codex-gateway/local" } } } },
-    { "id": 19, "name": "setup_start",
-      "input": { "type": "object", "additionalProperties": false, "properties": {} },
-      "output": { "type": "object", "required": ["running"],
-        "properties": { "running": { "type": "boolean" },
-          "verified": { "type": "boolean" }, "started": { "type": "boolean" },
-          "externallyManaged": { "type": "boolean" } } } },
-    { "id": 20, "name": "setup_login",
-      "input": { "type": "object", "additionalProperties": false, "properties": {} },
-      "output": { "type": "object", "required": ["authorize_url"],
-        "properties": { "authorize_url": { "type": "string" }, "callback": { "type": "string" } } } },
-    { "id": 21, "name": "setup_stop",
-      "input": { "type": "object", "additionalProperties": false, "properties": {} },
-      "output": { "type": "object", "required": ["stopped"],
-        "properties": { "stopped": { "type": "boolean" } } } },
-    { "id": 1, "name": "start",
-      "input": { "type": "object", "additionalProperties": false, "required": [], "properties": { "port": { "type": "integer", "minimum": 1, "maximum": 65535 } } },
-      "output": { "type": "object", "required": ["value", "error"], "properties": { "value": {}, "error": {} } }
-    },
-    { "id": 2, "name": "begin_login",
-      "input": { "type": "object", "additionalProperties": false, "required": [], "properties": {} },
-      "output": { "type": "object", "required": ["value", "error"], "properties": { "value": {}, "error": {} } }
-    },
-    { "id": 3, "name": "status",
-      "input": { "type": "object", "additionalProperties": false, "required": [], "properties": {} },
-      "output": { "type": "object", "required": ["value", "error"], "properties": { "value": {}, "error": {} } }
-    },
-    { "id": 4, "name": "stop",
-      "input": { "type": "object", "additionalProperties": false, "required": [], "properties": {} },
-      "output": { "type": "object", "required": ["value", "error"], "properties": { "value": {}, "error": {} } }
-    },
-    { "id": 5, "name": "get_error",
-      "input": { "type": "object", "additionalProperties": false, "required": [], "properties": {} },
-      "output": { "type": "array",
-        "items": { "$ref": "#/$defs/hh_error" },
-        "$defs": { "hh_error": {
-          "type": "object", "additionalProperties": false,
-          "required": ["source", "operation", "type", "message", "data", "causes"],
-          "properties": {
-            "source": { "type": "string" }, "operation": { "type": "string" },
-            "type": { "type": "string" }, "message": { "type": "string" },
-            "data": { "type": "array", "items": true },
-            "causes": { "type": "array", "items": { "$ref": "#/$defs/hh_error" } }
+    {
+      "id": 22,
+      "name": "setup_test",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "ok",
+          "message"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
           }
-        } }
+        }
+      }
+    },
+    {
+      "id": 13,
+      "name": "extension_models",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "value",
+          "error"
+        ],
+        "properties": {
+          "value": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            }
+          },
+          "error": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "name": "describe",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "pluginId",
+          "entry"
+        ],
+        "properties": {
+          "pluginId": {
+            "const": "codex-gateway"
+          },
+          "entry": {
+            "const": "panel.html"
+          }
+        }
+      }
+    },
+    {
+      "id": 15,
+      "name": "open",
+      "input": {
+        "type": "object",
+        "required": [
+          "instanceId",
+          "rendererOrigin"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repositoryPath": {
+            "type": "string"
+          },
+          "rendererOrigin": {
+            "type": "string",
+            "pattern": "^http://127\\.0\\.0\\.1:[0-9]+$"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "ready",
+          "url"
+        ],
+        "properties": {
+          "ready": {
+            "const": true
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": 16,
+      "name": "close",
+      "input": {
+        "type": "object",
+        "required": [
+          "instanceId"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "closed"
+        ],
+        "properties": {
+          "closed": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "id": 17,
+      "name": "setup_status",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "hasKey",
+          "authenticated",
+          "authKnown",
+          "running",
+          "verified",
+          "ownedByPanel"
+        ],
+        "properties": {
+          "hasKey": {
+            "type": "boolean"
+          },
+          "authenticated": {
+            "type": "boolean"
+          },
+          "authKnown": {
+            "type": "boolean"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "ownedByPanel": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": 18,
+      "name": "setup_key",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "created",
+          "credential_id"
+        ],
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "credential_id": {
+            "const": "codex-gateway/local"
+          }
+        }
+      }
+    },
+    {
+      "id": 19,
+      "name": "setup_start",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "running"
+        ],
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "started": {
+            "type": "boolean"
+          },
+          "externallyManaged": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": 20,
+      "name": "setup_login",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "authorize_url"
+        ],
+        "properties": {
+          "authorize_url": {
+            "type": "string"
+          },
+          "callback": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": 21,
+      "name": "setup_stop",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "stopped"
+        ],
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": 1,
+      "name": "start",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "value",
+          "error"
+        ],
+        "properties": {
+          "value": {},
+          "error": {}
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "begin_login",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "value",
+          "error"
+        ],
+        "properties": {
+          "value": {},
+          "error": {}
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "status",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "value",
+          "error"
+        ],
+        "properties": {
+          "value": {},
+          "error": {}
+        }
+      }
+    },
+    {
+      "id": 4,
+      "name": "stop",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "value",
+          "error"
+        ],
+        "properties": {
+          "value": {},
+          "error": {}
+        }
+      }
+    },
+    {
+      "id": 5,
+      "name": "get_error",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/hh_error"
+        },
+        "$defs": {
+          "hh_error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "operation",
+              "type",
+              "message",
+              "data",
+              "causes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "type": "array",
+                "items": true
+              },
+              "causes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hh_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 23,
+      "name": "uninstall",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uninstalled"
+        ],
+        "properties": {
+          "uninstalled": {
+            "const": true
+          },
+          "message": {
+            "type": "string"
+          }
+        }
       }
     }
   ],
-  "data": { "endpoint": "http://127.0.0.1:20128/v1/responses", "credential": "CODEX_GATEWAY_API_KEY" }
+  "data": {
+    "endpoint": "http://127.0.0.1:20128/v1/responses",
+    "credential": "CODEX_GATEWAY_API_KEY"
+  }
 }

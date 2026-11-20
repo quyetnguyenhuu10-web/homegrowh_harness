@@ -8,7 +8,7 @@ if (!process.versions.electron) {
   const audit = path.join(root, ".verify-audit")
   fs.mkdirSync(audit, { recursive: true })
   const directory = fs.mkdtempSync(path.join(audit, "permission-panel-width-"))
-  const source = path.join(root, "package/chat-workspace/src/presentation/chat_container").replaceAll("\\", "/")
+  const source = path.join(root, "package/chat-ui-react/src/presentation/chat_container").replaceAll("\\", "/")
   try {
     fs.writeFileSync(path.join(directory, "fixture.tsx"), `
 import { createElement, useMemo, useState } from "react"
@@ -99,7 +99,7 @@ createRoot(document.getElementById("root")).render(createElement(Fixture))
           const rect = selector => document.querySelector(selector).getBoundingClientRect()
           const transcript = document.querySelector('.chat-transcript')
           // Neither a pinned tail nor a manually selected reading position may
-          // move when the session bar mounts/unmounts. Test both transitions.
+          // move when Session activity changes; the removed status bar must not reappear.
           const geometry = () => ({
             container: rect('.hh-chat-container').toJSON(),
             viewport: transcript.getBoundingClientRect().toJSON(),
@@ -116,7 +116,7 @@ createRoot(document.getElementById("root")).render(createElement(Fixture))
               await new Promise(done => setTimeout(done, 300))
               const after = geometry()
               if (JSON.stringify(before) !== JSON.stringify(after))
-                throw Error('Session overlay moved chat geometry/scroll at ' + fraction + ': ' + JSON.stringify({ before, after }))
+                throw Error('Session activity moved chat geometry/scroll at ' + fraction + ': ' + JSON.stringify({ before, after }))
             }
           }
           transcript.scrollTop = transcript.scrollHeight
@@ -125,21 +125,21 @@ createRoot(document.getElementById("root")).render(createElement(Fixture))
           const viewportHeight = transcript.clientHeight
           const tailPadding = Number.parseFloat(getComputedStyle(document.querySelector('.transcript-inner')).paddingBottom)
           const dockHeight = rect('.chat-composer-dock').height
-          const barY = rect('.composer-session-bar').top
+          const barY = rect('.composer-tool-tray__bar').top
           const inputY = rect('.chat-composer').top
           const verify = (condition, message) => { if (!condition) throw Error(message) }
-          verify(rect('.activity-row').bottom + 20 <= barY, 'Bottom activity text is covered by the overlaid session bar')
-          verify(tailPadding >= dockHeight + rect('.composer-session-bar').height - 14 + 23,
-            'Transcript padding omits the visible session bar')
+          verify(rect('.activity-row').bottom + 20 <= barY, 'Bottom activity text is covered by the upper pill bar')
+          verify(tailPadding >= dockHeight + 23, 'Transcript padding omits the measured upper pill bar')
+          verify(!document.querySelector('.composer-session-bar'), 'Removed Session strip reappeared')
           const attached = () => {
             verify(transcript.clientHeight === viewportHeight, 'Overlay changed the scroll viewport height')
             verify(Math.abs(Number.parseFloat(getComputedStyle(document.querySelector('.transcript-inner')).paddingBottom) - tailPadding) <= 1,
               'Todo/approval expansion changed transcript tail padding')
             verify(Math.abs(rect('.chat-composer').top - inputY) <= 1, 'Popup moved the composer')
-            verify(Math.abs(rect('.composer-session-bar').top - barY) <= 1, 'Popup displaced the session bar')
+            verify(Math.abs(rect('.composer-tool-tray__bar').top - barY) <= 1, 'Popup displaced the pill bar')
             verify(Math.abs(rect('.chat-composer-dock').height - dockHeight) <= 1, 'Tool popup inflated menu anchor/dock')
-            verify(Math.abs(rect('.composer-session-bar').bottom - rect('.chat-composer').top - 14) <= 1,
-              'Session bar no longer underlaps the composer by 14px')
+            verify(Math.abs(rect('.composer-tool-tray__bar').bottom - rect('.chat-composer').top - 11) <= 1,
+              'Upper pill bar no longer underlaps the composer by 11px')
           }
           const topmost = (selector, menu) => {
             const r = rect(selector), m = menu.getBoundingClientRect()
@@ -154,14 +154,14 @@ createRoot(document.getElementById("root")).render(createElement(Fixture))
             const menu = document.querySelector('.composer-add-panel, .composer-popover--access')
             verify(getComputedStyle(menu).boxShadow !== '', 'Menu failed to render its layered surface')
             const menuY = menu.getBoundingClientRect().top
-            attached(); topmost('.composer-session-bar', menu)
+            attached(); topmost('.composer-tool-tray__bar', menu)
             const toggles = [...document.querySelectorAll('.composer-tool-pill__item')]
             verify(toggles.length === 2, 'Both Todo and approval are needed for the regression')
             for (const toggle of toggles) {
               toggle.click(); await new Promise(done => setTimeout(done, 300))
               attached()
               verify(Math.abs(menu.getBoundingClientRect().top - menuY) <= 1, 'Tool popup pushed the open menu away')
-              topmost('.composer-session-bar', menu)
+              topmost('.composer-tool-tray__bar', menu)
             }
             for (const popup of document.querySelectorAll('.composer-tool-tray__popup[data-open="true"]')) {
               const r = popup.getBoundingClientRect(), m = menu.getBoundingClientRect()
@@ -191,8 +191,8 @@ createRoot(document.getElementById("root")).render(createElement(Fixture))
         assert.equal(results.panels.length, 3)
         assert.equal(results.exclusiveMenus, true)
         assert(results.panels.every(panel => panel.summary === 3 && panel.selectedTabs === 1
-          && panel.dividers === 2 && panel.background === 'rgb(30, 30, 30)'),
-          "Shared panel must retain original color and three slash-separated live values")
+          && panel.dividers === 2 && panel.background === 'rgb(42, 42, 42)'),
+          "Shared panel must match the composer surface and show three slash-separated live values")
         for (const panel of [results.plus, ...results.panels]) {
           assert(Math.abs(panel.left - results.composer.left) <= 1, "Left edge must align: " + JSON.stringify(results))
           assert(Math.abs(panel.right - results.composer.right) <= 1, "Right edge must align: " + JSON.stringify(results))

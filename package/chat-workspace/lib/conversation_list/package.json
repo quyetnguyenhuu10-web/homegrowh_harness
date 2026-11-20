@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/conversation_list.public.d.ts",
       "import": "./dist/conversation_list.public.js"
+    },
+    "./vendor": {
+      "types": "./dist/vendor_conversations.public.d.ts",
+      "import": "./dist/vendor_conversations.public.js"
     }
   },
   "files": [
@@ -23,9 +27,6 @@
   },
   "engines": {
     "node": ">=22.13.0"
-  },
-  "dependencies": {
-    "@hh/error-contract": "file:../../../error_contract"
   },
   "devDependencies": {
     "@types/bun": "^1.4.2",

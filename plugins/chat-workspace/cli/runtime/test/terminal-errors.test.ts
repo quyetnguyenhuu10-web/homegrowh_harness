@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
-import { is_hh_error, type HHError } from "@hh/plugin"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+import type { HHError } from "@hh/plugin"
 import {
   isMissingTerminalRuntime, normalizeTerminalError, terminalBridgeError,
-} from "../src/package/terminal-errors.js"
+} from "../src/package/terminal-bridge.js"
 
 test("terminal transport error is normalized to HHError without losing OS details", () => {
   const native = Object.assign(
@@ -14,7 +15,7 @@ test("terminal transport error is normalized to HHError without losing OS detail
       address: "\\\\.\\pipe\\hh-terminal-v2-fixture",
     },
   )
-  const error = normalizeTerminalError(native, "terminal_list", "hh-terminal-v2-fixture")
+  const error = normalizeTerminalError(native, "terminal_list", "hh-terminal-v2-fixture", normalize_error)
   expect(is_hh_error(error)).toBe(true)
   expect(error).toMatchObject({
     source: "terminal_bridge", operation: "terminal_list", type: "system_error",
@@ -34,7 +35,7 @@ test("terminal runtime HHError and nested causes are forwarded verbatim", () => 
     source: "terminal_runtime", operation: "terminal_run", type: "dependency_error",
     message: "Cannot launch terminal", data: [], causes: [nested],
   }
-  expect(normalizeTerminalError(native, "terminal_command", "some-pipe")).toBe(native)
+  expect(normalizeTerminalError(native, "terminal_command", "some-pipe", normalize_error)).toBe(native)
   expect(isMissingTerminalRuntime(native)).toBe(false)
 })
 

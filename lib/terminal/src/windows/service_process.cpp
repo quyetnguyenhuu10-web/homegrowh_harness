@@ -64,7 +64,7 @@ namespace terminal
             ~attributes() { if (initialized_) DeleteProcThreadAttributeList(value); }
         };
     }
-    std::uint32_t detail::launch_trusted_process(const service_launch& request,
+    std::uint32_t detail::launch_trusted_process(const service_launch& launch_config,
         const std::filesystem::path& executable, const std::filesystem::path& workspace)
     {
         std::array<DWORD, 6> close_errors{};
@@ -84,7 +84,7 @@ namespace terminal
             handle nul{CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                 &inheritable, OPEN_EXISTING, 0, nullptr), &close_errors[4]};
             if (nul.value == INVALID_HANDLE_VALUE) throw ErrorException(detail::native_error("CreateFileW(NUL)", GetLastError()));
-            std::wstring command = quote(executable.wstring()) + L" " + quote(wide(request.bootstrap)) + L" "
+            std::wstring command = quote(executable.wstring()) + L" " + quote(wide(launch_config.bootstrap)) + L" "
                 + std::to_wstring(reinterpret_cast<std::uintptr_t>(ready.value));
             if (command.size() >= 32767) throw ErrorException(Error{"terminal", "launch_service", "validation_error",
                 "Service bootstrap exceeds the Windows command line limit", {{{"characters", command.size()}}}, {}});
@@ -110,7 +110,7 @@ namespace terminal
             if (!CloseHandle(diagnostic_write.value)) throw ErrorException(detail::native_error("CloseHandle(service diagnostic writer)", GetLastError()));
             diagnostic_write.value = nullptr;
             const HANDLE signals[]{ready.value, owner.value};
-            const auto waited = WaitForMultipleObjects(2, signals, FALSE, request.startup_timeout_ms);
+            const auto waited = WaitForMultipleObjects(2, signals, FALSE, launch_config.startup_timeout_ms);
             if (waited == WAIT_OBJECT_0) return;
             auto error = detail::native_error("WaitForMultipleObjects(service startup)",
                 waited == WAIT_FAILED ? GetLastError() : waited, waited == WAIT_FAILED ? "win32" : "wait_status");

@@ -1,26 +1,32 @@
-import { normalize_error } from "@hh/error-contract"
 import { isDeepStrictEqual } from "node:util"
-import type { HHError } from "@hh/error-contract"
+import { createHash } from "node:crypto"
 import type {
   PluginHandle, PluginRegistry, SessionEvent, SessionEventBuffer, SessionOptions, SessionSend,
-  SessionControl, SessionInterventionReceipt,
+  SessionControl, SessionInterventionReceipt, HHError,
 } from "./session.types.js"
 import { checkAccess, error, validateInput } from "./session.validate.js"
-import { bindCosEndpoint } from "./session.cos_endpoint.js"
-import { createRuntimeState, type RuntimeState } from "./runtime_state.js"
+import { bindCodexEndpoint } from "./session.codex_endpoint.js"
 import { externalWorkspaceDirectory } from "./session.workspace_access.js"
+import { nextRetry } from "./retry_backoff.js"
+import { reusablePreviousContext } from "./session.previous_context.js"
 
-export { createRuntimeState } from "./runtime_state.js"
-export type { RuntimeState } from "./runtime_state.js"
-export { createTerminalDeltaInbox } from "./terminal_delta.public.js"
-export type { TerminalDeltaHub, TerminalDeltaFrame, TerminalDeltaBatch } from "./terminal_delta.public.js"
+import type { TerminalDeltaHub } from "./terminal_delta.contract.js";
+import { Worker } from "node:worker_threads";
+import { createTerminalDeltaInboxOwner } from "./terminal_delta.shared_leaf.js";
 
-export type {
-  SessionOptions, SessionSend, SessionEvent, SessionEventBuffer,
-  PluginRegistry, PluginHandle, AccessSelection, AccessLease, FilesystemMode, WorkspaceAccessRequest,
-  ExtensionDeployRequest, ExtensionControlRequest,
-  SessionControl, SessionInterventionReceipt,
-} from "./session.types.js"
+/** Session's Public composition provides the worker entrypoint independently. */
+export function createTerminalDeltaInbox(hub: TerminalDeltaHub, options: {
+  address?: string;
+  workerCount?: number;
+  onError?: (cause: unknown) => void;
+} = {}) {
+  return createTerminalDeltaInboxOwner(hub,
+    () => new Worker(new URL("./terminal_delta.worker.js", import.meta.url)), options);
+}
+export type { TerminalDeltaHub, TerminalDeltaFrame, TerminalDeltaBatch } from "./terminal_delta.contract.js";
+
+export type { SessionOptions, SessionSend, SessionEvent, SessionEventBuffer, PluginRegistry, PluginHandle, AccessSelection, AccessLease, FilesystemMode, WorkspaceAccessRequest, ExtensionDeployRequest, TerminalUnsandboxedRequest, ExtensionControlRequest, SessionControl, SessionInterventionReceipt } from "./session.types.js";
+export type { PreviousContextCheckpoint } from "./session.types.js";
 
 type ObjectValue = Record<string, unknown>
 type UInt64 = number | bigint
@@ -31,6 +37,7 @@ type RequestStatus = {
   tools_seen: UInt64
   tools_completed: UInt64
   next_tool: { tool_index: UInt64; ready: boolean; tool_call?: unknown } | null
+  ready_tools?: Array<{ tool_index: UInt64; ready: boolean; tool_call: unknown }>
 }
 
 const object = (value: unknown): value is ObjectValue =>
@@ -74,7 +81,10 @@ function requestStatus(value: unknown): RequestStatus {
     || typeof value.model_finished !== "boolean"
     || !uint64(value.tools_seen) || !uint64(value.tools_completed)
     || !(value.next_tool === null || object(value.next_tool)
-      && uint64(value.next_tool.tool_index) && typeof value.next_tool.ready === "boolean"))
+      && uint64(value.next_tool.tool_index) && typeof value.next_tool.ready === "boolean")
+    || value.ready_tools !== undefined && (!Array.isArray(value.ready_tools)
+      || value.ready_tools.some((item: unknown) => !object(item) || !uint64(item.tool_index)
+        || typeof item.ready !== "boolean" || !object(item.tool_call))))
     throw error("request_status", "protocol_error", "Invalid Session V2 request status")
   return value as RequestStatus
 }
@@ -95,6 +105,9 @@ function sessionEvent(value: unknown): SessionEvent {
  * Different conversation IDs run independently, without an active/current slot.
  */
 export function createSessionApi(options: SessionOptions) {
+  const normalize_error = options.normalize_error
+  if (typeof normalize_error !== "function")
+    throw error("create_session", "configuration_error", "Canonical Session error normalizer is required")
   if (!options || !options.registry || typeof options.registry.resolve !== "function")
     throw error("create_session", "configuration_error", "An active Plugin Service registry is required")
   if (typeof options.acquire_access !== "function")
@@ -103,6 +116,9 @@ export function createSessionApi(options: SessionOptions) {
     "workspace_rw_deny", "workspace_rw_ask", "workspace_rw_auto", "workspace_ro_ask",
   ].includes(options.filesystem_mode))
     throw error("create_session", "configuration_error", "Invalid filesystem mode")
+  if (options.read_only_folders !== undefined && (!Array.isArray(options.read_only_folders)
+    || options.read_only_folders.some(path => typeof path !== "string" || !path)))
+    throw error("create_session", "configuration_error", "Invalid read-only directory list")
   if (options.host_loopback !== undefined && typeof options.host_loopback !== "boolean")
     throw error("create_session", "configuration_error", "Invalid localhost permission")
   if (options.terminal_delta !== undefined
@@ -113,9 +129,13 @@ export function createSessionApi(options: SessionOptions) {
   if (options.mcp !== undefined && (typeof options.mcp.endpoint !== "string" || !options.mcp.endpoint
     || typeof options.mcp.address !== "string" || !options.mcp.address || Buffer.byteLength(options.mcp.address) > 128))
     throw error("create_session", "configuration_error", "Invalid trusted MCP Message Hub route")
+  if (options.on_session_config !== undefined && typeof options.on_session_config !== "function")
+    throw error("create_session", "configuration_error", "Invalid session config persistence callback")
+  if (options.max_request_retries !== undefined && (!Number.isInteger(options.max_request_retries)
+    || options.max_request_retries < 0 || options.max_request_retries > 5))
+    throw error("create_session", "configuration_error", "max_request_retries must be 0..5")
   const active = new Set<string>()
   let userSequence = 0n
-  const runtimeStates = options.runtime_states ?? new Map<string, RuntimeState>()
   return {
     async send(input: SessionSend, buffer: SessionEventBuffer,
       onControl?: (control: SessionControl) => void): Promise<void> {
@@ -128,18 +148,31 @@ export function createSessionApi(options: SessionOptions) {
           [{ conversation_id: owner }])
       active.add(owner)
       try {
+        const preflightCancelled = () => error("send", "cancelled_before_native",
+          "Send was cancelled before the native Session was registered")
+        const signal = options.preflight_cancel_signal
+        const aborted = new Promise<true>(resolve => {
+          if (signal?.aborted) resolve(true)
+          else signal?.addEventListener("abort", () => resolve(true), { once: true })
+        })
+        const preflight = async <T>(work: Promise<T>): Promise<T> => {
+          if (signal?.aborted) throw preflightCancelled()
+          const result = await Promise.race([work.then(value => ({ value })), aborted])
+          if (result === true || signal?.aborted) throw preflightCancelled()
+          return result.value
+        }
         // Resolve only when Send actually starts. Merely constructing a Host
         // facade must never connect to a plugin that is not ready yet.
-        const [session, modelPlugin, database] = await Promise.all([
+        const [session, modelPlugin, database] = await preflight(Promise.all([
           resolvePlugin(options.registry, "session.runtime"),
           resolvePlugin(options.registry, "session.model"),
           resolvePlugin(options.registry, "database.events"),
-        ])
+        ]))
         // Model and permission must be selected by THIS Send, not a mutable
         // global active-model setting shared by unrelated conversations.
-        const models = options.model_override === undefined ? await invoke(modelPlugin, "list_models", {
+        const models = options.model_override === undefined ? await preflight(invoke(modelPlugin, "list_models", {
           runtime_config_path: options.runtime_config_path,
-        }) : [{
+        })) : [{
           model_id: options.model_override.model_id,
           provider: options.model_override.provider,
           reasoning_efforts: options.model_override.reasoning_efforts,
@@ -160,11 +193,10 @@ export function createSessionApi(options: SessionOptions) {
           : input.items.reasoning_effort !== undefined)
           throw error("send", "validation_error", "Reasoning effort is not supported by the selected model")
 
-        // Restored from D:\homegrowth-harness: canonical model context belongs
-        // to the normalized Conversation Store APIs, not renderer row RAM.
-        // These DB calls happen BEFORE native Session starts. The active
-        // provider/tool loop and render RAM never await storage acknowledgements.
-        const databaseFile = await checkAccess(validated.repositoryFile, options.workspace_path, validated.access)
+        // The current user input enters Session RAM before native starts.
+        // SQLite only receives the Session's checkpoint at EOF.
+        const databaseFile = await preflight(checkAccess(validated.repositoryFile, options.workspace_path,
+          validated.access, normalize_error))
         const dbArgs = {
           directory: validated.directory,
           file: databaseFile,
@@ -172,31 +204,19 @@ export function createSessionApi(options: SessionOptions) {
         }
         const timestamp = BigInt(Date.now())
         userSequence = timestamp > userSequence ? timestamp : userSequence + 1n
-        const appended = await invoke(database, "append", {
-          ...dbArgs,
-          event: {
-            kind: "event", sequence: userSequence, timestamp_ms: timestamp,
-            source: "host_desktop", level: 2, type: "user_message",
-            references: [{ type: "conversation_id", value: owner }],
-            data: { content: input.text, input_id: input.id,
-              ...(input.images?.length ? { images: input.images } : {}),
-              provider: model.provider, model_id: input.items.model_id },
-          },
-        })
-        if (!object(appended) || !uint64(appended.row_position)
-          || same(appended.row_position, 0n))
-          throw error("append", "protocol_error", "Database did not append the user row")
-        const checkpoint = await invoke(database, "materialize_normalized_history", dbArgs)
-        if (!object(checkpoint) || !uint64(checkpoint.row_position)
-          || !same(checkpoint.row_position, appended.row_position)
-          || !Number.isSafeInteger(checkpoint.message_count))
-          throw error("materialize_normalized_history", "protocol_error",
-            "Canonical history checkpoint does not match the user Send")
-        const history = await invoke(database, "read_normalized_history", dbArgs)
-        if (!object(history) || !Array.isArray(history.messages)
-          || history.messages.length !== checkpoint.message_count)
-          throw error("read_normalized_history", "protocol_error",
-            "Database returned an inconsistent canonical Session history")
+        const history = options.history_bootstrap ?? await preflight(invoke(database, "read_normalized_history_all", dbArgs))
+        if (!object(history) || !Array.isArray(history.messages))
+          throw error("read_normalized_history_all", "protocol_error",
+            "Database returned an invalid prior Session history")
+        const userMessage: SessionEvent = {
+          kind: "event", sequence: userSequence, timestamp_ms: timestamp,
+          source: "host_desktop", level: 2, type: "user_message",
+          references: [{ type: "conversation_id", value: owner }],
+          data: { content: input.text, input_id: input.id,
+            ...(input.images?.length ? { images: input.images } : {}),
+            provider: model.provider, model_id: input.items.model_id },
+        }
+        buffer.push(userMessage)
         // The canonical history is DB-owned. The current user input is NOT:
         // Chat Workspace supplies it directly from the incoming UI request.
         const current = options.session_current
@@ -207,7 +227,7 @@ export function createSessionApi(options: SessionOptions) {
           throw error("session_current", "configuration_error",
             "Chat Workspace must supply the current user message for this Send")
 
-        const config = await invoke(session, "build_session_config", {
+        const config = await preflight(invoke(session, "build_session_config", {
           workspace_path: options.workspace_path,
           runtime_config_path: options.runtime_config_path,
           model_id: input.items.model_id,
@@ -216,16 +236,20 @@ export function createSessionApi(options: SessionOptions) {
           session_current: current,
           terminal_owner_id: owner,
           conversation_db_path: validated.directory,
-        })
+        }))
         if (!object(config) || !object(config.model) || typeof config.model.url !== "string"
-          || !object(config.conversation) || !object(config.runtime))
+          || !object(config.protocol) || !object(config.tools)
+          || !object(config.conversation) || !object(config.context) || !object(config.runtime))
           throw error("build_session_config", "protocol_error", "Session plugin returned invalid config")
         // build_session_config intentionally selects the model without editing
         // global settings.toml. The per-Send reasoning choice is local.
-        const nativeConfig = {
+        const baseNativeConfig = {
           ...config,
+          protocol: config.protocol,
+          tools: config.tools,
+          context: config.context,
           model: { ...config.model,
-            url: bindCosEndpoint(config.model.url, input.items.model_id, owner),
+            url: bindCodexEndpoint(config.model.url, input.items.model_id, owner),
             ...(input.items.reasoning_effort === undefined
               ? {} : { reasoning_effort: input.items.reasoning_effort }) },
           conversation: { ...config.conversation, terminal_owner_id: owner,
@@ -240,11 +264,24 @@ export function createSessionApi(options: SessionOptions) {
               : { context_prompt: options.context_prompt }) },
           runtime: { ...config.runtime, network_access: validated.access.network_access,
             host_loopback: options.host_loopback === true,
-            workspace_read_only: options.filesystem_mode === "workspace_ro_ask" },
+            workspace_read_only: options.filesystem_mode === "workspace_ro_ask",
+            ...(options.read_only_folders?.length || Array.isArray(config.runtime.filesystem_permissions)
+              && config.runtime.filesystem_permissions.length ? { filesystem_permissions: [
+                ...(Array.isArray(config.runtime.filesystem_permissions) ? config.runtime.filesystem_permissions : []),
+                ...(options.read_only_folders ?? []).map(path => ({ path, access: "read_only" as const })),
+              ] } : {}) },
         }
+        const carried = reusablePreviousContext(options.previous_context_checkpoint, baseNativeConfig)
+        const nativeConfig = carried === undefined ? baseNativeConfig
+          : { ...baseNativeConfig, context: { ...baseNativeConfig.context,
+              previous_request_context_usage: carried.used,
+              previous_history_message_count: carried.historyMessageCount,
+              previous_history_fingerprint: carried.historyFingerprint } }
         // TUI holds an exclusive repo.json lock through the entire native
         // Session. The read in checkAccess is not sufficient by itself:
         // acquire/revalidate a Host-native lease before registering native.
+        // A successfully acquired repository lock must always be released,
+        // including when cancellation arrives while lock acquisition waits.
         const lease = await options.acquire_access({
           repository_file: validated.repositoryFile,
           runtime_config_path: options.runtime_config_path,
@@ -258,9 +295,12 @@ export function createSessionApi(options: SessionOptions) {
             || (lease.host_loopback ?? false) !== (options.host_loopback === true))
             throw error("acquire_access", "permission_denied",
               "Repository lock did not confirm the selected network permission")
-          const runtimeState = runtimeStates.get(owner) ?? createRuntimeState()
-          runtimeStates.set(owner, runtimeState)
-          await runSession(session, owner, input.id, options, nativeConfig, buffer, runtimeState, onControl)
+          if (signal?.aborted) throw preflightCancelled()
+          // Diagnostic config must be durable before opening the native
+          // runtime. Delaying the user's chat bubble does not change this.
+          if (options.on_session_config)
+            await preflight(options.on_session_config(structuredClone(nativeConfig)))
+          await runSession(session, owner, input.id, options, nativeConfig, buffer, onControl)
         } catch (cause) { failed = cause }
         try { await lease?.close?.() }
         catch (cause) {
@@ -292,8 +332,9 @@ export function createSessionApi(options: SessionOptions) {
  * event to the caller (including lifecycle, provider, tool and command events).
  */
 async function runSession(session: PluginHandle, owner: string, sendId: string, options: SessionOptions,
-  config: ObjectValue, buffer: SessionEventBuffer, runtimeState: RuntimeState,
+  config: ObjectValue, buffer: SessionEventBuffer,
   onControl?: (control: SessionControl) => void): Promise<void> {
+  const normalize_error = options.normalize_error
   const opened = await invoke(session, "open_persistent_runtime", {
     settings_path: options.runtime_config_path, terminal_owner_id: owner,
   })
@@ -307,6 +348,10 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
   let terminalCommand: bigint | null = null
   let cancelCommand: bigint | null = null
   let cancelIssued = false
+  let pauseState: "running" | "pausing" | "paused" | "resuming" = "running"
+  let pauseCommand: bigint | null = null
+  let resumeCommand: bigint | null = null
+  let nativeLoopId: string | null = null
   const approvalAbort = new AbortController()
   let cancelFinished = false
   let cancelError: unknown = null
@@ -333,6 +378,78 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
     return commandResult(await invoke(session, name,
       { runtime_id: runtimeId, command_id: id, ...args }), name)
   }
+  let retries = 0
+  let originTurnId: UInt64 | null = null
+  const retryErrors: HHError[] = []
+  const retryMaximum = options.max_request_retries ?? 0
+  const findRetry = (cause: unknown): HHError | null => {
+    if (!object(cause)) return null
+    if (cause.type === "request_retry_available" && Array.isArray(cause.causes)) return cause as HHError
+    if (Array.isArray(cause.causes))
+      for (const item of cause.causes) {
+        const found = findRetry(item)
+        if (found) return found
+      }
+    return null
+  }
+  const findRetryExhausted = (cause: unknown): boolean => {
+    if (!object(cause)) return false
+    if (cause.source === "sessions_v2" && cause.type === "request_retry_exhausted"
+      && Array.isArray(cause.causes)) return true
+    return Array.isArray(cause.causes) && cause.causes.some(findRetryExhausted)
+  }
+  const delayRetry = (milliseconds: number) => new Promise<void>((resolve, reject) => {
+    if (approvalAbort.signal.aborted) { reject(error("retry_request", "cancelled", "Session cancelled")); return }
+    const done = () => { clearTimeout(timer); approvalAbort.signal.removeEventListener("abort", abort); resolve() }
+    const abort = () => { clearTimeout(timer); approvalAbort.signal.removeEventListener("abort", abort)
+      reject(error("retry_request", "cancelled", "Session cancelled")) }
+    const timer = setTimeout(done, milliseconds)
+    approvalAbort.signal.addEventListener("abort", abort, { once: true })
+  })
+  const retryExhausted = (cause: unknown): HHError => {
+    const latest = normalize_error(cause, { source: "desktop_session", operation: "request_status" })
+    const original = retryErrors[0] ?? latest
+    return { source: "desktop_session", operation: "retry_request", type: "dependency_error",
+      message: `${original.message} — Thử lại thất bại sau ${retries} lần thử lại.`,
+      data: [{ conversation_id: owner, send_id: sendId, retries, maximum: retryMaximum }],
+      causes: [...retryErrors, latest] }
+  }
+  const statusWithRetry = async (): Promise<RequestStatus> => {
+    for (;;) {
+      try { return requestStatus((await command("request_status")).result) }
+      catch (cause) {
+        const available = findRetry(cause)
+        const next = nextRetry(retries, retryMaximum)
+        if (retries > 0 && retries === retryMaximum && !cancelIssued
+          && findRetryExhausted(cause)) throw retryExhausted(cause)
+        if (!available || !next || cancelIssued || cancelFinished) {
+          // If a retried Request has already emitted a token or tool call, that
+          // failure is outside retry scope: report it directly, even at max.
+          if (available && !next && retries > 0 && !cancelIssued) throw retryExhausted(cause)
+          throw cause
+        }
+        const data = available.data.find(value => object(value) && uint64(value.turn_id))
+        if (!object(data) || !uint64(data.turn_id)) throw cause
+        if (originTurnId === null) originTurnId = data.turn_id
+        retryErrors.push(normalize_error(available.causes[0] ?? cause, {
+          source: "desktop_session", operation: "retry_request" }))
+        const attempt = next.attempt
+        retries = attempt
+        options.on_retry_waiting?.({ attempt, maximum: retryMaximum, waitMs: next.waitMs,
+          failedTurnId: data.turn_id, originTurnId })
+        // Wait AFTER this failure, never from Send creation or the first attempt.
+        await delayRetry(next.waitMs)
+        if (cancelIssued || cancelFinished) throw cause
+        const result = await command("retry_request", {
+          failed_turn_id: data.turn_id, origin_turn_id: originTurnId,
+          attempt, maximum: retryMaximum,
+        })
+        if (!object(result.result) || !uint64(result.result.turn_id)
+          || same(result.result.turn_id, data.turn_id))
+          throw error("retry_request", "protocol_error", "Native retry did not allocate a new turn ID")
+      }
+    }
+  }
   const cancel = async (onAllocated?: (commandId: bigint) => void) => {
     if (cancelIssued) return
     cancelIssued = true
@@ -354,6 +471,33 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
       throw cause
     }
     signal()
+  }
+  const pause = async () => {
+    if (!registered || completed || cancelIssued || pauseState !== "running")
+      throw error("pause_session", "state_error", "Session cannot accept another Pause")
+    pauseState = "pausing"
+    const id = commandId++
+    pauseCommand = id
+    // A transport failure does not undo native control. Only the correlated
+    // event or Session termination settles the pending state.
+    const response = commandResult(await invoke(session, "pause_session", {
+      runtime_id: runtimeId, command_id: id,
+    }), "pause_session")
+    if (!same(response.command_id, id) || !object(response.result) || response.result.changed !== true)
+      throw error("pause_session", "protocol_error", "Native Session did not accept this pause")
+  }
+  const resume = async () => {
+    if (!registered || completed || cancelIssued || pauseState !== "paused")
+      throw error("resume_session", "state_error", "Session is not paused")
+    pauseState = "resuming"
+    const id = commandId++
+    resumeCommand = id
+    // Native may already have resumed even when its command reply is lost.
+    const response = commandResult(await invoke(session, "resume_session", {
+      runtime_id: runtimeId, command_id: id,
+    }), "resume_session")
+    if (!same(response.command_id, id) || !object(response.result) || response.result.changed !== true)
+      throw error("resume_session", "protocol_error", "Native Session did not accept this resume")
   }
   const enqueueUserMessage = async (inputId: string, content: string): Promise<SessionInterventionReceipt> => {
     if (cancelIssued || cancelFinished || completed || !registered)
@@ -377,7 +521,6 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
       ])
     return { input_id: inputId, status: value.status, queue_depth: Number(value.queue_depth) }
   }
-  const pendingTodos = new Set<string>()
   const readEvents = async () => {
     try {
       for (;;) {
@@ -398,13 +541,25 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
           await options.on_user_message_request_accepted({ conversationId: owner, sendId,
             inputId: proof.input_id, turnId: proof.turn_id })
         }
-        // Live successful tool results update domain RAM, before UI handoff.
-        // The next snapshot waits for this handoff, not for transcript replay.
-        if (event.source === "sessions_v2" && event.type === "tool_result" && object(event.data)
-          && typeof event.data.call_id === "string" && pendingTodos.has(event.data.call_id)) {
-          runtimeState.acceptTodoResult(event.data.result)
-          pendingTodos.delete(event.data.call_id)
-          signal()
+        if (event.source === "sessions_v2" && event.type === "request_start"
+          && object(event.data) && typeof event.data.loop_id === "string") {
+          if (nativeLoopId !== null && nativeLoopId !== event.data.loop_id)
+            throw error("request_start", "protocol_error", "Session loop identity changed")
+          nativeLoopId = event.data.loop_id
+        }
+        if (event.source === "sessions_v2"
+          && (event.type === "session_paused" || event.type === "session_resumed")) {
+          const proof = event.data
+          const expected = event.type === "session_paused" ? pauseCommand : resumeCommand
+          if (expected === null || pauseCommand === null || !object(proof)
+            || !uint64(proof.command_id) || !same(proof.command_id, expected)
+            || !uint64(proof.pause_id) || !same(proof.pause_id, pauseCommand)
+            || nativeLoopId === null || proof.loop_id !== nativeLoopId
+            || event.type === "session_paused" && pauseState !== "pausing"
+            || event.type === "session_resumed" && pauseState !== "resuming")
+            throw error(event.type, "protocol_error", "Invalid native Session pause proof")
+          pauseState = event.type === "session_paused" ? "paused" : "running"
+          options.on_pause_state?.(pauseState)
         }
         // All events go through one ordered handoff; no UI projection/filter.
         buffer.push(event)
@@ -434,47 +589,163 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
   let failure: unknown = null
   const cleanup: HHError[] = []
   try {
-    await command("register_session", { config })
+    // An opened runtime is not yet a registered Session. During its native
+    // registration handshake, Stop must close the runtime rather than send
+    // cancel_session against a Session identity which may not exist.
+    const registering = command("register_session", { config })
+    const preflightSignal = options.preflight_cancel_signal
+    if (preflightSignal) {
+      if (preflightSignal.aborted) throw error("send", "cancelled_before_native",
+        "Send was cancelled before the native Session was registered")
+      let onAbort: (() => void) | null = null
+      const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(error("send", "cancelled_before_native",
+          "Send was cancelled before the native Session was registered"))
+        preflightSignal.addEventListener("abort", onAbort, { once: true })
+      })
+      try {
+        await Promise.race([registering, aborted])
+        if (preflightSignal.aborted) throw error("send", "cancelled_before_native",
+          "Send was cancelled before the native Session was registered")
+      } finally {
+        if (onAbort) preflightSignal.removeEventListener("abort", onAbort)
+      }
+    } else await registering
     registered = true
     reader = readEvents()
-    onControl?.({ conversationId: owner, cancel, enqueueUserMessage })
+    onControl?.({ conversationId: owner, cancel, pause, resume, enqueueUserMessage })
     for (;;) {
       if (readerError !== null) throw readerError
       if (cancelError !== null) throw cancelError
       if (cancelFinished) { completed = true; break }
       if (cancelIssued) { await waitForActivity(activity); continue }
-      runtimeState.updateTerminals((await command("runtime_terminals")).result)
-      if (cancelIssued) continue
-      const snapshot = runtimeState.snapshot(performance.now())
-      await command("set_runtime_context", { runtime_context: snapshot.text })
-      if (cancelIssued) continue
       await command("declare_request")
       if (cancelIssued) continue
       await command("start_request")
-      snapshot.commit(performance.now())
       let version = activity
-      let status = requestStatus((await command("request_status")).result)
+      let status = await statusWithRetry()
       for (;;) {
         if (readerError !== null) throw readerError
         if (cancelError !== null) throw cancelError
         if (cancelFinished) { completed = true; break }
         if (cancelIssued) { await waitForActivity(activity); continue }
-        if (status.next_tool?.ready) {
+        // The provider may emit several independent tool calls. Batch consecutive
+        // ordinary calls in one native command, and return to the model only
+        // after *all* calls of this response have yielded paired results.
+        // Permission, extension, and computer management retain their sequential
+        // consent/lifetime boundaries; no tool result causes an intermediate model call.
+        if (status.model_finished && status.ready_tools?.length) {
+          const ordinary: UInt64[] = []
+          for (const entry of status.ready_tools) {
+            if (!entry.ready || !object(entry.tool_call) || !object(entry.tool_call.function)) break
+            const name = String(entry.tool_call.function.name)
+            // TerminalRun must always pass through the sequential consent
+            // gate: approve_tools would otherwise start an unsandboxed process
+            // before the user can make an explicit decision.
+            if (name === "ToolCatalog" || name === "Execute" || name === "TerminalRun") break
+            if (name === "RequestWorkspaceAccess"
+              || ["ExtensionDeploy", "ExtensionList", "ExtensionOpen",
+                "LoadTool", "LoadMcp", "ListMcp", "SendMessage", "ListConversations"].includes(name)
+              || name.startsWith("Computer")) break
+            ordinary.push(entry.tool_index)
+            if (ordinary.length === 64) break
+          }
+          // A single call keeps the existing resident tool-worker path.
+          // Isolated batch workers are only useful for two or more calls.
+          if (ordinary.length > 1) {
+            version = activity
+            status = requestStatus((await command("approve_tools", {
+              turn_id: status.turn_id, tool_indices: ordinary,
+            })).result)
+            continue
+          }
+        }
+        if ((status.model_finished || status.ready_tools === undefined) && status.next_tool?.ready) {
           const toolCall = status.next_tool.tool_call
-          // Extension management is a trusted Host operation. It must occur
-          // while its REAL provider tool call is ready, never as an anonymous
-          // renderer event or a retroactively inserted tool result.
-          if (object(toolCall) && object(toolCall.function)
-            && typeof toolCall.id === "string"
-            && ["ExtensionDeploy", "ExtensionList", "ExtensionOpen"].includes(String(toolCall.function.name))) {
-            const name = String(toolCall.function.name)
-            let value: unknown = null
-            let issue: HHError | null = null
+          // Only the Session selects and authorizes the target name. For Host
+          // extension operations, preserve its original provider call ID and
+          // use the unchanged nested data as the native extension arguments.
+          const routedName = object(toolCall) && object(toolCall.function)
+            ? String(toolCall.function.name) : ""
+          let routedArgs: unknown = null
+          if (object(toolCall) && object(toolCall.function)) {
             try {
               const raw: unknown = typeof toolCall.function.arguments === "string"
                 ? JSON.parse(toolCall.function.arguments || "{}") : toolCall.function.arguments
-              const args = object(raw) ? raw : null
+              routedArgs = raw
+            } catch { routedArgs = null }
+          }
+          const rawExecuteCalls = routedName === "Execute" && object(routedArgs)
+            && Array.isArray(routedArgs.calls) ? routedArgs.calls : []
+          const seenExecuteIds = new Set<string>()
+          const hasExecuteExtension = rawExecuteCalls.some((item: unknown) =>
+            object(item) && typeof item.tool === "string"
+            && ["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "SendMessage", "ListConversations"].includes(item.tool))
+          const validExecuteBatch = rawExecuteCalls.length > 0 && rawExecuteCalls.length <= 64
+            && rawExecuteCalls.every((item: unknown) => {
+              if (!object(item) || Object.keys(item).length !== 3
+                || typeof item.id !== "string" || !item.id || seenExecuteIds.has(item.id)
+                || typeof item.tool !== "string" || !item.tool
+                || item.tool === "ToolCatalog" || item.tool === "Load" || item.tool === "Execute" || !object(item.data)
+                || item.tool === "RequestWorkspaceAccess" && rawExecuteCalls.length !== 1
+                || hasExecuteExtension && !["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "SendMessage", "ListConversations"].includes(item.tool))
+                return false
+              seenExecuteIds.add(item.id)
+              return true
+            })
+          // Extension management is a trusted Host operation. It must occur
+          // while its REAL provider tool call is ready, never as an anonymous
+          // renderer event or a retroactively inserted tool result.
+          const nestedExtensions = validExecuteBatch
+            ? rawExecuteCalls.flatMap((item: unknown) => object(item) && object(item.data)
+              && typeof item.id === "string" && typeof item.tool === "string"
+              && ["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "SendMessage", "ListConversations"].includes(item.tool)
+              ? [{ id: item.id, name: item.tool, args: item.data }] : [])
+            : []
+          const directExtension = ["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "SendMessage", "ListConversations"].includes(routedName)
+            ? [{ id: "", name: routedName, args: routedArgs }] : []
+          const extensionResults: Array<{ id: string; value: unknown; error: HHError | null }> = []
+          for (const extension of [...directExtension, ...nestedExtensions]) {
+            if (!object(toolCall) || typeof toolCall.id !== "string") break
+            const name = extension.name
+            let value: unknown = null
+            let issue: HHError | null = null
+            try {
+              const args = object(extension.args) ? extension.args : null
               if (args === null) throw error(name, "validation_error", "Extension tool requires JSON arguments")
+              if (name === "ListConversations") {
+                if (Object.keys(args).length) throw error(name, "validation_error", "ListConversations accepts no arguments")
+                if (!options.list_conversations) throw error(name, "dependency_error", "Conversation listing is unavailable")
+                value = await options.list_conversations()
+              } else if (name === "SendMessage") {
+                const one = typeof args.conversationId === "string"
+                const many = Array.isArray(args.conversationIds)
+                if (one === many || Object.keys(args).some(key => !["conversationId", "conversationIds", "text"].includes(key))
+                  || typeof args.text !== "string" || !args.text.trim() || args.text.includes("\0")
+                  || Buffer.byteLength(args.text, "utf8") > 65536)
+                  throw error(name, "validation_error", "SendMessage requires text and exactly one of conversationId or conversationIds")
+                const targets: unknown[] = many ? args.conversationIds as unknown[] : [args.conversationId]
+                if (!targets.length || targets.length > 64 || new Set(targets).size !== targets.length
+                  || targets.some(target => typeof target !== "string" || !target || target.includes("\0") || target.length > 160))
+                  throw error(name, "validation_error", "SendMessage accepts 1..64 unique nonempty conversation IDs")
+                if (!options.send_message) throw error(name, "dependency_error", "Conversation messaging is unavailable")
+                const deliveries: Array<{ conversationId: string; value: unknown; error: HHError | null }> = []
+                for (const target of targets) {
+                  if (typeof target !== "string") continue // validated above; retain exact typed ID
+                  const id = "tool-send:" + createHash("sha256").update(JSON.stringify([
+                    owner, sendId, String(status.turn_id), String(status.next_tool.tool_index), toolCall.id, extension.id, target,
+                  ])).digest("hex")
+                  try {
+                    const delivered = await options.send_message({ id, conversationId: target, text: args.text })
+                    deliveries.push({ conversationId: target, value: delivered, error: null })
+                  } catch (cause) {
+                    if (!many) throw cause
+                    deliveries.push({ conversationId: target, value: null,
+                      error: normalize_error(cause, { source: "desktop_session", operation: name }) })
+                  }
+                }
+                value = many ? { deliveries } : deliveries[0]?.value
+              } else {
               if (Object.keys(args).some(key => !(
                 name === "ExtensionDeploy" ? ["extensionId", "install"].includes(key)
                   : name === "ExtensionOpen" ? key === "extensionId" : false)))
@@ -489,7 +760,7 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
               if (name === "ExtensionDeploy") {
                 const request = options.request_extension_deploy
                 const allowed = request && await request({
-                  requestId: `${owner}:${sendId}:${status.turn_id}:${status.next_tool.tool_index}`,
+                  requestId: `${owner}:${sendId}:${status.turn_id}:${status.next_tool.tool_index}${extension.id ? `:${extension.id}` : ""}`,
                   conversationId: owner, sendId, turnId: BigInt(status.turn_id),
                   toolIndex: BigInt(status.next_tool.tool_index), toolCallId: toolCall.id,
                   extensionId: id as string, install: args.install as boolean,
@@ -506,35 +777,48 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
                   conversationId: owner, extensionId: id as string }, approvalAbort.signal)
               } else value = await options.extension_control({ method: "list",
                 conversationId: owner }, approvalAbort.signal)
+              }
             } catch (cause) {
               issue = normalize_error(cause, { source: "desktop_session", operation: name })
             }
-            if (cancelIssued) continue
-            await command("external_tool_result", {
+            if (cancelIssued) break
+            if (extension.id) extensionResults.push({ id: extension.id, value, error: issue })
+            else await command("external_tool_result", {
               turn_id: status.turn_id, tool_index: status.next_tool.tool_index,
               tool_call_id: toolCall.id, tool_name: name,
               result: { value, error: issue },
             })
           }
-          if (object(toolCall) && object(toolCall.function)
-            && toolCall.function.name === "RequestWorkspaceAccess") {
-            let args: unknown
-            try {
-              args = typeof toolCall.function.arguments === "string"
-                ? JSON.parse(toolCall.function.arguments) : toolCall.function.arguments
-            } catch { args = null }
-            const toolArgs = object(args) ? args : null
+          if (nestedExtensions.length && !cancelIssued && object(toolCall)
+            && typeof toolCall.id === "string")
+            await command("external_tool_result", {
+              turn_id: status.turn_id, tool_index: status.next_tool.tool_index,
+              tool_call_id: toolCall.id, tool_name: "Execute",
+              result: { value: { results: extensionResults }, error: null },
+            })
+          const nestedAccess = validExecuteBatch && routedName === "Execute"
+            ? rawExecuteCalls.flatMap((item: unknown, index: number) => object(item)
+              && item.tool === "RequestWorkspaceAccess" && object(item.data)
+              && object(toolCall) && typeof toolCall.id === "string"
+              ? [{ args: item.data, callId: `${toolCall.id}/child/${index}` }] : [])
+            : []
+          const directAccess = routedName === "RequestWorkspaceAccess" && object(routedArgs)
+            && object(toolCall) && typeof toolCall.id === "string"
+            ? [{ args: routedArgs, callId: toolCall.id }] : []
+          for (const [accessIndex, access] of [...directAccess, ...nestedAccess].entries()) {
+            if (!object(toolCall) || typeof toolCall.id !== "string") break
+            const toolArgs = access.args
             const mode = options.filesystem_mode ?? "workspace_rw_deny"
             const path = toolArgs === null ? null
-              : await externalWorkspaceDirectory(toolArgs.path, options.workspace_path)
+              : await externalWorkspaceDirectory(toolArgs.path, options.workspace_path, normalize_error)
             if (path !== null && !cancelIssued && !approvalAbort.signal.aborted
               && (mode === "workspace_rw_auto" || mode === "workspace_rw_ask" || mode === "workspace_ro_ask")) {
               const requested = mode === "workspace_rw_auto" || !!options.request_workspace_access
                 && typeof toolCall.id === "string" && !!toolCall.id
                 && await options.request_workspace_access({
-                  requestId: `${owner}:${sendId}:${status.turn_id}:${status.next_tool.tool_index}`,
+                  requestId: `${owner}:${sendId}:${status.turn_id}:${status.next_tool.tool_index}:${accessIndex}`,
                   conversationId: owner, sendId, turnId: BigInt(status.turn_id),
-                  toolIndex: BigInt(status.next_tool.tool_index), toolCallId: toolCall.id,
+                  toolIndex: BigInt(status.next_tool.tool_index), toolCallId: access.callId,
                   path, ...(toolArgs && typeof toolArgs.reason === "string" && toolArgs.reason.trim()
                     ? { reason: toolArgs.reason.slice(0, 500) } : {}),
                   signal: approvalAbort.signal,
@@ -543,44 +827,83 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
                 // Grant is a native runtime command and intentionally has NO
                 // turn/tool-index coupling. It affects only workers spawned
                 // after this command returns, never previously executed tools.
-                try { await command("grant_sandbox_write", { path }) }
-                catch { /* Native builtin tool will report denied without a grant. */ }
+                // A failed grant is a native/transport failure, not a denial.
+                // Fail closed and preserve it through normal Session cleanup.
+                await command("grant_sandbox_write", { path })
               }
             }
           }
+          // A model-provided sandbox:false is only a request for consent. The
+          // native Session binds each grant to this ready turn/tool identity.
+          // No grant is sent for a refusal, missing Host callback or abort.
+          const terminalRequests: Array<{ args: ObjectValue; childIndex?: number; childId?: string }> = []
+          if (routedName === "TerminalRun" && object(routedArgs) && routedArgs.sandbox === false)
+            terminalRequests.push({ args: routedArgs })
+          if (routedName === "Execute" && validExecuteBatch) {
+            rawExecuteCalls.forEach((item: unknown, childIndex: number) => {
+              if (object(item) && item.tool === "TerminalRun" && object(item.data)
+                && item.data.sandbox === false && typeof item.id === "string")
+                terminalRequests.push({ args: item.data, childIndex, childId: item.id })
+            })
+          }
+          const allowedChildren: number[] = []
+          let directAllowed = false
+          for (const terminal of terminalRequests) {
+            if (cancelIssued || approvalAbort.signal.aborted) break
+            if (!object(toolCall) || typeof toolCall.id !== "string") break
+            const commands = terminal.args.commands
+            if (!Array.isArray(commands) || !commands.length || commands.length > 32
+              || !commands.every(command => typeof command === "string" && command.length > 0))
+              continue // Native validation will return a paired error.
+            const childSuffix = terminal.childIndex === undefined ? "direct" : String(terminal.childIndex)
+            const allowed = !!options.request_terminal_unsandboxed && await options.request_terminal_unsandboxed({
+              requestId: `${owner}:${sendId}:${status.turn_id}:${status.next_tool.tool_index}:terminal:${childSuffix}`,
+              conversationId: owner, sendId, turnId: BigInt(status.turn_id),
+              toolIndex: BigInt(status.next_tool.tool_index), toolCallId: toolCall.id,
+              commands: commands as string[],
+              ...(terminal.childIndex === undefined ? {} : {
+                childIndex: terminal.childIndex, childId: terminal.childId,
+              }),
+              signal: approvalAbort.signal,
+            })
+            if (!allowed || cancelIssued || approvalAbort.signal.aborted) continue
+            if (terminal.childIndex === undefined) directAllowed = true
+            else allowedChildren.push(terminal.childIndex)
+          }
+          if (!cancelIssued && !approvalAbort.signal.aborted && (directAllowed || allowedChildren.length > 0)) {
+            await command("grant_terminal_unsandboxed", {
+              turn_id: status.turn_id, tool_index: status.next_tool.tool_index,
+              child_indices: routedName === "Execute" ? allowedChildren : [],
+            })
+          }
           if (cancelIssued) continue
-          const todoId = object(toolCall) && object(toolCall.function)
-            && toolCall.function.name === "todowrite" && typeof toolCall.id === "string"
-            ? toolCall.id : null
-          if (todoId !== null) pendingTodos.add(todoId)
           version = activity
           status = requestStatus((await command("approve_tool", {
             turn_id: status.turn_id, tool_index: status.next_tool.tool_index,
           })).result)
-          // Native emits the full result before acknowledging approval, but the
-          // async event reader may lag behind that acknowledgement.
-          while (todoId !== null && pendingTodos.has(todoId) && !cancelIssued) {
-            if (readerError !== null) throw readerError
-            await waitForActivity(activity)
-          }
           continue
         }
         if (status.model_finished && same(status.tools_seen, status.tools_completed)) {
           const result = await command("complete_request", { turn_id: status.turn_id })
+          retries = 0
+          originTurnId = null
+          retryErrors.length = 0
           if (result.state === "finished") completed = true
           break
         }
         await waitForActivity(version)
         if (readerError !== null) throw readerError
         version = activity
-        status = requestStatus((await command("request_status")).result)
+        status = await statusWithRetry()
       }
       if (completed) break
     }
   } catch (cause) {
     if (cancelIssued) {
-      while (!cancelFinished && cancelError === null && readerError === null)
+      while (true) {
+        if (cancelFinished || cancelError !== null || readerError !== null) break
         await waitForActivity(activity)
+      }
       failure = cancelError ?? readerError
       if (failure === null) completed = true
     } else failure = cause

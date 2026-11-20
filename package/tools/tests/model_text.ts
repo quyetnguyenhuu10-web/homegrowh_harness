@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { webFetchModelText, webSearchModelText } from "../src/web/model_text.js";
 import { executeTodowriteToolCall } from "../src/todowrite/logic.js";
-import { webfetchImageResult } from "../src/webfetch/image_result.js";
+import { webfetchImageResult } from "../src/_runtime/tool_host_operation.webfetch.support_public.js";
 
 const search = {
   query: "native MCP protocol", engine: "auto" as const,

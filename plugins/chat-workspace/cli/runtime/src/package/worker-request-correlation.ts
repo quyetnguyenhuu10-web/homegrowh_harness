@@ -3,10 +3,9 @@
  * monotonically assigned identity; callbacks and worker I/O stay with Public.
  * This independent operation owns only pending registries and readiness.
  */
-export interface SessionRunnerPending {
-  resolve(): void
-  reject(error: unknown): void
-}
+
+import type { SessionRunnerPending } from "./worker-request-correlation.contract.js";
+export type { SessionRunnerPending } from "./worker-request-correlation.contract.js";
 
 export class SessionRunnerCorrelation<Run extends SessionRunnerPending> {
   readonly ready: Promise<void>

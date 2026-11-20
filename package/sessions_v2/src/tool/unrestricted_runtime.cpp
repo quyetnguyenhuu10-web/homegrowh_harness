@@ -144,7 +144,7 @@ namespace sessions_v2::detail
         }
     }
 
-    account_sandbox::result run_unrestricted_tool_runtime(const account_sandbox::native_request& request)
+    account_sandbox::result run_unrestricted_tool_runtime(const account_sandbox::native_request& launch_request)
     {
         account_sandbox::result result;
         Handle input_read, input_write, output_read, output_write, error_read, error_write;
@@ -165,8 +165,8 @@ namespace sessions_v2::detail
             return result;
         }
 
-        std::wstring command = quote(request.executable.wstring());
-        for (const auto& argument : request.arguments) command += L" " + quote(argument);
+        std::wstring command = quote(launch_request.executable.wstring());
+        for (const auto& argument : launch_request.arguments) command += L" " + quote(argument);
         HandleList allowed_handles;
         if (!allowed_handles.initialize({input_read.value, output_write.value, error_write.value}))
         {
@@ -181,8 +181,8 @@ namespace sessions_v2::detail
         startup.StartupInfo.hStdError = error_write.value;
         startup.lpAttributeList = allowed_handles.attributes;
         PROCESS_INFORMATION info{};
-        const auto directory = request.working_directory.empty() ? request.workspace : request.working_directory;
-        if (!CreateProcessW(request.executable.c_str(), command.data(), nullptr, nullptr, TRUE,
+        const auto directory = launch_request.working_directory.empty() ? launch_request.workspace : launch_request.working_directory;
+        if (!CreateProcessW(launch_request.executable.c_str(), command.data(), nullptr, nullptr, TRUE,
                 CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr,
                 directory.empty() ? nullptr : directory.c_str(), &startup.StartupInfo, &info))
         {
@@ -207,7 +207,7 @@ namespace sessions_v2::detail
         thread.reset();
 
         std::stop_source writer_stop;
-        std::stop_callback stop_process(request.stop_token, [&]
+        std::stop_callback stop_process(launch_request.stop_token, [&]
         {
             writer_stop.request_stop();
             terminate(job.value);
@@ -233,12 +233,12 @@ namespace sessions_v2::detail
                     }
                     return !writer_stop.stop_requested();
                 };
-                if (!write_bytes(request.stdin_data)) { terminate(job.value); return; }
-                if (request.stdin_source.read)
+                if (!write_bytes(launch_request.stdin_data)) { terminate(job.value); return; }
+                if (launch_request.stdin_source.read)
                 {
                     while (!writer_stop.stop_requested())
                     {
-                        auto packet = request.stdin_source.read(request.stdin_source.context, writer_stop.get_token());
+                        auto packet = launch_request.stdin_source.read(launch_request.stdin_source.context, writer_stop.get_token());
                         if (!packet)
                         {
                             writer_error = std::move(*packet.error);
@@ -262,11 +262,11 @@ namespace sessions_v2::detail
         bool output_open = true, error_open = true;
         std::optional<account_sandbox::Error> drain_error;
         bool exited = false;
-        while (!request.stop_token.stop_requested())
+        while (!launch_request.stop_token.stop_requested())
         {
-            if (output_open) output_open = drain(output_read.value, request.stdout_sink, result.stdout_text, drain_error);
+            if (output_open) output_open = drain(output_read.value, launch_request.stdout_sink, result.stdout_text, drain_error);
             if (drain_error) break;
-            if (error_open) error_open = drain(error_read.value, request.stderr_sink, result.stderr_text, drain_error);
+            if (error_open) error_open = drain(error_read.value, launch_request.stderr_sink, result.stderr_text, drain_error);
             if (drain_error) break;
             const DWORD wait = WaitForSingleObject(process.value, 15);
             if (wait == WAIT_FAILED) { drain_error = native_error("WaitForSingleObject", GetLastError()); break; }
@@ -281,8 +281,8 @@ namespace sessions_v2::detail
             for (unsigned i = 0; i < 128 && (output_open || error_open); ++i)
             {
                 DWORD stdout_available = 0, stderr_available = 0;
-                if (output_open) output_open = drain(output_read.value, request.stdout_sink, result.stdout_text, drain_error);
-                if (error_open) error_open = drain(error_read.value, request.stderr_sink, result.stderr_text, drain_error);
+                if (output_open) output_open = drain(output_read.value, launch_request.stdout_sink, result.stdout_text, drain_error);
+                if (error_open) error_open = drain(error_read.value, launch_request.stderr_sink, result.stderr_text, drain_error);
                 if (drain_error) break;
                 if (output_open && !PeekNamedPipe(output_read.value, nullptr, 0, nullptr, &stdout_available, nullptr)) output_open = false;
                 if (error_open && !PeekNamedPipe(error_read.value, nullptr, 0, nullptr, &stderr_available, nullptr)) error_open = false;
@@ -300,7 +300,7 @@ namespace sessions_v2::detail
         if (!GetExitCodeProcess(process.value, &exit_code))
             result.error = native_error("GetExitCodeProcess", GetLastError());
         else result.exit_code = exit_code;
-        if (!result.error && request.stop_token.stop_requested())
+        if (!result.error && launch_request.stop_token.stop_requested())
             result.error = account_sandbox::Error{"sessions_v2", "unrestricted_tool_runtime", "cancelled",
                 "Tool runtime cancelled", {}, {}};
         else if (!result.error && writer_error) result.error = std::move(writer_error);

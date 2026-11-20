@@ -1,6 +1,7 @@
 #pragma once
 
 #include <session_v2>
+#include <message_hub/message_hub.h>
 #include <nlohmann/json.hpp>
 #include <Windows.h>
 
@@ -11,13 +12,14 @@
 
 namespace sessions_v2::detail
 {
+    using ComputerHubConnector = message_hub::Result<std::unique_ptr<message_hub::Client>> (*)(const std::string&);
     // Session owns the native Computer Use PROCESS. Tool calls are independent
     // short-lived IPC connections; no ToolWorker or connection owns this PID.
     class ComputerResident final
     {
     public:
         ComputerResident(const std::filesystem::path& executable,
-            const std::filesystem::path& workspace);
+            const std::filesystem::path& workspace, ComputerHubConnector hub_connect);
         ~ComputerResident();
         ComputerResident(const ComputerResident&) = delete;
         ComputerResident& operator=(const ComputerResident&) = delete;
@@ -35,6 +37,7 @@ namespace sessions_v2::detail
         HANDLE job_ = nullptr;
         std::uint32_t pid_ = 0;
         std::string endpoint_;
+        const ComputerHubConnector hub_connect_;
         std::uint64_t next_command_ = 0;
     };
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { PreparedSessionConfig } from "../src/lib/session-config-api.js"
-import type { SessionEvent, SessionRunControl } from "../src/package/session-runner-local.js"
-import type { WorkerRequest, WorkerResponse } from "../src/package/session-runner.public.js"
+import type { SessionEvent, SessionRunControl } from "../src/package/session-runner-local.contract.js"
+import type { WorkerRequest, WorkerResponse } from "../src/package/host_chat.public.js"
 import { SessionRunnerCorrelation } from "../src/package/worker-request-correlation.js"
 
 test("correlation state drains each pending identity once and retains the worker failure", async () => {
@@ -60,14 +60,14 @@ test("multi-client transport preserves event ordering, cancel IDs and original w
   try {
     // Import *after* installing the Worker double: the real module creates its
     // single resident worker at module initialization.
-    const { createSessionRunnerTransport } = await import("../src/package/session-runner.public.js")
+    const { createSessionRunnerTransport } = await import("../src/package/host_chat.public.js")
     // This transport is new even when an earlier test has already cached the
     // facade's default resident-worker module.
-    const worker = new TestWorker("file:///test/session-runner-worker.ts")
+    const worker = new TestWorker("file:///test/session-runner-worker.public.ts")
     const { prepareSessionRunner, runSessionModel } = createSessionRunnerTransport(
       worker as unknown as Worker & { unref(): void },
     )
-    expect(worker.href).toContain("session-runner-worker.ts")
+    expect(worker.href).toContain("session-runner-worker.public.ts")
     worker.emit({ type: "ready", ok: true })
     await prepareSessionRunner()
 

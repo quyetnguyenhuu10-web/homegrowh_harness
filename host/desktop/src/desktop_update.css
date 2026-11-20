@@ -1,0 +1,67 @@
+/* Host owns this control, not the React rail or any extension. */
+#hh-host-update-button {
+  position:absolute; z-index:12; bottom:12px; left:16px;
+  display:grid; place-items:center; width:20px; height:20px;
+  padding:0; border:0; border-radius:50%; background:#1479ce;
+  color:#fff; cursor:pointer; box-shadow:0 1px 6px #0005;
+  -webkit-app-region:no-drag;
+}
+/* Compact visible circle centered in the 52px Host rail. */
+#hh-host-update-button:hover { background:#258be0; }
+#hh-host-update-button:focus-visible { outline:2px solid #9dcaff; outline-offset:2px; }
+#hh-host-update-button[data-update-phase="available"],
+#hh-host-update-button[data-update-phase="ready"] { box-shadow:0 0 0 2px #398fe755,0 1px 6px #0007; }
+#hh-host-update-button svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2.25;
+  stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+#hh-host-update-popup {
+  /* Portalled to #hh-host-shell, above its Right Panel and splitters. */
+  position:absolute; z-index:100; inset:0;
+  display:grid; place-items:center; box-sizing:border-box;
+  padding:20px; background:#000a; color:#ededed;
+  font:13px/1.45 var(--hh-interface-font,"Segoe UI",sans-serif);
+}
+#hh-host-update-popup[hidden] { display:none; }
+.hh-host-update-card {
+  box-sizing:border-box; width:min(380px,100%); padding:20px;
+  background:#252525; border:1px solid #454545; border-radius:14px;
+  box-shadow:0 12px 42px #000b;
+}
+.hh-host-update-title { display:flex; align-items:center; justify-content:space-between; gap:8px;
+  margin-bottom:8px; font-size:14px; font-weight:600; }
+#hh-host-update-close { border:0; background:transparent; color:#aaa; cursor:pointer;
+  font-size:18px; line-height:22px; width:26px; height:26px; border-radius:5px; }
+#hh-host-update-close:hover { background:#393939; color:#fff; }
+#hh-host-update-close[hidden], #hh-host-update-action[hidden] { display:none; }
+#hh-host-update-version { margin:0 0 5px; color:#cecece; font-size:12px; }
+#hh-host-update-message { margin:0 0 14px; color:#aeb2b8; overflow-wrap:anywhere; }
+#hh-host-update-error-details { margin:0 0 14px; font-size:12px; }
+#hh-host-update-error-details[hidden] { display:none; }
+#hh-host-update-error-details summary { color:#c6d8ed; cursor:pointer; }
+#hh-host-update-error-json { overflow:auto; max-height:220px; margin:8px 0; padding:8px;
+  background:#151515; border-radius:5px; font:11px/1.5 Consolas,monospace;
+  color:#d0d0d0; white-space:pre; }
+#hh-host-update-error-copy { background:#393939; border:1px solid #5b5b5b;
+  color:#eee; border-radius:5px; padding:5px 9px; cursor:pointer; font:inherit; }
+.hh-host-update-progress { display:flex; align-items:center; gap:10px; margin:0 0 15px; }
+.hh-host-update-progress[hidden] { display:none; }
+.hh-host-update-progress-track { flex:1 1 auto; min-width:0; height:7px;
+  border-radius:99px; background:#424242; overflow:hidden; }
+.hh-host-update-progress-fill { width:0; height:100%; border-radius:inherit;
+  background:#2788e1; transition:width 150ms ease; }
+.hh-host-update-progress-track[data-indeterminate="true"] .hh-host-update-progress-fill {
+  width:34% !important; animation:hh-host-update-marquee 1.15s ease-in-out infinite;
+}
+.hh-host-update-progress-label { flex:none; min-width:42px; font-variant-numeric:tabular-nums;
+  color:#d6dbe4; text-align:right; font-size:12px; }
+@keyframes hh-host-update-marquee { from { transform:translateX(-110%); }
+  to { transform:translateX(310%); } }
+@media (prefers-reduced-motion:reduce) {
+  .hh-host-update-progress-fill { transition:none; }
+  .hh-host-update-progress-track[data-indeterminate="true"] .hh-host-update-progress-fill {
+    animation:none; width:100% !important;
+  }
+}
+#hh-host-update-action { display:block; width:100%; min-height:34px; border:0; border-radius:7px;
+  background:#1479ce; color:white; font:inherit; font-weight:600; cursor:pointer; }
+#hh-host-update-action:hover:not(:disabled) { background:#258be0; }
+#hh-host-update-action:disabled { opacity:.6; cursor:default; }

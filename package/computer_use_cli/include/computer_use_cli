@@ -1,0 +1,11 @@
+#pragma once
+
+namespace computer_use_cli
+{
+    // The application adapter owns command parsing, wire/error formatting,
+    // resident Message Hub service and overlay/cursor registration lifecycle.
+    // Caller owns UTF-8 argv storage for the duration of this synchronous call.
+    int run(int argc, char** argv);
+    // Report a failure in the outer native argv adapter using the same CLI wire.
+    int dispatch_error(const char* message);
+}

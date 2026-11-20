@@ -1,6 +1,5 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron"
 import { randomUUID } from "node:crypto"
-import { error, object } from "./desktop_protocol.public.js"
 
 /** Sole owner of renderer acknowledgements for agent-initiated extension actions.
  * A timed-out or navigated command is rejected, never replayed anonymously.
@@ -8,7 +7,12 @@ import { error, object } from "./desktop_protocol.public.js"
 export function createDesktopAgentRendererBridge(deps: {
   getContents: () => WebContents | undefined
   getChatUrl: () => string
+  protocol: {
+    error(operation: string, message: string, data?: unknown[]): unknown
+    object(value: unknown): value is Record<string, unknown>
+  }
 }) {
+  const { error, object } = deps.protocol
   const pending = new Map<string, { resolve: (value: true) => void;
     reject: (cause: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
 

@@ -5,12 +5,16 @@
   "type": "module",
   "main": "dist/electron.cjs",
   "scripts": {
-    "build": "bun scripts/build.ts",
+    "build": "node scripts/build.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test --timeout 30000 tests",
-    "start": "bun scripts/build.ts && electron ."
+    "start": "npm run build && electron .",
+    "test:overview": "npm run build && node --test tests/overview-rpc.test.mjs"
   },
   "dependencies": {
+    "@hh/desktop-protocol": "file:../../package/desktop_protocol",
+    "@hh/error-contract": "file:../../package/error_contract",
+    "@hh/file-explorer-icons": "file:../../package/file-explorer-icons",
     "@pierre/diffs": "^1.2.12",
     "dugite": "^3.2.3",
     "react": "^19.3.0",
@@ -26,6 +30,7 @@
     "@types/react-dom": "^19.3.0",
     "electron": "^40.0.0",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "happy-dom": "^21.0.4"
   }
 }

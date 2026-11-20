@@ -30,12 +30,13 @@ if (!process.versions.electron) {
   report({ status: "starting" })
   const { app, BrowserWindow } = require("electron")
   app.commandLine.appendSwitch("disable-gpu")
-  app.whenReady().then(async () => {
+  void (async () => {
+    await app.whenReady()
     const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } })
     try {
       await win.loadFile(join(process.env.HH_COPY_FEEDBACK_AUDIT, "index.html"))
       const result = await win.webContents.executeJavaScript("window.copyFeedbackRegression")
       report({ status: "passed", result })
     } finally { win.destroy() }
-  }).then(() => app.exit(0), error => { report({ status: "failed", error: String(error?.stack ?? error) }); app.exit(1) })
+  })().then(() => app.exit(0), error => { report({ status: "failed", error: String(error?.stack ?? error) }); app.exit(1) })
 }

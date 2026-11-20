@@ -1,4 +1,4 @@
-import type { HHError } from "../../../../../../package/error_contract/error.mjs"
+import type { HHError } from "../error.contract.js"
 
 /** Process-neutral wire shapes. Host owns these contracts and presentation state independently. */
 export type ChatInput = { type: "send"; id: string; text: string; items: Record<string, unknown> }
@@ -6,7 +6,11 @@ export type ChatInputBuffer = { push(input: ChatInput): void }
 export type ChatPageDirection = "older" | "newer"
 export type ChatPageRequest = { type: "page"; requestId: number; direction: ChatPageDirection }
 export type ChatRequestBuffer = { push(request: ChatPageRequest): void }
-export type ChatPageResponse = { requestId: number; hasMore: boolean; hasOlder?: boolean; hasNewer?: boolean }
+export type ChatPageResponse = {
+  requestId: number; hasMore: boolean; hasOlder?: boolean; hasNewer?: boolean;
+  /** No window change was applied; the caller may request this edge again. */
+  rejected?: boolean
+}
 export type CancelRenderPayload =
   | { status: "running" } | { status: "completed" } | { status: "failed"; error: HHError }
 
@@ -104,6 +108,7 @@ export type ChatErrorBannerRenderItem = { type: "error_banner"; summary: string;
 export type ChatRenderBufferMutation =
   | { type: "append" | "prepend"; items: readonly ChatRenderItem[] }
   | { type: "update"; id: string; item: ChatRenderItem }
+  | { type: "splice"; index: number; deleteCount: number; items: readonly ChatRenderItem[] }
   | { type: "trim_start" | "trim_end"; count: number }
   | { type: "clear" }
 export type ChatRenderBufferChange =

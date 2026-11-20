@@ -1,1 +1,25 @@
-{"name":"@hh/codex-gateway","version":"1.0.0","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","start":"node src/cli.mjs","test":"node --test tests/*.test.mjs"},"engines":{"node":">=20"}}
+{
+  "name": "@hh/codex-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:backend": "node scripts/build-backend.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "prestart": "npm run build:backend",
+    "start": "node dist/backend/plugin.public.mjs",
+    "pretest": "npm run build:backend",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@hh/desktop-protocol": "file:../../package/desktop_protocol",
+    "@hh/error-contract": "file:../../package/error_contract",
+    "@hh/vendor-tab-ui": "file:../../package/vendor-tab-ui",
+    "smol-toml": "^1.9.0",
+    "ws": "8.18.3"
+  }
+}

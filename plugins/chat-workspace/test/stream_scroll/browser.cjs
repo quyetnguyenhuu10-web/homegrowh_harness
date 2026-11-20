@@ -14,6 +14,29 @@ app.whenReady().then(async()=>{
   if(await win.webContents.executeJavaScript('window.scrollFixture?.ready && document.querySelectorAll(".transcript-row").length===240'))break;
   await new Promise(done=>setTimeout(done,25));
  }
+ if(process.argv.includes('--split-only')){
+  console.log(JSON.stringify({splitResizeBottom:await win.webContents.executeJavaScript('window.scrollFixture.verifySplitResizeBottom()')}));
+  return;
+ }
+ console.log(JSON.stringify({beforePaint:await win.webContents.executeJavaScript('window.scrollFixture.verifyBeforePaint()')}));
+ console.log(JSON.stringify({pageSetup:await win.webContents.executeJavaScript('window.scrollFixture.verifyPageSetup()')}));
+ console.log(JSON.stringify({richPageEdges:await win.webContents.executeJavaScript('window.scrollFixture.verifyRichPageEdges()')}));
+ console.log(JSON.stringify({openingBottom:await win.webContents.executeJavaScript('window.scrollFixture.verifyOpeningBottom()')}));
+ console.log(JSON.stringify({splitResizeBottom:await win.webContents.executeJavaScript('window.scrollFixture.verifySplitResizeBottom()')}));
+ console.log(JSON.stringify({edgePaging:await win.webContents.executeJavaScript('window.scrollFixture.verifyEdgePaging()')}));
+ console.log(JSON.stringify({pageTransaction:await win.webContents.executeJavaScript('window.scrollFixture.verifyPageTransactionPhases()')}));
+ console.log(JSON.stringify({scrollContinuity:await win.webContents.executeJavaScript('window.scrollFixture.verifyPageScrollContinuity()')}));
+ // Zoom is confined to this fixture: at the default Windows scale Chromium
+ // quantizes scrollTop in 0.8px increments and cannot express the regression.
+ // Zooming makes a sub-half-pixel edge crossing physically representable.
+ win.webContents.setZoomFactor(4);
+ try {
+  console.log(JSON.stringify({fractionalEdgePaging:await win.webContents.executeJavaScript('window.scrollFixture.verifyFractionalEdgePaging()')}));
+ } finally {win.webContents.setZoomFactor(1)}
+ console.log(JSON.stringify({nestedBoundaryPaging:await win.webContents.executeJavaScript('window.scrollFixture.verifyNestedBoundaryPaging()')}));
+ console.log(JSON.stringify({sendAnchor:await win.webContents.executeJavaScript('window.scrollFixture.verifySendAnchor()')}));
+ console.log(JSON.stringify({toolGroupFrames:await win.webContents.executeJavaScript('window.scrollFixture.verifyToolGroupViewportFrames()')}));
+ if(process.argv.includes('--opening-only'))return;
  await win.webContents.executeJavaScript(`(()=>{
   const stats=window.scrollReads={rect:0,rootRect:0,height:0,offsetTop:0,clientRects:0,scrollHeight:0,clientHeight:0,scrollWrites:0};
   const rect=Element.prototype.getBoundingClientRect;
@@ -105,7 +128,10 @@ app.whenReady().then(async()=>{
   if(result.travel<150)throw Error('Native wheel input did not scroll the short conversation: '+JSON.stringify(result));
   if(!result.streaming&&(result.scrollHeight||result.clientHeight))throw Error('Idle wheel/scroll still reads layout dimensions: '+JSON.stringify(result));
   if(!result.streaming&&result.snapshots)throw Error('Idle scroll published transcript snapshots: '+JSON.stringify(result));
-  if(result.scrollWrites<1||result.scrollWrites>76)throw Error('Instant wheel should produce one scrollTop write per delta, with no extra animation: '+JSON.stringify(result));
+  // Detented mouse wheels now advance through rAF frames; one write per wheel
+  // tick would regress to row-sized jumps. Bound animation work without
+  // requiring that every frame moves when already at a physical page edge.
+  if(result.scrollWrites<1||result.scrollWrites>200)throw Error('Wheel interpolation used an unbounded number of scroll writes: '+JSON.stringify(result));
   if(result.streaming&&(result.scrollHeight>result.snapshots+4||result.clientHeight>result.snapshots+4))throw Error('Viewport dimensions were measured more than once per streamed commit: '+JSON.stringify(result));
  }
  return undefined;

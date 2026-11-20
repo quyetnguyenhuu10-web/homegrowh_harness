@@ -1,5 +1,7 @@
 /** Data-only model capability declaration, independent from any Session runtime. */
-export type ModelModality = "image" | "video" | "audio";
+
+import type { ModelModality } from "./model_multimodal.contract.js";
+export type { ModelModality } from "./model_multimodal.contract.js";
 
 export function modelMultimodal(model: Record<string, unknown>, field: string): ModelModality[] {
     if (model.multimodal === undefined) return [];

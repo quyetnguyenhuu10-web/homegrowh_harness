@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { RenderToolRow } from "../src/presentation/chat_container/render_tool_row.js"
-import { renderTool } from "../src/presentation/tool_renderer.public.js"
-import type { RenderToolPayloadMap } from "../src/presentation/tool_renderer.types.js"
+import { RenderToolRow, renderTool } from "../../chat-ui-react/src/presentation/chat_container/container.public.js"
+import type { RenderToolPayloadMap } from "../../chat-ui-react/src/presentation/tool_renderer.types.js"
 
 const base: RenderToolPayloadMap["ExtensionDeploy"] = {
   extensionId: "sample-extension", install: true,

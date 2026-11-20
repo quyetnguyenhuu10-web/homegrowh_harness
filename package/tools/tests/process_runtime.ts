@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   processFailure,
   type ProcessRunResult,
-} from "../src/_runtime/process_runner.js";
+} from "../src/_runtime/process_runner.shared_leaf.js";
 import {
   errorPayload,
   toolResult,
@@ -61,37 +61,53 @@ async function inspectDirectory(directory: string): Promise<void> {
 await inspectDirectory(sourceRoot);
 assert.deepEqual(
   childProcessImports.map((path) => resolve(path)),
-  [resolve(sourceRoot, "_runtime", "process_runner.ts")],
-  "Only process_runner.ts may import node:child_process",
+  [resolve(sourceRoot, "_runtime", "process_runner.shared_leaf.ts")],
+  "Only the shared process runner may import node:child_process",
 );
 
-const editFileIndex = await readFile(
-  resolve(sourceRoot, "edit_file", "index.ts"),
+const editFilePublic = await readFile(
+  resolve(sourceRoot, "edit_file", "edit_file.public.ts"),
   "utf8",
 );
 assert.match(
-  editFileIndex,
+  editFilePublic,
   /runOpenAIExecutableTool/,
   "edit_file must execute through the executable adapter",
 );
 
-const todowriteIndex = await readFile(
-  resolve(sourceRoot, "todowrite", "index.ts"),
+const todowritePublic = await readFile(
+  resolve(sourceRoot, "todowrite", "todowrite.public.ts"),
   "utf8",
 );
 assert.match(
-  todowriteIndex,
+  todowritePublic,
   /runOpenAITypeScriptTool/,
   "todowrite must execute through the TypeScript process adapter",
 );
 
 const toolHost = await readFile(
-  resolve(sourceRoot, "_runtime", "tool_host.ts"),
+  resolve(sourceRoot, "_runtime", "tool_host_operation.public.ts"),
   "utf8",
 );
 assert.match(
   toolHost,
-  /todowrite.*todowrite\/logic\.js/s,
-  "tool_host must load todowrite logic inside the child process",
+  /runToolHost\(\)/,
+  "The actual Public child-process entry must invoke its owned operation",
 );
-assert.match(toolHost, /Shell.*shell\/logic\.js/s, "Shell must execute inside the child process");
+const publicToolHost = toolHost;
+assert.match(
+  publicToolHost,
+  /todowrite.*todowrite\/logic\.js/s,
+  "Public tool-host operation must load todowrite logic inside the child process",
+);
+assert.match(publicToolHost, /Shell.*tool_host_operation\.shell\.support_public\.js/s, "Shell must execute inside the child process");
+assert.doesNotMatch(toolHost, /from ["']\.\/tool_host_operation\.public\.js["']/,
+  "Executable must not depend on a sibling Public implementation");
+const toolHostManifest = JSON.parse(await readFile(
+  resolve(sourceRoot, "_runtime", "tool_host_executable.json"), "utf8",
+)) as unknown;
+assert.deepEqual(toolHostManifest, {
+  protocol: 1, runtime: "node", entry: "./tool_host_operation.public.js",
+}, "All built-in tool Public owners use the same deployable process entry");
+assert.equal((await readdir(resolve(sourceRoot, "_runtime"))).includes("tool_host.ts"), false,
+  "The old leaf-to-Public executable wrapper must not be rebuilt");

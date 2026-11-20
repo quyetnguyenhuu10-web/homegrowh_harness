@@ -1,0 +1,40 @@
+{
+  "name": "@hh/composer-selection-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Framework-free dependent composer selection and model search",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./selection": {
+      "types": "./dist/selection.public.d.ts",
+      "import": "./dist/selection.public.js"
+    },
+    "./search": {
+      "types": "./dist/search.public.d.ts",
+      "import": "./dist/search.public.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "check:source": "node scripts/check-source.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "npm run check:source && tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

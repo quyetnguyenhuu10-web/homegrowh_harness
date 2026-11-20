@@ -4,8 +4,9 @@ import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { serialize } from "node:v8"
 import type { ChatInput, ChatPageRequest } from "../src/package/ui-contract.js"
-import { HubChannel, type HubMessage } from "../src/package/hub-channel.js"
-import { createChatHubRouting } from "../src/package/chat-orchestrator.hub-routing.support_public.js"
+import { HubChannel, type HubMessage } from "@hh/message-hub/channel"
+import { createChatHubRouting } from "../src/package/host_chat.hub-routing.support_public.js"
+import { normalize_error } from "@hh/error-contract"
 
 class FakeHub {
   readonly registered: string[] = []
@@ -53,6 +54,7 @@ test("Host registers only Send/Page receivers and preserves v8 payloads and per-
   const pages: ChatPageRequest[] = []
   const errors: unknown[] = []
   const routing = createChatHubRouting({
+    normalizeError: normalize_error,
     hub: hub as unknown as HubChannel, conversationId: "a",
     onInput: value => inputs.push(value), onPage: value => pages.push(value),
     onError: value => errors.push(value),
@@ -79,6 +81,7 @@ test("a received /cancel is dispatched immediately despite a pending regular Sen
   const regularRun = new Promise<void>(complete => { regularRunDone = complete })
   let queue = Promise.resolve()
   const routing = createChatHubRouting({
+    normalizeError: normalize_error,
     hub: hub as unknown as HubChannel, conversationId: "priority",
     onInput(value) {
       if (value.text.trim() === "/cancel") { handled.push("cancel"); return }
@@ -103,6 +106,7 @@ test("invalid v8 payload reports nested error without poisoning next Send/Page",
   const inputs: ChatInput[] = []
   const pages: ChatPageRequest[] = []
   const routing = createChatHubRouting({
+    normalizeError: normalize_error,
     hub: hub as unknown as HubChannel, conversationId: "malformed",
     onInput: value => inputs.push(value), onPage: value => pages.push(value),
     onError: value => errors.push(value),
@@ -132,6 +136,7 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable)
     const pages: ChatPageRequest[] = []
     const failures: unknown[] = []
     const routing = createChatHubRouting({
+      normalizeError: normalize_error,
       hub, conversationId: "native-route", onInput: value => inputs.push(value),
       onPage: value => pages.push(value), onError: error => failures.push(error),
     })

@@ -1,2 +1,3 @@
-/** Compatibility facade for the render_todo_write leaf. */
-export * from "./render_todo_write.js"
+/** Public TUI rendering facade for TODO output. */
+export { todoWriteTool, todoWriteSidebar } from "../../chat_container/container.public.js"
+export type { TodoStatus, TodoPriority, TodoTask } from "../../chat_container/container.public.js"

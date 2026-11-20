@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { readFile, rename, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { dirname, join, relative, resolve, sep } from "node:path"
 import { parse } from "smol-toml"
-import { error, object } from "./desktop_protocol.public.js"
+import type { OverviewContribution, ProtocolError } from "@hh/desktop-protocol/types"
 
 /** The Host owns catalog and installation records; extensions own all views.
  * No extension code is evaluated while reading the TOML.
@@ -14,21 +14,22 @@ type ExtensionSpecBase = {
   script?: string; style?: string
   modelPrefixes?: string[]
   requestedApis?: string[]
+  overview?: OverviewContribution
+  startup?: "retain"
+  builtIn?: boolean
+  searchFallback?: boolean
+  switchLifecycle?: "retain" | "dispose"
+  tabMode?: "independent"
 }
 export type ExtensionSpec = ExtensionSpecBase & (
   | { logicMode: "embedded"; processEntry?: never; processOrder?: never }
   | { logicMode: "process"; processEntry: string; processOrder: "serial" | "parallel" }
 )
 /** Public extension.toml contract: namespace + capability, no model data. */
-export type ExtensionEntry = ExtensionSpec & { installed: boolean }
+export type ExtensionEntry = ExtensionSpec & { installed: boolean; iconUrl?: string }
+const assetIcon = /^asset:([A-Za-z0-9_-][A-Za-z0-9_.-]*\.svg)$/
 const validId = (value: unknown): value is string =>
   typeof value === "string" && /^[a-z][a-z0-9-]*$/.test(value)
-const required = (record: Record<string, unknown>, key: string): string => {
-  const value = record[key]
-  if (typeof value !== "string" || !value.trim())
-    throw error("extensions_catalog", "Invalid extension field", [{ key }])
-  return value
-}
 /** POSIX path under the extension package; never accept rooted paths or traversal. */
 const validProcessEntry = (value: unknown): value is string => {
   if (typeof value !== "string" || value.length > 240 ||
@@ -37,7 +38,16 @@ const validProcessEntry = (value: unknown): value is string => {
     !segment.endsWith(".") && /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(segment) &&
     !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(segment))
 }
-export async function createExtensionCatalog(configPath: string, profile: string) {
+export async function createExtensionCatalog(configPath: string, profile: string,
+  { error, object }: { error(operation: string, message: string, data?: unknown[]): ProtocolError;
+    object(value: unknown): value is Record<string, unknown> }) {
+  const required = (record: Record<string, unknown>, key: string): string => {
+    const value = record[key]
+    if (typeof value !== "string" || !value.trim())
+      throw error("extensions_catalog", "Invalid extension field", [{ key }])
+    return value
+  }
+  const pluginsRoot = resolve(dirname(configPath), "..", "plugins")
   const stateFile = join(profile, "extensions-installed.json")
   const publishedFile = join(profile, "extensions-published.json")
   type Published = { id: string; toml: string }
@@ -78,9 +88,22 @@ export async function createExtensionCatalog(configPath: string, profile: string
       if (logicMode === "embedded" &&
         (Object.hasOwn(entry, "process_entry") || Object.hasOwn(entry, "process_order")))
         throw error("extensions_catalog", "Embedded extension cannot declare process_entry or process_order", [{ id }])
+      if (entry.built_in !== undefined && entry.built_in !== true)
+        throw error("extensions_catalog", "Invalid built_in declaration", [{ id }])
+      if (entry.search_fallback !== undefined && entry.search_fallback !== true)
+        throw error("extensions_catalog", "Invalid search_fallback declaration", [{ id }])
       const view = required(entry, "view")
       if (view !== "right.panel" && view !== "service.models")
         throw error("extensions_catalog", "Unknown extension view", [{ id, view }])
+      if (entry.switch_lifecycle !== undefined &&
+        entry.switch_lifecycle !== "retain" && entry.switch_lifecycle !== "dispose")
+        throw error("extensions_catalog", "Invalid switch_lifecycle declaration", [{ id }])
+      if (entry.tab_mode !== undefined && (entry.tab_mode !== "independent" || view !== "right.panel"))
+        throw error("extensions_catalog", "Invalid tab_mode declaration", [{ id }])
+      if (entry.search_fallback === true && view !== "right.panel")
+        throw error("extensions_catalog", "Search fallback requires a right panel view", [{ id }])
+      if (entry.startup !== undefined && (entry.startup !== "retain" || view !== "right.panel"))
+        throw error("extensions_catalog", "Invalid startup lifecycle declaration", [{ id, startup: entry.startup }])
       const modelService = required(entry, "capability") === "models.register"
       const prefixes: string[] | undefined = modelService ? (() => {
         if (!Array.isArray(entry.model_prefixes) || !entry.model_prefixes.length
@@ -94,15 +117,39 @@ export async function createExtensionCatalog(configPath: string, profile: string
         throw error("extensions_catalog", "Model service requires models.register capability", [{ id }])
       const requested: unknown = entry.requested_apis
       if (modelService && (!Array.isArray(requested)
-        || requested.length !== 2
-        || new Set(requested).size !== 2
+        || requested.length < 2
+        || new Set(requested).size !== requested.length
+        || requested.some(name => typeof name !== "string" || !["chat_workspace.models.register", "chat_workspace.models.refresh", "chat_workspace.conversations"].includes(name))
         || !["chat_workspace.models.register", "chat_workspace.models.refresh"]
           .every(name => requested.includes(name))))
         throw error("extensions_catalog", "Model extension must request approved Chat Workspace APIs", [{ id }])
+      const overview = entry.overview
+      const localizedLabels = object(overview) ? overview.labels : undefined
+      if (overview !== undefined && (!object(overview) || overview.enabled !== true ||
+        view !== "right.panel" || overview.action !== "open-extension" || overview.target !== id ||
+        !["diff", "text"].includes(String(overview.summary)) ||
+        typeof overview.label !== "string" || !overview.label.trim() || overview.label.length > 100 ||
+        typeof overview.icon !== "string" || !/^[a-z][a-z0-9-]*$/.test(overview.icon) ||
+        (localizedLabels !== undefined && (!object(localizedLabels) ||
+          Object.keys(localizedLabels).some(locale => locale !== "vi" && locale !== "en") ||
+          Object.values(localizedLabels).some(label => typeof label !== "string" ||
+            !label.trim() || label.length > 100))) ||
+        Object.keys(overview).some(key => !["enabled", "label", "labels", "icon", "summary", "action", "target"].includes(key))))
+        throw error("extensions_catalog", "Invalid Overview contribution", [{ id, overview }])
+      const icon = required(entry, "icon")
+      if (icon.startsWith("asset:") && !assetIcon.test(icon))
+        throw error("extensions_catalog", "Invalid extension icon asset", [{ id, icon }])
       const baseSpec: ExtensionSpecBase = { id, name: required(entry, "name"), version: required(entry, "version"),
-        description: required(entry, "description"), icon: required(entry, "icon"),
+        description: required(entry, "description"), icon,
         location: required(entry, "location"), capability: required(entry, "capability"),
         view,
+        ...(entry.built_in === true ? { builtIn: true } : {}),
+        ...(entry.search_fallback === true ? { searchFallback: true } : {}),
+        ...(entry.switch_lifecycle === "retain" || entry.switch_lifecycle === "dispose"
+          ? { switchLifecycle: entry.switch_lifecycle } : {}),
+        ...(entry.tab_mode === "independent" ? { tabMode: "independent" as const } : {}),
+        ...(entry.startup === "retain" ? { startup: "retain" as const } : {}),
+        ...(overview !== undefined ? { overview: overview as OverviewContribution } : {}),
         ...(typeof entry.directory === "string" ? { directory: entry.directory } : {}),
         ...(view === "right.panel" ? { script: required(entry, "script"), style: required(entry, "style") } : {}),
         ...(prefixes && Array.isArray(requested) ? { modelPrefixes: prefixes,
@@ -143,7 +190,7 @@ export async function createExtensionCatalog(configPath: string, profile: string
     const published = await readPublished()
     for (const item of published) {
       const specs = parseSpecs(item.toml)
-      if (specs.length !== 1 || specs[0].id !== item.id || seen.has(item.id)
+      if (specs.length !== 1 || specs[0].id !== item.id || seen.has(item.id) || specs[0].builtIn
         || specs[0].directory !== undefined && specs[0].directory !== item.id)
         throw error("extensions_catalog", "Invalid published extension declaration", [{ id: item.id }])
       seen.add(item.id)
@@ -164,6 +211,7 @@ export async function createExtensionCatalog(configPath: string, profile: string
         throw cause
       }
       installed = next
+      return undefined
     })
     writes = pending.catch(() => undefined)
     return pending
@@ -177,7 +225,7 @@ export async function createExtensionCatalog(configPath: string, profile: string
     if (!validId(id) || typeof toml !== "string" || toml.length > 32768)
       throw error("extensions_catalog", "Invalid publication request", [{ id }])
     const specs = parseSpecs(toml)
-    if (specs.length !== 1 || specs[0].id !== id ||
+    if (specs.length !== 1 || specs[0].id !== id || specs[0].builtIn ||
       specs[0].directory !== undefined && specs[0].directory !== id)
       throw error("extensions_catalog", "Package declaration identity mismatch", [{ id }])
     return specs[0]
@@ -188,21 +236,43 @@ export async function createExtensionCatalog(configPath: string, profile: string
       .some(item => item.id === id),
     list: async (): Promise<ExtensionEntry[]> => {
       await writes
-      return (await load()).map(spec => ({ ...spec, installed: installed.has(spec.id) }))
+      return Promise.all((await load()).map(async spec => {
+        const entry: ExtensionEntry = { ...spec, installed: !!spec.builtIn || installed.has(spec.id) }
+        const assetName = assetIcon.exec(spec.icon)?.[1]
+        if (!assetName) return entry
+        // The icon is package-owned and available before the extension is built or installed.
+        const rootPath = await realpath(pluginsRoot)
+        const packagePath = await realpath(resolve(rootPath, spec.directory ?? spec.id))
+        const packageOffset = relative(rootPath, packagePath)
+        if (!packageOffset || packageOffset === ".." || packageOffset.startsWith(".." + sep))
+          throw error("extensions_catalog", "Extension icon escapes plugins root", [{ id: spec.id }])
+        const assetPath = await realpath(resolve(packagePath, assetName))
+        if (relative(packagePath, assetPath) !== assetName)
+          throw error("extensions_catalog", "Extension icon escapes its package", [{ id: spec.id }])
+        if ((await stat(assetPath)).size > 32768)
+          throw error("extensions_catalog", "Extension icon exceeds 32 KiB", [{ id: spec.id }])
+        const svg = await readFile(assetPath)
+        if (!svg.toString("utf8").includes("<svg"))
+          throw error("extensions_catalog", "Extension icon is not SVG", [{ id: spec.id }])
+        entry.iconUrl = "data:image/svg+xml;base64," + svg.toString("base64")
+        return entry
+      }))
     },
     requireInstalled: async (id: string) => {
       await writes
       const spec = await requireSpec(id)
-      if (!installed.has(id)) throw error("extensions_catalog", "Extension is not installed", [{ id }])
+      if (!spec.builtIn && !installed.has(id)) throw error("extensions_catalog", "Extension is not installed", [{ id }])
       return spec
     },
     async install(id: string) {
-      await requireSpec(id)
+      const spec = await requireSpec(id)
+      if (spec.builtIn) throw error("extensions_catalog", "Built-in extension cannot be installed", [{ id }])
       await writes
       if (!installed.has(id)) await save(new Set([...installed, id]))
     },
     async uninstall(id: string) {
-      await requireSpec(id)
+      const spec = await requireSpec(id)
+      if (spec.builtIn) throw error("extensions_catalog", "Built-in extension cannot be uninstalled", [{ id }])
       await writes
       if (installed.has(id)) {
         const next = new Set(installed)
@@ -230,6 +300,7 @@ export async function createExtensionCatalog(configPath: string, profile: string
           await rm(temporary, { force: true })
           throw cause
         }
+        return undefined
       })
       writes = pending.catch(() => undefined)
       await pending

@@ -1,0 +1,13 @@
+{
+  "name": "chat-surface-isolation-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "verify": "node verify.mjs",
+    "current": "node launch.mjs current",
+    "isolated": "node launch.mjs isolated",
+    "both": "node launch.mjs both"
+  }
+}

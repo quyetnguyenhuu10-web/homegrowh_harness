@@ -3,7 +3,19 @@ import { Database } from "bun:sqlite"
 import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { createLibraryRegistry } from "../src/library_registry.public.js"
+import { createLibraryRegistry } from "../../../backend/src/runtime.public.js"
+
+async function removeBusyDirectory(directory: string): Promise<void> {
+  // Windows can retain SQLite handles briefly after terminating the worker.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try { await rm(directory, { recursive: true, force: true }); return }
+    catch (cause) {
+      if (!cause || typeof cause !== "object" || !("code" in cause)
+        || cause.code !== "EBUSY" || attempt === 19) throw cause
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+  }
+}
 
 test("SQLite lock cannot freeze Chat Workspace control lane or backend event loop", async () => {
   const directory = await mkdtemp(join(tmpdir(), "hh-db-worker-isolation-"))
@@ -45,13 +57,6 @@ test("SQLite lock cannot freeze Chat Workspace control lane or backend event loo
     // Windows releases SQLite's native file handle asynchronously after the
     // worker termination request. This test-only cleanup does not drive any
     // Session or persistence lifecycle decision.
-    for (let attempt = 0; attempt < 20; attempt++) {
-      try { await rm(directory, { recursive: true, force: true }); break }
-      catch (cause) {
-        if (!cause || typeof cause !== "object" || !("code" in cause)
-          || cause.code !== "EBUSY" || attempt === 19) throw cause
-        await new Promise(resolve => setTimeout(resolve, 25))
-      }
-    }
+    await removeBusyDirectory(directory)
   }
 })

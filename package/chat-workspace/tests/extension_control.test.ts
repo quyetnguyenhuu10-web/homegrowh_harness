@@ -1,6 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
 import { createServer, type Server } from "node:http"
-import { extensionControl } from "../src/backend/extension_control.js"
+import { extensionControl } from "../../../backend/src/backend/extension_control.js"
+import { normalize_error } from "@hh/error-contract"
+import { error, object } from "@hh/desktop-protocol"
+
+const hostPort = { error, object, normalizeError: normalize_error }
 
 const originalUrl = process.env.HH_DESKTOP_EXTENSION_CONTROL_URL
 const originalSecret = process.env.HH_DESKTOP_EXTENSION_CONTROL_SECRET
@@ -35,11 +39,11 @@ test("Extension Host buffer strips backend-only owner fields from list/deploy an
   process.env.HH_DESKTOP_EXTENSION_CONTROL_URL = `http://127.0.0.1:${address.port}/extension-control`
   process.env.HH_DESKTOP_EXTENSION_CONTROL_SECRET = key
   const signal = new AbortController().signal
-  await extensionControl({ method: "list", conversationId: "owner-A" }, signal)
+  await extensionControl({ method: "list", conversationId: "owner-A" }, signal, hostPort)
   await extensionControl({ method: "deploy", conversationId: "owner-A",
-    extensionId: "example", install: false }, signal)
+    extensionId: "example", install: false }, signal, hostPort)
   await extensionControl({ method: "open", conversationId: "owner-A",
-    extensionId: "example" }, signal)
+    extensionId: "example" }, signal, hostPort)
   expect(requests).toEqual([
     { method: "list" },
     { method: "deploy", extensionId: "example", install: false },
@@ -50,5 +54,5 @@ test("Extension Host buffer strips backend-only owner fields from list/deploy an
 test("Host control rejects missing trusted capability before network I/O", async () => {
   delete process.env.HH_DESKTOP_EXTENSION_CONTROL_SECRET
   await expect(extensionControl({ method: "list", conversationId: "owner-A" },
-    new AbortController().signal)).rejects.toThrow("unavailable")
+    new AbortController().signal, hostPort)).rejects.toThrow("unavailable")
 })

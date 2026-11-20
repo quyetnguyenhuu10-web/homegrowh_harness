@@ -1,0 +1,101 @@
+.hh-overview-toggle { cursor:pointer; -webkit-app-region:no-drag; }
+.hh-overview-toggle:focus-visible,.hh-overview-panel button:focus-visible { outline:1px solid #aaa; outline-offset:-2px; }
+/* The Host owns the box and all associated allocation. It sits INSIDE the
+ * existing center chat, with no new frame, splitter or independent scrollbar.
+ * Leave the chat's scrollbar in place, at the far right of the center panel. */
+#hh-host-workspace .hh-chat-container > .hh-overview-panel {
+  position:absolute; z-index:29; top:45px; right:12px;
+  box-sizing:border-box; width:min(320px,calc(100% - 24px)); max-height:calc(100% - 57px);
+  overflow-x:hidden; overflow-y:auto; border:1px solid #2b2b2b; border-radius:12px;
+  background:#292929; color:#aaa; box-shadow:0 8px 28px #0005;
+  font:13.5px/1.4 system-ui,sans-serif; padding:5px;
+  opacity:1; visibility:visible; transform:translateX(0);
+  transition:
+    opacity var(--hh-panel-motion,280ms) var(--hh-panel-ease,cubic-bezier(.2,.8,.2,1)),
+    transform var(--hh-panel-motion,280ms) var(--hh-panel-ease,cubic-bezier(.2,.8,.2,1)),
+    visibility 0s linear;
+}
+/* When ChatContainer is offloaded into Demo B's WebContentsView, Chromium
+ * paints that native child above Host DOM. The original Host Overview box
+ * still exists for state, event handlers and its authenticated action relay,
+ * but its TOP 7px protrudes above the native viewport. That produces the
+ * second rounded dark bar visible behind the mirrored Overview popup.
+ *
+ * Keep the original DOM and hidden flag untouched (the Host is still the
+ * ONLY Overview owner). Suppress only its visual presentation while the
+ * lightweight native-primary shell is mounted. On legacy fallback the shell
+ * disappears, so the original popup paints normally without a mode switch. */
+#hh-host-workspace .hh-chat-container.hh-chat-native-shell > .hh-overview-panel {
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transition:none;
+}
+/* Keep the full-size box mounted while its opacity/translation reverses.
+ * No width animation or reparenting: rapidly toggling stays on the same frame. */
+#hh-host-workspace .hh-chat-container > .hh-overview-panel[hidden] {
+  display:block; opacity:0; visibility:hidden; pointer-events:none;
+  transform:translateX(12px);
+  transition:
+    opacity var(--hh-panel-motion,280ms) var(--hh-panel-ease,cubic-bezier(.2,.8,.2,1)),
+    transform var(--hh-panel-motion,280ms) var(--hh-panel-ease,cubic-bezier(.2,.8,.2,1)),
+    visibility 0s linear var(--hh-panel-motion,280ms);
+}
+/* Animate the chat's reserved reading width and composer together with the
+ * popup, using exactly the Host split timing. Keep the property animated
+ * through BOTH opening and closing; neither direction snaps a full frame. */
+@property --hh-overview-inline-reserve {
+  syntax:"<length>";
+  inherits:true;
+  initial-value:0px;
+}
+#hh-host-workspace .hh-chat-container {
+  --hh-overview-inline-reserve:0px;
+  transition:--hh-overview-inline-reserve var(--hh-panel-motion,280ms) var(--hh-panel-ease,cubic-bezier(.2,.8,.2,1));
+}
+#hh-host-workspace .hh-chat-container[data-host-overview-open="true"] {
+  /* 320px Overview + 12px right inset + 12px between content and box. */
+  --hh-overview-inline-reserve:344px;
+}
+/* A conversation remount rebinds an already-open popup. Only that initial
+ * attachment skips the opening tween; normal toggles still animate. */
+#hh-host-workspace .hh-chat-container[data-host-overview-restoring="true"],
+#hh-host-workspace .hh-chat-container[data-host-overview-restoring="true"] > .hh-overview-panel {
+  transition:none;
+}
+/* When ANY caller opens the real Right Panel, Overview becomes an overlay in
+ * the remaining Chat Workspace rectangle, not another 344px content split. */
+#hh-host-shell:has(#hh-host-panel[data-shell-open="true"])
+  #hh-host-workspace .hh-chat-container[data-host-overview-open="true"] {
+  --hh-overview-inline-reserve:0px;
+}
+#hh-host-shell[data-panel-resizing="true"]
+  #hh-host-workspace .hh-chat-container { transition:none; }
+@media (prefers-reduced-motion:reduce) {
+  #hh-host-workspace .hh-chat-container { transition:none; }
+  #hh-host-workspace .hh-chat-container > .hh-overview-panel,
+  #hh-host-workspace .hh-chat-container > .hh-overview-panel[hidden] {
+    transition:none;
+  }
+}
+#hh-host-workspace .hh-chat-container .transcript-inner {
+  box-sizing:border-box;
+  width:calc(100% - var(--hh-overview-inline-reserve));
+  /* Padding's percentages are relative to the FULL scroll viewport, not the
+   * narrower .transcript-inner. Subtract half the reserve to preserve the
+   * 768px reading-column goal instead of double-indenting every message. */
+  padding-inline:max(24px, calc(50% - 384px - var(--hh-overview-inline-reserve) / 2));
+}
+#hh-host-workspace .hh-chat-container .chat-composer-dock {
+  right:var(--hh-overview-inline-reserve);
+}
+.hh-overview-panel header { display:flex; align-items:center; padding:2px 7px 8px; font-size:inherit; color:#aaa; }
+.hh-overview-row { display:flex; align-items:center; gap:9px; width:100%; min-height:33px; padding:7px; border:0; border-radius:5px; color:inherit; background:transparent; cursor:pointer; font:inherit; text-align:left; }
+.hh-overview-items .hh-overview-row > span:not(.hh-overview-summary):not(.icon) { font-size:inherit; color:#f5f5f5; }
+.hh-overview-row:hover { background:#363636; color:#ddd; }
+.hh-overview-row .icon { width:15px; height:15px; flex-shrink:0; color:inherit; }
+.hh-overview-summary { margin-left:auto; min-width:0; max-width:210px; text-align:right; font-size:inherit; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.hh-overview-add { color:#35ed82; white-space:nowrap; }
+.hh-overview-delete { color:#ff6470; white-space:nowrap; }
+.hh-overview-chevron { width:20px; height:20px; flex:none; margin-left:auto; color:inherit; }
+.hh-overview-notice { border-top:1px solid #292929; padding:8px 7px 4px; color:#888; font-size:inherit; }

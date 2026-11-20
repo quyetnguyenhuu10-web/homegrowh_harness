@@ -1,13 +1,13 @@
 import { serialize, deserialize } from "node:v8"
-import { hostError } from "../error.js"
-import { is_hh_error } from "../../../../../../package/error_contract/error.mjs"
-import type { HubChannel } from "./hub-channel.js"
+import { hostError } from "../error.shared_leaf.js"
+import type { UiHubTransport } from "./ui-hub-transport.contract.js"
 
 type Publisher<T> = { subscribe(listener: (value: T) => void): () => void }
 
 /** Host publishes view data; TUI independently registers and owns UI buffers. */
-export function createUiHubOutbound(hub: HubChannel, conversationId: string,
+export function createUiHubOutbound(hub: UiHubTransport, conversationId: string,
   onError: (cause: unknown) => void,
+  isError: (value: unknown) => value is ReturnType<typeof hostError>,
   codec?: { encode(value: unknown): Uint8Array; decode(value: Uint8Array): unknown }) {
   const encode = (value: unknown): Uint8Array => codec?.encode(value) ?? serialize(value)
   const decode = (value: Uint8Array): unknown => codec?.decode(value) ?? deserialize(Buffer.from(value))
@@ -24,7 +24,7 @@ export function createUiHubOutbound(hub: HubChannel, conversationId: string,
 
   const fail = (operation: string, cause: unknown, address: string, messageId?: string) => {
     if (stopped) return
-    const original = is_hh_error(cause)
+    const original = isError(cause)
       ? cause
       : hostError(operation, "exception", cause instanceof Error ? cause.message : String(cause),
         cause instanceof Error ? [{ name: cause.name, stack: cause.stack }] : [{ cause }])

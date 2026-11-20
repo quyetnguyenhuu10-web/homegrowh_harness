@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createSessionApi } from "../dist/session.public.js"
-import { bindCosEndpoint } from "../dist/session.cos_endpoint.js"
+import { normalize_error } from "../../../../error_contract/error.mjs"
 
 const roots = []
 afterEach(async () => {
@@ -22,6 +22,7 @@ async function fixture() {
   await writeFile(runtime_config_path, "")
   await writeFile(protocol_registry_path, "{}")
   return {
+    normalize_error,
     workspace_path, conversation_db_directory, runtime_config_path, protocol_registry_path,
     // The Backend builds current directly from the UI ChatInput request.
     // Prior model history is provided only by the DB normalized-history API.
@@ -65,8 +66,9 @@ function payload(id = "convA", access = "none", reasoning = "high") {
  */
 function registryFixture({ failing = null, slow = false, processError = null,
   cleanupError = null, closeError = null, workspaceRequest = null, todoWrite = null, extensionCall = null,
-  modelId = "model-A", modelUrl = "https://example.test/v1/responses",
-  reasoningEfforts = ["low", "high"], intervention = false, databaseUnavailable = null } = {}) {
+  modelId = "model-A", modelUrl = "https://example.test/v1/responses", injectedFailure = null,
+  reasoningEfforts = ["low", "high"], intervention = false, databaseUnavailable = null,
+  parallelCalls = false, parallelTerminal = false, retryFailures = false } = {}) {
   const calls = []
   const contexts = new Map()
   const createContext = (owner) => {
@@ -93,7 +95,7 @@ function registryFixture({ failing = null, slow = false, processError = null,
     }
   }
   const success = (value) => ({ error: null, value })
-  const fail = (name) => ({ value: null, error: {
+  const fail = (name) => ({ value: null, error: injectedFailure ?? {
     source: "mock_plugin", operation: name, type: "state_error",
     message: "Mock injected failure", data: [], causes: [],
   } })
@@ -156,8 +158,6 @@ function registryFixture({ failing = null, slow = false, processError = null,
         } })
       }
       const result = { command_id: args.command_id, state: "completed", result: null }
-      if (name === "runtime_terminals") result.result = []
-      if (name === "set_runtime_context") context.runtimeContext = args.runtime_context
       if (name === "register_session") {
         context.requests = 0
         context.config = args.config
@@ -171,6 +171,14 @@ function registryFixture({ failing = null, slow = false, processError = null,
       }
       if (name === "start_request") {
         context.requests++
+        if (retryFailures) {
+          emit(context, "sessions_v2", "request_failed", { turn_id: 1n,
+            error: { source: "provider", operation: "request", type: "connection_error",
+              message: "Original upstream failure", data: [], causes: [] } })
+          return success(result)
+        }
+        if (parallelCalls && context.requests > 1)
+          assert.equal(context.batchApproved, true, "Next model request started before both tool results")
         if (intervention && context.requests === 2) {
           for (const message of context.enqueued) emit(context, "sessions_v2", "user_message_request_accepted",
             { input_id: message.input_id, turn_id: 2n }, [{ type: "input_id", value: message.input_id }])
@@ -181,6 +189,32 @@ function registryFixture({ failing = null, slow = false, processError = null,
         emit(context, "provider", "data", { response: "content", raw: "Hello" })
         emit(context, "sessions_v2", "tool_snapshot", { tool_index: 0, ready: false })
         emit(context, "sessions_v2", "tool_ready", { tool_index: 0 })
+      }
+      if (name === "retry_request" && retryFailures) {
+        context.requests++
+        emit(context, "sessions_v2", "request_retry_started", {
+          turn_id: 2n, previous_turn_id: 1n, origin_turn_id: 1n,
+          attempt: args.attempt, maximum: args.maximum })
+        emit(context, "sessions_v2", "request_failed", { turn_id: 2n,
+          error: { source: "provider", operation: "request", type: "connection_error",
+            message: "Final upstream failure", data: [], causes: [] } })
+        result.result = { turn_id: 2n }
+      }
+      if (name === "request_status" && retryFailures) {
+        const providerError = { source: "provider", operation: "request", type: "connection_error",
+          message: context.requests === 1 ? "Original upstream failure" : "Final upstream failure",
+          data: [], causes: [] }
+        const exhausted = context.requests > 1
+        if (exhausted) {
+          emit(context, "sessions_v2", "request_retry_exhausted", {
+            turn_id: 2n, origin_turn_id: 1n, attempt: 1, maximum: 1 })
+          emit(context, "sessions_v2", "session_failed", { error: providerError })
+        }
+        return { value: null, error: { source: "sessions_v2", operation: "request_status",
+          type: exhausted ? "request_retry_exhausted" : "request_retry_available",
+          message: exhausted ? "Provider Request failed after the final retry attempt"
+            : "Provider Request failed before its first response",
+          data: [{ turn_id: exhausted ? 2n : 1n }], causes: [providerError] } }
       }
       if (name === "request_status") result.result = {
         turn_id: 1n, model_finished: true, tools_seen: 1n, tools_completed: 0n,
@@ -205,6 +239,55 @@ function registryFixture({ failing = null, slow = false, processError = null,
         next_tool: { tool_index: 0n, ready: true, tool_call: { id: "todo-write-1", type: "function",
           function: { name: "todowrite", arguments: JSON.stringify({ todos: todoWrite }) } } },
       } : { turn_id: 2n, model_finished: true, tools_seen: 0n, tools_completed: 0n, next_tool: null }
+      if (name === "request_status" && parallelCalls) {
+        const initial = context.requests === 1
+        const tools = [0, 1].map(i => ({
+          tool_index: BigInt(i), ready: true, tool_call: {
+            id: `parallel-${i}`, type: "function", function: {
+              name: i === 0 ? "read" : "web", arguments: "{}",
+            },
+          },
+        }))
+        result.result = {
+          turn_id: BigInt(context.requests), model_finished: true,
+          tools_seen: initial ? 2n : 0n, tools_completed: 0n,
+          next_tool: initial ? tools[0] : null,
+          ready_tools: initial ? tools : [],
+        }
+      }
+      if (name === "request_status" && parallelTerminal) {
+        const terminal = { tool_index: 0n, ready: true, tool_call: {
+          id: "terminal-batch-0", type: "function", function: {
+            name: "TerminalRun", arguments: JSON.stringify({
+              commands: ["echo batch"], sandbox: false,
+            }),
+          },
+        } }
+        result.result = {
+          turn_id: 1n, model_finished: true, tools_seen: 1n, tools_completed: 0n,
+          next_tool: terminal,
+          ready_tools: [terminal, { tool_index: 1n, ready: true, tool_call: {
+            id: "read-after-terminal", type: "function",
+            function: { name: "read", arguments: JSON.stringify({ paths: ["README.md"] }) },
+          } }],
+        }
+      }
+      if (name === "approve_tools") {
+        assert.equal(parallelCalls, true)
+        assert.deepEqual(args.tool_indices.map(String), ["0", "1"])
+        assert.equal(context.requests, 1)
+        for (const index of args.tool_indices)
+          emit(context, "sessions_v2", "tool_result", {
+            call_id: `parallel-${index}`, result: {
+              role: "tool", tool_call_id: `parallel-${index}`, content: "ok",
+            },
+          })
+        context.batchApproved = true
+        result.result = {
+          turn_id: 1n, model_finished: true, tools_seen: 2n, tools_completed: 2n,
+          next_tool: null, ready_tools: [],
+        }
+      }
       if (name === "approve_tool") {
         if (processError) {
           context.crashed = true
@@ -214,18 +297,19 @@ function registryFixture({ failing = null, slow = false, processError = null,
           return { value: null, error: structuredClone(processError) }
         }
         if (todoWrite === null) emit(context, "sessions_v2", "tool_result", { tool_index: 0 })
-        else setTimeout(() => emit(context, "sessions_v2", "tool_result", {
+        else emit(context, "sessions_v2", "tool_result", {
           call_id: "todo-write-1", result: { role: "tool", tool_call_id: "todo-write-1",
             content: JSON.stringify({ results: [{ ok: true, error: null,
               value: { metadata: { todos: todoWrite } } }] }) },
-        }), 10) // Full result handoff intentionally lags approve_tool acknowledgement.
+        })
         result.result = {
           turn_id: 1n, model_finished: true, tools_seen: 1n,
           tools_completed: 1n, next_tool: null,
         }
       }
       if (name === "complete_request") {
-        result.state = intervention && context.requests === 1 && context.enqueued.length
+        result.state = parallelCalls && context.requests === 1
+          || intervention && context.requests === 1 && context.enqueued.length
           || todoWrite !== null && context.requests === 1 ? "completed" : "finished"
         if (result.state === "finished") emit(context, "sessions_v2", "session_finished")
       }
@@ -253,6 +337,8 @@ function registryFixture({ failing = null, slow = false, processError = null,
         return success({ row_position: nextRow, message_count: 1 })
       if (name === "read_normalized_history")
         return success({ messages: [{ role: "system", content: "history" }] })
+      if (name === "read_normalized_history_all")
+        return success({ messages: [{ role: "system", content: "history" }] })
       if (name === "get_session_current")
         return success({ messages: [{ role: "user", content: "User says hi" }] })
       return fail(name)
@@ -274,10 +360,60 @@ function registryFixture({ failing = null, slow = false, processError = null,
   return { registry, calls, contexts }
 }
 
+test("two different provider tools use one native batch and one next model request", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ parallelCalls: true })
+  const events = []
+  await withTimeout(createSessionApi({ ...options, registry: mock.registry })
+    .send(payload(), { push: (...frames) => events.push(...frames) }))
+  const runtimeCalls = mock.calls.filter(call => call.capability === "session.runtime")
+  assert.equal(runtimeCalls.filter(call => call.name === "approve_tools").length, 1)
+  assert.equal(runtimeCalls.filter(call => call.name === "approve_tool").length, 0)
+  assert.equal(runtimeCalls.filter(call => call.name === "start_request").length, 2)
+  assert.deepEqual(events.filter(event => event.source === "sessions_v2" && event.type === "tool_result")
+    .map(event => event.data.call_id), ["parallel-0", "parallel-1"])
+})
+
 const withTimeout = (promise) => Promise.race([
   promise,
   new Promise((_, reject) => setTimeout(() => reject(Error("Mock Session deadlocked")), 3000)),
 ])
+
+test("last failed native retry preserves first provider error and closes with terminal failure", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ retryFailures: true })
+  const events = []
+  const waiting = []
+  const session = createSessionApi({ ...options, registry: mock.registry,
+    max_request_retries: 1,
+    on_retry_waiting: info => waiting.push({
+      ...info, retriesStarted: mock.calls.filter(call => call.name === "retry_request").length,
+    }) })
+  let timeout
+  try {
+    await assert.rejects(Promise.race([
+      session.send(payload(), { push: (...frames) => events.push(...frames) }),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(Error("Retry timeout")), 9000) }),
+    ]), failure => {
+      assert.equal(failure.type, "dependency_error")
+      assert.equal(failure.operation, "retry_request")
+      assert.match(failure.message, /Original upstream failure.*1 lần thử lại/)
+      assert.equal(failure.causes[0].message, "Original upstream failure")
+      assert.equal(failure.causes.at(-1).type, "request_retry_exhausted")
+      assert.equal(failure.causes.at(-1).causes[0].message, "Final upstream failure")
+      return true
+    })
+  } finally { clearTimeout(timeout) }
+  assert.equal(waiting.length, 1)
+  assert.equal(waiting[0].retriesStarted, 0, "Backoff notice must precede native retry start")
+  assert.deepEqual(mock.calls.filter(call => call.name === "retry_request")
+    .map(call => [call.args.attempt, call.args.maximum]), [[1, 1]])
+  assert.ok(events.some(event => event.type === "request_retry_exhausted"))
+  assert.ok(events.some(event => event.type === "session_failed"))
+  assert.equal(mock.calls.filter(call => call.name === "close_runtime").length, 1)
+})
 
 test("canonical model history comes from DB; Session current comes from caller's UI ChatInput", async () => {
   const options = await fixture()
@@ -290,15 +426,33 @@ test("canonical model history comes from DB; Session current comes from caller's
     .send(payload(), { push: () => 0 }))
   const databaseCalls = mock.calls.filter(call => call.capability === "database.events")
   assert.deepEqual(databaseCalls.map(call => call.name), [
-    "resolve", "append", "materialize_normalized_history", "read_normalized_history",
+    "resolve", "read_normalized_history_all",
   ])
   const configuration = mock.contexts.get("convA").config.conversation
   assert.deepEqual(configuration.history, [{ role: "system", content: "history" }])
   assert.deepEqual(configuration.current, current)
   assert.equal(mock.calls.some(call => call.name === "get_session_current"), false)
   const firstNative = mock.calls.findIndex(call => call.name === "open_persistent_runtime")
-  assert.ok(firstNative > mock.calls.findIndex(call => call.name === "read_normalized_history"))
+  assert.ok(firstNative > mock.calls.findIndex(call => call.name === "read_normalized_history_all"))
   assert.equal(mock.calls.slice(firstNative).some(call => call.capability === "database.events"), false)
+})
+
+test("Codex identity arrives at native Session through the public endpoint", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({
+    modelId: "codex/gpt-6.1-sol",
+    modelUrl: "http://127.0.0.1:20128/v1/responses",
+  })
+  const input = { ...payload(), items: {
+    model_id: "codex/gpt-6.1-sol", access: "none", reasoning_effort: "high",
+  } }
+  await withTimeout(createSessionApi({ ...options, registry: mock.registry,
+    session_current: { model_id: input.items.model_id,
+      messages: [{ role: "user", content: input.text }] },
+  }).send(input, { push: () => 0 }))
+  assert.equal(mock.contexts.get("convA").config.model.url,
+    "http://127.0.0.1:20128/v1/responses?hh_conversation_id=convA")
 })
 
 test("a missing or invalid Chat Workspace current input is rejected before native starts", async () => {
@@ -317,23 +471,20 @@ test("a missing or invalid Chat Workspace current input is rejected before nativ
   }
 })
 
-test("TODO metadata reaches the next Request despite delayed events and survives per-Send facade recreation", async () => {
+test("TODO tool results remain ordinary events without runtime snapshot commands", async () => {
   const options = await fixture()
   await conversation(options, "convA")
   const todos = [{ content: "Verify real tool state", status: "in_progress", priority: "high" }]
-  const runtime_states = new Map()
   const first = registryFixture({ todoWrite: todos })
-  await withTimeout(createSessionApi({ ...options, registry: first.registry, runtime_states })
-    .send(payload(), { push: () => 0 }))
-  const contexts = first.calls.filter(call => call.name === "set_runtime_context")
-  assert.equal(contexts.length, 2)
-  assert.equal(contexts[0].args.runtime_context, "")
-  assert.ok(contexts[1].args.runtime_context.includes(JSON.stringify(todos)))
+  const received = []
+  await withTimeout(createSessionApi({ ...options, registry: first.registry })
+    .send(payload(), { push: (...events) => received.push(...events) }))
+  assert.ok(received.some(event => event.source === "sessions_v2" && event.type === "tool_result"))
+  assert.ok(first.calls.every(call => call.name !== "runtime_terminals" && call.name !== "set_runtime_context"))
   const next = registryFixture()
-  await withTimeout(createSessionApi({ ...options, registry: next.registry, runtime_states })
+  await withTimeout(createSessionApi({ ...options, registry: next.registry })
     .send({ ...payload(), id: "input-2" }, { push: () => 0 }))
-  assert.equal(next.calls.find(call => call.name === "set_runtime_context").args.runtime_context,
-    contexts[1].args.runtime_context)
+  assert.ok(next.calls.every(call => call.name !== "runtime_terminals" && call.name !== "set_runtime_context"))
   assert.equal(next.calls.find(call => call.name === "register_session").args.config.conversation.context_prompt, undefined)
   assert.equal(JSON.stringify(next.calls.find(call => call.name === "register_session").args.config.conversation.history)
     .includes("runtime_state"), false)
@@ -350,10 +501,11 @@ test("UI Send goes through real capability and command names; all events stream 
     && entry.name !== "resolve").map(entry => entry.name)
   assert.deepEqual(commands.filter(name => !["stream_event", "parse_event"].includes(name)), [
     "build_session_config", "open_persistent_runtime", "register_session",
-    "runtime_terminals", "set_runtime_context", "declare_request", "start_request", "request_status", "approve_tool",
+    "declare_request", "start_request", "request_status", "approve_tool",
     "complete_request", "close", "release_persistent_runtime",
   ])
   assert.deepEqual(events.map(frame => [frame.source, frame.type]), [
+    ["host_desktop", "user_message"],
     ["session_runtime", "ready"],
     ["session_runtime", "command_finished"],
     ["sessions_v2", "request_start"],
@@ -367,7 +519,8 @@ test("UI Send goes through real capability and command names; all events stream 
     ["sessions_v2", "session_finished"],
     ["session_runtime", "command_finished"],
   ])
-  assert.deepEqual(events.map(frame => frame.sequence), Array.from({ length: 12 }, (_, i) => BigInt(i + 1)))
+  assert.deepEqual(events.slice(1).map(frame => frame.sequence),
+    Array.from({ length: 12 }, (_, i) => BigInt(i + 1)))
   const configuration = mock.contexts.get("convA").config
   assert.equal(configuration.model.reasoning_effort, "high")
   assert.equal(configuration.runtime.network_access, "none")
@@ -451,38 +604,6 @@ test("native mailbox receipt failure cannot be mistaken for a user row inclusion
   assert.equal(mock.contexts.get("convA").requests, 1)
 })
 
-test("COS-native Send binds the trusted conversation ID before registering Session V2", async () => {
-  const options = await fixture()
-  const mock = registryFixture({
-    modelId: "chatgpt-web-cos/native-mcp",
-    modelUrl: "http://127.0.0.1:20132/v1/responses",
-    reasoningEfforts: [],
-  })
-  for (const id of ["thread-123", "thread-456"]) {
-    await conversation(options, id)
-    const send = payload(id)
-    send.items.model_id = "chatgpt-web-cos/native-mcp"
-    delete send.items.reasoning_effort
-    const session = createSessionApi({ ...options, registry: mock.registry,
-      session_current: { ...options.session_current, model_id: send.items.model_id } })
-    await withTimeout(session.send(send, { push: () => 0 }))
-    const registered = mock.contexts.get(id).config
-    assert.equal(registered.model.url,
-      `http://127.0.0.1:20132/v1/responses?hh_conversation_id=${id}`)
-    assert.equal(registered.conversation.conversation_id, id)
-  }
-})
-
-test("COS-native route rejects unrelated, pre-routed, or untrusted URLs", () => {
-  const base = "http://127.0.0.1:20132/v1/responses"
-  assert.equal(bindCosEndpoint(base, "other/model", "thread-123"), base)
-  assert.throws(() => bindCosEndpoint(base, "chatgpt-web-cos/native-mcp", "../bad"))
-  assert.throws(() => bindCosEndpoint(base + "?hh_conversation_id=other",
-    "chatgpt-web-cos/native-mcp", "thread-123"))
-  assert.throws(() => bindCosEndpoint("http://evil.invalid:20132/v1/responses",
-    "chatgpt-web-cos/native-mcp", "thread-123"))
-})
-
 test("workspace access requires an explicit model tool and consent before granting a later worker", async () => {
   const options = await fixture()
   await conversation(options, "convA")
@@ -506,6 +627,30 @@ test("workspace access requires an explicit model tool and consent before granti
   assert.deepEqual(calls.map(call => call.name), ["grant_sandbox_write", "approve_tool"])
   assert.deepEqual(Object.keys(calls[0].args).sort(), ["command_id", "path", "runtime_id"])
   assert.equal(calls[0].args.path, target)
+})
+
+test("failed native workspace grant preserves its cause and never approves the tool", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const target = join(options.workspace_path, "..", "other-workspace")
+  await mkdir(target)
+  const injectedFailure = { source: "account_sandbox", operation: "grant_sandbox_write", type: "system_error",
+    message: "Native grant failed", data: [{ api: "grant", code: 5, path: target }],
+    causes: [{ source: "os", operation: "open", type: "system_error", message: "Access denied",
+      data: [{ code: 5 }], causes: [] }] }
+  const mock = registryFixture({ workspaceRequest: { path: target }, failing: "grant_sandbox_write", injectedFailure })
+  let released = false
+  const session = createSessionApi({ ...options, registry: mock.registry, filesystem_mode: "workspace_rw_ask",
+    acquire_access: async () => ({ network_access: "none", close: async () => { released = true } }),
+    request_workspace_access: async () => true,
+  })
+  await assert.rejects(withTimeout(session.send(payload(), { push: () => 0 })), cause => {
+    assert.deepEqual(cause, injectedFailure)
+    return true
+  })
+  assert.equal(mock.calls.some(call => call.name === "approve_tool"), false)
+  assert.equal(mock.calls.some(call => call.name === "close_runtime"), true)
+  assert.equal(released, true)
 })
 
 test("workspace deny, explicit refusal, and missing consent UI cannot grant write access", async () => {
@@ -554,7 +699,7 @@ test("read-only workspace mode is propagated to native runtime while external wr
   assert.equal(mock.calls.some(call => call.name === "grant_sandbox_write"), false)
 })
 
-test("missing, current or nested workspace paths are never prompted or granted", async () => {
+test("invalid paths fail, but current and nested workspace directories can request grants", async () => {
   for (const request of [{ path: "relative" }, { path: "" }, { path: null },
     { path: "__CURRENT__" }, { path: "__NESTED__" }]) {
     const options = await fixture()
@@ -568,8 +713,29 @@ test("missing, current or nested workspace paths are never prompted or granted",
       filesystem_mode: "workspace_rw_ask", request_workspace_access: async () => { prompts++; return true },
     })
     await withTimeout(session.send(payload(), { push: () => 0 }))
-    assert.equal(prompts, 0)
-    assert.equal(mock.calls.some(call => call.name === "grant_sandbox_write"), false)
+    const valid = request.path === "__CURRENT__" || request.path === "__NESTED__"
+    assert.equal(prompts, valid ? 1 : 0)
+    assert.equal(mock.calls.some(call => call.name === "grant_sandbox_write"), valid)
+  }
+})
+
+test("read-only directories and their descendants can both request native write grants", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const docs = join(options.workspace_path, "docs")
+  const nested = join(docs, "child")
+  await mkdir(nested, { recursive: true })
+  for (const candidate of [docs, nested]) {
+    const mock = registryFixture({ workspaceRequest: { path: candidate } })
+    const approvals = []
+    const session = createSessionApi({ ...options, registry: mock.registry,
+      filesystem_mode: "workspace_rw_ask", read_only_folders: [docs],
+      request_workspace_access: async request => { approvals.push(request); return true },
+    })
+    await withTimeout(session.send(payload(), { push: () => 0 }))
+    assert.equal(approvals.length, 1)
+    const grants = mock.calls.filter(call => call.name === "grant_sandbox_write")
+    assert.deepEqual(grants.map(call => call.args.path), [candidate])
   }
 })
 
@@ -640,6 +806,147 @@ test("ExtensionDeploy requires consent and a correlated native handoff before ap
   }
 })
 
+test("TerminalRun sandbox:false asks the user before an exact native grant; denial never grants", async () => {
+  for (const allow of [true, false]) {
+    const options = await fixture()
+    await conversation(options, "convA")
+    const mock = registryFixture({ extensionCall: {
+      name: "TerminalRun",
+      arguments: JSON.stringify({ commands: ["echo first", "echo second"], pty: false, sandbox: false }),
+    } })
+    const approvals = []
+    const session = createSessionApi({ ...options, registry: mock.registry,
+      request_terminal_unsandboxed: async approval => { approvals.push(approval); return allow },
+    })
+    await withTimeout(session.send(payload(), { push: () => 0 }))
+    assert.equal(approvals.length, 1)
+    assert.equal(approvals[0].toolCallId, "extension-tool-1")
+    assert.equal(approvals[0].turnId, 1n)
+    assert.equal(approvals[0].toolIndex, 0n)
+    assert.deepEqual(approvals[0].commands, ["echo first", "echo second"])
+    assert.equal(approvals[0].childIndex, undefined)
+    const grant = mock.calls.find(call => call.name === "grant_terminal_unsandboxed")
+    assert.equal(!!grant, allow)
+    if (grant) assert.deepEqual({
+      turn_id: grant.args.turn_id, tool_index: grant.args.tool_index, child_indices: grant.args.child_indices,
+    }, { turn_id: 1n, tool_index: 0n, child_indices: [] })
+    const approve = mock.calls.findIndex(call => call.name === "approve_tool")
+    assert.ok(approve >= 0)
+    if (grant) assert.ok(mock.calls.indexOf(grant) < approve)
+    assert.equal(mock.calls.some(call => call.name === "approve_tools"), false)
+  }
+})
+
+test("Cancel while TerminalRun consent is pending aborts without a native grant or process", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ extensionCall: {
+    name: "TerminalRun", arguments: JSON.stringify({ commands: ["echo pending"], sandbox: false }),
+  } })
+  let control
+  let reached
+  const waiting = new Promise(resolve => { reached = resolve })
+  let aborted = false
+  const session = createSessionApi({ ...options, registry: mock.registry,
+    request_terminal_unsandboxed: async ({ signal }) => new Promise(resolve => {
+      signal.addEventListener("abort", () => { aborted = true; resolve(false) }, { once: true })
+      reached()
+    }),
+  })
+  const running = session.send(payload(), { push: () => 0 }, value => { control = value })
+  await withTimeout(waiting)
+  await withTimeout(control.cancel())
+  await withTimeout(running)
+  assert.equal(aborted, true)
+  assert.equal(mock.calls.some(call => call.name === "grant_terminal_unsandboxed"), false)
+  assert.equal(mock.calls.some(call => call.name === "approve_tool"), false)
+})
+
+test("TerminalRun with default sandbox does not ask or grant; absent callback fails closed", async () => {
+  for (const sandbox of [undefined, true, false]) {
+    const options = await fixture()
+    await conversation(options, "convA")
+    const mock = registryFixture({ extensionCall: { name: "TerminalRun",
+      arguments: JSON.stringify({ commands: ["echo safe"], ...(sandbox === undefined ? {} : { sandbox }) }),
+    } })
+    const session = createSessionApi({ ...options, registry: mock.registry })
+    await withTimeout(session.send(payload(), { push: () => 0 }))
+    assert.equal(mock.calls.some(call => call.name === "grant_terminal_unsandboxed"), false)
+    assert.equal(mock.calls.some(call => call.name === "approve_tool"), true)
+  }
+})
+
+test("Execute partial refusal grants only the approved child while native denies the other", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const execute = { calls: [
+    { id: "safe", tool: "TerminalRun", data: { commands: ["echo sandboxed"] } },
+    { id: "allow", tool: "TerminalRun", data: { commands: ["echo allowed"], sandbox: false } },
+    { id: "deny", tool: "TerminalRun", data: { commands: ["echo denied"], sandbox: false } },
+  ] }
+  const mock = registryFixture({ extensionCall: {
+    name: "Execute", arguments: JSON.stringify(execute),
+  } })
+  const approvals = []
+  await withTimeout(createSessionApi({ ...options, registry: mock.registry,
+    request_terminal_unsandboxed: async approval => {
+      approvals.push(approval)
+      return approval.childId === "allow"
+    },
+  }).send(payload(), { push: () => 0 }))
+  assert.deepEqual(approvals.map(item => [item.childId, item.childIndex, item.commands]),
+    [["allow", 1, ["echo allowed"]], ["deny", 2, ["echo denied"]]])
+  const grant = mock.calls.find(call => call.name === "grant_terminal_unsandboxed")
+  assert.ok(grant)
+  assert.deepEqual(grant.args.child_indices, [1])
+  assert.ok(mock.calls.indexOf(grant) < mock.calls.findIndex(call => call.name === "approve_tool"))
+})
+
+test("Execute fully-approved sandbox:false children receive only exact native child indices", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ extensionCall: {
+    name: "Execute", arguments: JSON.stringify({ calls: [
+      { id: "safe", tool: "read", data: { paths: ["README.md"] } },
+      { id: "first", tool: "TerminalRun", data: { commands: ["echo one"], sandbox: false } },
+      { id: "second", tool: "TerminalRun", data: { commands: ["echo two"], sandbox: false } },
+    ] }),
+  } })
+  await withTimeout(createSessionApi({ ...options, registry: mock.registry,
+    request_terminal_unsandboxed: async () => true,
+  }).send(payload(), { push: () => 0 }))
+  const grant = mock.calls.find(call => call.name === "grant_terminal_unsandboxed")
+  assert.ok(grant)
+  assert.deepEqual(grant.args.child_indices, [1, 2])
+  assert.ok(mock.calls.indexOf(grant) < mock.calls.findIndex(call => call.name === "approve_tool"))
+})
+
+test("ready-tools batch never bypasses unsandboxed TerminalRun consent", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ parallelTerminal: true })
+  const approvals = []
+  await withTimeout(createSessionApi({ ...options, registry: mock.registry,
+    request_terminal_unsandboxed: async approval => { approvals.push(approval); return false },
+  }).send(payload(), { push: () => 0 }))
+  assert.equal(approvals.length, 1)
+  assert.equal(mock.calls.some(call => call.name === "approve_tools"), false)
+  assert.equal(mock.calls.some(call => call.name === "grant_terminal_unsandboxed"), false)
+})
+
+test("failed native unsandboxed grant aborts before tool starts", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ extensionCall: {
+    name: "TerminalRun", arguments: JSON.stringify({ commands: ["echo deny"], sandbox: false }),
+  }, failing: "grant_terminal_unsandboxed" })
+  await assert.rejects(withTimeout(createSessionApi({ ...options, registry: mock.registry,
+    request_terminal_unsandboxed: async () => true,
+  }).send(payload(), { push: () => 0 })), issue =>
+    issue.source === "mock_plugin" && issue.operation === "grant_terminal_unsandboxed")
+  assert.equal(mock.calls.some(call => call.name === "approve_tool"), false)
+})
+
 test("ExtensionList/Open use normal paired results without deploy consent", async () => {
   for (const [name, args] of [
     ["ExtensionList", {}], ["ExtensionOpen", { extensionId: "existing-plugin" }],
@@ -663,6 +970,38 @@ test("ExtensionList/Open use normal paired results without deploy consent", asyn
     assert.equal(host[0].method, name === "ExtensionList" ? "list" : "open")
     assert.equal(mock.calls.find(call => call.name === "external_tool_result").args.tool_name, name)
   }
+})
+
+test("Execute with Extension children stages one correlated parent result before approval", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const execute = { calls: [
+    { id: "list", tool: "ExtensionList", data: {} },
+    { id: "open", tool: "ExtensionOpen", data: { extensionId: "existing-plugin" } },
+  ] }
+  const mock = registryFixture({ extensionCall: {
+    name: "Execute", arguments: JSON.stringify(execute),
+  } })
+  const operations = []
+  const session = createSessionApi({ ...options, registry: mock.registry,
+    extension_control: async request => {
+      operations.push(request.method)
+      return request.method === "list" ? { extensions: [] } : { opened: true }
+    },
+  })
+  await withTimeout(session.send(payload(), { push: () => 0 }))
+  assert.deepEqual(operations, ["list", "open"])
+  const stage = mock.calls.find(call => call.name === "external_tool_result")
+  const approve = mock.calls.find(call => call.name === "approve_tool")
+  assert.ok(stage && approve)
+  assert.ok(mock.calls.indexOf(stage) < mock.calls.indexOf(approve))
+  assert.equal(stage.args.tool_call_id, "extension-tool-1")
+  assert.equal(stage.args.tool_name, "Execute")
+  assert.equal(stage.args.result.error, null)
+  assert.deepEqual(stage.args.result.value, { results: [
+    { id: "list", value: { extensions: [] }, error: null },
+    { id: "open", value: { opened: true }, error: null },
+  ] })
 })
 
 test("malformed ExtensionDeploy arguments return a paired error, never call Host", async () => {
@@ -696,7 +1035,7 @@ test("Session preserves conversation log directory independent of DB file owner"
   const session = createSessionApi({ ...options, registry: mock.registry })
   await withTimeout(session.send(payload(), { push: () => undefined }))
   assert.equal(mock.contexts.get("convA").config.conversation.conversation_db_path, directory)
-  assert.ok(mock.calls.some(item => item.capability === "database.events" && item.name === "read_normalized_history"))
+  assert.ok(mock.calls.some(item => item.capability === "database.events" && item.name === "read_normalized_history_all"))
 })
 
 test("Session rejects an unsafe database owner pointer before native registration", async () => {
@@ -741,8 +1080,8 @@ test("two conversation Send operations use independent runtimes and buffers", as
     session.send(payload("convA"), { push: (...items) => a.push(...items) }),
     session.send(payload("convB", "internet_client", "low"), { push: (...items) => b.push(...items) }),
   ]))
-  assert.equal(a.length, 12)
-  assert.equal(b.length, 12)
+  assert.equal(a.length, 13)
+  assert.equal(b.length, 13)
   assert.ok(a.every(item => item.references[0].value === "convA"))
   assert.ok(b.every(item => item.references[0].value === "convB"))
   assert.notEqual(mock.contexts.get("convA").runtimeId, mock.contexts.get("convB").runtimeId)
@@ -826,7 +1165,7 @@ test("independent cleanup operations retain identical OS failures without a proc
   })
 })
 
-test("a failing event buffer cannot silently discard events; runtime is closed", async () => {
+test("a failing event buffer cannot silently discard the pre-native user event or open a runtime", async () => {
   const options = await fixture()
   await conversation(options, "convA")
   const mock = registryFixture()
@@ -835,17 +1174,20 @@ test("a failing event buffer cannot silently discard events; runtime is closed",
   await assert.rejects(withTimeout(session.send(payload(), {
     push(...events) {
       delivered.push(...events)
-      throw Error("Buffer cannot accept more events")
+      if (events.some(event => event.source === "host_desktop"
+        && event.type === "user_message"))
+        throw Error("Buffer cannot accept more events")
     },
   })), failure => {
     assert.equal(failure.source, "desktop_session")
-    assert.equal(failure.type, "dependency_error")
-    assert.ok(failure.causes.some(item => item.message === "Buffer cannot accept more events"))
+    assert.match(JSON.stringify(failure), /Buffer cannot accept more events/)
     return true
   })
-  assert.equal(delivered.length, 1)
-  assert.ok(mock.calls.some(item => item.name === "close_runtime"))
-  assert.equal(mock.calls.some(item => item.name === "release_persistent_runtime"), false)
+  assert.equal(delivered.filter(event => event.source === "host_desktop"
+    && event.type === "user_message").length, 1)
+  assert.equal(mock.calls.some(item => item.name === "open_persistent_runtime"), false)
+  assert.equal(mock.calls.some(item => item.name === "start_request"), false)
+  assert.equal(mock.calls.some(item => item.name === "close_runtime"), false)
 })
 
 test("factory construction does not resolve or connect plugins before Send", async () => {
@@ -887,4 +1229,169 @@ test("bad input and same-conversation concurrent Sends cannot escape owner bound
     type: "state_error",
   })
   await withTimeout(a)
+})
+
+
+test("final config persistence precedes native open and settles once across tool continuation", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture({ parallelCalls: true })
+  let release, entered
+  const gate = new Promise(resolve => { release = resolve })
+  const ready = new Promise(resolve => { entered = resolve })
+  const snapshots = []
+  const session = createSessionApi({ ...options, registry: mock.registry, context_prompt: "trusted",
+    read_only_folders: ["D:/readonly"],
+    on_session_config: async config => {
+      snapshots.push(structuredClone(config))
+      config.model.id = "observer-mutation"
+      entered()
+      await gate
+    } })
+  const run = session.send(payload(), { push: () => 0 })
+  let settled = false
+  void run.finally(() => { settled = true }).catch(() => {})
+  try {
+    await withTimeout(ready)
+    assert.equal(mock.calls.some(call => call.name === "open_persistent_runtime"), false)
+    assert.equal(mock.calls.some(call => call.name === "start_request"), false)
+    assert.equal(settled, false)
+  } finally { release() }
+  await withTimeout(run)
+  assert.equal(snapshots.length, 1)
+  const actual = mock.contexts.get("convA").config
+  assert.deepEqual(snapshots[0], actual)
+  assert.equal(actual.model.id, "model-A")
+  assert.equal(actual.model.reasoning_effort, "high")
+  assert.equal(actual.runtime.network_access, "none")
+  assert.equal(actual.conversation.context_prompt, "trusted")
+  assert.equal(mock.calls.filter(call => call.name === "start_request").length, 2)
+})
+
+test("config persistence failure before native open preserves DB error and releases access", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture()
+  const original = { source: "database", operation: "append_delivery", type: "system_error",
+    message: "SQLite write failed", data: [{ code: 5 }], causes: [] }
+  let closed = 0
+  const session = createSessionApi({ ...options, registry: mock.registry,
+    acquire_access: async () => ({ network_access: "none", close: async () => { closed++ } }),
+    on_session_config: async () => { throw original } })
+  await assert.rejects(withTimeout(session.send(payload(), { push: () => 0 })), failure => {
+    assert.deepEqual(failure, original)
+    return true
+  })
+  assert.equal(closed, 1)
+  assert.equal(mock.calls.some(call => call.name === "open_persistent_runtime"), false)
+  assert.equal(mock.calls.some(call => call.name === "start_request"), false)
+})
+
+test("Cancel during preflight plugin resolution never starts native or writes the config receipt", async () => {
+  const options = await fixture()
+  await conversation(options, "convA")
+  const mock = registryFixture()
+  const abort = new AbortController()
+  let entered, release, configWrites = 0
+  const ready = new Promise(resolve => { entered = resolve })
+  const gate = new Promise(resolve => { release = resolve })
+  const registry = { async resolve(capability) {
+    if (capability === "session.model") { entered(); await gate }
+    return mock.registry.resolve(capability)
+  } }
+  const session = createSessionApi({ ...options, registry,
+    preflight_cancel_signal: abort.signal,
+    on_session_config: async () => { configWrites++ } })
+  const run = session.send(payload(), { push: () => 0 })
+  await withTimeout(ready)
+  abort.abort()
+  try { await assert.rejects(withTimeout(run), { type: "cancelled_before_native" }) }
+  finally { release() }
+  assert.equal(mock.calls.some(call => call.name === "open_persistent_runtime"), false)
+  assert.equal(configWrites, 0)
+})
+
+
+test("standard conversation tools stage exact native results and keep caller identity out of model arguments", async () => {
+  for (const nested of [false, true]) {
+    const options = await fixture(); await conversation(options, "convA")
+    const data = { conversationId: "target-B", text: "Hello from A" }
+    const calls = []
+    const call = nested ? { name: "Execute", arguments: JSON.stringify({ calls: [
+      { id: "message", tool: "SendMessage", data }, { id: "list", tool: "ListConversations", data: {} },
+    ] }) } : { name: "SendMessage", arguments: JSON.stringify(data) }
+    const mock = registryFixture({ extensionCall: call })
+    const api = createSessionApi({ ...options, registry: mock.registry,
+      send_message: async request => { calls.push(request); return { accepted: true, conversationId: request.conversationId, inputId: request.id, delivery: "intervention" } },
+      list_conversations: async () => ({ currentConversationId: "convA", conversations: [
+        { id: "convA", title: "Caller", status: "active" }, { id: "target-B", title: "B", status: "idle" },
+      ] }),
+    })
+    await withTimeout(api.send(payload(), { push: () => 0 }))
+    assert.equal(calls.length, 1)
+    assert.match(calls[0].id, /^tool-send:[a-f0-9]{64}$/)
+    assert.deepEqual({ ...calls[0], id: undefined }, { ...data, id: undefined })
+    const staged = mock.calls.find(entry => entry.name === "external_tool_result")
+    const approved = mock.calls.find(entry => entry.name === "approve_tool")
+    assert.ok(mock.calls.indexOf(staged) < mock.calls.indexOf(approved))
+    assert.equal(staged.args.tool_call_id, "extension-tool-1")
+    assert.equal(staged.args.tool_name, nested ? "Execute" : "SendMessage")
+    assert.equal(staged.args.result.error, null)
+    if (nested) {
+      assert.equal(staged.args.result.value.results[0].id, "message")
+      const listed = staged.args.result.value.results[1].value
+      assert.equal(listed.currentConversationId, "convA")
+      assert.deepEqual(listed.conversations, [
+        { id: "convA", title: "Caller", status: "active" }, { id: "target-B", title: "B", status: "idle" },
+      ])
+    }
+  }
+})
+
+test("ListConversations accepts no model-selected repository or sender", async () => {
+  for (const args of [{}, { repositoryPath: "D:/other" }, { senderId: "other" }]) {
+    const options = await fixture(); await conversation(options, "convA")
+    const mock = registryFixture({ extensionCall: { name: "ListConversations", arguments: JSON.stringify(args) } })
+    let count = 0
+    const api = createSessionApi({ ...options, registry: mock.registry,
+      list_conversations: async () => { count++; return { conversations: [] } },
+    })
+    await withTimeout(api.send(payload(), { push: () => 0 }))
+    const staged = mock.calls.find(entry => entry.name === "external_tool_result").args.result
+    assert.equal(count, Object.keys(args).length ? 0 : 1)
+    if (Object.keys(args).length) assert.equal(staged.error.type, "validation_error")
+    else assert.deepEqual(staged.value, { conversations: [] })
+  }
+})
+
+test("SendMessage validates text/extra fields before callback and preserves original delivery errors", async () => {
+  const original = { source: "sessions_v2", operation: "enqueue_user_message", type: "state_error", message: "Session ended",
+    data: [{ input_id: "trusted" }], causes: [{ source: "native", operation: "enqueue", type: "os_error", message: "root", data: [], causes: [] }] }
+  for (const data of [
+    { conversationId: "B", text: " " }, { conversationId: "B", text: "x\0y" },
+    { conversationId: "B", text: "é".repeat(32769) }, { conversationId: "B", text: "hello", senderId: "forged" },
+    { conversationId: "B", text: "valid" },
+  ]) {
+    const options = await fixture(); await conversation(options, "convA")
+    const mock = registryFixture({ extensionCall: { name: "SendMessage", arguments: JSON.stringify(data) } })
+    let count = 0
+    const api = createSessionApi({ ...options, registry: mock.registry, send_message: async () => { count++; throw original } })
+    await withTimeout(api.send(payload(), { push: () => 0 }))
+    const staged = mock.calls.find(entry => entry.name === "external_tool_result").args.result
+    assert.equal(count, data.text === "valid" ? 1 : 0)
+    assert.equal(staged.value, null)
+    if (count) assert.deepEqual(staged.error, original)
+    else assert.equal(staged.error.type, "validation_error")
+  }
+})
+
+test("conversation tools without a backend callback return paired dependency errors, not invented delivery", async () => {
+  for (const [name, args] of [["SendMessage", { conversationId: "B", text: "Hello" }], ["ListConversations", {}]]) {
+    const options = await fixture(); await conversation(options, "convA")
+    const mock = registryFixture({ extensionCall: { name, arguments: JSON.stringify(args) } })
+    await withTimeout(createSessionApi({ ...options, registry: mock.registry }).send(payload(), { push: () => 0 }))
+    const result = mock.calls.find(entry => entry.name === "external_tool_result").args.result
+    assert.equal(result.value, null); assert.equal(result.error.type, "dependency_error")
+    assert.ok(mock.calls.some(entry => entry.name === "approve_tool"))
+  }
 })

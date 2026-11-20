@@ -1,14 +1,42 @@
 import { isAbsolute, resolve, basename, join, dirname } from "node:path"
 import { readFile } from "node:fs/promises"
-import { normalize_error, type HHError } from "@hh/error-contract"
-import type { AccessSelection, SessionOptions, SessionSend } from "./session.types.js"
 
-export function error(operation: string, type: string, message: string, data: unknown[] = []): HHError {
+/** Native Session Public owns error normalization. The filesystem validator
+ * receives its cause adapter, rather than importing the canonical runtime. */
+type NormalizeError = (reason: unknown, context: {
+  source: string; operation: string; data?: unknown[]
+}) => unknown
+
+/** Only these caller-authorized wire fields enter native path/permission
+ * validation. Other Session capabilities (including plugin error contracts)
+ * are deliberately unrelated to this validator's inputs. */
+type SelectedAccess = {
+  id: string
+  filesystem_access: "read_only" | "read_write"
+  network_access: "none" | "internet_client"
+}
+type ValidatedSend = {
+  type: string
+  id: string
+  text: string
+  images?: readonly { id: string; mime: string; size: number }[]
+  conversation_id: string
+  items: { model_id: string; access: string; reasoning_effort?: string }
+}
+type ValidationPaths = {
+  workspace_path: string
+  runtime_config_path: string
+  conversation_db_directory: string
+  protocol_registry_path: string
+  access_options: readonly SelectedAccess[]
+}
+
+export function error(operation: string, type: string, message: string, data: unknown[] = []) {
   return { source: "desktop_session", operation, type, message, data, causes: [] }
 }
 
-export function validateInput(input: SessionSend, options: SessionOptions):
-  { access: AccessSelection; directory: string; file: string; repositoryFile: string } {
+export function validateInput(input: ValidatedSend, options: ValidationPaths):
+  { access: SelectedAccess; directory: string; file: string; repositoryFile: string } {
   if (!input || input.type !== "send" || typeof input.id !== "string" || !input.id
     || typeof input.text !== "string" || (!input.text.trim() && !input.images?.length)
     || typeof input.conversation_id !== "string"
@@ -45,15 +73,15 @@ export function validateInput(input: SessionSend, options: SessionOptions):
  * the durable owner; it does not overwrite or reinterpret repo.json.
  */
 export async function checkAccess(repositoryFile: string, workspace: string,
-  access: AccessSelection): Promise<string> {
+  access: SelectedAccess, normalizeError: NormalizeError): Promise<string> {
   let raw: string
   try { raw = await readFile(repositoryFile, "utf8") }
-  catch (cause) { throw normalize_error(cause, {
+  catch (cause) { throw normalizeError(cause, {
     source: "desktop_session", operation: "read_access", data: [{ path: repositoryFile }],
   }) }
   let parsed: unknown
   try { parsed = JSON.parse(raw) }
-  catch (cause) { throw normalize_error(cause, {
+  catch (cause) { throw normalizeError(cause, {
     source: "desktop_session", operation: "read_access", data: [{ path: repositoryFile }],
   }) }
   const record = parsed && typeof parsed === "object" && !Array.isArray(parsed)
@@ -79,15 +107,17 @@ export async function checkAccess(repositoryFile: string, workspace: string,
   try { pointer = await readFile(pointerPath, "utf8") }
   catch (cause) {
     if (!cause || typeof cause !== "object" || !("code" in cause)
-      || cause.code !== "ENOENT") throw normalize_error(cause, {
+      || cause.code !== "ENOENT") throw normalizeError(cause, {
         source: "desktop_session", operation: "read_database_owner", data: [{ path: pointerPath }],
       })
   }
   if (pointer !== undefined) {
     let current: unknown
     try { current = JSON.parse(pointer) }
-    catch { throw error("check_access", "validation_error", "Invalid database owner pointer JSON",
-      [{ path: pointerPath }]) }
+    catch (cause) { throw { ...error("check_access", "validation_error", "Invalid database owner pointer JSON",
+      [{ path: pointerPath, payload: pointer }]), causes: [normalizeError(cause, {
+        source: "desktop_session", operation: "parse_database_owner",
+      })] } }
     if (!current || typeof current !== "object" || Array.isArray(current)
       || !("database_file" in current)) throw error("check_access", "validation_error",
       "Database owner pointer has no filename", [{ path: pointerPath }])
@@ -96,7 +126,9 @@ export async function checkAccess(repositoryFile: string, workspace: string,
   if (typeof file !== "string" || file.length < 1 || file.length > 255
     || file === "." || file === ".."
     || /^(?:repo\.json|database_owner\.json)$/i.test(file)
-    || /[\\/<>:"|?*\x00-\x1f]/.test(file) || /[. ]$/.test(file)
+    || /[\\/<>:"|?*]/.test(file)
+    || [...file].some(character => character.charCodeAt(0) <= 0x1f)
+    || /[. ]$/.test(file)
     || /(?:-wal|-shm|-journal)$/i.test(file)
     || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(file))
     throw error("check_access", "validation_error", "Invalid conversation database filename",

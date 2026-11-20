@@ -1,13 +1,11 @@
-import { failure, makeError, success, type Result } from "./error.shared_leaf.js";
+import { failure, makeError, success } from "./error.shared_leaf.js";
+import type { Result } from "./error.contract.js";
+import type { SessionCurrent } from "./session_current.contract.js";
 
-export type OpenAIUserMessage = {
-    role: "user";
-    content: string;
-};
 
-export type SessionCurrent = {
-    messages: [OpenAIUserMessage];
-};
+export type { OpenAIUserMessage } from "./session_current.contract.js";
+
+export type { SessionCurrent } from "./session_current.contract.js";
 
 export function sessionCurrentFromText(text: unknown): Result<SessionCurrent> {
     if (typeof text !== "string") {

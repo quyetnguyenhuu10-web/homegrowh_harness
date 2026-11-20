@@ -2,11 +2,11 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { createConversationStore } from "../../../lib/conversation-store/dist/index.js"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
-import { readAccess } from "../../../package/chat-workspace/src/backend/access.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
+import { readAccess } from "../../../backend/src/backend/catalog.js"
 import type { PluginHandle, PluginRegistry } from "../../../package/chat-workspace/internal/session/dist/session.public.js"
-import type { Bootstrap } from "../src/protocol.js"
+import type { Bootstrap } from "@hh/desktop-protocol"
 
 const root = resolve(import.meta.dir, "../../..")
 test("network permission persists per conversation across switching and Host restart", async () => {
@@ -14,7 +14,8 @@ test("network permission persists per conversation across switching and Host res
   const folder = await mkdtemp(join(root, ".verify-audit", "desktop-access-resume-"))
   const workspace = join(folder, "repo")
   await mkdir(workspace)
-  const config = await readConfig({ root, workspace, databaseRoot: join(folder, "db") })
+  const config = await readConfig({ root, workspace, databaseRoot: join(folder, "db"),
+    runtimePath: join(root, "configs/runtimev2.toml") })
   const database: PluginHandle = createConversationStore()
   const model = { model_id: "fixture", provider: "fixture", name: "Fixture", reasoning_efforts: [] }
   const modelPlugin: PluginHandle = { async invoke(name) {
@@ -60,7 +61,7 @@ test("network permission persists per conversation across switching and Host res
     expect(await readAccess(path, workspace, [
       { id: "none", filesystem_access: "read_write", network_access: "none" },
       { id: "internet_client", filesystem_access: "read_write", network_access: "internet_client" },
-    ])).toMatchObject({ id: "internet_client" })
+    ], config.nativeExecutable)).toMatchObject({ id: "internet_client" })
     await expect(host.request({ method: "set_access", conversationId: first, access: "unsupported" }))
       .rejects.toMatchObject({ operation: "set_access" })
     expect(await host.request({ method: "get_access", conversationId: first })).toBe("internet_client")

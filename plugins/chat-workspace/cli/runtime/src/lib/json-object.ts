@@ -1,3 +1,2 @@
-export function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
+/** Compatibility path for callers outside the Host runtime source tree. */
+export { isJsonObject } from "./json-object.shared_leaf.js"

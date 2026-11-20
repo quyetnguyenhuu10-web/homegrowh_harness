@@ -1,7 +1,26 @@
 # Desktop wire protocol v1
 
-This package is the process-neutral Host/UI boundary. It imports only the shared
-error contract, never Host, plugin implementation, UI or Session code.
+This package is the process-neutral Host/UI boundary, never dependent on Host,
+plugin implementation, UI or Session code. Runtime codecs remain in the root
+entry; `@hh/desktop-protocol/types` is declaration-only, with no runtime export.
+It contains the wire representations, including the unchanged six-field HHError
+shape (compiler-checked against `@hh/error-contract`), not a new error schema or
+normalizer. The root entry keeps its existing type exports for compatibility.
+
+### Vendor conversation title API
+
+An installed vendor extension receives a **Host-scoped**
+`VendorConversationAPI`. Calling `getTitle({ conversationId })` asks the
+Chat Workspace backend for the current name; the backend validates that the
+conversation belongs to that vendor. When the queried conversation is the
+vendor's currently open one, Host updates that vendor's tab using the verified
+backend response. Extensions cannot directly publish arbitrary tab titles.
+
+`subscribeTitles(listener)` fires on Chat Workspace catalog changes (such as
+renames). The public `@hh/desktop-protocol/vendor-title` helper
+`createVendorConversationTabTitle(api)` tracks the selected ID, fetches again
+after changes, ignores stale callbacks, and unsubscribes on disposal. It never
+owns SQLite, changes a conversation name, or closes a Session.
 
 Message Hub addresses are `desktop.host.requests` and `desktop.ui.events` inside
 one Desktop-owned Hub endpoint. Requests carry `{version:1,id,request}`; replies

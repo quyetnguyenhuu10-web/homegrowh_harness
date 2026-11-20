@@ -10,7 +10,8 @@ const path = require("node:path")
 const root = path.resolve(__dirname, "..")
 app.setPath("userData", path.join(root, ".visual-check-profile"))
 app.commandLine.appendSwitch("disable-gpu")
-app.whenReady().then(async () => {
+void (async () => {
+  await app.whenReady()
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -442,4 +443,4 @@ app.whenReady().then(async () => {
     win.destroy()
     app.quit()
   }
-})
+})().catch(error => { console.error(error); process.exitCode = 1; app.quit() })

@@ -1,7 +1,20 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { clearPanelError, panelErrors, watchPanelError, type PanelErrorNotice } from "./error_state.js"
 // oxlint-disable-next-line import/no-unassigned-import -- plugin banner has its own CSS
 import "./error_banner.css"
+
+/** Presentation port: only the displayed fields of the original HHError. */
+type BannerError = {
+  readonly source: string
+  readonly operation: string
+  readonly message: string
+  readonly causes: readonly BannerError[]
+}
+type PanelErrorNotice = { readonly id: number; readonly error: BannerError }
+export type PanelErrorStore = {
+  subscribe(listener: () => void): () => void
+  snapshot(): readonly PanelErrorNotice[]
+  clear(id?: number): void
+}
 
 function BannerIcon({ name }: { name: "error" | "down" | "up" | "copy" | "check" | "close" }) {
   return <svg width={name === "error" ? 18 : 16} height={name === "error" ? 18 : 16}
@@ -16,7 +29,7 @@ function BannerIcon({ name }: { name: "error" | "down" | "up" | "copy" | "check"
   </svg>
 }
 
-function ErrorNotice({ notice }: { notice: PanelErrorNotice }) {
+function ErrorNotice({ notice, clear }: { notice: PanelErrorNotice; clear(id: number): void }) {
   const [expanded, setExpanded] = useState(false)
   const [copyState, setCopyState] = useState<"idle" | "copying" | "copied" | "unavailable">("idle")
   const copying = useRef(false)
@@ -63,17 +76,17 @@ function ErrorNotice({ notice }: { notice: PanelErrorNotice }) {
       <BannerIcon name={copyState === "copied" ? "check" : "copy"}/>
     </button>
     <button type="button" title="Đóng thông báo" aria-label="Đóng thông báo lỗi"
-      onClick={() => clearPanelError(notice.id)}><BannerIcon name="close"/></button>
+      onClick={() => clear(notice.id)}><BannerIcon name="close"/></button>
   </article>
 }
 
 /** GitHub-owned portal overlay: same presentation/lifetime as Chat Workspace,
  * without importing its internal renderer or sharing domain error state. */
-export function GitHubErrorBanner() {
-  const notices = useSyncExternalStore(watchPanelError, panelErrors, panelErrors)
-  useEffect(() => () => clearPanelError(), [])
+export function GitHubErrorBanner({ store }: { store: PanelErrorStore }) {
+  const notices = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot)
+  useEffect(() => () => store.clear(), [store])
   if (!notices.length) return null
   return <div className="github-panel-error-stack" role="region" aria-label="Thông báo lỗi">
-    {notices.map(notice => <ErrorNotice key={notice.id} notice={notice}/>)}
+    {notices.map(notice => <ErrorNotice key={notice.id} notice={notice} clear={store.clear}/>)}
   </div>
 }

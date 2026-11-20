@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { formatHostError } from "../src/package/format-error.js"
+import { formatHostBootstrapFailure } from "../src/package/host_chat.public.js"
 
 test("structured session failure retains every HHError field and nested causes", () => {
   const error = {
@@ -23,4 +24,15 @@ test("error reporting survives normal exceptions and circular values", () => {
   const circular: { child?: unknown } = {}
   circular.child = circular
   expect(formatHostError(circular)).toContain("[Circular reference]")
+})
+
+test("CLI bootstrap uses canonical Public error normalization and retains nested causes", () => {
+  const nested = { source: "native", operation: "open", type: "permission_denied",
+    message: "Access refused", data: [{ code: 5 }], causes: [] }
+  const result = JSON.parse(formatHostBootstrapFailure(new Error("Bootstrap rejected", { cause: nested })))
+  expect(result).toMatchObject({
+    source: "host_cli", operation: "boot", message: "Bootstrap rejected",
+    causes: [nested],
+  })
+  expect(Object.keys(result).sort()).toEqual(["causes", "data", "message", "operation", "source", "type"])
 })

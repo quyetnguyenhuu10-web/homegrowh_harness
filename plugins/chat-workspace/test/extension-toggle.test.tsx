@@ -1,9 +1,10 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { renderToStaticMarkup } from "react-dom/server"
 import { createElement } from "react"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
 
@@ -12,7 +13,7 @@ test("header has one Extension icon, not a separate third-panel control", () => 
     // Even legacy integrations passing this callback must not show the old icon.
     onRightPanelToggle() {}, rightPanelOpen: true, onExtensionRailToggle() {} }
   for (const open of [false, true]) {
-    const html = renderToStaticMarkup(createElement(ChatContainer, { ...base, extensionRailOpen: open }))
+    const html = renderToStaticMarkup(createElement(ChatContainer, { selectionCore, ...base, extensionRailOpen: open }))
     expect(html.match(/class="chat-header__right-panel"/g)).toHaveLength(1)
     expect(html).toContain(`aria-label="${open ? "Ẩn" : "Hiện"} thanh icon Extension"`)
     expect(html).toContain(`aria-pressed="${open}"`)
@@ -23,7 +24,7 @@ test("header has one Extension icon, not a separate third-panel control", () => 
 })
 
 test("Extension icon fills its panel only when selected", () => {
-  const css = read("../../../package/chat-workspace/src/presentation/chat_container/styles.css")
+  const css = read("../../../package/chat-ui-react/src/presentation/chat_container/styles.css")
   expect(css).not.toContain(".chat-header__layout-icon--third::before")
   expect(css).toContain(".chat-header__layout-icon--extension::before")
   expect(css).toContain("left: 62.5%")
@@ -38,7 +39,7 @@ test("Host separates hidden rail from hidden extension content", () => {
   const preload = read("../../../host/desktop/src/desktop_preload.public.ts")
   const layout = read("../../../host/desktop/src/host_panel_layout.owner.ts")
   const css = read("../../../host/desktop/src/extension_panel.css")
-  const bridge = read("../../../package/chat-workspace/src/presentation/navigation/split_layout.public.tsx")
+  const bridge = read("../../../package/chat-ui-react/src/presentation/navigation/navigation.public.tsx")
   expect(preload).toContain("panel.dataset.railVisible = String(state.rail)")
   expect(preload).toContain('panel.dataset.shellOpen = String(state.panel !== "closed" || state.rail)')
   expect(layout).toContain('const visibleWidth = (panel.dataset.panelPhase === "closed" ? 0 : contentWidth) + railWidth')

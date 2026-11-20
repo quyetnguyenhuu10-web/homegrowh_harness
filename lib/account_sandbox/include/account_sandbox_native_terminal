@@ -1,0 +1,9 @@
+#pragma once
+
+// The multi-call executable dispatches an internal native terminal child
+// through this narrow, declaration-only entry contract. The process/pipe
+// protocol and the one authoritative implementation remain in account_sandbox.
+namespace account_sandbox::detail
+{
+    int native_terminal_launcher_main(int argc, wchar_t** argv);
+}

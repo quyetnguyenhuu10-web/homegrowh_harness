@@ -1,17 +1,20 @@
-import { normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
-import { readNetworkAccessOptions, type NetworkAccess } from "../lib/access-api.js"
-import { isFileLockContention, lockFile, type LockedFile } from "../lib/file-lock-api.js"
-import { isJsonObject } from "../lib/json-object.js"
+import { readFile } from "node:fs/promises"
+import { parse } from "smol-toml"
+import type { hostError } from "../error.shared_leaf.js"
+import { setTimeout as delay } from "node:timers/promises"
+import { validateNetworkAccessOptions } from "../lib/network-options.shared_leaf.js";
+import { isJsonObject } from "../lib/json-object.shared_leaf.js"
+import type { NetworkAccessLease, NetworkLockPort } from "./session-access-lease.contract.js";
+
 
 type Repository = {
   access: string
   network_access: string
 }
 
-export type NetworkAccessLease = {
-  network_access: NetworkAccess
-  close(): Promise<void>
-}
+type HHError = ReturnType<typeof hostError>
+
+export type { NetworkAccessLease } from "./session-access-lease.contract.js";
 
 function failure(operation: string, type: string, message: string, path: string,
   field = "repository.network_access"): HHError {
@@ -34,20 +37,23 @@ function repository(value: unknown, path: string): Repository {
 /** V1-style exclusive repo.json lease; the selected permission never comes from TOML. */
 export async function acquireNetworkAccess(
   repoJsonPath: string, runtimePath: string,
+  normalizeError: (cause: unknown, context: { source: string; operation: string }) => HHError,
+  lockPort: NetworkLockPort,
 ): Promise<NetworkAccessLease> {
-  const allowed = new Set(await readNetworkAccessOptions(runtimePath))
+  const config: unknown = parse(await readFile(runtimePath, "utf8"))
+  const allowed = new Set(validateNetworkAccessOptions(config, runtimePath))
   // A crashed owner can leave access=pending on disk. Never poll that state
   // forever: test ownership with the native file lock and recover only when
   // no other process owns it. A live registration keeps the lock held.
   const deadline = Date.now() + 15000
   for (;;) {
-    let file: LockedFile
-    try { file = await lockFile(repoJsonPath) }
+    let file: Awaited<ReturnType<NetworkLockPort["open"]>>
+    try { file = await lockPort.open(repoJsonPath) }
     catch (cause) {
-      if (!isFileLockContention(cause)) throw cause
+      if (!lockPort.isContention(cause)) throw cause
       if (Date.now() >= deadline) throw failure("acquire_access", "timeout",
         "Timed out waiting for the repository access lock", repoJsonPath)
-      await Bun.sleep(25)
+      await delay(25)
       continue
     }
     try {
@@ -96,8 +102,8 @@ export async function acquireNetworkAccess(
         throw {
           ...failure("acquire_access", "cleanup_error", "Failed to release repo.json lock after access error", repoJsonPath),
           causes: [
-            normalize_error(cause, { source: "cli_v2_access", operation: "acquire_access" }),
-            normalize_error(cleanup, { source: "cli_v2_access", operation: "release_access" }),
+            normalizeError(cause, { source: "cli_v2_access", operation: "acquire_access" }),
+            normalizeError(cleanup, { source: "cli_v2_access", operation: "release_access" }),
           ],
         } satisfies HHError
       }

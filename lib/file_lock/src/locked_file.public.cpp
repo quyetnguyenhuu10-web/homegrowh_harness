@@ -46,10 +46,18 @@ namespace file_lock
                 return Result<std::unique_ptr<LockedFile>>::failure(detail::error(
                     "open", "validation_error", "path must be a non-empty UTF-8 string"));
 
-            auto file = detail::native_open(path);
+#if defined(_WIN32)
+            auto file = detail::windows::native_open(path);
+#else
+            auto file = detail::linux::native_open(path);
+#endif
             if (!file) return Result<std::unique_ptr<LockedFile>>::failure(std::move(*file.error));
 
-            auto original = detail::native_read(**file.value);
+#if defined(_WIN32)
+            auto original = detail::windows::native_read(**file.value);
+#else
+            auto original = detail::linux::native_read(**file.value);
+#endif
             if (!original)
                 return Result<std::unique_ptr<LockedFile>>::failure(std::move(*original.error));
 
@@ -69,7 +77,11 @@ namespace file_lock
     {
         if (!impl_->file)
             return Result<std::string>::failure(detail::error("read", "state_error", "File is closed"));
-        return detail::native_read(*impl_->file);
+#if defined(_WIN32)
+        return detail::windows::native_read(*impl_->file);
+#else
+        return detail::linux::native_read(*impl_->file);
+#endif
     }
 
     OperationResult LockedFile::write(std::string_view bytes)
@@ -78,7 +90,11 @@ namespace file_lock
             return OperationResult::failure(detail::error("write", "state_error", "File is closed"));
         // Even a failed write may already have changed bytes.
         impl_->dirty = true;
-        return detail::native_write(*impl_->file, bytes);
+#if defined(_WIN32)
+        return detail::windows::native_write(*impl_->file, bytes);
+#else
+        return detail::linux::native_write(*impl_->file, bytes);
+#endif
     }
 
     OperationResult LockedFile::restore()
@@ -93,7 +109,11 @@ namespace file_lock
         if (!impl_->file)
             return OperationResult::failure(detail::error("commit", "state_error", "File is closed"));
         // Accept only the flushed file bytes. Failed read preserves the old baseline.
-        auto current = detail::native_read(*impl_->file);
+#if defined(_WIN32)
+        auto current = detail::windows::native_read(*impl_->file);
+#else
+        auto current = detail::linux::native_read(*impl_->file);
+#endif
         if (!current)
             return OperationResult::failure(Error{"file_lock", "commit", "dependency_error",
                 "Reading committed file bytes failed", {}, {std::move(*current.error)}});
@@ -115,6 +135,10 @@ namespace file_lock
                     {}, {std::move(*result.error)}});
         }
         auto file = std::move(impl_->file);
-        return detail::native_close(*file);
+#if defined(_WIN32)
+        return detail::windows::native_close(*file);
+#else
+        return detail::linux::native_close(*file);
+#endif
     }
 }

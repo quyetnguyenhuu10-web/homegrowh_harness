@@ -94,7 +94,8 @@
           "items": {
             "enum": [
               "node",
-              "bun"
+              "bun",
+              "electron"
             ]
           }
         },

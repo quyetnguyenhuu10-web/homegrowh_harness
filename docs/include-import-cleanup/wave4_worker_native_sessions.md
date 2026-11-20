@@ -1,0 +1,37 @@
+# Wave4 worker-1 — native Sessions V2 ownership follow-up
+
+## Scope and baseline
+
+Owned source **only** `package/sessions_v2/**` and this report. Preserved the existing, concurrent prime edits to `src/session/session_internal.h` (direct `<session_v2>` instead of `session.h`) and `src/request/turn.cpp` (removed redundant `<request/request.h>` because its own `turn.h` imports it). Neither prime change was edited or counted as my reduction.
+
+Frozen wave4 reference: `.verify-audit/include-import-only-baseline-20261107-wave4.json` (424 original narrow direct, **34 originally in sessions_v2**); strict `.verify-audit/include-import-strict-baseline-20261107-wave4.json` (1329 original strict). Exact comparison is the **full semantic multiset** `[rule,file,data]` with every nested data property retained, plus pair/naming and parse/resolution blockers.
+
+## Accepted real refactors
+
+1. **Immutable native permission policy as one shared data primitive (2 original direct removals).** Moved the exact `NativeExecutable` / `RuntimeRequirements` fields, order and default values from `src/session/runtime_requirements.h` to `src/session/runtime_requirements.shared_leaf.h`; the original `runtime_requirements.h` still owns the actual `load_runtime_requirements` declaration and `runtime_requirements.cpp` implementation. Separate `tool/process_request.h` and `tool/tool_call.h` headers depend directly on the immutable data type rather than another leaf's TOML-loader header. Shared data has no Session lifetime, execution, OS handle or policy mutation. Preserved native filesystem grants, network selection, read-only mode, Host loopback and launcher selection unchanged.
+
+2. **Correlated native tool result as plain shared data (1 removed).** Moved the unchanged two-member `HandledToolCall` value (`tool_call`, `result_message` JSON) from `tool/tool_call.h` into `src/tool/handled_tool_call.shared_leaf.h`. Streaming request's `src/session/streaming_turn.h` now consumes the data pair without depending on ToolCallHandler's implementation leaf. Session's approval, cancellation, Execute batch, native tool result and event correlation still use the same C++ type and fields. `tool/tool_call.h` still owns the ToolCallHandler API and includes the shared value.
+
+3. **Terminal ownership at Public composition (1 removed).** `src/tool/terminal/registry.h` no longer includes the peer leaf `process.h`; it forward-declares the owned `TerminalProcess` behind its existing `std::unique_ptr`. `TerminalRegistry` already has an out-of-line destructor, so its Public implementation `registry.public.cpp` explicitly imports `process.h` and `tool/process_request.h` where native creation, command ownership and terminal shutdown actually occur. Registry policy state now includes the canonical data-only requirements primitive directly. No additional resident process, terminal state or indirection was introduced.
+
+4. **Native terminal process no longer imports process-request leaf (1 removed).** `src/tool/terminal/process.h` holds its own account_sandbox native request, terminal API and text filter; it does not invoke `process_request`. Removed that foreign leaf header and made necessary standard library types explicit. The Public registry implementation composes the actual process request instead; native Session policy and Win32 process launch stay with their original implementations.
+
+To uphold **no hidden transitive reliance** in (3)–(4), moved the authoritative UTF-8→UTF-16 `wide` Win32 conversion operation verbatim from `tool/process_request.cpp` into the genuine shared primitive `tool/wide.shared_leaf.{h,cpp}`. Its three consumers (`process_request.cpp`, terminal `broker.cpp`, and `registry.public.cpp`) now explicitly include that single utility. CMake registers the one moved implementation. It still validates UTF-8 with `MB_ERR_INVALID_CHARS`, checks integer overflow, returns identical UTF-16 and preserves the six-field HHError with the original `GetLastError()` code and operation name. No duplicate implementation or forwarding alias exists. This shared utility relocation was necessary to avoid a newly detected, undeclared source reference in terminal broker after removing registry's implicit include chain.
+
+**Worker-1 new reductions:** 2 + 1 + 1 + 1 = **5**. Including the two independently verified earlier prime reductions, the original owner **34 → 27**. My final frozen wave4 full-data snapshot was narrow **424 → 327** (97 removed across ALL workers), strict **1329 → 1197**, with zero new signatures. Prime subsequently independently verified narrow **424 → 323**, **101 total original direct findings removed**, strict **1329 → 1193**, also zero new, and instructed all workers to **STOP** source edits as the user goal was reached. These global figures are NOT claimed as worker-1 output.
+
+## Blocked and reverted
+
+- A trial `runtime_requirements.contract.h` triggered three new SOURCE_ROLE_BOUNDARY signatures and a new CPP_HEADER_IMPLEMENTATION_PAIR because the C++ architecture checker classifies that filename as leaf. The entire contract trial was **immediately reverted**, including deletion of its file; the accepted independent data-only `*.shared_leaf.h` refactor then passed exact strict and narrow gates.
+- Windows temporary mapped-file write denials initially blocked edits to `tool_call.h`, `terminal/process.h` and `terminal/registry.h`. Failed patch operations rolled back atomically; later ordinary patch attempts succeeded without forced writes, killing processes or overwriting third-party work.
+- Remaining 27 historical owner direct edges are mostly real leaf-to-leaf includes with complete C++ data dependencies, required public process/terminal event operations, request/stream parsers and native Win32 error conversion. No role-suffix rename, fake facade, declaration-only forwarding dependency, duplicated implementation or broad policy rewrite was used to manufacture a reduction.
+- No Linux source, user tests, checker, frozen baseline or other owner files were edited.
+
+## Validation
+
+- Exact frozen wave4 comparison after the complete accepted source set: **0 NEW narrow direct**, **0 NEW filename/pair diagnostics**, **0 NEW parse/resolution blockers**, **0 NEW full strict `[rule,file,data]` witnesses**. Audit commands exit nonzero solely due to the pre-existing baseline findings.
+- MSVC **2019 Community** `cmake --build build --config Debug --target sessions_v2 --parallel 1`: **PASS, exit 0** against all final accepted changes, including CMake reconfigure, the moved `wide.shared_leaf.cpp` and native Session/Tool/Terminal source compilation. This was independently rerun after the first successful policy-refactor build.
+- Focused MSVC test target build `sessions_v2_runtime_requirements_test sessions_v2_tool_worker_test sessions_v2_terminal_text_filter_test`: **PASS, exit 0**, relinked against the newly built native library.
+- Final CTest `ctest --test-dir build -C Debug -R '^sessions_v2_(runtime_requirements|tool_worker|session_timeout|request_payload|request_pause|terminal_reply_frames|terminal_text_filter)$' --output-on-failure --parallel 1`: **7/7 PASS, 0 fail**, including native terminal reply framing, strict tool result validation, request payloads, pause, Session timeout and policy configuration.
+- `git diff --check -- package/sessions_v2/src package/sessions_v2/CMakeLists.txt`: **PASS**.
+- No more source edits were performed after prime confirmed the Wave4 user target of 100 original direct removals had been reached.

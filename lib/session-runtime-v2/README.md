@@ -33,10 +33,9 @@ The same entrypoint exposes the typed operations. The most relevant signatures:
 ```ts
 sessionRuntime.openPersistentRuntime(settingsPath, terminalOwnerId)
 sessionRuntime.registerSession(runtimeId, commandId, sessionConfig)
-sessionRuntime.runtimeTerminals(runtimeId, commandId)
-sessionRuntime.setRuntimeContext(runtimeId, commandId, runtimeContext)
 sessionRuntime.declareRequest(runtimeId, commandId)
 sessionRuntime.startRequest(runtimeId, commandId)
+sessionRuntime.retryRequest(runtimeId, commandId, failedTurnId, originTurnId, attempt, maximum)
 sessionRuntime.cancelSession(runtimeId, commandId)
 sessionRuntime.streamRuntimeEvent(runtimeId)
 sessionRuntime.closeSession(runtimeId, commandId)
@@ -49,6 +48,14 @@ sessionModel.mapStaticConfig(input)
 sessionModel.buildSessionConfig(input)
 ```
 
+`retryRequest` is an explicit native control, separate from provider tools. It
+accepts only the immediately failed Request in the still-live Session and
+preserves its input while allocating the next normal turn ID. The native
+control emits `request_retry_started` synchronously before the next Request.
+It does **not** schedule retries or choose a retry budget; those belong to the
+caller. A post-response/tool failure, cancellation or closed Session is not
+retryable.
+
 `registerSession` validates the trusted owner and workspace against the
 persistent runtime lease. Callers must close or cancel the native Session before
 releasing the lease. A released runtime retains its native process and Terminal
@@ -60,13 +67,25 @@ be passed to another process or independent library copy. Message Hub still has
 the 16 MiB frame limit, and native filesystem permission checks remain in the
 native Session process.
 
-`runtimeTerminals` / `runtime_terminals` reads conversation-owned command RAM
-without scanning logs or starting a daemon. `setRuntimeContext` /
-`set_runtime_context` takes a string (empty clears it), only before request
-declaration; it updates fixed-context usage without changing transcript or
-compaction. CBOR opcodes 15 and 16 are additive; previous opcodes are unchanged.
-The Session caller owns snapshot lifetime, TODO restore and retention policy;
-this library does not infer them from history or manage clocks.
+The runtime-state snapshot opcodes 15 and 16 have been retired. Session V2
+uses the configured context prompt without appending terminal/TODO snapshots.
+Terminal tools and their ordinary tool results remain available.
+
+## Per-model compaction policy
+
+Static models declare optional `transcript = false` in each `[[model]]` table
+of `configs/settings.toml`; extension models declare `transcript: false` in
+ their own model definition. Omission defaults to `true` for compatibility.
+`mapStaticConfig`/`buildSessionConfig` forward the strict boolean as
+`model.transcript` on SessionConfigV2; it is not a provider request option.
+
+With `false`, summary uses the ordinary native history/request builder with
+unchanged model, reasoning, tools, context/system prompt and loop ID. The
+compaction prompt is appended as one **user message**, never stable-prefix
+instructions. Completed current tool pairs are included so continuation can
+match the prior native response; current messages remain in the next response
+request after the summary. `true` retains the rendered-transcript path.
+Summary failures retain their original error and do not trigger hidden retries.
 
 ## Verification
 

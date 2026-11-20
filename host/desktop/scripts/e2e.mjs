@@ -1,3 +1,4 @@
+import { normalize_error } from "@hh/error-contract"
 import { createServer } from "node:http"
 import { randomUUID } from "node:crypto"
 import { spawn, spawnSync } from "node:child_process"
@@ -80,8 +81,11 @@ try {
   absoluteLocators(runtime.runtime)
   runtime.runtime.session_timeout_ms = terminalMode ? 30000 : 20000
   await writeFile(resolve(temporary, "runtimev2.toml"), stringify(runtime))
+  await writeFile(resolve(temporary, "providers.toml"),
+    await readFile(resolve(root, "configs/providers.toml"), "utf8"))
   await writeFile(resolve(temporary, "settings.toml"), stringify({ active_model: "desktop-fixture", model: [{
     model_id: "desktop-fixture", name: "Desktop fixture", active_endpoint: `${base}/v1/responses`,
+    provider_id: "hh-stress", protocol_id: "mock_responses",
     credential_id: signature, context_limit: 100000, compact_threshold: 80000,
     compaction_prompt_path: resolve(root, "COMPACTION.md"), reasoning_efforts: [], include_thinking_in_history: true,
   }] }))
@@ -97,7 +101,7 @@ try {
   if (code !== 0) throw Error(`Electron streaming test exited ${code}: ${diagnostics}`)
   if (requests !== (terminalMode ? 3 : 1) || body?.model !== "desktop-fixture") throw Error("Unexpected native fixture model request count")
   const { listConversations } = await import("../lib/conversation_list/dist/conversation_list.public.js")
-  const conversations = await listConversations(resolve(temporary, "db"))
+  const conversations = await listConversations(resolve(temporary, "db"), normalize_error)
   if (conversations[0]?.first_user_messages[conversations[0].conversation_ids[0]] !== (terminalMode ? "Desktop native terminal fixture" : "Desktop streaming fixture")) throw Error("User Send was not persisted")
   if (terminalMode) {
     const owner = conversations[0], conversationId = owner.conversation_ids[0]

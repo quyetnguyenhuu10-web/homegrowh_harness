@@ -3,7 +3,7 @@
 #include "edit_context.h"
 #include "windows_handle.h"
 
-#include <config/edit_config.h>
+#include <config/edit_config.shared_leaf.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -14,102 +14,71 @@
 
 namespace fsystem::windows_irr::detail
 {
-    class source_file
+class source_file
+{
+  public:
+    bool open(const std::filesystem::path& path, std::uint32_t& error);
+
+    void reset() noexcept;
+
+    std::uint64_t size() const noexcept;
+
+    template <typename callback_type>
+    bool for_each_chunk(callback_type&& callback, watcher_state& watcher_state, std::uint32_t& error)
     {
-    public:
-        bool open(
-            const std::filesystem::path& path,
-            std::uint32_t& error
-        );
+        /* Cancellation can already have happened before the read. */
+        if (cancellation_requested(watcher_state))
+            return false;
 
-        void reset() noexcept;
+        if (!rewind(error))
+            return false;
 
-        std::uint64_t size() const noexcept;
+        constexpr std::size_t stream_chunk_capacity = fsystem::config::edit_stream_chunk_capacity;
 
-        template<typename callback_type>
-        bool for_each_chunk(
-            callback_type&& callback,
-            watcher_state& watcher_state,
-            std::uint32_t& error
-        )
+        std::string chunk(stream_chunk_capacity, '\0');
+        std::uint64_t position = 0;
+
+        while (position < size_)
         {
-            /* Cancellation can already have happened before the read. */
+            /* Stop before starting another chunk after cancellation. */
             if (cancellation_requested(watcher_state))
                 return false;
 
-            if (!rewind(error))
-                return false;
+            const std::uint64_t remaining = size_ - position;
 
-            constexpr std::size_t stream_chunk_capacity =
-                fsystem::config::edit_stream_chunk_capacity;
+            const std::size_t requested = static_cast<std::size_t>(
+                std::min(remaining, static_cast<std::uint64_t>(stream_chunk_capacity)));
 
-            std::string chunk(stream_chunk_capacity, '\0');
-            std::uint64_t position = 0;
+            std::size_t filled = 0;
 
-            while (position < size_)
+            if (!read_chunk(chunk.data(), requested, filled, watcher_state, error))
             {
-                /* Stop before starting another chunk after cancellation. */
-                if (cancellation_requested(watcher_state))
-                    return false;
-
-                const std::uint64_t remaining = size_ - position;
-
-                const std::size_t requested = static_cast<std::size_t>(
-                    std::min(
-                        remaining,
-                        static_cast<std::uint64_t>(
-                            stream_chunk_capacity
-                        )
-                    )
-                );
-
-                std::size_t filled = 0;
-
-                if (!read_chunk(
-                        chunk.data(),
-                        requested,
-                        filled,
-                        watcher_state,
-                        error
-                    ))
-                {
-                    return false;
-                }
-
-                if (!callback(
-                        position,
-                        std::string_view(
-                            chunk.data(),
-                            filled
-                        )
-                    ))
-                {
-                    /* A false callback result means normal early stop. */
-                    return true;
-                }
-
-                /* The watcher may cancel while the callback is running. */
-                if (cancellation_requested(watcher_state))
-                    return false;
-
-                position += filled;
+                return false;
             }
 
-            return true;
+            if (!callback(position, std::string_view(chunk.data(), filled)))
+            {
+                /* A false callback result means normal early stop. */
+                return true;
+            }
+
+            /* The watcher may cancel while the callback is running. */
+            if (cancellation_requested(watcher_state))
+                return false;
+
+            position += filled;
         }
 
-    private:
-        bool rewind(std::uint32_t& error);
+        return true;
+    }
 
-        bool read_chunk(
-            char* buffer,
-            std::size_t requested,
-            std::size_t& filled,
-            watcher_state& watcher_state,
-            std::uint32_t& error
-        );
+  private:
+    bool rewind(std::uint32_t& error);
 
-        unique_handle handle_{nullptr};
-        std::uint64_t size_ = 0;
-    };
-}
+    bool read_chunk(char* buffer, std::size_t requested, std::size_t& filled, watcher_state& watcher_state,
+                    std::uint32_t& error);
+
+    unique_handle handle_{nullptr};
+    std::uint64_t size_ = 0;
+};
+} // namespace fsystem::windows_irr::detail

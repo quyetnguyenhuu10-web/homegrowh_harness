@@ -1,8 +1,9 @@
+import { selectionCore } from '../../../../package/chat-workspace/src/ui/presentation.js'
 import { useEffect, useMemo, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { ChatContainer } from "../../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatRenderBuffer, createChatContextUsageBuffer } from "../../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import type { ChatContainerMenuData } from "../../../../package/chat-workspace/src/presentation/chat_container/types.js"
+import { ChatContainer } from "../support/composed_chat_container.js"
+import { createChatRenderBuffer, createChatContextUsageBuffer } from "../../../../package/chat-workspace/src/ui/presentation.js"
+import type { ChatContainerMenuData } from "../../../../package/chat-ui-react/src/presentation/chat_container/types.js"
 
 // This caller alone supplies the catalog and decides when it is ready.
 function Caller() {
@@ -23,7 +24,7 @@ function Caller() {
       <button data-fixture="ready" onClick={() => setLoading(false)}>Catalog ready</button>
       <button data-fixture="empty" onClick={() => { setModels([]); setLoading(false) }}>Empty catalog ready</button>
     </div>
-    <ChatContainer renderBuffer={renderBuffer} inputBuffer={inputBuffer} modelCatalogLoading={loading}
+    <ChatContainer selectionCore={selectionCore} renderBuffer={renderBuffer} inputBuffer={inputBuffer} modelCatalogLoading={loading}
       menuData={{ models, activeModelId: "model-0", contextUsageBuffer }}/>
   </>
 }

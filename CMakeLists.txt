@@ -23,6 +23,9 @@ if(WIN32)
     set(HH_PRODUCTION_CONFIG_DIR "${HH_INSTALL_ROOT}/configs")
     file(RELATIVE_PATH HH_INSTALLED_BIN_REL "${HH_PRODUCTION_CONFIG_DIR}" "${HH_EXECUTABLE_DIR}")
     file(TO_CMAKE_PATH "${HH_INSTALLED_BIN_REL}" HH_INSTALLED_BIN_REL)
+    # A checkout-local build already uses source configs. Do not rewrite them
+    # as if they were a per-user deployment (or copy COMPACTION into source).
+    if(NOT HH_PRODUCTION_CONFIG_DIR STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/configs")
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/configs/runtimev2.toml" HH_INSTALLED_RUNTIME_CONFIG)
     string(REPLACE "../executable/" "${HH_INSTALLED_BIN_REL}/" HH_INSTALLED_RUNTIME_CONFIG
         "${HH_INSTALLED_RUNTIME_CONFIG}")
@@ -43,10 +46,15 @@ if(WIN32)
             HH_INSTALLED_MODEL_SETTINGS "${HH_INSTALLED_MODEL_SETTINGS}")
         file(WRITE "${HH_PRODUCTION_CONFIG_DIR}/settings.toml" "${HH_INSTALLED_MODEL_SETTINGS}")
     endif()
+    if(NOT EXISTS "${HH_PRODUCTION_CONFIG_DIR}/providers.toml")
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/configs/providers.toml"
+            "${HH_PRODUCTION_CONFIG_DIR}/providers.toml" COPYONLY)
+    endif()
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/COMPACTION.md"
         "${HH_PRODUCTION_CONFIG_DIR}/COMPACTION.md" COPYONLY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/configs/runtimev2.toml")
+    endif()
     message(STATUS "Homegrowh production binaries: ${HH_EXECUTABLE_DIR}")
     message(STATUS "Homegrowh runtime config: ${HH_PRODUCTION_CONFIG_DIR}/runtimev2.toml")
 endif()
@@ -89,6 +97,7 @@ add_subdirectory(lib/mcp-client)
 add_subdirectory(package/mcp_runtime)
 add_subdirectory(lib/secrets)
 add_subdirectory(lib/filesystems)
+add_subdirectory(package/file_edit_cli)
 add_subdirectory(lib/file_lock)
 if(WIN32)
     add_subdirectory(lib/job_object)
@@ -110,7 +119,7 @@ if(WIN32)
         target_link_libraries(tool_runtime_view_image_psec PRIVATE account_sandbox nlohmann_json::nlohmann_json)
         target_compile_definitions(tool_runtime_view_image_psec PRIVATE
             HH_NODE_EXE="${CMAKE_SOURCE_DIR}/executable/node/node.exe"
-            HH_TOOL_HOST_FILE="${CMAKE_SOURCE_DIR}/executable/tool_runtime_tools/src/_runtime/tool_host.js")
+            HH_TOOL_HOST_FILE="${CMAKE_SOURCE_DIR}/executable/tool_runtime_tools/src/_runtime/tool_host_operation.public.js")
         add_dependencies(tool_runtime_view_image_psec tool_runtime_package)
         add_test(NAME tool_runtime_view_image_psec COMMAND "$<TARGET_FILE:tool_runtime_view_image_psec>")
         set_tests_properties(tool_runtime_view_image_psec PROPERTIES
@@ -183,19 +192,6 @@ function(hh_add_node_package TARGET_NAME PACKAGE_DIR)
     add_dependencies(${TARGET_NAME} ${TARGET_NAME}_node_modules)
 endfunction()
 
-hh_add_node_package(
-    plugin_loader_typescript
-    "${CMAKE_CURRENT_SOURCE_DIR}/package/plugin_loader"
-)
-hh_add_node_package(
-    session_api_v2_typescript
-    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/session-api-v2"
-)
-
-add_dependencies(session_api_v2_typescript_node_modules
-    plugin_loader_typescript
-)
-
 add_custom_command(
     OUTPUT "${HH_TOOLS_NPM_STAMP}"
     COMMAND "${CMAKE_COMMAND}"
@@ -240,11 +236,14 @@ add_custom_target(harness_all
         model_protocol event_port secrets sandbox
         filesystems file_lock terminal terminal_session
         tool_runtime shell_tool tool_runtime_package executable
-        session_api_v2_typescript
 )
 
 if(WIN32)
     add_dependencies(harness_all sessions_v2)
+endif()
+
+if(WIN32)
+    add_subdirectory(package/computer_use_cli)
 endif()
 
 # Multi-call executable. All native runtime roles share one production image
@@ -273,7 +272,7 @@ if(WIN32)
     target_link_libraries(homegrowth_terminal_session_entry PRIVATE terminal::terminal)
     target_compile_definitions(homegrowth_terminal_session_entry PRIVATE main=homegrowth_terminal_session_entry)
 
-    add_library(homegrowth_tool_runtime_entry OBJECT package/tool_runtime/src/tool_runtime/tool_runtime.public.cpp)
+    add_library(homegrowth_tool_runtime_entry OBJECT package/tool_runtime/src/tool_runtime/main.cpp)
     target_include_directories(homegrowth_tool_runtime_entry PRIVATE package/tool_runtime/src/tool_runtime)
     target_link_libraries(homegrowth_tool_runtime_entry PRIVATE tool_runtime_core)
     target_compile_definitions(homegrowth_tool_runtime_entry PRIVATE main=homegrowth_tool_runtime_entry)
@@ -301,7 +300,7 @@ if(WIN32)
     target_link_libraries(homegrowth_session_runtime_v2_entry PRIVATE sessions_v2 message_hub::message_hub)
     target_compile_definitions(homegrowth_session_runtime_v2_entry PRIVATE main=homegrowth_session_runtime_v2_entry)
 
-    add_library(homegrowth_edit_file_entry OBJECT lib/filesystems/executables/edit_file.cpp)
+    add_library(homegrowth_edit_file_entry OBJECT package/file_edit_cli/src/main.cpp)
     target_link_libraries(homegrowth_edit_file_entry PRIVATE filesystems CLI11::CLI11 nlohmann_json::nlohmann_json)
     target_compile_definitions(homegrowth_edit_file_entry PRIVATE
         main=homegrowth_edit_file_entry HOMEGROWTH_MULTICALL_ENTRY=1)
@@ -320,22 +319,9 @@ if(WIN32)
 
     add_executable(homegrowth_harness_cli
         src/main.cpp
-        src/error.cpp
+        src/app_dispatch.public.cpp
         src/stdin_dispatch.cpp
         src/runtime_argv.cpp
-        src/account_sandbox/main.cpp
-        src/shell_tool/main.cpp
-        src/file_lock/main.cpp
-        src/credential/main.cpp
-        src/terminal_session/main.cpp
-        src/tool_runtime/main.cpp
-        src/terminal_runtime_v2/main.cpp
-        src/session_runtime_v2/main.cpp
-        src/mcp_client_runtime/main.cpp
-        src/edit_file/main.cpp
-        src/message_hub/main.cpp
-        src/computer_use_v2/main.cpp
-        src/computer_use_v2/visual_session.cpp
         $<TARGET_OBJECTS:homegrowth_shell_tool_entry>
         $<TARGET_OBJECTS:homegrowth_file_lock_entry>
         $<TARGET_OBJECTS:homegrowth_credential_entry>
@@ -386,7 +372,7 @@ if(WIN32)
         account_sandbox shell::shell file_lock::file_lock
         secrets::secrets terminal::terminal tool_runtime_core sessions_v2
         filesystems CLI11::CLI11 message_hub::message_hub mcp_runtime
-        computer_use_v2::computer_use_v2)
+        computer_use_v2::computer_use_v2 computer_use_cli)
     add_custom_command(TARGET homegrowth_harness_cli POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory
             "$<TARGET_FILE_DIR:homegrowth_harness_cli>/cursors"
@@ -416,16 +402,21 @@ if(WIN32)
     add_dependencies(executable homegrowth_harness_cli)
     if(HH_BUILD_TESTS)
         find_package(Python3 COMPONENTS Interpreter QUIET)
+        add_executable(homegrowth_runtime_argv_test
+            src/tests/runtime_argv_test.cpp src/runtime_argv.cpp)
+        target_include_directories(homegrowth_runtime_argv_test PRIVATE src)
+        target_compile_features(homegrowth_runtime_argv_test PRIVATE cxx_std_20)
+        target_compile_definitions(homegrowth_runtime_argv_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(homegrowth_runtime_argv_test PRIVATE account_sandbox)
+        add_test(NAME homegrowth_runtime_argv_contract COMMAND homegrowth_runtime_argv_test)
         add_executable(computer_use_v2_hub_fixture
             src/tests/computer_use_v2_hub_entry.cpp
-            src/computer_use_v2/main.cpp
-            src/computer_use_v2/visual_session.cpp
             src/runtime_argv.cpp
-            src/error.cpp)
+           )
         target_include_directories(computer_use_v2_hub_fixture PRIVATE src lib/account_sandbox/src)
         target_compile_definitions(computer_use_v2_hub_fixture PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
         target_link_libraries(computer_use_v2_hub_fixture PRIVATE
-            computer_use_v2::computer_use_v2 message_hub::message_hub account_sandbox)
+            computer_use_cli account_sandbox)
         add_executable(computer_resident_hub_test
             package/sessions_v2/tests/computer_resident_hub_test.cpp)
         target_link_libraries(computer_resident_hub_test PRIVATE sessions_v2)
@@ -439,6 +430,12 @@ if(WIN32)
             add_test(NAME computer_use_hub_architecture
                 COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/src/tests/computer_use_hub_architecture_test.py")
+            add_test(NAME computer_use_cli_inactive_contract
+                COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/package/computer_use_cli/tests/cli_contract_test.py"
+                    "$<TARGET_FILE:homegrowth_harness_cli>")
+            set_tests_properties(computer_use_cli_inactive_contract PROPERTIES
+                TIMEOUT 35 LABELS "native;multicall;computer_use_v2")
             add_test(NAME homegrowth_harness_computer_use_v2_cli
                 COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/src/tests/computer_use_v2_multicall_test.py"
@@ -501,7 +498,7 @@ if(WIN32)
             set_tests_properties(homegrowth_harness_multi_role PROPERTIES TIMEOUT 30)
         endif()
         add_executable(homegrowth_harness_error_schema_test
-            src/tests/error_schema_test.cpp src/error.cpp)
+            src/tests/error_schema_test.cpp)
         target_include_directories(homegrowth_harness_error_schema_test PRIVATE src)
         target_link_libraries(homegrowth_harness_error_schema_test PRIVATE account_sandbox)
         add_test(NAME homegrowth_harness_error_schema

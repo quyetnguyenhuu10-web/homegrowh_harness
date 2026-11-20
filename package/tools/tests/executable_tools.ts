@@ -6,6 +6,8 @@ import {
   type OpenAIFunctionToolCall,
 } from "../src/_shared/openai_executable_tool.js";
 import { executeEditFileToolCall } from "../src/edit_file/index.js";
+import { edit_file } from "../src/index.js";
+import { createDefaultToolRegistry } from "../src/registry/index.js";
 
 const workdir = resolve(process.cwd());
 const toolCall: OpenAIFunctionToolCall = {
@@ -106,6 +108,30 @@ const configured = await executeEditFileToolCall(batchToolCall, {
 assert.deepEqual(parsed(configured.content as string).argv, ["edit_file", "--toolcall-stdin"]);
 assert.equal(configured.tool_call_id, batchToolCall.id);
 assert.deepEqual(parsed(configured.content as string).envelope.arguments.requests, editRequests);
+
+// The standalone tool, package Public API and registry must enforce the same
+// native edit contract and forward the exact ordered batch to the executable.
+const nativeContext = {
+  repositoryPath: workdir,
+  nativeTools: {
+    edit_file: { path: process.execPath, arguments: ["-e", fixture, "--", "edit_file"] },
+  },
+};
+const registry = createDefaultToolRegistry();
+for (const execute of [
+  (call: OpenAIFunctionToolCall) => edit_file(call, nativeContext),
+  (call: OpenAIFunctionToolCall) => registry.execute(call, nativeContext),
+]) {
+  const executed = await execute(batchToolCall);
+  assert.deepEqual(parsed(executed.content as string).envelope.arguments.requests, editRequests);
+  assert.equal(executed.tool_call_id, batchToolCall.id);
+  const invalidCall = { ...batchToolCall, function: { ...batchToolCall.function, arguments: { edits: [] } } };
+  const rejected = await execute(invalidCall);
+  assert.equal(
+    (JSON.parse(rejected.content as string) as { error: { code: string } }).error.code,
+    "invalid_arguments",
+  );
+}
 
 const one = await executeEditFileToolCall({ ...batchToolCall,
   function: { ...batchToolCall.function, arguments: { edits: [editRequests[0]] } },

@@ -11,12 +11,14 @@ add_library(account_sandbox STATIC
     src/run.public.cpp
     src/run_native.public.cpp
     src/grant_write.public.cpp
+    src/configure_filesystem_permissions.public.cpp
     src/worker_main.public.cpp
     src/native_filesystem_probe.public.cpp
     src/roundtrip_runner_arguments.public.cpp
     src/lookup_local_account_sid.public.cpp
     src/local_token_probe.public.cpp
     src/windows/process/native_terminal_probe.public.cpp
+    src/windows/resource.cpp
     src/windows/access/fixture_deny_write.cpp
     src/windows/access/workspace_access.cpp
     src/windows/access/write_deny_access.cpp
@@ -135,6 +137,9 @@ set_property(TARGET account_sandbox_probe PROPERTY
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_executable(account_sandbox_tests tests/tests.cpp)
 target_link_libraries(account_sandbox_tests PRIVATE account_sandbox)
+add_executable(account_sandbox_resource_lifetime_test tests/resource_lifetime_test.cpp)
+target_include_directories(account_sandbox_resource_lifetime_test PRIVATE src)
+target_link_libraries(account_sandbox_resource_lifetime_test PRIVATE account_sandbox)
 add_executable(account_sandbox_policy_tests tests/filesystem_policy_test.cpp)
 target_link_libraries(account_sandbox_policy_tests PRIVATE account_sandbox::account_sandbox)
 add_executable(account_sandbox_create_semantics_tests tests/windows_create_semantics_test.cpp)
@@ -185,7 +190,13 @@ target_link_libraries(account_sandbox_native_network_test PRIVATE account_sandbo
 add_executable(account_sandbox_write_grant_test tests/grant_write_test.cpp)
 target_link_libraries(account_sandbox_write_grant_test PRIVATE account_sandbox)
 
+# Opt-in Node suite matrix executed under native PSEC, independently of Session V2.
+add_executable(account_sandbox_node_matrix_case tests/node_test_matrix_case.cpp)
+target_include_directories(account_sandbox_node_matrix_case PRIVATE src)
+target_link_libraries(account_sandbox_node_matrix_case PRIVATE account_sandbox)
+
 enable_testing()
+add_test(NAME account_sandbox_resource_lifetime COMMAND account_sandbox_resource_lifetime_test)
 add_test(NAME account_sandbox_flat_leaf_includes
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/flat_leaf_includes.cmake)
 add_test(NAME account_sandbox_write_grant COMMAND account_sandbox_write_grant_test)

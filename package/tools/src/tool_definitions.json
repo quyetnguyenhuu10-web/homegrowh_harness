@@ -2,117 +2,47 @@
   {
     "type": "function",
     "function": {
-      "name": "RequestWorkspaceAccess",
-      "description": "Request read/write filesystem permission for a different existing workspace directory. This tool is available without LoadTool. It does not execute the work itself: the user may approve or deny it inline in Chat Workspace. Only future tool executions see an approved permission; previous tool calls are never retried. Provide an absolute directory path and a short reason.",
+      "name": "ToolCatalog",
+      "description": "Optional schema lookup when you forget a tool name, arguments, or connected MCP server ID. NOT required before Execute: every registered native tool (standard, extension, computer_use) is directly callable, and Execute can resolve connected MCP aliases on demand. action=list_native lists available native groups and their complete original schemas; action=native returns one group's schemas without enabling anything; action=list_mcp lists connected MCP servers; action=mcp returns original schemas for explicitly selected connected servers. This tool never grants permissions. Results are readable text containing JSON.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "path": { "type": "string", "minLength": 1, "description": "Absolute existing directory path of the other workspace." },
-          "reason": { "type": "string", "description": "Brief explanation of why access is needed." }
+          "action": {"type": "string", "enum": ["list_native", "list_mcp", "native", "mcp"]},
+          "group": {"type": "string", "description": "Required for action=native; lookup only, does not activate or authorize the group."},
+          "servers": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": true, "description": "Required for action=mcp; lookup connected servers' tools, not a permission grant."}
         },
-        "required": ["path"]
+        "required": ["action"]
       }
     }
   },
   {
     "type": "function",
     "function": {
-      "name": "LoadTool",
-      "description": "Activate a tool group for the next provider request. Returns status only.",
+      "name": "Execute",
+      "strict": false,
+      "description": "Call any known registered native tool DIRECTLY, without first calling ToolCatalog; computer_use and extension groups need no activation. Also call known MCP aliases directly: connected MCP servers are resolved on demand. Use ToolCatalog only if you need to look up a forgotten name or exact original schema. Execute accepts 1..64 calls; each calls[].data is the EXACT original tool arguments object, unchanged. Every child has a distinct id. Independent read-only calls may run concurrently; stateful calls retain order. Host sandbox permissions, Computer Use session registration and Extension deployment approvals still apply. Results match calls[].id; never nest ToolCatalog inside Execute.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "group": {
-            "type": "string",
-            "enum": [
-              "standard",
-              "computer_use"
-            ],
-            "description": "Group of tools to activate."
-          }
-        },
-        "required": [
-          "group"
-        ]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "ListMcp",
-      "description": "List connected MCP servers only. Use returned server IDs with LoadMcp; configured but disconnected servers are excluded.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {}
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "LoadMcp",
-      "description": "Load tools from one or more connected MCP servers for the next provider request. Does not connect servers.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "servers": {
+          "calls": {
             "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
             "minItems": 1,
-            "uniqueItems": true
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "tool": {"type": "string", "minLength": 1},
+                "data": {"type": "object", "additionalProperties": true}
+              },
+              "required": ["id", "tool", "data"]
+            }
           }
         },
-        "required": [
-          "servers"
-        ]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "ExtensionDeploy",
-      "description": "Ask the Host to publish a new extension or update an existing extension in the live extension catalog. Optionally install or update the installed revision inside the current Host process. The Host presents an explicit user approval popup for this operation; no revision is deployed without approval. The result is delivered by the trusted Host to this exact tool call.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "extensionId": {"type": "string", "minLength": 1, "description": "ID of the new or existing extension to publish or update."},
-          "install": {"type": "boolean", "description": "Install the published revision (or hot-update an already installed extension) after approval when true; update the catalog only when false."}
-        },
-        "required": ["extensionId", "install"]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "ExtensionList",
-      "description": "List extensions available in the Host catalog, including installation status. The trusted Host supplies the result.",
-      "parameters": {
-        "type": "object", "additionalProperties": false,
-        "properties": {}
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "ExtensionOpen",
-      "description": "Open an installed extension in the Host extension region during the current model tool loop. The trusted Host supplies the result.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {"extensionId": {"type": "string", "minLength": 1, "description": "Installed extension ID to open."}},
-        "required": ["extensionId"]
+        "required": ["calls"]
       }
     }
   }

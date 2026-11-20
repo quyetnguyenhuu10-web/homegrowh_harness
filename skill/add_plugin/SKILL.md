@@ -25,6 +25,20 @@ luôn áp dụng luật docs/ENGINEERING_RULES.md cho plugin mới hoặc sửa 
 
 Đối với plugin **agent tự tạo để publish**, tạo `plugins/<id>/extension.toml`, `plugins/<id>/plugin.json`, `plugins/<id>/package.json` (phải có `scripts.build`), entry logic và assets cần thiết. `extension.toml` động chỉ mô tả **một** `[[extension]]` đúng `id` và thư mục cùng tên. Plugin **shipped** khai báo trong `configs/extension.toml`; không tạo bản published trùng ID shipped. Khi sửa plugin có sẵn, đọc catalog và giữ nguyên danh tính, directory, quyền, mã model nếu chưa được yêu cầu đổi.
 
+**Bản cài Windows không cần Bun hoặc npm/Node cài toàn cục.** Plugin do
+agent tạo nằm trong `plugins/<id>/` của app root hiện tại (trong bộ cài:
+`<install>/app/resources/app/plugins/<id>/`). Đừng dùng đường dẫn repo dev
+`D:\homegrowh_harness` khi app chạy trên máy khác. Nếu đường dẫn này ngoài
+workspace đang được cấp quyền, agent phải gọi `RequestWorkspaceAccess` và
+chờ người dùng cho phép ghi trước khi tạo source. Sau đó `ExtensionDeploy`
+vẫn cần popup Host phê duyệt. Không tự động nâng quyền.
+
+Gói `package.json` bắt buộc có `scripts.build` chạy bằng Node/npm, ví dụ
+`node scripts/build.mjs`. Build TypeScript/React có thể dùng compiler mà Host
+đã đóng gói trong `HH_EXTENSION_ESBUILD_MODULE`. Trong ESM build script,
+`const { build } = createRequire(import.meta.url)(process.env.HH_EXTENSION_ESBUILD_MODULE)`
+(sau khi import `createRequire` từ `node:module`). Không sử dụng Bun hoặc
+đòi npm install toàn cục. Dependency chưa đóng gói thì báo cho người dùng.
 Ví dụ panel với backend cô lập:
 
 ```toml
@@ -46,6 +60,7 @@ script = "embedded.js"
 style = "embedded.css"
 ```
 
+- Icon của extension có thể khai `icon = "asset:icon.svg"`, với `icon.svg` nằm ngay trong thư mục package `plugins/<id>/`. Catalog đọc SVG của package và chuyển thành icon hiển thị dùng màu `currentColor`, không đăng ký thêm nhánh tên icon hay đường SVG riêng trong Host. Asset được kiểm tra đường dẫn, giới hạn 32 KiB, tồn tại trước khi build/cài đặt; không dùng đường dẫn ngoài package. Các tên icon cũ tiếp tục được hỗ trợ.
 - `logic = "embedded"`: bỏ hẳn `process_entry` và `process_order`. Host dùng PluginRegistry nạp module backend vào tiến trình Host; renderer vẫn ở panel riêng. Không hiểu `embedded` là backend nằm trong renderer.
 - `logic = "process"`: bắt buộc `process_entry` và `process_order`; Host quản lý worker backend, gọi qua buffer với request/response. `serial` cho tác vụ có state phụ thuộc thứ tự; `parallel` khi các invoke độc lập và an toàn đồng thời. `process_entry` là đường dẫn POSIX tương đối dưới thư mục plugin, đuôi `.js/.mjs/.cjs`, không có `..`, backslash hoặc absolute path. Giá trị phải khớp `plugin.json.execution.entry` (được phép thêm `./`).
 - `view = "right.panel"`: bắt buộc `script` và `style` là tên file đơn `.js/.css`, build ra `dist/<script>`, `dist/<style>`. Asset và backend do plugin sở hữu; Host chỉ cung cấp outlet và boundary.
@@ -61,7 +76,7 @@ style = "embedded.css"
   "id": "example",
   "version": "1.0.0",
   "api_version": 1,
-  "execution": { "mode": "module", "runtimes": ["node", "bun"], "entry": "./dist/plugin.mjs" },
+  "execution": { "mode": "module", "runtimes": ["node"], "entry": "./dist/plugin.mjs" },
   "lifecycle": { "scope": "host" },
   "sandbox": { "enabled": false, "filesystem": [], "network": "none" },
   "references": [],
@@ -85,7 +100,22 @@ style = "embedded.css"
 
 ## 4. Đăng ký và kết thúc vòng đời
 
-**Backend process/embedded**: Host sở hữu resolve/start, stage, promote, release và shutdown. Không tự spawn backend độc lập khi import plugin. Mỗi `open` gắn với `instanceId` do Host cấp; `close` giải phóng listener, HTTP server, timer, tài nguyên riêng của instance đúng một lần. Với `process`, IPC result phải về đúng request đang chờ; lỗi process không được tự ghi kết quả vào lịch sử provider. Nếu plugin có gateway, khai báo owner và cleanup rõ ràng.
+**Giao thức gỡ cài đặt bắt buộc:** Mỗi plugin có thể cài/gỡ phải đăng ký API
+`uninstall` trong `plugin.json` (khai trong `apis[]` và
+`capabilities.provides[].apis`). Input là object rỗng; output tối thiểu
+`{ "uninstalled": true }`, tùy chọn `message: string`. Extension hoàn toàn
+tự quyết định việc có dọn cookie, profile, backend, credential hoặc dữ liệu riêng
+hay không, và thực hiện thông qua tài nguyên chính nó sở hữu. Host tuyệt đối
+không nhận danh sách thao tác dọn dẹp, không thực thi `effects`, không chọn
+partition hay xóa dữ liệu thay extension. Host chỉ đóng view, gọi API do
+extension đăng ký, đợi xác nhận, cập nhật danh sách cài đặt và giải phóng
+runtime. API
+trả lỗi, thiếu `uninstalled: true`, hoặc Host gặp lỗi thì không được công bố
+gỡ thành công; chuyển HHError đầy đủ qua banner chuẩn. Banner cửa hàng dùng
+trạng thái warning (đang xử lý), success (hoàn tất), error (lỗi giữ đến khi đóng),
+theo cơ chế Chat Workspace.
+
+**Backend process/embedded**: Host sở hữu resolve/start, stage, promote, release và shutdown. Với `logic = "process"`, manifest có thể khai `execution.runtimes = ["node"]` hoặc `["electron"]`. Electron là tiến trình main riêng của extension, không nhúng backend vào Electron Host; runtime chung giữ cùng giao thức IPC và quyền sở hữu vòng đời. Mỗi `open` gắn với `instanceId` do Host cấp; `close` giải phóng listener, HTTP server, timer, tài nguyên riêng của instance đúng một lần. Với `process`, IPC result phải về đúng request đang chờ; lỗi process không được tự ghi kết quả vào lịch sử provider. Nếu plugin có gateway, khai báo owner và cleanup rõ ràng.
 
 **Panel renderer**: Asset `embedded.js` gọi `window.hostViewRegistry.register({ extensionId, viewIds, switchLifecycle, mount })` khi được Host nạp. `mount({runtimeId,slotIds,assetBase})` trả về hàm disposer. Host xác minh script/ID, nạp vào outlet và quản lý việc chuyển panel:
 

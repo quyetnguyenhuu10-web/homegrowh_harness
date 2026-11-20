@@ -1,8 +1,9 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ModelMenu } from "../../../package/chat-workspace/src/presentation/menu_model/menu.public.js"
-import { extensionModels } from "../../codex_gateway/src/models.mjs"
+import { ModelMenu } from "../../../package/chat-ui-react/src/presentation/menu_model/menu.public.js"
+import { extensionModels } from "../../codex_gateway/dist/models.mjs"
 
 test("model selection shows catalog context capacity below name, not provider", () => {
   const models = [
@@ -12,7 +13,7 @@ test("model selection shows catalog context capacity below name, not provider", 
     { model_id: "gpt-d", name: "GPT D", provider: "Gateway D", context_limit: 64000 },
     { model_id: "gpt-e", name: "GPT E", provider: "Gateway E" },
   ]
-  const html = renderToStaticMarkup(<ModelMenu models={models} selectedModelId="gpt-a"
+  const html = renderToStaticMarkup(<ModelMenu searchModels={selectionCore.searchModels} models={models} selectedModelId="gpt-a"
     onSelect={() => undefined}/>)
   expect(html).toContain("Context 128K tokens")
   expect(html).toContain("Context 1M tokens")
@@ -27,9 +28,15 @@ test("model selection shows catalog context capacity below name, not provider", 
 test("Codex Gateway model titles remain clean after migration to extension RAM", () => {
   const settings = readFileSync(new URL("../../../configs/settings.toml", import.meta.url), "utf8")
   const models = extensionModels()
-  expect(models).toHaveLength(7)
+  // Seven selectable production models and one compaction-only test fixture.
+  expect(models).toHaveLength(8)
+  const standardModels = models.filter(model => model.model_id !== "codex/gpt_test_compaction")
+  expect(standardModels).toHaveLength(7)
+  const fixture = models.find(model => model.model_id === "codex/gpt_test_compaction")
+  expect(fixture?.context_limit).toBe(20000)
+  expect(fixture?.compact_threshold).toBe(16000)
   expect(settings).not.toContain('credential_id = "codex-gateway/local"')
-  for (const model of models) {
+  for (const model of standardModels) {
     expect(model.model_id).toMatch(/^codex\/[^"]+/)
     expect(model.active_endpoint).toBe("http://127.0.0.1:20128/v1/responses")
     expect(model.name).not.toStartWith("Codex Gateway - ")

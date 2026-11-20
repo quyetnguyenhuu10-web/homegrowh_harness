@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test"
-import type { DatabaseApi } from "../src/lib/database-api.js"
+import type { DatabaseApi } from "../src/lib/database-api.contract.js"
 import { createHostChatRenderBuffer } from "../src/package/host-ui-buffers.js"
 import { createTerminalToolStream } from "../src/package/terminal-tool-stream.public.js"
 

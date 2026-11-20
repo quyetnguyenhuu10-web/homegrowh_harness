@@ -1,6 +1,7 @@
+import { selectionCore } from '../../../../package/chat-workspace/src/ui/presentation.js'
 import { createRoot } from "react-dom/client"
-import { ChatContainer } from "../../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatActivityBuffer, createChatRenderBuffer } from "../../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
+import { ChatContainer } from "../support/composed_chat_container.js"
+import { createChatActivityBuffer, createChatRenderBuffer } from "../../../../package/chat-workspace/src/ui/presentation.js"
 
 const output = Array.from({ length: 35 }, (_, index) =>
   `plugins/chat-workspace/private/database/src/file_${index}.ts:import type { RuntimeEvent } from "./types.js";`).join("\n")
@@ -33,6 +34,6 @@ const buffer = createChatRenderBuffer([
 ])
 
 createRoot(document.getElementById("root")!).render(
-  <ChatContainer renderBuffer={buffer} activityBuffer={createChatActivityBuffer("Đang gọi mô hình")}
+  <ChatContainer selectionCore={selectionCore} renderBuffer={buffer} activityBuffer={createChatActivityBuffer("Đang gọi mô hình")}
     composerItems={[]} inputBuffer={{ push() {} }} scrollMode="tui"/>,
 )

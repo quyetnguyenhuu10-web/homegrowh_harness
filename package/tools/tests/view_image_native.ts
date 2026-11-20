@@ -25,7 +25,9 @@ try {
     input: JSON.stringify({
       tool_call: {
         id: "native-image", type: "function", function: {
-          name: "view_image", arguments: JSON.stringify({ path: "picture.png" }),
+          name: "view_image", arguments: JSON.stringify({
+            images: Array.from({ length: 100 }, () => ({ path: "picture.png" })),
+          }),
         },
       },
       settings_path: settings,
@@ -38,17 +40,19 @@ try {
   assert.equal(output.result.tool_call_id, "native-image");
   const parts = output.result.content;
   assert.ok(Array.isArray(parts));
-  assert.equal(parts.length, 2);
+  assert.equal(parts.length, 101);
   assert.equal(parts[0].type, "input_text");
   assert.equal(parts[1].type, "input_image");
+  assert.equal(parts[100].type, "input_image");
   const value: Record<string, unknown> = JSON.parse(parts[0].text);
   assert.equal(value.value, undefined, "Native normalization must not add a second value envelope");
   assert.equal(value.relative_path, undefined);
-  assert.deepEqual(value, {
-    path: "picture.png", mime_type: "image/png", width: 1, height: 1,
-  });
+  assert.deepEqual(value, { images: Array.from({ length: 100 }, (_, index) => ({
+    index, path: "picture.png", mime_type: "image/png", width: 1, height: 1,
+  })) });
   assert.ok(!parts[0].text.includes(sha256), "Hash metadata is not useful model text");
   assert.equal(parts[1].image_url, "data:image/png;base64," + png.toString("base64"));
+  for (const part of parts.slice(1)) assert.equal(part.image_url, parts[1].image_url);
   console.log("Native view_image: dispatcher -> Node worker -> in-row image snapshot passed");
 } finally {
   await rm(workspace, { recursive: true, force: true });

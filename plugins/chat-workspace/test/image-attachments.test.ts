@@ -1,20 +1,21 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { test, expect } from "bun:test"
 import { readFileSync } from "node:fs"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { Readable } from "node:stream"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
 import { uploadImage, checkSendImages, MAX_IMAGE_BYTES, MAX_IMAGE_COUNT,
-  MAX_SEND_IMAGE_BYTES, imagePath } from "../../../package/chat-workspace/src/backend/image_assets.js"
-import { openChatWorkspaceServer } from "../../../package/chat-workspace/src/server.public.js"
+  MAX_SEND_IMAGE_BYTES, imagePath } from "../../../backend/src/backend/image_assets.js"
+import { openChatWorkspaceServer } from "../../../backend/src/server.public.js"
 import { userMessageFromData } from "../../../lib/conversation-store/src/message_body.js"
 import { createConversationStore } from "../../../lib/conversation-store/dist/index.js"
-import type { HostEvent } from "../src/protocol.js"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { ChatComposer } from "../../../package/chat-workspace/src/presentation/chat_container/composer.public.js"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
+import type { HostEvent } from "@hh/desktop-protocol"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { ChatComposer } from "../../../package/chat-ui-react/src/presentation/chat_container/composer.public.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
 import { renderToStaticMarkup } from "react-dom/server"
 import { createElement } from "react"
 
@@ -139,7 +140,7 @@ test("loopback binary upload and image preview use separate routes from capped J
 })
 
 test("presentation mounts upload picker and rehydrates historical image thumbnails", () => {
-  const composer = renderToStaticMarkup(createElement(ChatComposer, {
+  const composer = renderToStaticMarkup(createElement(ChatComposer, { selectionCore,
     composerItems: [], inputBuffer: { push: () => undefined },
     uploadImage: async () => ({ id: "f".repeat(64), mime: "image/png", size: 40 }),
     pinToBottom: () => undefined,
@@ -148,10 +149,10 @@ test("presentation mounts upload picker and rehydrates historical image thumbnai
   expect(composer).toContain('multiple=""')
   expect(composer).toContain("image/png,image/jpeg,image/webp,image/gif")
   const composerSource = readFileSync(new URL(
-    "../../../package/chat-workspace/src/presentation/chat_container/composer.public.tsx", import.meta.url), "utf8")
-  expect(composerSource).toContain('label: "Thêm ảnh", description: "Tải lên từ máy tính", icon: "image"')
+    "../../../package/chat-ui-react/src/presentation/chat_container/composer.public.tsx", import.meta.url), "utf8")
+  expect(composerSource).toContain('label: t("composer.attachImage"), description: t("composer.uploadComputer"), icon: "image"')
   const file = { id: "a".repeat(64), mime: "image/png", size: 128 }
-  const html = renderToStaticMarkup(createElement(ChatContainer, {
+  const html = renderToStaticMarkup(createElement(ChatContainer, { selectionCore,
     renderBuffer: createChatRenderBuffer([{ id: "image-1", type: "user", content: "Ảnh này",
       images: [file] }]), inputBuffer: { push() {} }, conversationId: "conversation",
     imageUrl: id => `https://example.test/assets/${id}.png`,

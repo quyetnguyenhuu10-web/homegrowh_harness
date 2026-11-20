@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { normalize_error } from "./error.js";
+
+/** The Store Public owner composes the one canonical six-field normalizer.
+ * A failover leaf must never import a peer error-implementation leaf, or
+ * establish a second independent error-policy authority. */
+type StoreErrorNormalization = (cause: unknown, context: {
+    source: string; operation: string;
+}) => unknown;
 
 type Metadata = Record<string, unknown>;
 
@@ -13,7 +19,9 @@ const serial = new Map<string, Promise<void>>();
 const writes = new Set([
     "append", "delete", "insert_after", "append_batch", "materialize_normalized_history",
     "save_terminal_result", "append_delivery", "append_terminal_delta",
+    "commit_session_delivery", "append_session_delivery_prefix",
     "replace_display_cache", "apply_display_cache_delta",
+    "seal_send", "set_send_feedback", "materialize_legacy_send_history",
 ]);
 
 /** A DB name is one filename, never a path or an SQLite journal sidecar. */
@@ -74,13 +82,11 @@ function isRecoverableWrite(error: unknown): boolean {
  * incorporates uncheckpointed WAL pages. It leaves the previous DB available.
  */
 async function snapshotSqlite(source: string, target: string): Promise<void> {
-    const moduleName = "Bun" in globalThis ? "bun:sqlite" : "node:sqlite";
-    const mod: unknown = await import(moduleName);
+    const mod: unknown = await import("node:sqlite");
     if (typeof mod !== "object" || mod === null) throw new TypeError("SQLite driver unavailable");
-    const constructor = "Bun" in globalThis ? "Database" in mod ? mod.Database : undefined
-        : "DatabaseSync" in mod ? mod.DatabaseSync : undefined;
+    const constructor = "DatabaseSync" in mod ? mod.DatabaseSync : undefined;
     if (typeof constructor !== "function") throw new TypeError("SQLite driver unavailable");
-    const connection: unknown = Reflect.construct(constructor, [source, { readOnly: true, readonly: true }]);
+    const connection: unknown = Reflect.construct(constructor, [source, { readOnly: true }]);
     if (typeof connection !== "object" || connection === null || !("prepare" in connection)
         || typeof connection.prepare !== "function" || !("close" in connection)
         || typeof connection.close !== "function") throw new TypeError("Invalid SQLite backup connection");
@@ -117,7 +123,8 @@ function publishDatabaseFile(directory: string, previous: string, next: string):
     renameSync(temp, ownerPath);
 }
 
-async function recover<T>(directory: string, active: string, operation: (file: string) => Promise<T>, root: unknown): Promise<T> {
+async function recover<T>(directory: string, active: string, operation: (file: string) => Promise<T>,
+    root: unknown, normalize_error: StoreErrorNormalization): Promise<T> {
     const source = path.join(directory, active);
     if (!existsSync(source)) throw root;
     const base = path.parse(active).name.slice(0, 150) || "conversation";
@@ -143,7 +150,8 @@ async function recover<T>(directory: string, active: string, operation: (file: s
  * Reads also follow the same queue, so they cannot observe a stale owner.
  */
 export function runStoreOperation<T>(directory: string, file: string, name: string,
-    operation: (actualFile: string) => Promise<T>): Promise<T> {
+    operation: (actualFile: string) => Promise<T>,
+    normalize_error: StoreErrorNormalization): Promise<T> {
     const key = path.resolve(directory);
     const prior = serial.get(key) ?? Promise.resolve();
     const result = prior.then(async () => {
@@ -151,7 +159,7 @@ export function runStoreOperation<T>(directory: string, file: string, name: stri
         try { return await operation(active); }
         catch (cause) {
             if (!writes.has(name) || !isRecoverableWrite(cause)) throw cause;
-            return recover(directory, active, operation, cause);
+            return recover(directory, active, operation, cause, normalize_error);
         }
     });
     const tail = result.then(() => undefined, () => undefined);

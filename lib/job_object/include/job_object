@@ -26,5 +26,8 @@ template<class T> struct [[nodiscard]] Result {
 // Runs a foreground process and its descendants in a kill-on-close Job.
 // The owner waits for the foreground process, then closes the Job, killing
 // any remaining descendants. Windows closes it on owner crash as well.
-Result<std::uint32_t> run(const std::vector<std::wstring>& argv);
+// With parent_pid, the Job also ends when that owning process exits, even
+// if the foreground worker is still alive. The parent is never terminated.
+Result<std::uint32_t> run(const std::vector<std::wstring>& argv,
+                          std::optional<std::uint32_t> parent_pid=std::nullopt);
 }

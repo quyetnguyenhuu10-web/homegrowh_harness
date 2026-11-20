@@ -38,3 +38,36 @@ test("Git registers its buffer itself, receives latest snapshot and removes only
   expect(second).toEqual(["D:/a", "D:/b"])
   expect(seen).toEqual(["D:/a"])
 })
+
+test("Host publishes visible-repository changes synchronously, including A -> B -> A", () => {
+  const buffer = createActiveRepositoryBuffer()
+  const events: string[] = []
+  buffer.register("github", value => events.push(value.repositoryPath))
+  expect(buffer.publish({ conversationId: "a", repositoryPath: "D:/repo-a" })).toBe(true)
+  expect(buffer.publish({ conversationId: "b", repositoryPath: "D:/repo-b" })).toBe(true)
+  expect(buffer.publish({ conversationId: "a2", repositoryPath: "D:/repo-a" })).toBe(true)
+  expect(events).toEqual(["D:/repo-a", "D:/repo-b", "D:/repo-a"])
+  expect(buffer.current()?.conversationId).toBe("a2")
+})
+
+test("Changing chats within one repo updates snapshot but does not refresh plugins", () => {
+  const buffer = createActiveRepositoryBuffer()
+  const notifications: string[] = []
+  buffer.register("github", value => notifications.push(value.repositoryPath))
+  buffer.publish({ conversationId: "a", repositoryPath: "D:\\Repo-A\\" })
+  buffer.publish({ conversationId: "b", repositoryPath: "d:/repo-a" })
+  expect(notifications).toHaveLength(1)
+  expect(buffer.current()?.conversationId).toBe("b")
+})
+
+test("A retained plugin may react to buffer changes without a Host lifecycle call", () => {
+  const buffer = createActiveRepositoryBuffer()
+  const received: string[] = []
+  const dispose = buffer.register("github", value => received.push(value.repositoryPath))
+  buffer.publish({ conversationId: "a", repositoryPath: "D:/repo-a" })
+  buffer.publish({ conversationId: "b", repositoryPath: "D:/repo-b" })
+  expect(received).toEqual(["D:/repo-a", "D:/repo-b"])
+  dispose()
+  buffer.publish({ conversationId: "c", repositoryPath: "D:/repo-c" })
+  expect(received).toEqual(["D:/repo-a", "D:/repo-b"])
+})

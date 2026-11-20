@@ -7,9 +7,11 @@ endif()
 # ---------------------------------------------------------
 
 add_library(filesystems
-    src/config/edit_config.h
-    src/fsystem/edit/edit.cpp
-    src/fsystem/watcher/watcher.cpp
+    src/config/edit_config.shared_leaf.h
+    src/fsystem/edit/edit.public.cpp
+    src/fsystem/edit/edit_detail.h
+    src/fsystem/edit/edit_detail.cpp
+    src/fsystem/watcher/watcher.public.cpp
 )
 
 # ---------------------------------------------------------
@@ -20,48 +22,20 @@ if(WIN32)
 
     target_sources(filesystems
         PRIVATE
-            src/platform/windows/fsystem/edit/windows_edit.cpp
-            src/platform/windows/fsystem/edit/detail/edit_context.h
-            src/platform/windows/fsystem/edit/detail/windows_handle.h
-            src/platform/windows/fsystem/edit/detail/source_stream.h
-            src/platform/windows/fsystem/edit/detail/source_stream.cpp
-            src/platform/windows/fsystem/edit/detail/temp_writer.h
-            src/platform/windows/fsystem/edit/detail/temp_writer.cpp
-            src/platform/windows/fsystem/edit/detail/replace_transaction.h
-            src/platform/windows/fsystem/edit/detail/replace_transaction.cpp
-            src/platform/windows/fsystem/watcher/windows_watcher_detail.h
+            src/platform/windows/fsystem/edit/edit.windows.support_public.cpp
+            src/platform/windows/fsystem/edit/edit.windows.support_public.h
             src/platform/windows/fsystem/watcher/windows_watcher.h
             src/platform/windows/fsystem/watcher/windows_watcher.cpp
-            src/platform/windows/fsystem/watcher/windows_watcher_state.cpp
-            src/platform/windows/fsystem/watcher/windows_watcher_signal.cpp
-            src/platform/windows/fsystem/watcher/windows_watcher_io.cpp
-            src/platform/windows/fsystem/watcher/windows_watcher_events.cpp
-            src/platform/windows/fsystem/watcher/windows_watcher_loop.cpp
-            src/platform/windows/fsystem/watcher/edit_watcher.h
-            src/platform/windows/fsystem/watcher/edit_watcher.cpp
-            src/platform/windows/fsystem/watcher/public_watcher.h
-            src/platform/windows/fsystem/watcher/public_watcher.cpp
     )
 
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     target_sources(filesystems
         PRIVATE
-            src/platform/linux/fsystem/edit/linux_edit.cpp
-            src/platform/linux/fsystem/edit/detail/edit_context.h
-            src/platform/linux/fsystem/edit/detail/linux_handle.h
-            src/platform/linux/fsystem/edit/detail/source_stream.h
-            src/platform/linux/fsystem/edit/detail/source_stream.cpp
-            src/platform/linux/fsystem/edit/detail/temp_writer.h
-            src/platform/linux/fsystem/edit/detail/temp_writer.cpp
-            src/platform/linux/fsystem/edit/detail/replace_transaction.h
-            src/platform/linux/fsystem/edit/detail/replace_transaction.cpp
+            src/platform/linux/fsystem/edit/edit.linux.support_public.cpp
+            src/platform/linux/fsystem/edit/edit.linux.support_public.h
             src/platform/linux/fsystem/watcher/linux_watcher.h
             src/platform/linux/fsystem/watcher/linux_watcher.cpp
-            src/platform/linux/fsystem/watcher/edit_watcher.h
-            src/platform/linux/fsystem/watcher/edit_watcher.cpp
-            src/platform/linux/fsystem/watcher/public_watcher.h
-            src/platform/linux/fsystem/watcher/public_watcher.cpp
     )
 
     target_compile_definitions(filesystems
@@ -123,17 +97,6 @@ target_link_libraries(filesystems
 # Executables
 # ---------------------------------------------------------
 
-add_executable(edit_file
-    executables/edit_file.cpp
-    executables/toolcall_protocol.h
-)
-
-target_link_libraries(edit_file
-    PRIVATE
-        filesystems
-        CLI11::CLI11
-        nlohmann_json::nlohmann_json
-)
 
 # ---------------------------------------------------------
 # Tests

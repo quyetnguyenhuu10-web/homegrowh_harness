@@ -1,0 +1,58 @@
+{
+  "name": "@hh/chat-client",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Headless chat viewport, Send recovery and explicit resynchronization",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts"
+    },
+    "./state": {
+      "types": "./dist/state.public.d.ts",
+      "import": "./dist/state.public.js"
+    },
+    "./send": {
+      "types": "./dist/send.public.d.ts",
+      "import": "./dist/send.public.js"
+    },
+    "./resync": {
+      "types": "./dist/resync.public.d.ts",
+      "import": "./dist/resync.public.js"
+    },
+    "./history": {
+      "types": "./dist/history.public.d.ts",
+      "import": "./dist/history.public.js"
+    },
+    "./composer": {
+      "types": "./dist/composer.public.d.ts",
+      "import": "./dist/composer.public.js"
+    },
+    "./event-replay": {
+      "types": "./dist/event_replay.public.d.ts",
+      "import": "./dist/event_replay.public.js"
+    },
+    "./view-rpc": {
+      "types": "./dist/view_rpc.public.d.ts",
+      "import": "./dist/view_rpc.public.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "node scripts/check-source.mjs && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.contract-tests.json",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

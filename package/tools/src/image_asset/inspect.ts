@@ -1,5 +1,5 @@
-import type { InspectedImage } from "./types.js";
-import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from "./types.js";
+import type { InspectedImage } from "./types.contract.js";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from "./limits.shared_leaf.js";
 
 function invalid(message: string, data: unknown[] = []): never {
   throw { source: "view_image", operation: "inspect_image", type: "validation_error",

@@ -1,5 +1,5 @@
-@import "../presentation/chat_container/skeleton.css";
-@import "../presentation/navigation/home_rail.css";
+@import "@hh/chat-ui-react/skeleton.css";
+@import "@hh/chat-ui-react/home-rail.css";
 .hh-chat-embedded { position:relative; display:flex; width:100%; height:100%; min-width:0; min-height:0; overflow:hidden; }
 .hh-chat-embedded > #hh-chat-plugin-root { display:flex; width:100%; height:100%; min-width:0; min-height:0; }
 .hh-chat-workspace-boot { position:absolute; inset:0; z-index:100; background:#101010; pointer-events:none; }

@@ -35,7 +35,10 @@ Phần `PluginHandle.call(name, ...args)` mô tả bên dưới là API tiện �
 
 Build package bằng `npm --prefix package/plugin run build` và kiểm tra bằng
 `npm --prefix package/plugin test` cùng `npm --prefix package/plugin run typecheck`.
-Loader được build ra `dist/`; service entry trong repo là `src/service/main.ts`
+Loader được build ra `dist/`; tiến trình Plugin Service thuộc ứng dụng Chat Workspace,
+được khởi động từ `plugins/chat-workspace/cli/service/plugin_service.public.ts`.
+Gói `@hh/plugin` chỉ cung cấp registry, manifest và capability service API;
+không sở hữu kết nối Message Hub hoặc vòng đời tiến trình Host.
 chạy bằng Bun, sử dụng cùng public protocol.
 
 Plugin implementation và các test Loader import qua package public API:
@@ -47,7 +50,16 @@ import * as plugin from "@hh/plugin";
 Package exports trỏ tới entry đã build; mã gọi chỉ dùng tên public:
 
 ```ts
-import { PluginRegistry, get_error } from "@hh/plugin";
+import { PluginRegistry, createPluginRuntime, get_error } from "@hh/plugin";
+import { is_hh_error, normalize_error } from "@hh/error-contract";
+
+// The application owns this dependency; @hh/plugin does not import it.
+const errorPort = { is_hh_error, normalize_error };
+const runtime = createPluginRuntime(errorPort);
+const registry = runtime.registry;
+// Both are exactly the canonical function objects (===), not wrappers.
+runtime.is_hh_error === is_hh_error;
+runtime.normalize_error === normalize_error;
 ```
 
 Cài và build từ thư mục gốc repo:
@@ -61,8 +73,9 @@ npm --prefix lib/session-runtime-v2 run build
 
 `src/index.ts` là facade công khai. Chi tiết nằm trong `src/loader/`: manifest,
 schema, module, invoke, handles, registry và types. Kiểu kết quả/lỗi
-dùng chung nằm trong `src/result.ts`; adapter exception nằm trong `src/error.ts`
-và phần chuyển payload sang JSON nằm trong `src/error/`.
+dùng chung nằm trong `src/result.contract.ts`; `ErrorPort` chỉ mô tả hai hàm
+chuẩn hóa do Host cung cấp, còn `src/error.shared_leaf.ts` giữ thông tin lỗi
+tại đúng catch site mà không sở hữu hoặc sao chép bộ normalizer.
 
 ## Schema lỗi duy nhất
 
@@ -88,6 +101,11 @@ export type Result<T> =
 `stack`, `manifestPath`, `pluginId`, `apiId`, `direction`, `schema_errors`...
 Các field này không nằm ở top-level. `causes` luôn là mảng lỗi cùng schema.
 Thông tin level, timestamp, sequence và primary/secondary thuộc event.
+
+Host truyền hai function `normalize_error` và `is_hh_error` nguyên bản từ
+owner `@hh/error-contract` vào `ErrorPort` bắt buộc. Các hàm **không** còn được
+export tĩnh bởi `@hh/plugin`: gọi qua owner chính thức hoặc qua đối tượng
+`createPluginRuntime(errorPort)` để giữ danh tính hàm không đổi.
 
 `normalize_error(value, { source, operation, data? })` chuyển exception tại
 biên native thành `HHError`. Adapter giữ message, stack và các thuộc tính gốc;
@@ -116,8 +134,10 @@ Manifest của adapter loader ràng buộc từng entry theo `HHError`.
 
 ```ts
 import { get_error, PluginRegistry } from "@hh/plugin";
+import { is_hh_error, normalize_error } from "@hh/error-contract";
 
-const registry = new PluginRegistry();
+const errorPort = { is_hh_error, normalize_error };
+const registry = new PluginRegistry(errorPort);
 const result = await registry.load("plugins/example/plugin.json");
 const error = get_error({ result });
 if (error !== null) {
@@ -147,8 +167,10 @@ hoặc khai báo sai input/output sẽ fail ở `manifest_validate`.
 
 ```ts
 import { PluginErrorQueue } from "@hh/plugin";
+import { is_hh_error, normalize_error } from "@hh/error-contract";
 
-const errors = new PluginErrorQueue({ source: "example_plugin", operation: "invoke" });
+const errors = new PluginErrorQueue({ is_hh_error, normalize_error },
+    { source: "example_plugin", operation: "invoke" });
 // Trong catch của plugin:
 // throw errors.push(error);
 // Trong get_error(): return errors.drain();
@@ -186,8 +208,9 @@ không khớp, `call()` trả lỗi `api_resolve` / `argument_map`; loader khôn
 
 ```ts
 import { PluginRegistry } from "@hh/plugin";
+import { is_hh_error, normalize_error } from "@hh/error-contract";
 
-const registry = new PluginRegistry();
+const registry = new PluginRegistry({ is_hh_error, normalize_error });
 const loaded = await registry.load("plugins/example/plugin.json");
 if (loaded.error !== null) {
     const error = loaded.error;

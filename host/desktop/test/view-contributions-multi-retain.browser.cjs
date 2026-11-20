@@ -28,17 +28,24 @@ async function run() {
     } else if (pathname.endsWith(".css")) {
       res.writeHead(200, { "content-type": "text/css" })
       res.end("body { color:white; }")
-    } else if (/^\/(alpha|beta)\/embedded\.js$/.test(pathname)) {
+    } else if (/^\/(alpha|beta|broken)\/embedded\.js$/.test(pathname)) {
       const id = pathname.split("/")[1]
+      const failMount = id === "broken" ? "throw Error('fixture mount failure')" : ""
       res.writeHead(200, { "content-type": "application/javascript" })
       res.end(`window.owner.register({extensionId:${JSON.stringify(id)}, switchLifecycle:'retain',
-        viewIds:['one'], mount({runtimeId}) {
+        viewIds:['one'], language:{setLocale(value){window.languages.push([ ${JSON.stringify(id)},value ])}},
+        mount({runtimeId}) {
+          window.mountPermissions.push({id:${JSON.stringify(id)},
+            owned:window.owner.ownsView(${JSON.stringify(id)}),
+            foreign:window.owner.ownsView('unrelated-extension')});
+          ${failMount}
+          const unsubscribe=window.hostViewRegistry.registerBuffer(${JSON.stringify(id)},()=>{})
           window.mounts.push(${JSON.stringify(id)})
           const outlet=document.getElementById(runtimeId)
           const input=document.createElement('input')
           input.value='draft-${id}'
           outlet.append(input)
-          return () => {window.disposals.push(${JSON.stringify(id)}); outlet.replaceChildren()}
+          return () => {unsubscribe();window.disposals.push(${JSON.stringify(id)}); outlet.replaceChildren()}
         }});`)
     } else {
       res.writeHead(404); res.end()
@@ -53,14 +60,21 @@ async function run() {
       webPreferences: { backgroundThrottling: false } })
     await win.loadURL(base + "/host.html")
     const bundle = buildSync({ stdin: {
-      contents: 'import { createViewContributionOwner } from "./host/desktop/src/view_contributions.owner.ts"; window.createOwner = createViewContributionOwner;',
+      contents: 'import { createViewContributionOwner } from "./host/desktop/src/view_contributions.owner.ts"; import {createHostLanguageOwner} from "./host/desktop/src/language_owner.ts"; window.createOwner = () => {window.language=createHostLanguageOwner(); return createViewContributionOwner({language:window.language})};',
       resolveDir: root, sourcefile: "multi-retain.ts", loader: "ts",
     }, bundle: true, format: "iife", platform: "browser", write: false,
     target: "chrome130" }).outputFiles[0].text
     await win.webContents.executeJavaScript(bundle)
     const result = await win.webContents.executeJavaScript(`(async () => {
       window.owner = window.createOwner()
-      window.mounts = []; window.disposals = []
+      window.mounts = []; window.disposals = []; window.languages = []; window.mountPermissions = []
+      window.bufferSubscriptions=new Set()
+      window.hostViewRegistry={registerBuffer(id,listener) {
+        if (!window.owner.ownsView(id)) throw Error('Extension does not own a mounted view')
+        if (window.bufferSubscriptions.has(id)) throw Error('Duplicate buffer subscription')
+        window.bufferSubscriptions.add(id)
+        return ()=>window.bufferSubscriptions.delete(id)
+      }}
       const createPlaceholder = () => {
         const placeholder=document.createElement('section')
         placeholder.id='hh-extension-view'
@@ -69,12 +83,23 @@ async function run() {
       }
       const base = ${JSON.stringify(base)}
       const mount = id => window.owner.mount(id, base+'/'+id+'/panel.html', 'embedded.js','embedded.css')
+      let failedMount = false
+      try { await mount('broken') } catch { failedMount = true }
+      const failedOwnershipRevoked = failedMount &&
+        !window.owner.ownsView('broken') && window.owner.current() === null &&
+        window.bufferSubscriptions.size===0
       await mount('alpha')
+      if (!window.owner.ownsView('alpha') || window.owner.ownsView('beta'))
+        throw Error('Mounted view owner permissions are incorrect')
       const originalAlpha=document.querySelector('#hh-extension-view input')
       originalAlpha.value='alpha-unsaved'
       if (!window.owner.park()) throw Error('Alpha not retained')
+      if (!window.owner.ownsView('alpha')) throw Error('Parked view lost ownership')
       createPlaceholder()
       await mount('beta')
+      window.language.set('en')
+      const retainedLocalized = ['alpha','beta'].every(id =>
+        window.languages.some(([owner, lang]) => owner === id && lang === 'en'))
       const originalBeta=document.querySelector('#hh-extension-view input')
       originalBeta.value='beta-unsaved'
       if (!window.owner.park()) throw Error('Beta not retained')
@@ -91,14 +116,28 @@ async function run() {
       const distinct = new Set(distinctIds).size === distinctIds.length
       window.owner.disposeRetained('alpha')
       const scopedDispose = window.disposals.join(',') === 'alpha' &&
-        !window.owner.isRetained('alpha') && window.owner.isRetained('beta')
+        !window.owner.isRetained('alpha') && window.owner.isRetained('beta') &&
+        !window.owner.ownsView('alpha') && window.owner.ownsView('beta')
       window.owner.disposeRetained()
-      return { firstTwo, distinct, scopedDispose, mounts:window.mounts,
-        disposals:window.disposals, noRetained:!window.owner.isRetained('beta') }
+      let unauthorizedRegistrationRejected=false
+      try { window.hostViewRegistry.registerBuffer('alpha',()=>{}) }
+      catch { unauthorizedRegistrationRejected=true }
+      return { firstTwo, distinct, scopedDispose, retainedLocalized, mounts:window.mounts,
+        failedOwnershipRevoked,
+        mountPermissions:window.mountPermissions,
+        disposals:window.disposals, noRetained:!window.owner.isRetained('beta'),
+        unauthorizedRegistrationRejected,
+        noLeakedOwnership:!window.owner.ownsView('alpha') && !window.owner.ownsView('beta') &&
+          window.bufferSubscriptions.size===0 }
     })()`)
-    assert.deepEqual(result, { firstTwo: true, distinct: true,
+    assert.deepEqual(result, { firstTwo: true, distinct: true, retainedLocalized: true,
       scopedDispose: true, mounts: ["alpha", "beta"],
-      disposals: ["alpha", "beta"], noRetained: true })
+      failedOwnershipRevoked: true,
+      mountPermissions: [{ id: "broken", owned: true, foreign: false },
+        { id: "alpha", owned: true, foreign: false },
+        { id: "beta", owned: true, foreign: false }],
+      disposals: ["alpha", "beta"], noRetained: true, noLeakedOwnership: true,
+      unauthorizedRegistrationRejected: true })
     console.log("PASS two retained extension views remain mounted, restore original drafts, and dispose independently")
   } finally {
     win?.destroy()

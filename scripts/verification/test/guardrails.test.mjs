@@ -36,12 +36,12 @@ test("ownership rejects upper-layer dependency and public CMake link", () => fix
     ["CMAKE_LIB_DEPENDS_ON_LIB", "LIB_DEPENDS_ON_UPPER_LAYER"]);
 }));
 
-test("UI and Session production imports are forbidden; integration tests are allowed", () => fixture(({ root, write }) => {
+test("Host/extension imports are forbidden; only the Session rule permits integration tests", () => fixture(({ root, write }) => {
   write("plugins/tui/src/view.ts", 'import "../../../host/cli/src/main.js";\n');
   write("package/sessions/src/entry.ts", 'import "../../../plugins/session-api/src/index.js";\n');
   write("package/sessions/tests/wire.test.ts", 'import "../../../plugins/session-api/src/events.js";\n');
   assert.deepEqual(checkOwnership(root).violations.map((v) => v.code).sort(),
-    ["SESSION_DEPENDS_ON_HOST_OR_PLUGIN", "UI_DEPENDS_ON_DOMAIN"]);
+    ["EXTENSION_IMPORTS_HOST", "SESSION_DEPENDS_ON_HOST_OR_PLUGIN"]);
 }));
 
 test("manifests enforce schema, API uniqueness, required get_error, and path containment", () => fixture(({ root, write }) => {
@@ -69,6 +69,9 @@ test("config checker catches semantic errors but treats credential signatures as
   const settings = fs.readFileSync(path.join(repo, "configs/settings.toml"), "utf8");
   const runtime = fs.readFileSync(path.join(repo, "configs/runtime.toml"), "utf8");
   write("configs/settings.toml", settings);
+  write("configs/providers.toml", fs.readFileSync(path.join(repo, "configs/providers.toml"), "utf8"));
+  write("configs/model_protocol.json",
+    fs.readFileSync(path.join(repo, "configs/model_protocol.json"), "utf8"));
   write("configs/runtime.toml", runtime);
   const runtimeV2 = fs.readFileSync(path.join(repo, "configs/runtimev2.toml"), "utf8");
   write("configs/runtimev2.toml", runtimeV2);

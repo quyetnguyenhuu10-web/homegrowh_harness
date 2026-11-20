@@ -1,22 +1,25 @@
 import { expect, test } from "bun:test"
-import { readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
 const directory = resolve(import.meta.dir, "../src")
 const source = (name: string) => readFileSync(join(directory, name), "utf8")
 
-test("Electron entrypoints contain no feature ownership or request handlers", () => {
-  const main = source("main.ts")
-  const preload = source("preload.ts")
-  expect(main.replaceAll("\r\n", "\n").trim())
-    .toBe('import { startDesktopHost } from "./desktop_host.public.js"\n\nstartDesktopHost()')
-  expect(preload).toContain('import "./desktop_preload.public.js"')
-  for (const shim of [main, preload]) {
-    expect(shim).not.toContain("ipcMain.")
-    expect(shim).not.toContain("ipcRenderer.")
-    expect(shim).not.toContain("new BrowserWindow(")
-    expect(shim).not.toContain("spawn(")
-  }
+test("Electron bundles Public owners directly, with one Host startup and one preload authority", () => {
+  const build = readFileSync(resolve(directory, "../scripts/build.mjs"), "utf8")
+  const main = source("desktop_host.public.ts")
+  const preload = source("desktop_preload.public.ts")
+  expect(existsSync(join(directory, "main.ts"))).toBe(false)
+  expect(existsSync(join(directory, "preload.ts"))).toBe(false)
+  const startupFixture = readFileSync(resolve(directory, "../../../plugins/chat-workspace/scripts/check-desktop-startup.mjs"), "utf8")
+  expect(startupFixture).toContain("host/desktop/src/desktop_preload.public.ts")
+  expect(build).toContain('main: `${root}/src/desktop_host.public.ts`')
+  expect(build).toContain('preload: `${root}/src/desktop_preload.public.ts`')
+  expect(build).toContain('outExtension: { ".js": ".cjs" }')
+  expect(main.match(/^startDesktopHost\(\)$/gm)).toHaveLength(1)
+  expect(main.trimEnd().endsWith("startDesktopHost()")).toBe(true)
+  expect(preload).toContain('contextBridge.exposeInMainWorld("hostViewRegistry"')
+  expect(preload).toContain('contextBridge.exposeInMainWorld("desktopNative"')
 })
 
 test("only Public composition imports support groups; support groups never import each other", () => {
@@ -27,7 +30,7 @@ test("only Public composition imports support groups; support groups never impor
     "desktop_host.agent_renderer.support_public.ts",
     "desktop_host.extension_commands.support_public.ts",
     "desktop_host.extension_package.support_public.ts",
-    "desktop_host.extension_setup.support_public.ts",
+    "desktop_host.job_owner.support_public.ts",
     "desktop_host.models.support_public.ts",
     "desktop_host.panel_lifecycle.support_public.ts",
     "desktop_host.system_ipc.support_public.ts",
@@ -44,6 +47,16 @@ test("only Public composition imports support groups; support groups never impor
   expect(publicHost).not.toContain("const retainedPanels =")
   expect(publicHost).not.toContain("let panelSwitchRevision")
   expect(publicHost).not.toContain("let repositoryDispatch")
+})
+
+test("Public resolves the Job executable and passes its value to workspace lifecycle", () => {
+  const publicHost = source("desktop_host.public.ts")
+  const workspace = source("desktop_host.workspace_runtime.support_public.ts")
+  expect(publicHost).toContain("await launchWorkspace(desktopJobOwner(root))")
+  expect(workspace).toContain("launchWorkspace(jobOwnerExecutable: string)")
+  expect(workspace).toContain("spawn(jobOwnerExecutable,")
+  expect(workspace).not.toContain("desktopJobOwner(")
+  expect(workspace).not.toContain("job_owner.support_public")
 })
 
 test("Desktop Host role names and stylesheets have one canonical owner", () => {

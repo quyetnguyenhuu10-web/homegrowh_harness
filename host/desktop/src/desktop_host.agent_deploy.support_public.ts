@@ -1,17 +1,16 @@
 import { stat } from "node:fs/promises"
 import { resolve } from "node:path"
-import type { PluginHandle } from "../../../package/plugin/src/plugin.js"
 import type { createExtensionCatalog, ExtensionSpec } from "./extension_catalog.owner.js"
-import type { AgentExtensionCommand } from "./extension_agent_control.owner.js"
-import { error, type Result } from "./desktop_protocol.public.js"
+import type { AgentExtensionCommand } from "./extension_agent_control.owner.contract.js";
+import type { Result } from "@hh/desktop-protocol/types"
 
 /** Operations supplied by the Host's extension owners. The agent deploy
  * workflow does not own their catalogs, installed processes or mounted views. */
-export type DesktopAgentDeployDependencies = {
+export type DesktopAgentDeployDependencies<StagedHandle = unknown> = {
   root: string
   catalog: ReturnType<typeof createExtensionCatalog>
   extensionRuntime: {
-    stageExtension: (spec: ExtensionSpec) => Promise<PluginHandle>
+    stageExtension: (spec: ExtensionSpec) => Promise<StagedHandle>
     promoteStaged: (extensionId: string) => Promise<void>
     discardStaged: (extensionId: string) => Promise<void>
   }
@@ -21,9 +20,9 @@ export type DesktopAgentDeployDependencies = {
       toml: string
     }>
     buildExtensionPackage: (extensionId: string, packageName: string) => Promise<void>
-    validateExtensionInstall: (spec: ExtensionSpec, stagedHandle?: PluginHandle) => Promise<void>
+    validateExtensionInstall: (spec: ExtensionSpec, stagedHandle?: StagedHandle) => Promise<void>
   }
-  registerOwnedModels: (spec: ExtensionSpec, stagedHandle?: PluginHandle) => Promise<void>
+  registerOwnedModels: (spec: ExtensionSpec, stagedHandle?: StagedHandle) => Promise<void>
   getPanel: () => { extensionId: string } | null
   closeExtension: () => Promise<void>
   closeRetainedExtension: (extensionId: string) => Promise<void>
@@ -33,16 +32,21 @@ export type DesktopAgentDeployDependencies = {
     conversationId?: string,
   ) => Promise<unknown>
   resultError: (cause: unknown, operation: string) => Result
+  protocol: {
+    error(operation: string, message: string, data?: unknown[]): unknown
+  }
 }
 
 /** Serializes agent-initiated mutations while keeping read-only list requests
  * independent. A staged install only takes over the live extension after
  * validation and model registration have completed. */
-export function createDesktopAgentDeploySupport({
+export function createDesktopAgentDeploySupport<StagedHandle>({
   root, catalog: extensionCatalog, extensionRuntime, extensionPackage,
   registerOwnedModels, getPanel, closeExtension, closeRetainedExtension,
-  notifyRenderer, resultError,
-}: DesktopAgentDeployDependencies) {
+  notifyRenderer, resultError, protocol,
+}: DesktopAgentDeployDependencies<StagedHandle>) {
+  const error = (operation: string, message: string, data?: unknown[]) =>
+    protocol.error(operation, message, data)
   async function performAgentExtensionCommand(command: AgentExtensionCommand): Promise<Result> {
     try {
       const catalog = await extensionCatalog

@@ -1,0 +1,526 @@
+/* Consecutive tool runs share one bounded viewport. */
+.hh-chat-container {
+  /* Space between two tools belonging to the same consecutive run. */
+  --tool-group-item-gap: 0px;
+
+  /* A tool header itself was 32–34px high, adding visible space even at gap 0. */
+  --tool-group-header-min-height: 25px;
+  --tool-header-text-size: 14px;
+  --tool-header-font-weight: 400;
+  --tool-header-inline-inset: 2px;
+  --tool-header-icon-size: 18px;
+  --tool-header-content-gap: 6px;
+
+  /* Space separating a tool group from user, thinking and reply rows. */
+  --tool-group-boundary-gap: 12px;
+  --tool-group-max-height: 240px;
+}
+
+.hh-chat-container .tool-group__viewport-shell {
+  position: relative;
+}
+.hh-chat-container .tool-group__scroll {
+  max-height: var(--tool-group-max-height);
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff26 transparent;
+  /* Do not mask the scrolling layer: Chromium repaints it while scrolling
+   * and can flash entire frames when a hidden overflow region is reopened. */
+  mask-image: none;
+}
+/* Keep the same 32px edge treatment, but paint the gradients on the
+ * stationary shell rather than recompositing the scrolling transcript.
+ * The middle of a group is completely clear: fade only at the actual
+ * beginning or end, never both edges while browsing intermediate tools. */
+.hh-chat-container .tool-group__viewport-shell::before,
+.hh-chat-container .tool-group__viewport-shell::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 10px;
+  height: 32px;
+  pointer-events: none;
+  opacity: 0;
+}
+.hh-chat-container .tool-group__viewport-shell::before {
+  top: 0;
+  background: linear-gradient(to bottom, var(--md-conversation-bg, #101010), transparent);
+}
+.hh-chat-container .tool-group__viewport-shell::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--md-conversation-bg, #101010), transparent);
+}
+.hh-chat-container .tool-group__viewport-shell:has(> .tool-group__scroll:not([hidden])[data-shadow-top="true"][data-shadow-bottom="false"])::before,
+.hh-chat-container .tool-group__viewport-shell:has(> .tool-group__scroll:not([hidden])[data-shadow-top="false"][data-shadow-bottom="true"])::after {
+  opacity: 1;
+}
+.hh-chat-container .tool-group__content > .transcript-row--tool {
+  padding-bottom: var(--tool-group-item-gap);
+}
+.hh-chat-container .tool-group__content { display: flow-root; }
+/* Tools in a group are secondary to the assistant's reply. Keep their
+ * headings and icons readable without competing with the message text. */
+.hh-chat-container .tool-group__content .tool-row { --tool-heading-color: #929292; }
+.hh-chat-container .tool-group__content .tool-indicator { opacity: .82; }
+.hh-chat-container .tool-group__content .tool-header:is(:hover, :focus-visible) .tool-indicator {
+  opacity: 1;
+}
+.hh-chat-container .tool-group__scroll:focus-visible { outline: 1px solid #ffffff55; outline-offset: -1px; }
+
+.hh-chat-container .tool-group__statistics {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--tool-group-header-min-height);
+  box-sizing: border-box;
+  padding: 1px 0;
+  padding-inline-start: var(--tool-header-inline-inset);
+  border: 0;
+  background: transparent;
+  color: #929292;
+  font: var(--tool-header-text-size)/1.5 var(--hh-interface-font);
+  font-weight: var(--tool-header-font-weight);
+  text-align: left;
+  cursor: pointer;
+}
+.hh-chat-container .tool-group__statistics:hover { color: #e0e0e0; }
+/* Statistics own a continuous sweep, separate from every tool's lifecycle
+ * and playback-rate changes. Hover does not restart its animation. */
+.hh-chat-container .tool-group .tool-group__statistics:is(:hover, :focus-visible) .tool-group__tool-counts,
+.hh-chat-container .tool-group .tool-group__statistics:is(:hover, :focus-visible) .tool-group__count {
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+}
+.hh-chat-container .tool-group .tool-group__statistics:is(:hover, :focus-visible) .tool-group__chevron {
+  color: #fff;
+}
+.hh-chat-container .tool-group__statistics:focus-visible { outline: 1px solid #ffffff55; outline-offset: 2px; }
+/* Statistics share the tools' single-line rhythm; the full summary is in title. */
+.hh-chat-container .tool-group__tool-counts {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hh-chat-container .tool-group__stat { display: inline; }
+.hh-chat-container .tool-group__stat:last-child { white-space: nowrap; }
+.hh-chat-container .tool-group__chevron {
+  display: inline-block;
+  flex: none;
+  vertical-align: -2px;
+  margin-left: 0;
+  color: #959595;
+  -webkit-text-fill-color: currentColor;
+  transition: transform 150ms ease;
+}
+.hh-chat-container .tool-group__statistics[aria-expanded="true"] .tool-group__chevron { transform: rotate(90deg); }
+.hh-chat-container .tool-group__count {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 1ch;
+  vertical-align: baseline;
+  color: inherit;
+  -webkit-text-fill-color: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hh-chat-container .tool-group__count-readable {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.hh-chat-container .tool-group__digit {
+  display: inline-grid;
+  place-items: center;
+  width: 1ch;
+  height: 1.2em;
+  line-height: 1.2em;
+  overflow: hidden;
+  flex: none;
+}
+.hh-chat-container .tool-group__digit-old,
+.hh-chat-container .tool-group__digit-new,
+.hh-chat-container .tool-group__digit-steady {
+  grid-area: 1 / 1;
+}
+@keyframes tool-group-count-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-.65em); }
+}
+@keyframes tool-group-count-in {
+  from { opacity: 0; transform: translateY(.65em); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.hh-chat-container .tool-group__digit-old { animation: tool-group-count-out 360ms cubic-bezier(.22,1,.36,1) both; }
+.hh-chat-container .tool-group__digit-new { animation: tool-group-count-in 360ms cubic-bezier(.22,1,.36,1) both; }
+.hh-chat-container .tool-group__statistics[data-running="true"] .tool-group__tool-counts {
+  --statistics-sweep-band: 140px;
+  color: transparent;
+  background-image:
+    linear-gradient(122deg, transparent 0%, rgba(255,255,255,.12) 27%, rgba(255,255,255,.86) 50%, rgba(255,255,255,.12) 73%, transparent 100%),
+    linear-gradient(var(--chat-tool-color, #929292), var(--chat-tool-color, #929292));
+  background-size: var(--statistics-sweep-band) 100%, 100% 100%;
+  background-repeat: no-repeat;
+  background-position: calc(-1 * var(--statistics-sweep-band)) 0, 0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: tool-group-statistics-sweep 2.4s linear infinite;
+}
+@keyframes tool-group-statistics-sweep {
+  from { background-position: calc(-1 * var(--statistics-sweep-band)) 0, 0 0; }
+  to { background-position: calc(100% + var(--statistics-sweep-band)) 0, 0 0; }
+}
+/* Wrapped group summaries use the same measured line-by-line path as the
+ * individual tools. The original diagonal CSS gradient is the single-line
+ * and Web Animations fallback. */
+.hh-chat-container .tool-group__statistics[data-running="true"] .tool-group__tool-counts[data-tool-sweep-lines="true"] {
+  animation: none;
+  background-size: var(--statistics-sweep-band) var(--tool-sweep-line-height), 100% 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .tool-group__statistics[data-running="true"] .tool-group__tool-counts {
+    animation: none;
+    background: none;
+    color: inherit;
+  }
+  .hh-chat-container .tool-group__digit-old { display: none; }
+  .hh-chat-container .tool-group__digit-new { animation: none; opacity: 1; transform: none; }
+  .hh-chat-container .tool-group__count {
+    animation: none;
+    color: inherit;
+    -webkit-text-fill-color: inherit;
+  }
+  .hh-chat-container .tool-group__chevron { transition: none; }
+}
+
+/* Keep each tool row compact as well as removing the gap between rows. */
+.hh-chat-container .transcript-row--tool .tool-header {
+  min-height: var(--tool-group-header-min-height);
+  padding-inline-start: var(--tool-header-inline-inset);
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+/* End of a tool group: gap to the next non-tool row. */
+.hh-chat-container .transcript-row--tool {
+  padding-bottom: var(--tool-group-boundary-gap);
+}
+
+/* Only compact adjacent tools INSIDE one group. Separate top-level groups
+ * remain distinct across a page boundary; otherwise a newly appended tool
+ * group removes 12px from the old group's bottom and blocks two-edge commit. */
+.hh-chat-container .tool-group__content > .transcript-row--tool:has(+ .transcript-row--tool) {
+  padding-bottom: var(--tool-group-item-gap);
+}
+
+/* A tool can be the first row of an AI answer: preserve the User → AI gap. */
+.hh-chat-container .transcript-row--user:has(+ .transcript-row--tool) {
+  padding-bottom: var(--bubble-user-to-ai-gap);
+}
+/* Within the AI group, retain the compact tool boundary spacing. */
+.hh-chat-container .transcript-row--thinking:has(+ .transcript-row--tool),
+.hh-chat-container .transcript-row--reply:has(+ .transcript-row--tool) {
+  padding-bottom: var(--tool-group-boundary-gap);
+}
+.hh-chat-container .workspace-access-inline {
+  /* Reuse the conversation-navigation palette instead of inventing another
+   * surface. All tokens are owned by navigation/styles.css on .hh-ui. */
+  --request-surface: var(--left-panel-bg, #141414);
+  --request-ink: var(--left-panel-text-strong, #e3e3e3);
+  --request-ink-2: var(--left-panel-text-secondary, #a8a8a8);
+  --request-ink-3: var(--left-panel-text-muted, #929292);
+  --request-line: var(--left-panel-border, rgba(255,255,255,.1));
+  --request-hover: var(--left-panel-surface-hover, #2d2d2d);
+  width: 100%;
+  max-width: 380px;
+  margin: 0;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--request-ink);
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+}
+.hh-chat-container .workspace-access-inline[data-expanded="true"] {
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--request-surface);
+  box-shadow: var(--shadow-card, 0 3px 18px rgb(0 0 0 / 12%));
+}
+.hh-chat-container .workspace-access-inline[data-expanded="false"] {
+  max-width: 100%;
+}
+.hh-chat-container .workspace-access-inline__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 0;
+  color: var(--request-ink);
+  background: transparent;
+  font: 500 var(--chat-font-size)/1.5 var(--hh-interface-font);
+  text-align: left;
+  cursor: pointer;
+}
+.hh-chat-container .workspace-access-inline__heading .tool-indicator {
+  color: inherit;
+}
+.hh-chat-container .workspace-access-inline[data-expanded="false"] .workspace-access-inline__heading {
+  justify-content: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--tool-group-header-min-height);
+  padding: 1px 4px 1px 2px;
+  gap: 8px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--tool-heading-color, #929292);
+  font-weight: 400;
+}
+.hh-chat-container .workspace-access-inline[data-expanded="false"] .workspace-access-inline__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  font-weight: 400;
+}
+.hh-chat-container .workspace-access-inline[data-expanded="false"] .workspace-access-inline__heading:hover {
+  color: #e0e0e0;
+  background: transparent;
+}
+.hh-chat-container .workspace-access-inline[data-expanded="false"] .workspace-access-inline__chevron {
+  color: #a1a1aa;
+}
+.hh-chat-container .workspace-access-inline__heading:hover {
+  background: var(--request-hover);
+}
+.hh-chat-container .workspace-access-inline__heading:focus-visible {
+  outline: 2px solid var(--request-ink);
+  outline-offset: -2px;
+}
+.hh-chat-container .workspace-access-inline__chevron {
+  flex: none;
+  transform: rotate(90deg);
+  transition: transform 180ms cubic-bezier(.16,1,.3,1);
+}
+.hh-chat-container .workspace-access-inline__heading[aria-expanded="false"] .workspace-access-inline__chevron {
+  transform: rotate(0);
+}
+.hh-chat-container .workspace-access-inline__details[hidden] {
+  display: none;
+}
+.hh-chat-container .workspace-access-inline__body {
+  padding: 0 16px 15px;
+}
+.hh-chat-container .workspace-access-inline__title {
+  display: block;
+  font: 500 var(--chat-font-size)/1.5 var(--hh-interface-font);
+  color: var(--request-ink);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  animation: none;
+}
+@keyframes workspace-access-sweep { to { background-position: -240% 0; } }
+.hh-chat-container .workspace-access-inline__description {
+  margin: 6px 0 0;
+  color: var(--request-ink-2);
+  font: var(--chat-font-size)/1.65 var(--hh-interface-font);
+  animation: workspace-access-body-in 180ms ease-out both;
+}
+@keyframes workspace-access-body-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.hh-chat-container .workspace-access-inline__path {
+  display: inline;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--request-hover);
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  color: var(--request-ink);
+  font: 500 var(--chat-font-size)/1.6 var(--hh-interface-font);
+}
+.hh-chat-container .workspace-access-inline__reason {
+  margin: 4px 0 0;
+  color: var(--request-ink-3);
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+}
+.hh-chat-container .workspace-access-inline__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 12px 10px 16px;
+  border-top: 1px solid var(--request-line);
+  background: var(--request-surface);
+}
+.hh-chat-container .workspace-access-inline__status {
+  color: var(--request-ink-2);
+  font: 500 var(--chat-font-size)/1.4 var(--hh-interface-font);
+}
+.hh-chat-container .workspace-access-inline__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+.hh-chat-container .workspace-access-inline__actions button {
+  border: 1px solid var(--request-line);
+  background: var(--request-hover);
+  border-radius: 7px;
+  padding: 7px 12px;
+  color: var(--request-ink);
+  font: 500 var(--chat-font-size)/1.35 var(--hh-interface-font);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.hh-chat-container .workspace-access-inline__actions .workspace-access-inline__allow {
+  background: var(--green, #6bb785);
+  border-color: var(--green, #6bb785);
+  color: #fff;
+}
+.hh-chat-container .workspace-access-inline__actions .workspace-access-inline__deny:hover {
+  background: var(--left-panel-surface-selected, #313131);
+}
+.hh-chat-container .workspace-access-inline__actions .workspace-access-inline__allow:hover {
+  filter: brightness(.96);
+}
+.hh-chat-container .workspace-access-inline__actions button:focus-visible {
+  outline: 2px solid var(--request-ink);
+  outline-offset: 2px;
+}
+@media (max-width: 410px) {
+  .hh-chat-container .workspace-access-inline__footer { flex-wrap: wrap; }
+  .hh-chat-container .workspace-access-inline__actions { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .workspace-access-inline__description { animation: none; }
+  .hh-chat-container .workspace-access-inline__actions button { transition: none; }
+  .hh-chat-container .workspace-access-inline__chevron { transition: none; }
+}
+
+/* RequestWorkspaceAccess keeps the shared tool lifecycle/gradient in the transcript. */
+.hh-chat-container .workspace-access-inline {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tool-heading-color, #929292);
+  font: var(--chat-font-size)/1.45 var(--hh-interface-font);
+}
+.hh-chat-container .workspace-access-inline__header {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--tool-group-header-min-height);
+  padding: 1px 4px 1px 2px;
+  gap: 8px;
+}
+.hh-chat-container .workspace-access-inline__title {
+  display: inline-flex;
+  align-items: baseline;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--tool-heading-color, #929292);
+  font: 400 var(--chat-font-size)/1.5 var(--hh-interface-font);
+  overflow-wrap: anywhere;
+}
+
+
+/* Terminal controls used to force 28–32px rows even with a 25px header.
+ * Normalize their outer geometry as well, including commands within a batch. */
+.hh-chat-container .transcript-row--tool :is(
+  .terminal-run-tool__disclosure, .terminal-finish-early__trigger
+) {
+  height: var(--tool-group-header-min-height);
+}
+.hh-chat-container .tool-group__content .transcript-row--tool {
+  margin-block: 0;
+  padding-block: 0;
+}
+.hh-chat-container .transcript-row--tool .terminal-command-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tool-group-item-gap);
+}
+
+/* Shared single-line header contract, including narrow windows. Expanded
+ * output/diffs keep their own wrapping and scrolling rules. */
+.hh-chat-container .transcript-row--tool .tool-header {
+  box-sizing: border-box;
+  min-width: 0;
+  gap: var(--tool-header-content-gap);
+  white-space: nowrap;
+  font-size: var(--tool-header-text-size);
+  font-weight: var(--tool-header-font-weight);
+}
+.hh-chat-container .transcript-row--tool .tool-header :is(
+  .tool-heading, .tool-heading__primary, .read-tool__heading,
+  .edit-tool__heading, .write-tool__heading, .shell-tool__heading,
+  .web-tool__copy, .workspace-access-inline__title
+) {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+/* Center Read file/folder artwork like Edit; grid baselines otherwise lift it. */
+.hh-chat-container .transcript-row--tool .tool-header .tool-heading.read-tool__heading { align-items: center; }
+.hh-chat-container .transcript-row--tool .tool-header .tool-heading {
+  flex-direction: row;
+  align-items: baseline;
+}
+.hh-chat-container .transcript-row--tool .tool-header :is(
+  .tool-heading__primary, .web-tool__copy
+) {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.hh-chat-container .transcript-row--tool .tool-header :is(
+  .tool-subject, .read-tool__path, .edit-tool__path, .write-tool__path,
+  .shell-tool__detail, .tool-detail, .tool-title, .shell-tool__name,
+  .write-tool__name, .compaction-tool__title, .cancel-tool__text
+) {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-size: var(--tool-header-text-size);
+  font-weight: var(--tool-header-font-weight);
+}
+.hh-chat-container .transcript-row--tool .tool-header .tool-title {
+  flex: 0 0 auto;
+}

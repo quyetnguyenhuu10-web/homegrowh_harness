@@ -2,11 +2,11 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { createConversationStore } from "../../../lib/conversation-store/dist/index.js"
-import { readActiveModel, validateActiveModel, writeActiveModel } from "../../../package/chat-workspace/src/backend/active_model.js"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
+import { readActiveModel, validateActiveModel, writeActiveModel } from "../../../backend/src/backend/active_model.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
+import { isRequest, type Bootstrap, type HostEvent, type Model } from "@hh/desktop-protocol"
 import type { PluginHandle, PluginRegistry } from "../../../package/chat-workspace/internal/session/dist/session.public.js"
-import type { ActiveModelSelection, Bootstrap, Model } from "../src/protocol.js"
 
 const root = resolve(import.meta.dir, "../../..")
 const models: Model[] = [
@@ -14,84 +14,206 @@ const models: Model[] = [
     reasoning_efforts: ["low", "high"], reasoning_effort: "low" },
   { model_id: "model-b", name: "Model B", provider: "b", context_limit: 16000, reasoning_efforts: [] },
 ]
+const defaultSelection = { model_id: "model-a", reasoning_effort: "low" }
+const grant = "reasoning-test-authorization"
+const extension = {
+  model_id: "codex/test", name: "Extension model",
+  active_endpoint: "http://127.0.0.1:20128/v1/responses", credential_id: "codex/local",
+  context_limit: 16000, compact_threshold: 12000, include_thinking_in_history: false,
+  reasoning_efforts: ["low", "high"],
+}
+const ok = (value: unknown) => ({ value, error: null })
+const boundaryFailure = { source: "fixture", operation: "map_static_config", type: "test_boundary",
+  message: "Stop before invoking any provider", data: [], causes: [] }
 
-test("Host saves the selected model and reasoning before Send and restores them on reopen and restart", async () => {
-  const audit = join(root, ".verify-audit")
-  await mkdir(audit, { recursive: true })
-  const temporary = await mkdtemp(join(audit, "desktop-model-"))
+async function fixture() {
+  await mkdir(join(root, ".verify-audit"), { recursive: true })
+  const temporary = await mkdtemp(join(root, ".verify-audit", "desktop-model-"))
   const workspace = join(temporary, "repo")
   await mkdir(workspace)
-  const config = await readConfig({ root, workspace, databaseRoot: join(temporary, "db") })
+  const config = await readConfig({ root, workspace, databaseRoot: join(temporary, "db"),
+    runtimePath: join(root, "configs/runtimev2.toml"), modelRegistrationGrant: grant })
   const database: PluginHandle = createConversationStore()
-  const modelPlugin: PluginHandle = { async invoke(name) {
-    if (name === "list_models") return { value: models, error: null }
-    if (name === "get_active_model") return { value: models[0], error: null }
+  const provider: PluginHandle = { async invoke(name) {
+    if (name === "list_models") return ok(models)
+    if (name === "get_active_model") return ok(models[0])
     throw Error("Unexpected model capability")
   } }
-  const registry: PluginRegistry = { async resolve(capability) {
-    return { value: capability === "database.events" ? database : modelPlugin, error: null }
+  let beforeModel: (() => Promise<void>) | undefined
+  let modelCalls = 0
+  const session: PluginHandle = { async invoke(name) {
+    if (name !== "map_static_config") throw Error("Unexpected Session operation: " + name)
+    modelCalls++
+    await beforeModel?.()
+    return { value: null, error: boundaryFailure }
   } }
-  let host: Awaited<ReturnType<typeof createDesktopHost>> | undefined
-  try {
-    host = await createDesktopHost(config, registry, () => {}, undefined, undefined)
-    const selectedId = (await host.request({ method: "bootstrap" }) as Bootstrap).selectedId
-    const directory = join(config.databaseRoot, basename(workspace), selectedId)
-    const open = async (viewId: string) => host!.request({ method: "open", conversationId: selectedId, viewId })
-    expect(await open("view-1")).toEqual({ model_id: "model-a", reasoning_effort: "low" })
-    expect(JSON.parse(await readFile(join(directory, "model_active.json"), "utf8")))
-      .toEqual({ model_id: "model-a", reasoning_effort: "low" })
-    // Changing the choice, without sending any message, must persist.
-    await host.request({ method: "set_model", conversationId: selectedId, selection: { model_id: "model-b" } })
-    expect(await open("view-2")).toEqual({ model_id: "model-b" })
-    const selections: ActiveModelSelection[] = [
-      { model_id: "model-a", reasoning_effort: "low" },
-      { model_id: "model-a", reasoning_effort: "high" },
-      { model_id: "model-b" },
-      { model_id: "model-a", reasoning_effort: "high" },
-    ]
-    await Promise.all(selections.map(selection => host!.request({
-      method: "set_model", conversationId: selectedId, selection,
-    })))
-    expect(await open("view-3")).toEqual(selections.at(-1))
-    expect(JSON.parse(await readFile(join(directory, "model_active.json"), "utf8"))).toEqual(selections.at(-1))
-    await host.close()
-    host = undefined
-    host = await createDesktopHost(config, registry, () => {}, undefined, undefined)
-    expect((await host.request({ method: "bootstrap" }) as Bootstrap).selectedId).toBe(selectedId)
-    expect(await open("view-after-restart")).toEqual({ model_id: "model-a", reasoning_effort: "high" })
-    const created = await host.request({ method: "create", repositoryPath: workspace }) as { id: string }
-    expect(created.id).not.toBe(selectedId)
-    expect(await host.request({ method: "open", conversationId: created.id, viewId: "second" }))
-      .toEqual({ model_id: "model-a", reasoning_effort: "low" })
-    await host.request({ method: "set_model", conversationId: created.id, selection: { model_id: "model-b" } })
-    expect(await host.request({ method: "open", conversationId: created.id, viewId: "second-again" }))
-      .toEqual({ model_id: "model-b" })
-    expect(await open("first-again")).toEqual({ model_id: "model-a", reasoning_effort: "high" })
-    await expect(host.request({ method: "set_model", conversationId: selectedId,
-      selection: { model_id: "model-b", reasoning_effort: "high" } })).rejects.toMatchObject({
-      operation: "model_active",
-    })
-    expect(JSON.parse(await readFile(join(directory, "model_active.json"), "utf8")))
-      .toEqual({ model_id: "model-a", reasoning_effort: "high" })
-  } finally {
-    await host?.close()
-    await rm(temporary, { recursive: true, force: true })
+  const registry: PluginRegistry = { async resolve(capability) {
+    return ok(capability === "database.events" ? database : capability === "session.runtime" ? session : provider)
+  } }
+  const events: HostEvent[] = []
+  let host = await createDesktopHost(config, registry, event => events.push(event))
+  const owner = (await host.request({ method: "bootstrap" }) as Bootstrap).selectedId
+  const directory = (id = owner) => join(config.databaseRoot, basename(workspace), id)
+  let sequence = 0
+  return {
+    config, owner, workspace, directory, events,
+    path: (id = owner) => join(directory(id), "model_active.json"),
+    get host() { return host },
+    get modelCalls() { return modelCalls },
+    beforeModel(check: () => Promise<void>) { beforeModel = check },
+    open: (id = owner) => host.request({ method: "open", conversationId: id, viewId: `v-${++sequence}` }),
+    async send(model_id: string, reasoning_effort?: string) {
+      const id = `send-${++sequence}`
+      expect(await host.request({ method: "send", input: { type: "send", id, conversationId: owner,
+        text: "test", items: { model_id, ...(reasoning_effort === undefined ? {} : { reasoning_effort }), access: "none" },
+      } })).toMatchObject({ accepted: true })
+      for (let i = 0; i < 500; i++) {
+        if (events.some(event => event.type === "activity" && event.activity.sendId === id
+          && event.activity.status === "failed")) return
+        await Bun.sleep(10)
+      }
+      throw Error("Send did not reach its fixture boundary")
+    },
+    async register() {
+      await host.request({ method: "models_reserve", namespaces: [{ extensionId: "codex-gateway", prefixes: ["codex/"] }],
+        hostAuthorization: grant })
+      await host.request({ method: "models_register", extensionId: "codex-gateway", models: [extension], hostAuthorization: grant })
+    },
+    async restart() {
+      await host.close()
+      host = await createDesktopHost(config, registry, event => events.push(event))
+    },
+    async close() { await host.close(); await rm(temporary, { recursive: true, force: true }) },
   }
+}
+
+test("opening reads disk each time; missing files and unavailable models fall back without writing", async () => {
+  const f = await fixture()
+  try {
+    await mkdir(join(f.config.databaseRoot, "tmp"), { recursive: true })
+    // A stale tmp choice must never become the initial model.
+    await writeFile(join(f.config.databaseRoot, "tmp", "chat-workspace-ui.json"), JSON.stringify({
+      collapsedRepositories: [], recentModel: { model_id: "model-b" }, recentModelConversationId: f.owner,
+    }))
+    await f.restart()
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await readActiveModel(f.directory())).toBeNull()
+    await writeActiveModel(f.directory(), { model_id: "model-a", reasoning_effort: "high" })
+    expect(await f.open()).toEqual({ model_id: "model-a", reasoning_effort: "high" })
+    // No cached per-conversation selection may hide changes to its durable file.
+    await writeActiveModel(f.directory(), { model_id: "model-b" })
+    expect(await f.open()).toEqual({ model_id: "model-b" })
+    await writeActiveModel(f.directory(), { model_id: "removed-model", reasoning_effort: "high" })
+    const saved = await readFile(f.path(), "utf8")
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await readFile(f.path(), "utf8")).toBe(saved)
+    await f.restart()
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await readFile(f.path(), "utf8")).toBe(saved)
+    const second = await f.host.request({ method: "create", repositoryPath: f.workspace }) as { id: string }
+    expect(await f.open(second.id)).toEqual(defaultSelection)
+    expect(await readActiveModel(f.directory(second.id))).toBeNull()
+    await writeActiveModel(f.directory(), { model_id: "model-a", reasoning_effort: "unsupported" })
+    await expect(f.open()).rejects.toMatchObject({ operation: "model_active" })
+    await writeFile(f.path(), "{broken-json")
+    await expect(f.open()).rejects.toMatchObject({ operation: "model_active", causes: [expect.anything()] })
+    expect(await readFile(f.path(), "utf8")).toBe("{broken-json")
+  } finally { await f.close() }
 }, 15000)
 
-test("active model storage treats absent as new, and rejects invalid or unavailable data without overwriting it", async () => {
+test("Send alone saves static/extension model and effort before model mapping; failed writes prevent model calls", async () => {
+  const f = await fixture()
+  try {
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await readActiveModel(f.directory())).toBeNull()
+    f.beforeModel(async () => {
+      expect(await readActiveModel(f.directory())).toEqual({ model_id: "model-a", reasoning_effort: "high" })
+    })
+    await f.send("model-a", "high")
+    expect(f.modelCalls).toBe(1)
+    await f.restart()
+    expect(await f.open()).toEqual({ model_id: "model-a", reasoning_effort: "high" })
+    f.beforeModel(async () => { expect(await readActiveModel(f.directory())).toEqual({ model_id: "model-b" }) })
+    await f.send("model-b")
+    expect(f.modelCalls).toBe(2)
+    await f.register()
+    const saved = { model_id: "codex/test", reasoning_effort: "high" }
+    f.beforeModel(async () => { expect(await readActiveModel(f.directory())).toEqual(saved) })
+    await f.send("codex/test", "high")
+    expect(f.modelCalls).toBe(3)
+    const tmp = JSON.parse(await readFile(join(f.config.databaseRoot, "tmp", "chat-workspace-ui.json"), "utf8"))
+    expect(tmp).not.toHaveProperty("recentModel")
+    expect(tmp).not.toHaveProperty("recentModelConversationId")
+    await rm(join(f.config.databaseRoot, "tmp"), { recursive: true })
+    await f.restart()
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await readActiveModel(f.directory())).toEqual(saved)
+    await f.register()
+    expect(await f.open()).toEqual(saved)
+    await f.host.request({ method: "models_unregister", extensionId: "codex-gateway", hostAuthorization: grant })
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await readActiveModel(f.directory())).toEqual(saved)
+    // Sending the UI fallback is the explicit point where it becomes durable.
+    f.beforeModel(async () => { expect(await readActiveModel(f.directory())).toEqual(defaultSelection) })
+    await f.send("model-a", "low")
+    expect(f.modelCalls).toBe(4)
+    // Invalid selections cannot overwrite a valid saved choice.
+    await f.send("model-b", "high")
+    expect(f.modelCalls).toBe(4)
+    expect(f.events.some(event => event.type === "error" && event.error.operation === "model_active")).toBe(true)
+    expect(await readActiveModel(f.directory())).toEqual(defaultSelection)
+    await rm(f.path())
+    await mkdir(f.path()) // Force atomic file replacement to fail.
+    await f.send("model-a", "high")
+    expect(f.modelCalls).toBe(4)
+    expect(f.events.some(event => event.type === "error" && event.error.type !== "test_boundary")).toBe(true)
+  } finally { await f.close() }
+}, 25000)
+
+test("active model reader preserves valid data and original corruption errors; catalog validation belongs to Host", async () => {
+  await mkdir(join(root, ".verify-audit"), { recursive: true })
   const temporary = await mkdtemp(join(root, ".verify-audit", "desktop-model-read-"))
   try {
-    expect(await readActiveModel(temporary, models)).toBeNull()
+    expect(await readActiveModel(temporary)).toBeNull()
     const path = join(temporary, "model_active.json")
-    await writeFile(path, "{broken-json", "utf8")
-    await expect(readActiveModel(temporary, models)).rejects.toThrow()
-    await writeFile(path, JSON.stringify({ model_id: "no-longer-available" }))
-    await expect(readActiveModel(temporary, models)).rejects.toMatchObject({
-      operation: "model_active",
-    })
+    await writeFile(path, "{broken-json")
+    await expect(readActiveModel(temporary)).rejects.toMatchObject({ operation: "model_active", causes: [expect.anything()] })
+    await writeFile(path, JSON.stringify({ model_id: "unavailable" }))
+    expect(await readActiveModel(temporary)).toEqual({ model_id: "unavailable" })
+    expect(() => validateActiveModel({ model_id: "unavailable" }, models)).toThrow()
     expect(() => validateActiveModel({ model_id: "model-a" }, models)).toThrow()
     await writeActiveModel(temporary, { model_id: "model-a", reasoning_effort: "high" })
-    expect(await readActiveModel(temporary, models)).toEqual({ model_id: "model-a", reasoning_effort: "high" })
+    expect(await readActiveModel(temporary)).toEqual({ model_id: "model-a", reasoning_effort: "high" })
   } finally { await rm(temporary, { recursive: true, force: true }) }
 })
+
+test("Desktop no longer accepts a separate model persistence request", () => {
+  expect(isRequest({ method: "set_model", conversationId: "conversation-1", selection: defaultSelection })).toBe(false)
+})
+
+
+test("switching A -> B -> A in one running app re-reads edited/deleted model files, never a RAM selection", async () => {
+  const f = await fixture()
+  try {
+    const second = await f.host.request({ method: "create", repositoryPath: f.workspace }) as { id: string }
+    await writeFile(f.path(), JSON.stringify({ model_id: "model-a", reasoning_effort: "high" }))
+    await writeFile(f.path(second.id), JSON.stringify({ model_id: "model-b" }))
+    expect(await f.open()).toEqual({ model_id: "model-a", reasoning_effort: "high" })
+    expect(await f.open(second.id)).toEqual({ model_id: "model-b" })
+    // No host restart: an external file change must win on the next click.
+    await writeFile(f.path(), JSON.stringify({ model_id: "model-a", reasoning_effort: "low" }))
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await f.open(second.id)).toEqual({ model_id: "model-b" })
+    await writeFile(f.path(), JSON.stringify({ model_id: "model-b" }))
+    expect(await f.open()).toEqual({ model_id: "model-b" })
+    expect(await f.open(second.id)).toEqual({ model_id: "model-b" })
+    const unavailable = JSON.stringify({ model_id: "uninstalled/model", reasoning_effort: "high" })
+    await writeFile(f.path(), unavailable)
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await readFile(f.path(), "utf8")).toBe(unavailable)
+    await rm(f.path())
+    await f.open(second.id)
+    expect(await f.open()).toEqual(defaultSelection)
+    expect(await readActiveModel(f.directory())).toBeNull()
+  } finally { await f.close() }
+}, 15000)

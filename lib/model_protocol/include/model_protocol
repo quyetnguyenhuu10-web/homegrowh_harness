@@ -71,6 +71,7 @@ namespace model_protocol
     {
         using EventHandler = Result<void> (*)(void*, std::string&&);
         using FinishedHandler = Result<void> (*)(void*);
+        using RequestHeaders = std::vector<std::pair<std::string, std::string>>;
 
         struct EventSink
         {
@@ -82,11 +83,14 @@ namespace model_protocol
 
         // Sends body unchanged and forwards each SSE data payload without
         // decoding protocol-specific messages, errors, usage, or tool calls.
+        // Optional caller-owned headers are transport metadata, not body fields.
+        // Invalid/duplicate or framing/auth header overrides fail before I/O.
         Result<void> request(
             const std::string& url,
             std::string_view authorization,
             const nlohmann::json& body,
-            EventSink sink = {});
+            EventSink sink = {},
+            const RequestHeaders& headers = {});
     }
 
     namespace context_usage
@@ -151,5 +155,18 @@ namespace model_protocol
         Result<std::string> project(
             const nlohmann::json& configuration,
             std::string_view content);
+    }
+    namespace output_images
+    {
+        // Provider-specific selection and payload paths live in JSON rules.
+        // Emits canonical [{id?, encoding, data}] image descriptors, not
+        // invented function calls or provider-specific Chat Workspace rows.
+        Result<void> validate(const nlohmann::json& configuration);
+        Result<nlohmann::json> project(const nlohmann::json& configuration,
+                                     const nlohmann::json& event);
+        // Provider-specific activity selectors are interpreted into stable
+        // [{id, status}] events before they reach a renderer.
+        Result<nlohmann::json> project_activity(const nlohmann::json& configuration,
+                                                const nlohmann::json& event);
     }
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createPageBoundaryLatch } from "../../../package/chat-workspace/src/presentation/chat_container/page_boundary_latch.js"
+import { createPageBoundaryLatch } from "../../../package/chat-ui-react/src/presentation/chat_container/page_boundary_latch.js"
 
 test("wheel/scroll/PageDown at one mounted edge can claim only one page", () => {
   const latch = createPageBoundaryLatch()

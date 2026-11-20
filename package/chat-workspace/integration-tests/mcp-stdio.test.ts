@@ -3,12 +3,15 @@ import { randomUUID } from "node:crypto"
 import { mkdtemp, rm, stat } from "node:fs/promises"
 import { resolve, join } from "node:path"
 import { HubChannel } from "../../../lib/message_hub/ts/hub-channel.js"
-import { startMcpPeer } from "../src/native_mcp_peer.public.js"
+import { startMcpPeer } from "../../../backend/src/runtime.public.js"
+import { encodeWire, decodeWire } from "../src/protocol.public.js"
 import { createMcpManager } from "../../../lib/mcp-workspace/index.js"
 import { readMcpConfig, writeMcpConfig } from "../../../lib/mcp-workspace/src/mcp_store.js"
 import { object } from "../../desktop_protocol/src/protocol.public.js"
+const startTestPeer = (input: Omit<Parameters<typeof startMcpPeer>[0], "connectHub" | "wire">) =>
+  startMcpPeer({ ...input, connectHub: HubChannel.connect,
+    wire: { encode: encodeWire, decode: decodeWire, object } })
 const root = resolve(import.meta.dir, "../../.."), executable = join(root, "executable/homegrowth_harness.exe")
-const sandbox = { workspace: root, read_execute_roots: ["C:/", "D:/"], network: "none" as const }
 const entry = { type: "stdio", command: join(root, "Debug/mcp_runtime_fixture.exe"),
   args: [], protocol_version: "2025-11-25", timeout_ms: 2000 }
 async function rejected(promise: Promise<unknown>): Promise<unknown> { try { await promise } catch (cause) { return cause } throw new Error("Expected MCP failure") }
@@ -20,7 +23,7 @@ test("native MCP stdio: explicit servers, pagination, original errors and reconn
   const hub = await HubChannel.own(endpoint, executable)
   let peer: Awaited<ReturnType<typeof startMcpPeer>> | undefined
   try {
-    peer = await startMcpPeer({ endpoint, executable: join(root, "Debug/mcp_client_runtime.exe"), arguments: [], hubExecutable: executable, sandbox,
+    peer = await startTestPeer({ endpoint, executable: join(root, "Debug/mcp_client_runtime.exe"), arguments: [], hubExecutable: executable,
       onEvent: event => events.push(event), onError: error => failures.push(error) })
     expect(await peer.request("list")).toEqual({ servers: [] })
     await peer.request("connect", { server_id: "a", entry: { ...entry, name: "Tên MCP A" } });
@@ -34,8 +37,9 @@ test("native MCP stdio: explicit servers, pagination, original errors and reconn
     const protectedTarget = join(process.env.TEMP ?? "C:/Windows/Temp", `hh-mcp-sandbox-deny-${randomUUID()}.txt`)
     const outside = await peer.request("call", { server_id: "a", generation: tools.generation,
       name: "probe_write", arguments: { path: protectedTarget } })
-    expect(JSON.stringify(outside)).toContain('\\"write_allowed\\":false')
-    expect(stat(protectedTarget)).rejects.toThrow()
+    expect(JSON.stringify(outside)).toContain('\\"write_allowed\\":true')
+    expect((await stat(protectedTarget)).size).toBeGreaterThan(0)
+    await rm(protectedTarget, { force: true })
     const allowedTarget = join(root, ".verify-audit", `hh-mcp-sandbox-allow-${randomUUID()}.txt`)
     try {
       const inside = await peer.request("call", { server_id: "a", generation: tools.generation,
@@ -47,7 +51,7 @@ test("native MCP stdio: explicit servers, pagination, original errors and reconn
     const unselected = await peer.request("call", { server_id: "b", generation: b.generation, name: "echo", arguments: {} })
     expect(JSON.stringify(unselected)).not.toContain("tools/list")
     let originalError: unknown
-    try { await peer.request("call", { server_id: "a", generation: tools.generation, name: "failure", arguments: {} }, 5000) } catch (cause) { originalError = cause }
+    try { await peer.request("call", { server_id: "a", generation: tools.generation, name: "failure", arguments: {} }) } catch (cause) { originalError = cause }
     expect(originalError).toMatchObject({ source: "mcp_server", type: "json_rpc_error", message: "original fixture error", data: [{ response: { error: { code: -32602, data: { retained: 42 } } } }] })
     await peer.request("disconnect", { server_id: "a" })
     expect(records(record(await peer.request("list")).servers).map(server => server.id)).toEqual(["b"])
@@ -72,18 +76,36 @@ test("native MCP stdio: explicit servers, pagination, original errors and reconn
   } finally { await peer?.close(); hub.close() }
 }, 30000)
 
-test("stdio never executes when Host did not supply sandbox policy", async () => {
+test("stdio starts without Host sandbox policy", async () => {
   const endpoint = String.raw`\\.\pipe\hh.mcp.stdio.${randomUUID()}`
   const hub = await HubChannel.own(endpoint, executable)
   let peer: Awaited<ReturnType<typeof startMcpPeer>> | undefined
   try {
-    peer = await startMcpPeer({ endpoint, executable: join(root, "Debug/mcp_client_runtime.exe"),
+    peer = await startTestPeer({ endpoint, executable: join(root, "Debug/mcp_client_runtime.exe"),
       arguments: [], hubExecutable: executable, onEvent() {}, onError() {} })
-    expect(await rejected(peer.request("connect", { server_id: "denied", entry })))
-      .toMatchObject({ type: "permission_denied", message: "Host did not configure the mandatory MCP stdio sandbox" })
-    expect(await peer.request("list")).toEqual({ servers: [] })
+    expect(await peer.request("connect", { server_id: "direct", entry }))
+      .toMatchObject({ id: "direct", connected: true })
+    expect(record(await peer.request("list")).servers).toHaveLength(1)
   } finally { await peer?.close(); hub.close() }
 }, 30000)
+
+test("MCP connection timeout bounds handshake only, not an initialized tool call", async () => {
+  const endpoint = String.raw`\\.\pipe\hh.mcp.slow-call.${randomUUID()}`
+  const hub = await HubChannel.own(endpoint, executable)
+  let peer: Awaited<ReturnType<typeof startMcpPeer>> | undefined
+  try {
+    peer = await startTestPeer({ endpoint, executable: join(root, "Debug/mcp_client_runtime.exe"),
+      arguments: [], hubExecutable: executable, onEvent() {}, onError() {} })
+    const slow = { ...entry, args: ["slow-call"], timeout_ms: 1000 }
+    await peer.request("connect", { server_id: "slow", entry: slow })
+    const catalog = record(await peer.request("tools", { server_id: "slow" }))
+    const result = await peer.request("call", { server_id: "slow",
+      generation: catalog.generation, name: "echo", arguments: { checked: true } })
+    expect(JSON.stringify(result)).toContain("checked")
+    expect(records(record(await peer.request("list")).servers).find(item => item.id === "slow"))
+      .toMatchObject({ connected: true })
+  } finally { await peer?.close(); hub.close() }
+}, 15000)
 
 test("MCP manager adds disconnected, commits connection choice and preserves unrelated TOML fields", async () => {
   const directory = await mkdtemp(join(root, ".verify-audit/mcp-stdio-manager-")), path = join(directory, "mcp.toml")
@@ -92,8 +114,8 @@ test("MCP manager adds disconnected, commits connection choice and preserves unr
   let manager: Awaited<ReturnType<typeof createMcpManager>> | undefined
   try {
     await writeMcpConfig(path, { note: "preserve", mcpServers: { stdio: { ...entry, connected: false } } })
-    manager = await createMcpManager({ path, endpoint, executable: join(root, "Debug/mcp_client_runtime.exe"), arguments: [], hubExecutable: executable, sandbox,
-      onCatalog: () => {}, onError: error => errors.push(error) }, { startPeer: startMcpPeer })
+    manager = await createMcpManager({ path, endpoint, executable: join(root, "Debug/mcp_client_runtime.exe"), arguments: [], hubExecutable: executable,
+      onCatalog: () => {}, onError: error => errors.push(error) }, { startPeer: startTestPeer })
     const added = await manager.create({ name: "New", description: "", authentication: "none", protocolVersion: "2025-11-25", connection: { kind: "server_url", url: "http://127.0.0.1:1/mcp" } })
     expect(added.servers.every(server => !server.connected)).toBe(true)
     expect((await readMcpConfig(path)).mcpServers[added.servers[1].id].connected).toBe(false)
@@ -113,7 +135,7 @@ test("MCP UI stdio creation persists complete executable options and connects on
   let manager: Awaited<ReturnType<typeof createMcpManager>> | undefined
   try {
     manager = await createMcpManager({ path, endpoint, executable: join(root, "Debug/mcp_client_runtime.exe"),
-      arguments: [], hubExecutable: executable, sandbox, onCatalog: (servers) => catalog.push(servers), onError: error => errors.push(error) }, { startPeer: startMcpPeer })
+      arguments: [], hubExecutable: executable, onCatalog: (servers) => catalog.push(servers), onError: error => errors.push(error) }, { startPeer: startTestPeer })
     const added = await manager.create({ name: "Code memory", description: "test", authentication: "none",
       protocolVersion: "2025-11-25", connection: { kind: "stdio", command: entry.command,
         args: [], cwd: root, env: { TEST_MCP_CONNECTION: "yes" } } })

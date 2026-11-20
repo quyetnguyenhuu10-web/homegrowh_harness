@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { TranscriptCommitBoundary } from "../../../package/chat-workspace/src/presentation/chat_container/transcript_commit.js"
-import type { ChatRenderItem } from "../../../package/chat-workspace/src/presentation/chat_container/types.js"
+import { TranscriptCommitBoundary } from "../../../package/chat-ui-react/src/presentation/chat_container/transcript_commit.js"
+import type { ChatRenderItem } from "../../../package/chat-ui-react/src/presentation/chat_container/types.js"
 
 const oldRows: readonly ChatRenderItem[] = [{ id: "a", type: "user", content: "Question" }]
 const newRows: readonly ChatRenderItem[] = [{ id: "older", type: "reply", content: "History" }, ...oldRows]

@@ -1,0 +1,9 @@
+/* Both browser bundles share the Public component entry. These standalone
+   globals must never override the Host's embedded document/layout. */
+body.github-panel-standalone,
+body.github-panel-standalone #root {
+  width: 100%; height: 100%; margin: 0; overflow: hidden; background: #101010;
+}
+body.github-panel-standalone *,
+body.github-panel-standalone *::before,
+body.github-panel-standalone *::after { box-sizing: border-box; }

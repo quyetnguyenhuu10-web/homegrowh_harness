@@ -2,13 +2,17 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { randomUUID } from "node:crypto"
 import { parse, stringify } from "smol-toml"
-import { normalize_error } from "./error.shared_leaf.js"
-import { object, type McpCreate, type McpServer } from "./mcp.types.js"
+import { normalize_error, mcpError } from "./error.shared_leaf.js"
+import { object } from "./record.shared_leaf.js";
+import type { McpCreate, McpServer } from "./mcp.types.contract.js";
+import type { McpDocument } from "./mcp_store.contract.js";
 
-export type McpDocument = Record<string, unknown> & { mcpServers: Record<string, Record<string, unknown>> }
-export function mcpError(operation: string, message: string, data: unknown[] = []) {
-  return { source: "desktop_mcp", operation, type: "validation_error", message, data, causes: [] }
-}
+
+export type { McpDocument } from "./mcp_store.contract.js";
+// Native MCP uses this only while establishing the connection/handshake.
+// Tool execution has no Harness-imposed deadline; Session V2 owns result waiting.
+const connectionTimeoutMs = 30_000
+export { mcpError } from "./error.shared_leaf.js"
 export async function readMcpConfig(path: string): Promise<McpDocument> {
   let text: string
   try { text = await readFile(path, "utf8") }
@@ -85,7 +89,7 @@ export function createMcpEntry(input: McpCreate): Record<string, unknown> {
       ...(cwd === undefined ? {} : { cwd: cwd.trim() }),
       ...(env === undefined ? {} : { env }),
       name: input.name.trim(), description: input.description.trim(),
-      protocol_version: input.protocolVersion, timeout_ms: 30000, connected: false }
+      protocol_version: input.protocolVersion, timeout_ms: connectionTimeoutMs, connected: false }
   }
   if (input.connection.kind === "tunnel") {
     const { tunnelId, endpointUrlTemplate } = input.connection
@@ -96,7 +100,7 @@ export function createMcpEntry(input: McpCreate): Record<string, unknown> {
     return { type: "http", tunnel_id: tunnelId, tunnel_url_template: endpointUrlTemplate,
       name: input.name.trim(), description: input.description.trim(),
       connection_kind: "tunnel", protocol_version: input.protocolVersion,
-      timeout_ms: 30000, connected: false }
+      timeout_ms: connectionTimeoutMs, connected: false }
   }
   let url: URL
   try { url = new URL(input.connection.url) }
@@ -106,7 +110,7 @@ export function createMcpEntry(input: McpCreate): Record<string, unknown> {
     || !["2025-11-25", "2026-07-28"].includes(input.protocolVersion))
     throw mcpError("create", "Unsupported MCP transport, authentication or protocol")
   return { type: "http", url: input.connection.url, name: input.name.trim(), description: input.description.trim(),
-    connection_kind: input.connection.kind, protocol_version: input.protocolVersion, timeout_ms: 30000, connected: false }
+    connection_kind: input.connection.kind, protocol_version: input.protocolVersion, timeout_ms: connectionTimeoutMs, connected: false }
 }
 export function mcpItems(document: McpDocument, connected: ReadonlySet<string>): McpServer[] {
   return Object.entries(document.mcpServers).map(([id, entry]) => ({ id,

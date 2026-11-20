@@ -1,0 +1,50 @@
+{
+  "name": "@hh/harness-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Durable four-hop transport composition adapter; no HTTP or backend service",
+  "main": "./dist/gateway.public.js",
+  "types": "./dist/gateway.public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/gateway.public.d.ts",
+      "import": "./dist/gateway.public.js"
+    },
+    "./priority-runtime": {
+      "types": "./dist/priority_runtime.public.d.ts",
+      "import": "./dist/priority_runtime.public.js"
+    },
+    "./chat-workspace-http-backend": {
+      "types": "./dist/chat_workspace_http_backend.public.d.ts",
+      "import": "./dist/chat_workspace_http_backend.public.js"
+    },
+    "./chat-workspace-view": {
+      "types": "./dist/chat_workspace_view.public.d.ts",
+      "import": "./dist/chat_workspace_view.public.js"
+    },
+    "./view-command": {
+      "types": "./dist/view_command.public.d.ts",
+      "import": "./dist/view_command.public.js"
+    },
+    "./backend-owner-registry": {
+      "types": "./dist/backend_owner_registry.public.d.ts",
+      "import": "./dist/backend_owner_registry.public.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/gateway.test.mjs tests/priority-runtime.test.mjs tests/priority-view-shared.test.mjs tests/chat-workspace-http-backend.test.mjs tests/chat-workspace-view.test.mjs tests/backend-owner-registry.test.mjs tests/confirm-draft.test.mjs tests/view-command.test.mjs",
+    "stress": "npm run build && node --test tests/stress.test.mjs"
+  },
+  "dependencies": {
+    "@hh/priority-transport": "file:../../lib/priority-transport",
+    "@hh/sequence-journal": "file:../../lib/sequence-journal",
+    "@hh/sequence-replay": "file:../../lib/sequence-replay"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "typescript": "^7.0.2"
+  }
+}

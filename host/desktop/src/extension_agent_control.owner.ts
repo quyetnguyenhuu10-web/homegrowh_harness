@@ -1,25 +1,31 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { normalize_error } from "@hh/error-contract"
-import { error, object, type Result } from "./desktop_protocol.public.js"
+import type { AgentExtensionCommand } from "./extension_agent_control.owner.contract.js";
 
-export type AgentExtensionCommand =
-  | { method: "list" }
-  | { method: "deploy"; extensionId: string; install: boolean }
-  | { method: "open"; extensionId: string; conversationId?: string }
+
+export type { AgentExtensionCommand } from "./extension_agent_control.owner.contract.js";
+
+type ControlResult = { value: unknown; error: unknown }
+type ControlProtocol = {
+  /** Public Host owns the canonical error implementation and its context. */
+  normalizeError(cause: unknown, operation: string): unknown
+  error(operation: string, message: string, data?: unknown[]): unknown
+  object(value: unknown): value is Record<string, unknown>
+}
 
 /** Only the trusted Chat Workspace child receives this bearer secret.
  * It does not appear in renderer globals, web pages, catalog metadata or logs.
  * Approval remains owned by the Session V2 tool flow before this request.
  */
 export async function startExtensionAgentControl(
-  invoke: (command: AgentExtensionCommand) => Promise<Result>,
+  invoke: (command: AgentExtensionCommand) => Promise<ControlResult>,
+  { normalizeError, error, object }: ControlProtocol,
 ) {
   const secret = randomBytes(32).toString("hex")
-  const fail = (cause: unknown): Result => ({ value: null,
-    error: normalize_error(cause, { source: "desktop", operation: "extension_agent_control" }),
+  const fail = (cause: unknown): ControlResult => ({ value: null,
+    error: normalizeError(cause, "extension_agent_control"),
   })
-  const respond = (response: ServerResponse, status: number, body: Result) => {
+  const respond = (response: ServerResponse, status: number, body: ControlResult) => {
     response.writeHead(status, { "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" })
     response.end(JSON.stringify(body))
@@ -64,7 +70,7 @@ export async function startExtensionAgentControl(
     catch (cause) { throw {
       source: "desktop", operation: "extension_agent_control", type: "validation_error",
       message: "Malformed request JSON", data: [], causes: [
-        normalize_error(cause, { source: "desktop", operation: "parse_extension_agent_json" }),
+        normalizeError(cause, "parse_extension_agent_json"),
       ],
     } }
   }
@@ -98,9 +104,9 @@ export async function startExtensionAgentControl(
   server.requestTimeout = 30_000
   server.headersTimeout = 15_000
   try {
-    await new Promise<void>((done, fail) => {
-      server.once("error", fail)
-      server.listen(0, "127.0.0.1", () => { server.off("error", fail); done() })
+    await new Promise<void>((done, rejectStart) => {
+      server.once("error", rejectStart)
+      server.listen(0, "127.0.0.1", () => { server.off("error", rejectStart); done() })
     })
     const address = server.address()
     if (!address || typeof address === "string")
@@ -108,9 +114,9 @@ export async function startExtensionAgentControl(
     return { url: `http://127.0.0.1:${address.port}/extension-control`, secret,
       close: async () => {
         if (!server.listening) return
-        await new Promise<void>((done, fail) => server.close(cause =>
+        await new Promise<void>((done, rejectClose) => server.close(cause =>
           !cause || (cause as NodeJS.ErrnoException).code === "ERR_SERVER_NOT_RUNNING"
-            ? done() : fail(cause)))
+            ? done() : rejectClose(cause)))
       },
     }
   } catch (cause) { server.close(); throw cause }

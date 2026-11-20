@@ -1,0 +1,105 @@
+/* Web headings are flowing inline text. Override only Web's inherited
+ * nowrap / ellipsis rules; shared ToolFrame and other tool rows are unchanged. */
+.hh-chat-container .web-tool .tool-header {
+  align-items: flex-start;
+  min-width: 0;
+}
+.hh-chat-container .web-tool .tool-indicator { margin-top: 2px; }
+.hh-chat-container .web-tool .web-tool__copy {
+  display: block;
+  flex: 0 1 auto;
+  align-self: auto;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.hh-chat-container .web-tool .web-tool__copy .tool-title,
+.hh-chat-container .web-tool .web-tool__copy .tool-subject {
+  display: inline;
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+}
+.hh-chat-container .web-tool .web-tool__copy .tool-subject { font: inherit; font-weight: 400; }
+
+/* Search remains a single line; only the keyword ellipsizes. */
+.hh-chat-container .web-search-tool .web-tool__copy {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.hh-chat-container .web-search-tool .web-tool__copy .tool-title {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.hh-chat-container .web-search-tool .web-tool__copy .web-search-tool__query {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--chat-web-keyword-color, inherit);
+  /* Chromium's tool-heading sweep also uses text-fill-color. Without this,
+   * a saved keyword color can be present in computed color but never paint. */
+  -webkit-text-fill-color: var(--chat-web-keyword-color, inherit);
+}
+.hh-chat-container .web-search-tool .web-tool__copy .web-search-tool__count {
+  display: block;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--tool-heading-color);
+  font: inherit;
+}
+/* The active tool sweep paints glyphs through -webkit-text-fill-color.
+ * Let an explicit keyword preference win there too; an unset preference
+ * still inherits the sweep's default paint and reduced-motion fallback. */
+.hh-chat-container .tool-sweep[data-tool-sweep="active"] .web-search-tool .web-tool__copy .web-search-tool__query {
+  color: var(--chat-web-keyword-color, inherit);
+  -webkit-text-fill-color: var(--chat-web-keyword-color, inherit);
+}
+
+/* Fetch is heading-only (no disclosure). Reserve a fixed-width title and
+ * ellipsize the URL in the remaining space instead of wrapping the row. */
+.hh-chat-container .web-fetch-tool .tool-header { align-items: center; }
+.hh-chat-container .web-fetch-tool .tool-indicator { margin-top: 0; }
+.hh-chat-container .web-fetch-tool .web-tool__copy {
+  display: flex;
+  align-items: baseline;
+  flex: 1 1 auto;
+  align-self: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  gap: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.hh-chat-container .web-fetch-tool .web-tool__copy .tool-title {
+  display: block;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.hh-chat-container .web-fetch-tool .web-tool__copy .tool-subject {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}

@@ -3,14 +3,16 @@ import { createServer } from "node:http"
 import { readFile } from "node:fs/promises"
 import { extname, resolve, sep } from "node:path"
 import type { AddressInfo } from "node:net"
-import { normalize_error } from "../../../../package/error_contract/error.mjs"
+import type { GitPanelServer } from "./data_server.contract.js";
 
-export type GitPanelServer = { url: string; close(): Promise<void> }
+
+export type { GitPanelServer } from "./data_server.contract.js";
 
 /** Private Git renderer transport. Host never handles repository content or diff bytes. */
 export async function openGitPanelServer(
   assets: string,
   dispatch: (operation: string, args: Record<string, unknown>) => Promise<unknown>,
+  normalizeError: (cause: unknown, context: { source: string; operation: string }) => unknown,
   rendererOrigin?: string,
 ): Promise<GitPanelServer> {
   const token = randomBytes(32).toString("hex")
@@ -82,7 +84,7 @@ export async function openGitPanelServer(
         "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'" })
       response.end(body)
     })().catch(reason => {
-      const error = normalize_error(reason, { source: "github", operation: "panel_transport" })
+      const error = normalizeError(reason, { source: "github", operation: "panel_transport" })
       if (!response.headersSent) send(500, JSON.stringify({ value: null, error }))
       else response.destroy()
     })

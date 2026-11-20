@@ -1,5 +1,5 @@
-import type { ModelMenuItem } from "./search.js"
-import { tuiError } from "../error.js"
+import type { ModelMenuItem } from "./model-menu.contract.js"
+import { tuiError } from "../error.shared_leaf.js"
 
 /** Validate catalog identity before the picker begins tracking a selection. */
 export function validateModels(models: readonly ModelMenuItem[]): void {

@@ -10,9 +10,10 @@ lib/terminal/
   src/terminal_identity.h/.cpp  identifier leaf (encode/decode)
   src/output_store.public.cpp   public output-store facade
   src/output_buffer.shared_leaf.h/.cpp  bounded bytes, cursors, UTF-8 and ANSI
-  src/terminal_pty.h            worker-private PTY contract
-  src/windows/                  Windows channel/service Public and native leaves, ConPTY
-  src/linux/                    Linux channel Public and native PTY
+  src/channel_frame.h/.cpp      one native framing leaf, with Windows/Linux branches
+  src/terminal_pty.h/.cpp       one worker-private PTY leaf, with Windows/Linux branches
+  src/windows/                 Windows channel/service Public and service leaves
+  src/linux/                   Linux channel Public
   executables/terminal_session.public.cpp
   CMakeLists.txt
 ```
@@ -22,6 +23,11 @@ to `lib/filesystems/executables/edit_file.cpp`. The executable and its private
 IPC/PTY implementation have no dependency on Session, sandbox, tool runtime or
 Host. Session coordinates permissions and the detached launch via the public
 `sandbox` capability, and communicates with the worker through `<terminal>`.
+
+The native framing and PTY operations each have one declaration/implementation
+pair. Their platform branches retain the same OS calls, resource lifetimes and
+error paths; the common owner avoids duplicate source identities for one private
+operation without introducing forwarding wrappers or changing the public API.
 
 The worker owns its PTY and the PTY reader owns incoming byte capture. The
 output buffer is deliberately a Shared Leaf, because both the Public

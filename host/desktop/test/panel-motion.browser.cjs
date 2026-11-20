@@ -34,8 +34,8 @@ async function run() {
       "host/desktop/src/desktop_shell.css",
       "host/desktop/src/extension_panel.css",
       "host/desktop/src/extension_workspace.css",
-      "package/chat-workspace/src/presentation/navigation/split_layout.css",
-      "package/chat-workspace/src/presentation/navigation/styles.css",
+      "package/chat-ui-react/src/presentation/navigation/split_layout.css",
+      "package/chat-ui-react/src/presentation/navigation/styles.css",
     ].map(path => readFileSync(join(root, path), "utf8")).join("\n")
     const html = `<!doctype html><meta charset="utf-8"><style>${css}</style>
       <div id="root"><div id="hh-host-shell">
@@ -69,7 +69,7 @@ async function run() {
       const sleep=(ms)=>new Promise(done=>setTimeout(done,ms))
       const size=(element)=>element.getBoundingClientRect().width
       shell.style.setProperty('--hh-right-panel-visible-width','430px')
-      shell.style.setProperty('--hh-right-panel-content-width','380px')
+      shell.style.setProperty('--hh-right-panel-content-width','430px')
       panel.dataset.panelPhase='ready';panel.dataset.railVisible='true';panel.dataset.shellOpen='true'
       layout.dataset.navigationOpen='false'
       await sleep(100)
@@ -78,14 +78,15 @@ async function run() {
       const end={panel:size(panel),nav:size(nav),rail:size(rail),content:size(content),chatMargin:parseFloat(getComputedStyle(chat).marginRight)}
       const split=document.querySelector('#hh-host-panel-split')
       const splitRect=split.getBoundingClientRect(),panelRect=panel.getBoundingClientRect()
-      const splitHit=document.elementFromPoint(splitRect.left+3,splitRect.top+140)===split
-      const splitAligned=Math.abs(splitRect.right-panelRect.left)<1
+      const splitHit=document.elementFromPoint(splitRect.left+2,splitRect.top+140)===split
+      const splitAligned=Math.abs(splitRect.left-panelRect.left)<1
+      const chatEdgeAccessible=splitRect.width<=4 && document.elementFromPoint(panelRect.left-2,splitRect.top+140)!==split
       layout.dataset.navigationOpen='true'
       panel.dataset.railVisible='false'
-      shell.style.setProperty('--hh-right-panel-visible-width','380px')
+      shell.style.setProperty('--hh-right-panel-visible-width','430px')
       await sleep(350)
-      const noRail={panel:size(panel),nav:size(nav),railVisibility:getComputedStyle(rail).visibility,
-        content:size(content),railStart:rail.getBoundingClientRect().left,panelEnd:panel.getBoundingClientRect().right}
+      const noRail={panel:size(panel),nav:size(nav),railDisplay:getComputedStyle(rail).display,
+        content:size(content),railWidth:size(rail)}
       const openGroup=group.getBoundingClientRect().height,openProjects=projects.getBoundingClientRect().height
       group.dataset.expanded='false';projects.dataset.expanded='false'
       await sleep(100)
@@ -102,6 +103,7 @@ async function run() {
       await sleep(85)
       panel.dataset.panelPhase='ready';panel.dataset.shellOpen='true'
       shell.style.setProperty('--hh-right-panel-visible-width','380px')
+      shell.style.setProperty('--hh-right-panel-content-width','380px')
       layout.dataset.navigationOpen='true'
       await sleep(100)
       const reversed={panel:size(panel),nav:size(nav),content:size(content),chatMargin:parseFloat(getComputedStyle(chat).marginRight)}
@@ -116,20 +118,21 @@ async function run() {
       panel.dataset.shellOpen='false';panel.dataset.panelPhase='closed'
       await sleep(360)
       const closed={panel:size(panel),hidden:getComputedStyle(panel).visibility,splitHidden:getComputedStyle(split).display==='none'}
-      return {half,end,splitHit,splitAligned,noRail,openGroup,openProjects,halfGroup,closedGroups,restoredGroups,reversed,recovered,dragging,closed}
+      return {half,end,splitHit,splitAligned,chatEdgeAccessible,noRail,openGroup,openProjects,halfGroup,closedGroups,restoredGroups,reversed,recovered,dragging,closed}
     })()`)
     assert(result.half.panel > 30 && result.half.panel < 425, `Panel did not animate: ${JSON.stringify(result)}`)
     assert(result.half.nav > 1 && result.half.nav < 278, `Navigation did not animate: ${JSON.stringify(result)}`)
     assert(Math.abs(result.half.panel - result.half.chatMargin) < 2, "Chat and panel drifted during animation")
     assert(Math.abs(result.end.panel - 430) < 2 && result.end.nav < 2, "Panel/nav did not settle")
-    assert(Math.abs(result.half.content - result.end.content) < 2 && Math.abs(result.end.content - 380) < 2,
+    assert(Math.abs(result.half.content - result.end.content) < 2 && Math.abs(result.end.content - 430) < 2,
       "Content reflowed while the outer panel was revealing")
     assert(Math.abs(result.end.chatMargin - result.end.panel) < 2, "Chat reserve lost sync")
-    assert(result.splitHit && result.splitAligned, "Right-panel divider must be visible and hit-testable outside its clipped outlet")
-    assert(Math.abs(result.noRail.panel - 380) < 2 && result.noRail.railVisibility === 'hidden'
-      && result.noRail.railStart >= result.noRail.panelEnd - 2 && result.noRail.nav > 275
-      && Math.abs(result.noRail.content - 380) < 2,
-      `Independent rail toggle/navigation reopen failed: ${JSON.stringify(result)}`)
+    assert(result.splitHit && result.splitAligned && result.chatEdgeAccessible,
+      "Right-panel divider must stay draggable inside the panel without covering the chat scrollbar")
+    assert(Math.abs(result.noRail.panel - 430) < 2 && result.noRail.railDisplay === 'none'
+      && result.noRail.railWidth === 0 && result.noRail.nav > 275
+      && Math.abs(result.noRail.content - 430) < 2,
+      `Removing the icon rail changed the panel's allocated content width: ${JSON.stringify(result)}`)
     assert(result.halfGroup.group > 0 && result.halfGroup.group < result.openGroup
       && result.halfGroup.projects > 0 && result.halfGroup.projects < result.openProjects,
     `Expandable sections did not animate: ${JSON.stringify(result)}`)
@@ -146,7 +149,7 @@ async function run() {
       && Math.abs(result.recovered.content - 380) < 2, "Rapid reverse did not settle")
     assert(Math.abs(result.dragging - 310) < 2, "Pointer resize should bypass animation")
     assert(result.closed.panel < 2 && result.closed.hidden === "hidden" && result.closed.splitHidden, "Closed panel/divider remains visible")
-    console.log("PASS smooth panel, fixed-width content, rapid reverse, navigation, rail, sections, synchronized chat and drag")
+    console.log("PASS smooth tabbed panel without icon rail, rapid reverse, navigation, sections, synchronized chat and drag")
   } finally { win.destroy() }
 }
 void run().then(() => app.quit(), cause => { console.error(cause); app.exit(1) })

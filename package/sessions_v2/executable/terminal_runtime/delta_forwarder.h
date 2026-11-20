@@ -11,8 +11,10 @@
 #include <thread>
 #include <nlohmann/json.hpp>
 
-namespace sessions_v2_terminal {
-class DeltaForwarder final {
+namespace sessions_v2_terminal
+{
+class DeltaForwarder final
+{
     std::string address_;
     std::string conversation_id_;
     std::unique_ptr<message_hub::Client> connection_;
@@ -23,14 +25,14 @@ class DeltaForwarder final {
     bool closing_ = false;
     std::thread worker_;
     void run() noexcept;
-public:
+
+  public:
     DeltaForwarder(std::string endpoint, std::string address, std::string conversation_id);
     DeltaForwarder(const DeltaForwarder&) = delete;
     DeltaForwarder& operator=(const DeltaForwarder&) = delete;
     ~DeltaForwarder();
-    void publish(const std::string& terminal_id, std::uint64_t command_id,
-        std::string_view bytes, bool completed) noexcept;
+    void publish(const std::string& terminal_id, std::string_view bytes, bool completed) noexcept;
     void check() const;
     void close();
 };
-}
+} // namespace sessions_v2_terminal

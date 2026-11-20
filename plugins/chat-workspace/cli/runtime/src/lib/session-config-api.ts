@@ -1,36 +1,17 @@
 import { readFile } from "node:fs/promises"
+import { parse } from "smol-toml"
 import { basename, resolve } from "node:path"
-import { hostError } from "../error.js"
-import { buildContextPrompt } from "./context-prompt-api.js"
-import { sessionRuntime } from "../../../../../../lib/session-runtime-v2/dist/index.js"
-import { isJsonObject } from "./json-object.js"
-import { bindCosEndpoint } from "./cos-endpoint.js"
-import { installedRuntimeConfig } from "./runtime-install.js"
+import { hostError } from "../error.shared_leaf.js"
+import { normalizedGuideToolPrompt } from "./context-prompt.shared_leaf.js"
+import { isJsonObject } from "./json-object.shared_leaf.js"
+import { installedRuntimeConfig } from "./runtime-install.shared_leaf.js"
+import type { PreparedSessionConfig, SessionConfigApi } from "./session-config-api.contract.js";
+import type { SessionNativeInvoker } from "./session-native.contract.js"
+
 
 // Session V2 owns model/protocol/tool schema resolution. CLI only supplies
 // trusted conversation identity and the fixed host-side context prompt.
-export type PreparedSessionConfig = {
-  repo_json_path: string
-  model: {
-    id: string
-    url: string
-    credential_signature: string
-    reasoning_effort?: string
-  }
-  protocol: { registry_path: string; include_thinking_in_history?: boolean }
-  conversation: {
-    history: unknown[]
-    current: Record<string, unknown>
-    compaction_prompt: string
-    context_prompt?: string
-    terminal_owner_id: string
-    conversation_db_path: string
-  }
-  tools: { definitions: unknown[]; groups?: Record<string, unknown[]>; result_timeout_ms: number }
-  context: { limit_tokens: number; compact_threshold_tokens: number }
-  runtime: { workspace_path: string; runtime_path: string; session_timeout_ms: number;
-    network_access?: "none" | "internet_client" }
-}
+export type { PreparedSessionConfig } from "./session-config-api.contract.js";
 
 function isPreparedSessionConfig(value: unknown): value is Omit<PreparedSessionConfig, "repo_json_path"> {
   if (!isJsonObject(value) || !isJsonObject(value.model)
@@ -55,6 +36,12 @@ function isPreparedSessionConfig(value: unknown): value is Omit<PreparedSessionC
     || typeof context.compact_threshold_tokens !== "number"
     || typeof runtime.workspace_path !== "string" || typeof runtime.runtime_path !== "string"
     || typeof runtime.session_timeout_ms !== "number"
+    || (runtime.filesystem_permissions !== undefined
+      && (!Array.isArray(runtime.filesystem_permissions)
+        || !runtime.filesystem_permissions.every((item: unknown) => isJsonObject(item)
+          && Object.keys(item).sort().join(",") === "access,path"
+          && typeof item.path === "string" && item.path.length > 0
+          && (item.access === "read_only" || item.access === "read_write"))))
     || (runtime.network_access !== undefined && runtime.network_access !== "none"
       && runtime.network_access !== "internet_client")) return false
   if (tools.groups !== undefined) {
@@ -63,26 +50,19 @@ function isPreparedSessionConfig(value: unknown): value is Omit<PreparedSessionC
   return true
 }
 
-export type SessionConfigApi = {
-  build(
-    workspace: string, conversationId: string, modelId: string,
-    history: unknown[], sessionCurrent: Record<string, unknown>,
-    reasoningEffort?: string,
-  ): Promise<PreparedSessionConfig>
-}
+export type { SessionConfigApi } from "./session-config-api.contract.js";
 
 const RUNTIME_V2 = installedRuntimeConfig()
 const STORAGE_CONFIG = resolve(import.meta.dir, "../../../../../../configs/conversation.toml")
-const WORKSPACE_PROMPT = resolve(import.meta.dir, "../prompt/WORKSPACE_ACTIVE.md")
 const GUIDE_PROMPT = resolve(import.meta.dir, "../prompt/GUIDE_TOOL.md")
 
-export function createSessionConfigApi(): SessionConfigApi {
+export function createSessionConfigApi(sessionRuntime: SessionNativeInvoker): SessionConfigApi {
   return {
     async build(workspace, conversationId, modelId, history, sessionCurrent) {
       // eslint-disable-next-line no-control-regex -- Reject ASCII control characters in trusted identifiers.
       if (!conversationId || conversationId.length > 160 || /[\x00-\x1f]/.test(conversationId))
         throw hostError("build_session_config", "validation_error", "Invalid trusted conversation ID for Terminal V2")
-      const source = Bun.TOML.parse(await readFile(STORAGE_CONFIG, "utf8")) as {
+      const source = parse(await readFile(STORAGE_CONFIG, "utf8")) as {
         storage?: { conversation_db_directory?: string }
       }
       const dbRoot = source.storage?.conversation_db_directory
@@ -101,22 +81,17 @@ export function createSessionConfigApi(): SessionConfigApi {
       const parsed = response.value
       if (!isPreparedSessionConfig(parsed))
         throw hostError("build_session_config", "protocol_error", "Session V2 returned an invalid config")
-      const [workspaceActiveTemplate, guideToolPrompt] = await Promise.all([
-        readFile(WORKSPACE_PROMPT, "utf8"), readFile(GUIDE_PROMPT, "utf8"),
-      ])
+      const guideToolPrompt = await readFile(GUIDE_PROMPT, "utf8")
       return {
         ...parsed,
-        model: { ...parsed.model,
-          url: bindCosEndpoint(parsed.model.url, modelId, conversationId) },
+        model: { ...parsed.model },
         repo_json_path: repoJsonPath,
         conversation: {
           ...parsed.conversation,
           terminal_owner_id: conversationId,
           conversation_db_path: resolve(dbRoot, basename(resolve(workspace)), conversationId),
-          context_prompt: buildContextPrompt({
-            workspacePath: workspace,
-            workspaceActiveTemplate,
-            guideToolPrompt,
+          context_prompt: normalizedGuideToolPrompt(guideToolPrompt, message => {
+            throw hostError("build_context_prompt", "validation_error", message)
           }),
         },
       }

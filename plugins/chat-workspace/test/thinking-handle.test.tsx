@@ -1,11 +1,14 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { createThinkingHandle } from "../../../package/chat-workspace/src/presentation/chat_container/thinking_handle.js"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createThinkingHandle } from "../../../package/chat-ui-react/src/presentation/chat_container/thinking_handle.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { getThinkingVisible, setThinkingVisible } from "../../../package/chat-ui-react/src/presentation/personalization/appearance.public.js"
+import { readFileSync } from "node:fs"
 
 const ui = (buffer: ReturnType<typeof createChatRenderBuffer>) =>
-  renderToStaticMarkup(<ChatContainer renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
+  renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
 
 test("Thinking handle streams content into one row and freezes seconds on finish", () => {
   const buffer = createChatRenderBuffer()
@@ -68,4 +71,31 @@ test("Restored thinking rows keep their final duration without an active handle"
   expect(html).toContain("Thought for 13s")
   expect(html).toContain("Persisted text")
   expect(html).not.toContain("Thinking (")
+})
+
+test("thinking visibility hides only the UI presentation; transcript data and replies survive", () => {
+  const original = getThinkingVisible()
+  const buffer = createChatRenderBuffer([
+    { id: "thinking:visible", type: "thinking", content: "Private reasoning test content", seconds: 3 },
+    { id: "reply:visible", type: "reply", content: "Final answer remains available" },
+  ])
+  try {
+    setThinkingVisible(true)
+    const before = ui(buffer)
+    expect(before).toContain('data-show-thinking="true"')
+    expect(before).toContain("Private reasoning test content")
+    setThinkingVisible(false)
+    const hidden = ui(buffer)
+    expect(hidden).toContain('data-show-thinking="false"')
+    expect(hidden).not.toContain("Private reasoning test content")
+    expect(hidden).toContain("Final answer remains available")
+    expect(buffer.snapshot()).toHaveLength(2)
+    expect(buffer.snapshot()[0]).toMatchObject({ type: "thinking", content: "Private reasoning test content" })
+    const css = readFileSync(new URL(
+      "../../../package/chat-ui-react/src/presentation/chat_container/theme.css", import.meta.url), "utf8")
+    expect(css).toMatch(/\[data-show-thinking="false"\] \.transcript-row--thinking\s*\{\s*display:\s*none !important;/)
+    setThinkingVisible(true)
+    const restored = ui(buffer)
+    expect(restored).toContain("Private reasoning test content")
+  } finally { setThinkingVisible(original) }
 })

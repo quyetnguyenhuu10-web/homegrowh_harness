@@ -7,13 +7,26 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 // In particular, the removed Host V1 tree is not a compiler/toolchain owner.
 const compilerFor = (owner) => path.join(root, owner, "node_modules", "typescript", "bin", "tsc");
 const profile = process.argv[2] ?? "quick";
-const profiles = ["quick", "semantic", "full", "native"];
+const profiles = ["source", "quick", "semantic", "full", "native"];
 if (!profiles.includes(profile)) {
-  console.error("Usage: node scripts/verify.mjs <quick|semantic|full|native>");
+  console.error("Usage: node scripts/verify.mjs <source|quick|semantic|full|native>");
   process.exit(2);
 }
 
-const jobs = [
+// Source profile deliberately does not invoke the historical checkers below:
+// those also inspect tests/build-system artifacts or execute regression suites.
+const jobs = profile === "source" ? [
+  ["Strict C++ / TypeScript production source boundaries", "node", ["scripts/architecture/check_source_boundaries.mjs"]],
+] : [
+  ["Browser TypeScript-only source", "node", ["plugins/browser/scripts/check-source.ts"]],
+  ["Chat Workspace TypeScript-only source", "node", ["package/chat-workspace/scripts/check-source.ts"]],
+  ["Chat UI SDK TypeScript-only source", "node", ["package/chat-ui-react/scripts/check-source.mjs"]],
+  ["Chat Client SDK TypeScript-only source", "node", ["package/chat-client/scripts/check-source.mjs"]],
+  ["Conversation Timeline SDK source boundary", "node", ["package/conversation-timeline/scripts/check-source.mjs"]],
+  ["Native File Lock SDK source boundary", "node", ["package/native-file-lock/scripts/check-source.mjs"]],
+  ["File Change Ledger SDK source boundary", "node", ["package/file-change-ledger/scripts/check-source.mjs"]],
+  ["Chat Presentation Core SDK boundary", "node", ["package/chat-presentation-core/scripts/check-source.mjs"]],
+  ["Composer Selection Core SDK boundary", "node", ["package/composer-selection-core/scripts/check-source.mjs"]],
   ["Cross-library boundaries", "node", ["scripts/architecture/check_lib_boundaries.mjs"]],
   ["Ownership / CMake dependencies", "node", ["scripts/architecture/check_ownership.mjs"]],
   ["Plugin contracts", "node", ["scripts/contracts/check_manifests.mjs"]],
@@ -28,8 +41,30 @@ if (profile === "full" || profile === "semantic") {
     ["Chat Workspace CLI production types", "node", [compilerFor("plugins/chat-workspace/cli/runtime"), "--noEmit", "-p", "tsconfig.production.json"], "plugins/chat-workspace/cli/runtime"],
     ["Chat Workspace TUI TypeScript", "node", [compilerFor("plugins/chat-workspace/cli/tui"), "--noEmit", "-p", "tsconfig.json"], "plugins/chat-workspace/cli/tui"],
     ["Session Runtime V2 TypeScript", "npm", ["run", "typecheck"], "lib/session-runtime-v2"],
+    ["Desktop protocol SDK declarations", "npm", ["run", "build"], "package/desktop_protocol"],
+    ["File explorer icons SDK build", "npm", ["run", "build"], "package/file-explorer-icons"],
+    ["Chat Presentation Core SDK types", "npm", ["run", "typecheck"], "package/chat-presentation-core"],
+    ["Chat Presentation Core SDK build, contracts and packed consumer", "npm", ["test"], "package/chat-presentation-core"],
+    ["Composer Selection Core SDK types", "npm", ["run", "typecheck"], "package/composer-selection-core"],
+    ["Composer Selection Core SDK build, contracts and packed consumer", "npm", ["test"], "package/composer-selection-core"],
+    ["Chat Client SDK build, contracts and packed consumer", "npm", ["test"], "package/chat-client"],
+    ["Native File Lock SDK types", "npm", ["run", "typecheck"], "package/native-file-lock"],
+    ["Native File Lock SDK build, contracts and packed consumer", "npm", ["test"], "package/native-file-lock"],
+    ["Native File Lock Desktop/CLI owner contracts", "bun", ["test", "package/chat-workspace/tests/repository-read-race.test.ts", "plugins/chat-workspace/cli/runtime/test/file-lock.test.ts"]],
+    ["File Change Ledger application contracts", "bun", ["test", "tests/file-undo.test.ts", "tests/file-changes-execute.test.ts"], "package/chat-workspace"],
+    ["File Change Ledger SDK types", "npm", ["run", "typecheck"], "package/file-change-ledger"],
+    ["File Change Ledger SDK build, contracts and packed consumer", "npm", ["test"], "package/file-change-ledger"],
+    ["Conversation Timeline SDK types", "npm", ["run", "typecheck"], "package/conversation-timeline"],
+    ["Conversation Timeline SDK build, contracts and packed consumer", "npm", ["test"], "package/conversation-timeline"],
+    ["Chat UI React SDK build and packed consumer", "npm", ["test"], "package/chat-ui-react"],
+    ["Parse Token SDK TypeScript", "npm", ["run", "typecheck"], "lib/parse-token"],
+    ["Parse Token SDK build, contracts and packed consumer", "npm", ["test"], "lib/parse-token"],
+    ["Tool Status SDK TypeScript", "npm", ["run", "typecheck"], "lib/tool-status"],
+    ["Tool Status SDK build, contracts and packed consumer", "npm", ["test"], "lib/tool-status"],
+    ["Tool Status / UI public contract", "npm", ["run", "test:tool-status-contract"], "package/chat-workspace"],
     ["Chat Workspace UI TypeScript", "npm", ["run", "typecheck"], "plugins/chat-workspace"],
     ["Chat Workspace backend TypeScript", "npm", ["run", "typecheck:backend"], "plugins/chat-workspace"],
+    ["Chat Workspace package TypeScript (including workers)", "npm", ["run", "typecheck"], "package/chat-workspace"],
     ["Desktop shell TypeScript", "npm", ["run", "typecheck"], "host/desktop"],
     ["Conversation Store TypeScript", "node", [compilerFor("lib/conversation-store"), "--noEmit", "-p", "tsconfig.json"], "lib/conversation-store"],
     ["MCP Workspace TypeScript", "npm", ["run", "typecheck"], "lib/mcp-workspace"],

@@ -9,7 +9,7 @@ const consumerRoots = [".", "host/desktop", ...appPackages];
 // Some extension modules use these as implicit runtime dependencies without a
 // direct package.json dependency declaration. Retain them until the package
 // manifests are fixed (outside this distribution-only task).
-const extraRuntimeModules = ["ajv", "cbor-x", "smol-toml", "react", "react-dom"];
+const extraRuntimeModules = ["ajv", "cbor-x", "smol-toml", "react", "react-dom", "esbuild"];
 const inside = (root, target) => {
   const r = relative(root, target);
   return r === "" || r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
@@ -45,9 +45,32 @@ export function productionModuleClosure(appRoot = defaultAppRoot) {
     const path = resolve(appRoot, consumer);
     if (!existsSync(join(path, "package.json"))) continue;
     const pkg = manifest(path);
-    for (const dependency of Object.keys(pkg.dependencies ?? {})) enqueue(path, dependency);
+    for (const dependency of Object.keys(pkg.dependencies ?? {})) {
+      // Terminal's build resolves these exact offline artifacts rather than
+      // npm imports. node-addon-api is a header-only build dependency of the
+      // already compiled node-pty, not a target-machine requirement.
+      const vendored = consumer === "plugins/terminal" ? {
+        "node-pty": ["third_party/node-pty/package.json", "third_party/node-pty/lib/index.js",
+          "third_party/node-pty/prebuilds/win32-x64/conpty.node"],
+        "@xterm/xterm": ["third_party/xterm/package.json", "dist/embedded.js"],
+        "@xterm/addon-fit": ["third_party/addon-fit/package.json", "dist/embedded.js"],
+      }[dependency] : undefined;
+      if (vendored) {
+        for (const artifact of vendored)
+          if (!existsSync(join(path, artifact))) missing.add(`${consumer} -> vendored ${artifact}`);
+      } else enqueue(path, dependency);
+    }
     for (const dependency of Object.keys(pkg.optionalDependencies ?? {})) enqueue(path, dependency, false);
   }
+  // A release supports agent-approved hot rebuilding of its extensions. Keep
+  // the Node-compatible compiler with the Host and the Git extension instead
+  // of pruning it as a developer-only dependency.
+  for (const consumer of ["host/desktop", "plugins/github"]) {
+    const directory = resolve(appRoot, consumer);
+    if (existsSync(join(directory, "package.json"))) enqueue(directory, "esbuild");
+  }
+  // Browser keeps its development Electron runner, not the packaged Host EXE.
+  enqueue(resolve(appRoot, "host/desktop"), "electron");
   for (const dependency of extraRuntimeModules) enqueue(appRoot, dependency);
   for (let i = 0; i < queue.length; i++) {
     const path = queue[i];

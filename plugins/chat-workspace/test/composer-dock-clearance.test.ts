@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { observeComposerDock } from "../../../package/chat-workspace/src/presentation/chat_container/composer_dock.js"
+import { observeComposerDock } from "../../../package/chat-ui-react/src/presentation/chat_container/composer_dock.js"
 
 function fixture(run: (state: {
   dock: HTMLDivElement
@@ -44,9 +44,9 @@ function fixture(run: (state: {
   }
 }
 
-test("bar space is reserved permanently, not conditional on mounting a session or a tool panel", () => {
-  const theme = readFileSync(new URL("../../../package/chat-workspace/src/presentation/chat_container/theme.css", import.meta.url), "utf8")
-  expect(theme).toContain("--chat-session-bar-clearance: 40px;")
+test("the upper pill strip is measured within the dock without separate Session clearance", () => {
+  const theme = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/theme.css", import.meta.url), "utf8")
+  expect(theme).toContain("--chat-session-bar-clearance: 0px;")
   expect(theme).toContain("calc(var(--chat-dock-height, 114px) + var(--chat-session-bar-clearance) + 24px)")
   expect(theme).not.toMatch(/:has\([^)]*composer-session-bar[^)]*\)[^{]*\{[^}]*padding/)
   fixture(({ dock, values, observed, changes }) => {

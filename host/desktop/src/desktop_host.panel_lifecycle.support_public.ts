@@ -1,36 +1,33 @@
 import { randomUUID } from "node:crypto"
-import { isAbsolute, resolve } from "node:path"
-import { normalize_error } from "@hh/error-contract"
-import type { PluginHandle } from "../../../package/plugin/src/plugin.js"
 import type { createExtensionCatalog, ExtensionSpec } from "./extension_catalog.owner.js"
-import { error, object, type DesktopRequest, type Result } from "./desktop_protocol.public.js"
+import type { DesktopRequest, Result } from "@hh/desktop-protocol/types"
+import type { DesktopPanelMount } from "./desktop_host.panel_lifecycle.contract.js";
 
-export type DesktopPanel = {
+
+type InstancePanel<Handle> = {
   id: string
   extensionId: string
   repositoryPath: string
-  handle: PluginHandle
+  handle: Handle
   assetUrl: string
   script: string
   style: string
   switchLifecycle: "retain" | "dispose"
 }
+export type DesktopPanel<Handle = unknown> = InstancePanel<Handle>
 
-export type DesktopPanelMount = {
-  instanceId: string
-  extensionId: string
-  reused: boolean
-  assetUrl: string
-  script: string
-  style: string
-}
+export type { DesktopPanelMount } from "./desktop_host.panel_lifecycle.contract.js";
 
-export type DesktopPanelLifecycleDependencies = {
+export type DesktopPanelLifecycleDependencies<Handle> = {
   extensionCatalog: ReturnType<typeof createExtensionCatalog>
-  resolveExtension: (spec: ExtensionSpec) => Promise<PluginHandle>
-  invoke: (handle: PluginHandle, name: string, input: Record<string, unknown>) => Promise<unknown>
+  resolveExtension: (spec: ExtensionSpec) => Promise<Handle>
+  invoke: (handle: Handle, name: string, input: Record<string, unknown>) => Promise<unknown>
   sendChat: (request: DesktopRequest) => Promise<Result>
   getChatUrl: () => string
+  normalizeError: (cause: unknown, operation: string) => unknown
+  protocol: {
+    error(operation: string, message: string, data?: unknown[]): unknown
+  }
   canReuseExtensionPanel: (
     panel: { extensionId: string; repositoryPath: string } | null,
     spec: { id: string; capability: string },
@@ -40,24 +37,24 @@ export type DesktopPanelLifecycleDependencies = {
 
 /**
  * Sole owner of the Host's active panel, parked panels, switch revisions,
- * repository handoffs, and queued panel teardown.
+ * and queued panel teardown.
  *
  * The caller owns renderer IPC authorization and extension installation.
  */
-export function createDesktopPanelLifecycle({
+export function createDesktopPanelLifecycle<Handle>({
   extensionCatalog, resolveExtension, invoke, sendChat, getChatUrl, canReuseExtensionPanel,
-}: DesktopPanelLifecycleDependencies) {
+  normalizeError, protocol,
+}: DesktopPanelLifecycleDependencies<Handle>) {
+  type DesktopPanel = InstancePanel<Handle>
+  const error = (operation: string, message: string, data?: unknown[]) =>
+    protocol.error(operation, message, data)
+  const object = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
   let panel: DesktopPanel | null = null
   const retainedPanels = new Map<string, DesktopPanel>()
   let panelGeneration = 0
   let panelSwitchRevision = 0
   let teardown: Promise<void> = Promise.resolve()
-  let activeRepositoryPath: string | null = null
-  let repositoryDispatch: Promise<unknown> = Promise.resolve()
-
-  const resultError = (cause: unknown, operation: string): Result => ({
-    value: null, error: normalize_error(cause, { source: "desktop", operation }),
-  })
 
   function releaseView(): DesktopPanel | null {
     const current = panel
@@ -68,10 +65,11 @@ export function createDesktopPanelLifecycle({
   async function closeExtension(retain = false): Promise<void> {
     const previous = releaseView()
     if (previous) {
-      if (retain && previous.switchLifecycle === "retain")
+      if (retain)
         retainedPanels.set(previous.extensionId, previous)
       else teardown = teardown.catch(() => undefined).then(async () => {
         await invoke(previous.handle, "close", { instanceId: previous.id })
+        return undefined
       })
     }
     await teardown
@@ -136,7 +134,7 @@ export function createDesktopPanelLifecycle({
       panel = retained
       return reusedMount(retained)
     }
-    if (current?.extensionId === extensionId && current.switchLifecycle === "retain")
+    if (current?.extensionId === extensionId)
       return reusedMount(current)
     if (current && canReuseExtensionPanel(current, spec))
       return reusedMount(current)
@@ -179,7 +177,8 @@ export function createDesktopPanelLifecycle({
         !mount.port || mount.username || mount.password)
         throw error("extension_open", "Extension supplied an unsafe mount URL")
       panel = { id, extensionId, repositoryPath, handle,
-        assetUrl: opened.url, script: spec.script, style: spec.style, switchLifecycle: "dispose" }
+        assetUrl: opened.url, script: spec.script, style: spec.style,
+        switchLifecycle: spec.startup === "retain" ? "retain" : "dispose" }
       return { instanceId: id, extensionId, reused: false,
         assetUrl: opened.url, script: spec.script, style: spec.style }
     } catch (cause) {
@@ -188,8 +187,8 @@ export function createDesktopPanelLifecycle({
       catch (cleanup) {
         throw { source: "desktop", operation: "extension_open", type: "dependency_error",
           message: "Extension mount and cleanup failed", data: [], causes: [
-            normalize_error(cause, { source: "desktop", operation: "extension_mount" }),
-            normalize_error(cleanup, { source: "desktop", operation: "extension_close" }),
+            normalizeError(cause, "extension_mount"),
+            normalizeError(cleanup, "extension_close"),
           ] }
       }
       throw cause
@@ -200,7 +199,7 @@ export function createDesktopPanelLifecycle({
     const spec = await (await extensionCatalog).requireInstalled(extensionId)
     if (spec.view !== "right.panel" || panel?.extensionId !== spec.id)
       return false
-    if (panel.switchLifecycle === "retain" || canReuseExtensionPanel(panel, spec))
+    if (canReuseExtensionPanel(panel, spec))
       return true
     const context = await sendChat({ method: "panel_context", conversationId })
     if (context.error) throw context.error
@@ -215,7 +214,7 @@ export function createDesktopPanelLifecycle({
       throw error("extension_retain", "Invalid panel switch revision")
     if (revision < panelSwitchRevision) return false
     const retained = retainedPanels.get(extensionId)
-    if (!retained || retained.switchLifecycle !== "retain") return false
+    if (!retained) return false
     // Keep the parked instance mounted; an old disposable view still closes.
     panelSwitchRevision = revision
     await closeExtension(true)
@@ -234,39 +233,9 @@ export function createDesktopPanelLifecycle({
     return true
   }
 
-  function selectActiveRepository(request: unknown): Promise<Result> {
-    // Serialize every repository handoff: older navigation cannot finish late.
-    const next = repositoryDispatch.catch(() => undefined).then(async (): Promise<Result> => {
-      try {
-        if (!object(request) || typeof request.conversationId !== "string" ||
-          !request.conversationId || typeof request.repositoryPath !== "string" ||
-          !isAbsolute(request.repositoryPath))
-          throw error("active_repository", "Invalid repository selection")
-        const context = await sendChat({ method: "panel_context", conversationId: request.conversationId })
-        if (context.error) throw context.error
-        if (!object(context.value) || typeof context.value.repositoryPath !== "string" ||
-          resolve(context.value.repositoryPath).toLowerCase() !== resolve(request.repositoryPath).toLowerCase())
-          throw error("active_repository", "Repository selection does not match the conversation")
-        const path = resolve(request.repositoryPath)
-        if (activeRepositoryPath !== null && activeRepositoryPath.toLowerCase() === path.toLowerCase())
-          return { value: { changed: false, repositoryPath: path }, error: null }
-        const git = panel?.extensionId === "github" ? panel : retainedPanels.get("github")
-        if (git) {
-          await invoke(git.handle, "set_repository", { instanceId: git.id, repositoryPath: path })
-          git.repositoryPath = path
-        }
-        activeRepositoryPath = path
-        return { value: { changed: true, repositoryPath: path }, error: null }
-      } catch (cause) { return resultError(cause, "active_repository") }
-    })
-    repositoryDispatch = next
-    return next
-  }
-
   return {
     getPanel: (): DesktopPanel | null => panel,
     getRetainedExtensionIds: (): string[] => [...retainedPanels.keys()],
-    getActiveRepositoryPath: (): string | null => activeRepositoryPath,
     closeExtension,
     closeRetainedExtension,
     close,
@@ -277,6 +246,5 @@ export function createDesktopPanelLifecycle({
     reuse,
     activateRetained,
     clear,
-    selectActiveRepository,
   }
 }

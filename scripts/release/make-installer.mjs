@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceRoot } from "./audit.mjs";
 
@@ -15,6 +15,9 @@ const stage = resolve(sourceRoot, "release-dist", name);
 const manifest = JSON.parse(await readFile(join(stage, "distribution-manifest.json"), "utf8"));
 if (manifest.distribution !== "portable-preview" || manifest.platform !== "win32-x64")
   throw new Error("Installer requires a known Windows x64 portable stage");
+if (!Number.isSafeInteger(manifest.trimmedModuleLocations) || !manifest.browserChunks ||
+    !Number.isSafeInteger(manifest.payloadBytes) || manifest.payloadBytes <= 0)
+  throw new Error("Stage was not finalized: complete module and renderer-chunk pruning before packaging");
 const product = join(stage, "Homegrowh Harness.exe");
 if (!existsSync(product) || !existsSync(join(stage, "resources", "app", "first-run.cjs")))
   throw new Error("Staged release is incomplete");
@@ -23,8 +26,25 @@ async function sha(file) {
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");
 }
-if (await sha(product) !== manifest.criticalSha256?.["Homegrowh Harness.exe"])
-  throw new Error("Staged release executable differs from the staging manifest");
+const criticalPaths = {
+  "Homegrowh Harness.exe": product,
+  native: join(stage, "resources/runtime/bin/homegrowth_harness.exe"),
+  node: join(stage, "resources/runtime/bin/node/node.exe"),
+  desktop: join(stage, "resources/app/host/desktop/dist/main.cjs"),
+  overlay: join(stage, "resources/runtime/bin/computer_use_overlay/RippleOverlay.exe"),
+  jobOwner: join(stage, "resources/runtime/bin/job_owner.exe"),
+};
+for (const [key, file] of Object.entries(criticalPaths)) {
+  if (!manifest.criticalSha256?.[key] || await sha(file) !== manifest.criticalSha256[key])
+    throw new Error(`Staged release artifact differs from the staging manifest: ${key}`);
+}
+if (manifest.vcRuntime?.deployment !== "app-local")
+  throw new Error("Stage must bundle the app-local Visual C++ runtime before packaging");
+for (const target of [stage, join(stage, "resources/runtime/bin"), join(stage, "resources/runtime/bin/node")])
+  for (const dll of manifest.vcRuntime.files) {
+    if (!/^[a-z0-9_]+\.dll$/i.test(dll) || !existsSync(join(target, dll)))
+      throw new Error(`Missing or unsafe bundled VC runtime: ${dll}`);
+  }
 
 const candidates = [process.env.HH_MAKENSIS, "C:\\Program Files (x86)\\NSIS\\makensis.exe",
   "C:\\Program Files\\NSIS\\makensis.exe", "makensis.exe"].filter(Boolean);
@@ -42,13 +62,26 @@ if (!makensis) throw new Error(
 const version = manifest.appVersion;
 if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version))
   throw new Error("Unsupported installer version");
-// This is a new installer layout with a selectable destination; never
-// overwrite the previous fixed-path Setup while the developer may use it.
-const output = resolve(sourceRoot, "release-dist", `Homegrowh-Harness-Setup-${version}-win-x64-select-folder.exe`);
+// Every release has an explicit version and never overwrites earlier Setup files.
+const output = resolve(sourceRoot, "release-dist", `Homegrowh-Harness-Setup-${version}-win-x64.exe`);
 if (existsSync(output)) throw new Error(`Installer already exists: ${output}`);
 const script = fileURLToPath(new URL("./installer.nsi", import.meta.url));
-await run(makensis, [`/DHH_STAGE=${stage}`, `/DHH_OUTPUT=${output}`,
-  `/DHH_VERSION=${version}`, script], { windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
+const numericVersion = version.split("-")[0].split(".").map(Number);
+if (numericVersion.some(part => part > 65535)) throw new Error("Windows version fields exceed 65535");
+// NSIS uses Win32 MAX_PATH even on Windows installations where long paths
+// happen to be enabled. Reject an unsupported destination before extracting.
+let maxInstallDir = 230;
+for (const entry of await readdir(stage, { recursive: true, withFileTypes: true })) {
+  const length = relative(stage, join(entry.parentPath, entry.name)).length;
+  maxInstallDir = Math.min(maxInstallDir, (entry.isDirectory() ? 247 : 259) - 5 - length);
+}
+if (maxInstallDir < 60) throw new Error("Payload has paths too long for a normal per-user installation");
+const compilation = await run(makensis, [`/DHH_STAGE=${stage}`, `/DHH_OUTPUT=${output}`,
+  `/DHH_VERSION=${version}`, `/DHH_FILE_VERSION=${numericVersion.join(".")}.0`,
+  `/DHH_INSTALLED_KB=${Math.ceil(manifest.payloadBytes / 1024)}`,
+  `/DHH_MAX_INSTALLDIR=${maxInstallDir}`, script],
+  { windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+console.log(compilation.stdout);
 const digest = await sha(output);
 await writeFile(`${output}.sha256`, `${digest} *${output.split(/[\\/]/).at(-1)}\n`, { flag: "wx" });
 console.log(JSON.stringify({ ok: true, output, sha256: digest, source: stage }, null, 2));

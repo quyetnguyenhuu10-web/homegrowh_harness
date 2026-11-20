@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { openRepository } from "../src/repository/directory.public.js"
+import { openRepository } from "../src/panel/plugin.public.js"
 import { applyDirectory, applyGitStats, inDirectory, releaseDirectory, visibleDirectories } from "../src/explorer/tree_state.js"
 import type { ExplorerEntry } from "../src/explorer/types.js"
 

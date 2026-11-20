@@ -46,7 +46,7 @@ test("MCP panel requests cross the neutral Desktop wire without UI imports", () 
     connected: false, protocol_version: "2025-11-25" })
 })
 
-test("bootstrap MCP tools list connections and defer definitions until explicit load", () => {
+test("bootstrap catalog looks up MCP schemas without activation and Execute accepts original arguments", () => {
   const definitions: unknown = JSON.parse(readFileSync(new URL("../../../package/tools/src/tool_definitions.json", import.meta.url), "utf8"))
   if (!Array.isArray(definitions)) throw new Error("Missing bootstrap definitions")
   const parameters = (name: string) => {
@@ -54,9 +54,19 @@ test("bootstrap MCP tools list connections and defer definitions until explicit 
     if (!object(item) || !object(item.function) || !object(item.function.parameters)) throw new Error("Missing MCP schema")
     return item.function.parameters
   }
-  const list = parameters("ListMcp"), load = parameters("LoadMcp")
-  expect(list.additionalProperties).toBe(false)
-  expect(load.required).toEqual(["servers"])
-  if (!object(load.properties)) throw new Error("Missing MCP properties")
-  expect(load.properties.servers).toMatchObject({ minItems: 1, uniqueItems: true })
+  expect(definitions.map((item: unknown) => object(item) && object(item.function)
+    ? item.function.name : undefined)).toEqual(["ToolCatalog", "Execute"])
+  const catalog = parameters("ToolCatalog"), execute = parameters("Execute")
+  expect(catalog.additionalProperties).toBe(false)
+  expect(catalog.required).toEqual(["action"])
+  if (!object(catalog.properties)) throw new Error("Missing catalog properties")
+  expect(catalog.properties.action).toEqual({ type: "string", enum: ["list_native", "list_mcp", "native", "mcp"] })
+  expect(catalog.properties.servers).toMatchObject({ type: "array", minItems: 1, uniqueItems: true,
+    items: { type: "string", minLength: 1 } })
+  expect(execute.additionalProperties).toBe(false)
+  expect(execute.required).toEqual(["calls"])
+  if (!object(execute.properties)) throw new Error("Missing Execute properties")
+  expect(execute.properties.calls).toMatchObject({ type: "array", minItems: 1, maxItems: 64,
+    items: { additionalProperties: false, required: ["id", "tool", "data"],
+      properties: { data: { type: "object", additionalProperties: true } } } })
 })

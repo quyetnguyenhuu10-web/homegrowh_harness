@@ -19,12 +19,17 @@ endif()
 
 add_library(computer_use_v2 STATIC
     src/session.public.cpp
+    src/session_state.cpp
+    src/session_state.h
     src/error.public.cpp
     src/cursor.public.cpp
     src/computer_use.public.cpp
-    src/screenshot.public.cpp
-    src/window.public.cpp
-    src/uia.public.cpp
+    src/computer_use.screenshot.support_public.cpp
+    src/computer_use.screenshot.support_public.h
+    src/computer_use.window.support_public.cpp
+    src/computer_use.window.support_public.h
+    src/computer_use.uia.support_public.cpp
+    src/computer_use.uia.support_public.h
     src/windows/enumerate_windows.cpp
     src/windows/window_info.cpp
     src/windows/capture_window.cpp
@@ -53,6 +58,11 @@ endif()
 
 option(COMPUTER_USE_V2_BUILD_TESTS "Build computer_use_v2 interactive CLI test" OFF)
 if(COMPUTER_USE_V2_BUILD_TESTS)
+    enable_testing()
+    add_executable(computer_use_v2_session_state_test tests/session_state_test.cpp)
+    target_include_directories(computer_use_v2_session_state_test PRIVATE src)
+    target_link_libraries(computer_use_v2_session_state_test PRIVATE computer_use_v2::computer_use_v2)
+    add_test(NAME computer_use_v2_session_state COMMAND computer_use_v2_session_state_test)
     add_executable(computer_use_v2_scroll_wheel_test tests/scroll_wheel_test.cpp)
     target_link_libraries(computer_use_v2_scroll_wheel_test PRIVATE computer_use_v2::computer_use_v2)
     add_executable(computer_use_v2_move_cursor_dpi_test tests/move_cursor_dpi_test.cpp)

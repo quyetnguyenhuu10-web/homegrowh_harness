@@ -1,11 +1,13 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
 import { readFileSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ChatContainer, createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
 
 test("user messages remain in normal transcript flow without sticky positioning or push-off logic", () => {
-  const directory = resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container")
+  const directory = resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container")
   const source = readFileSync(resolve(directory, "container.public.tsx"), "utf8")
   const scroll = readFileSync(resolve(directory, "scroll_controller.ts"), "utf8")
   const css = readdirSync(directory).filter(name => name.endsWith(".css"))
@@ -23,7 +25,7 @@ test("user messages remain in normal transcript flow without sticky positioning 
     { id: "ai-1", type: "reply", content: "Answer" },
     { id: "user-2", type: "user", content: "Follow-up question" },
   ])
-  const html = renderToStaticMarkup(<ChatContainer renderBuffer={render} inputBuffer={{ push() {} }}/>)
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={render} inputBuffer={{ push() {} }}/>)
   expect((html.match(/class="user-bubble"/g) ?? [])).toHaveLength(2)
   expect((html.match(/data-row-id="user-[12]"/g) ?? [])).toHaveLength(2)
   expect(html.indexOf('data-row-id="user-1"')).toBeLessThan(html.indexOf('data-row-id="ai-1"'))

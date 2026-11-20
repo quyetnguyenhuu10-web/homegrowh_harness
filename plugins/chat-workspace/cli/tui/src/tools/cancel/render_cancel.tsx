@@ -3,7 +3,7 @@
 import type { JSX } from "@opentui/solid"
 
 import type { CancelRenderPayload } from "./types.js"
-export type { CancelRenderPayload } from "./types.js"
+export type { CancelRenderPayload } from "./types.js";
 
 export function cancelStatusText(state: CancelRenderPayload): string {
   if (state.status === "running") return "Đang đóng phiên"

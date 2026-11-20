@@ -31,7 +31,7 @@ async function run() {
     win.setPosition(-2000, -2000)
     win.showInactive()
     const js = buildSync({ stdin: {
-      contents: 'import { createExtensionWorkspace } from "./host/desktop/src/extension_workspace.owner.ts"; window.createExtensionWorkspace = createExtensionWorkspace;',
+      contents: 'import { createExtensionWorkspace } from "./host/desktop/src/extension_workspace.owner.ts"; import { createExtensionTabs, EXTENSION_STORE_ID } from "./host/desktop/src/extension_tabs.owner.ts"; import { createExtensionNotifications } from "./host/desktop/src/extension_notifications.owner.ts"; window.createExtensionWorkspace = (execute, contributions, copyRaw, catalogChanged, searchHistory) => createExtensionWorkspace(execute, contributions, copyRaw, catalogChanged, searchHistory, { createTabs: createExtensionTabs, createNotifications: createExtensionNotifications, extensionStoreId: EXTENSION_STORE_ID });',
       resolveDir: root, sourcefile: "host-test.ts", loader: "ts",
     }, bundle: true, format: "iife", platform: "browser", write: false,
     target: "chrome130" }).outputFiles[0].text
@@ -107,8 +107,8 @@ async function run() {
       }
       const workspace = window.createExtensionWorkspace(execute, contributions)
       workspace.setConversation('conversation-a')
-      await until(() => document.querySelectorAll('[data-extension-id]').length === 2, 'catalog')
-      const click = id => document.querySelector('[data-extension-id="' + id + '"]').click()
+      await until(() => document.querySelectorAll('.extension-rail-items [data-extension-id]').length === 2, 'catalog')
+      const click = id => document.querySelector('.extension-rail-items [data-extension-id="' + id + '"]').click()
       const outlet = () => document.getElementById('hh-extension-view')
       const covering = () => document.getElementById('hh-extension-loading')
 

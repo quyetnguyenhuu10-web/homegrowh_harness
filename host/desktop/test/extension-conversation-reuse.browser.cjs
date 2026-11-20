@@ -10,11 +10,11 @@ if (!process.versions.electron) {
   const { spawnSync } = require("node:child_process")
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
-  const run = spawnSync(require("electron"), [__filename], {
+  const childRun = spawnSync(require("electron"), [__filename], {
     cwd: root, env, windowsHide: true, stdio: "inherit", timeout: 45000,
   })
-  if (run.error) console.error(run.error)
-  process.exit(run.status ?? 1)
+  if (childRun.error) console.error(childRun.error)
+  process.exit(childRun.status ?? 1)
 }
 
 const { buildSync } = require("esbuild")
@@ -30,7 +30,7 @@ async function run() {
     win.setPosition(-2000, -2000)
     win.showInactive()
     const js = buildSync({ stdin: {
-      contents: 'import { createExtensionWorkspace } from "./host/desktop/src/extension_workspace.owner.ts"; window.createExtensionWorkspace = createExtensionWorkspace;',
+      contents: 'import { createExtensionWorkspace } from "./host/desktop/src/extension_workspace.owner.ts"; import { createExtensionTabs, EXTENSION_STORE_ID } from "./host/desktop/src/extension_tabs.owner.ts"; import { createExtensionNotifications } from "./host/desktop/src/extension_notifications.owner.ts"; window.createExtensionWorkspace = (execute, contributions, copyRaw, catalogChanged, searchHistory) => createExtensionWorkspace(execute, contributions, copyRaw, catalogChanged, searchHistory, { createTabs: createExtensionTabs, createNotifications: createExtensionNotifications, extensionStoreId: EXTENSION_STORE_ID });',
       resolveDir: root, sourcefile: "extension-conversation-reuse.ts", loader: "ts",
     }, bundle: true, format: "iife", platform: "browser", write: false,
     target: "chrome130" }).outputFiles[0].text
@@ -52,14 +52,11 @@ async function run() {
       const contexts = new Map([
         ['git-a', 'D:/example/repo-a'], ['git-b', 'D:/example/repo-a'],
         ['git-c', 'D:/example/repo-b'],
-        ['web-a', 'D:/example/repo-a'], ['web-b', 'D:/example/repo-b'],
-        ['web-c', 'D:/example/repo-b'],
         ['codex-a', 'D:/example/repo-b'], ['codex-b', 'D:/example/repo-a'],
         ['codex-c', 'D:/example/repo-a'],
       ])
       const entries = [
         { id: 'github', name: 'Git View', capability: 'panel.right' },
-        { id: 'chatgpt-web', name: 'ChatGPT Web', capability: 'models.register' },
         { id: 'codex-gateway', name: 'Codex', capability: 'models.register' },
       ].map(item => ({ ...item, installed: true, view: 'right.panel',
         description: item.name, version: '1', location: 'Right Panel', icon: 'git' }))
@@ -185,15 +182,10 @@ async function run() {
       const gitReopenSame = await reopen('github', 'Git same repository')
       const gitShowSame = stable(gitHiddenSame, gitReopenSame)
       const gitDifferent = await transition('git-c', 'different Git repository')
-      const differentGit = {
-        remounted: gitDifferent.mountCount === gitReopenSame.mountCount + 1,
-        newOutlet: gitDifferent.element !== gitReopenSame.element,
-        newBackend: gitDifferent.backendId !== gitReopenSame.backendId,
-        oldDetached: !gitReopenSame.element.isConnected,
-      }
+      const differentGit = stable(gitReopenSame, gitDifferent)
 
-      // Navigating while the Git view is hidden must NOT retain a repository-
-      // scoped UI from the wrong repository when the action is reopened.
+      // Even repository changes never unmount an open tab. Repository context
+      // updates belong to the extension; X exclusively controls disposal.
       const gitHiddenDifferent = await hide('github', 'Git before hidden repository change')
       const gitHideDifferent = stable(gitDifferent, gitHiddenDifferent)
       workspace.setConversation('git-a')
@@ -202,28 +194,7 @@ async function run() {
       const gitWhileHidden = snapshot()
       const gitHiddenNavigation = stable(gitHiddenDifferent, gitWhileHidden)
       const gitReopenDifferent = await reopen('github', 'Git after hidden repository change')
-      const gitShowDifferent = {
-        remounted: gitReopenDifferent.mountCount === gitWhileHidden.mountCount + 1,
-        newOutlet: gitReopenDifferent.element !== gitWhileHidden.element,
-        newBackend: gitReopenDifferent.backendId !== gitWhileHidden.backendId,
-        oldDetached: !gitWhileHidden.element.isConnected,
-        newDraft: gitReopenDifferent.draft === 'unsaved-github',
-      }
-
-      await select('chatgpt-web', 'web-a')
-      outlet().querySelector('input').value = 'chatgpt key form still editing'
-      const webStart = snapshot()
-      const webOtherRepo = await transition('web-b', 'ChatGPT other repository')
-      const webSameRepo = await transition('web-c', 'ChatGPT same repository')
-      const web = { differentRepo: stable(webStart, webOtherRepo),
-        sameRepo: stable(webOtherRepo, webSameRepo) }
-      const webHidden = await hide('chatgpt-web', 'ChatGPT Web')
-      workspace.setConversation('web-a') // Return to another repository while hidden.
-      const webHiddenNavigation = snapshot()
-      const webReopened = await reopen('chatgpt-web', 'ChatGPT Web across repository')
-      const webHide = stable(webSameRepo, webHidden)
-      const webWhileHidden = stable(webHidden, webHiddenNavigation)
-      const webShow = stable(webHiddenNavigation, webReopened)
+      const gitShowDifferent = stable(gitWhileHidden, gitReopenDifferent)
 
       await select('codex-gateway', 'codex-a')
       outlet().querySelector('input').value = 'codex oauth draft still editing'
@@ -240,9 +211,7 @@ async function run() {
       const codexWhileHidden = stable(codexHidden, codexHiddenNavigation)
       const codexShow = stable(codexHiddenNavigation, codexReopened)
 
-      // Full rail collapse must hide synchronously, and must not synchronously
-      // dispose a plugin or wait for the Host backend. A quick reopen cancels
-      // cleanup, retaining the already-mounted setup form.
+      // Collapsing is navigation, not X: no teardown is scheduled at all.
       const beforeCollapse = snapshot()
       window.dispatchEvent(new Event('hh:extension-collapse'))
       const collapsedNow = { hidden: outlet().hidden,
@@ -262,12 +231,11 @@ async function run() {
         stillConnected: beforeCollapse.input?.isConnected,
         noDispose: disposed.length === beforeCollapse.disposeCount,
         noClear: calls.filter(item => item.method === 'clear').length === beforeCollapse.clearCount }
-      await until(() => disposed.length > beforeCollapse.disposeCount &&
-        calls.filter(item => item.method === 'clear').length > beforeCollapse.clearCount,
-        'deferred collapsed extension cleanup')
+      await sleep(420)
       const deferredLater = { disposed: !beforeCollapse.input?.isConnected,
         closed: backend === null, clearCalled: calls.some(item =>
-          item.method === 'clear' && item.extensionId === 'codex-gateway') }
+          item.method === 'clear' && item.extensionId === 'codex-gateway')
+          && calls.filter(item => item.method === 'clear').length > beforeCollapse.clearCount }
 
       const catalogAction = document.querySelector('.extension-catalog-toggle')
       catalogAction.click()
@@ -276,10 +244,10 @@ async function run() {
       const explicitCatalogClosed = document.getElementById('hh-extension-catalog').hidden
       return { explicitCatalogVisible, explicitCatalogClosed,
         sameGit, differentGit, gitHideSame, gitShowSame, gitHideDifferent,
-        gitHiddenNavigation, gitShowDifferent, web, webHide, webWhileHidden, webShow,
+        gitHiddenNavigation, gitShowDifferent,
         codex, codexHide, codexWhileHidden, codexShow, collapsedNow,
         canceledCleanup, recovered, deferredNow, deferredLater,
-        hiddenViewsRetained: [gitHiddenSame, gitHiddenDifferent, webHidden, codexHidden]
+        hiddenViewsRetained: [gitHiddenSame, gitHiddenDifferent, codexHidden]
           .every(item => item.hidden && item.catalogHidden && item.connected && item.inactiveAction),
         mounts: mounted.map(item => item.id),
         clears: calls.filter(item => item.method === 'clear').length }
@@ -289,19 +257,15 @@ async function run() {
       noClose: true, noOpen: true }
     assert.deepEqual(result.sameGit, allStable,
       `Switching Git conversations within one repository reloaded its UI: ${JSON.stringify(result)}`)
-    assert.deepEqual(result.differentGit, { remounted: true, newOutlet: true,
-      newBackend: true, oldDetached: true },
-    `Git did not refresh for another repository: ${JSON.stringify(result)}`)
+    assert.deepEqual(result.differentGit, allStable,
+      `Conversation navigation disposed the Git tab: ${JSON.stringify(result)}`)
     assert.equal(result.hiddenViewsRetained, true,
       `Clicking the same action must hide without detaching its UI: ${JSON.stringify(result)}`)
-    assert.deepEqual(result.gitShowDifferent, { remounted: true, newOutlet: true,
-      newBackend: true, oldDetached: true, newDraft: true },
-      `Hidden Git repository change failed to remount: ${JSON.stringify(result)}`)
+    assert.deepEqual(result.gitShowDifferent, allStable,
+      `Hidden Git tab was disposed during navigation: ${JSON.stringify(result)}`)
     for (const [name, comparison] of Object.entries({
       gitHideSame: result.gitHideSame, gitShowSame: result.gitShowSame,
       gitHideDifferent: result.gitHideDifferent, gitHiddenNavigation: result.gitHiddenNavigation,
-      ...result.web, webHide: result.webHide, webWhileHidden: result.webWhileHidden,
-      webShow: result.webShow,
       ...result.codex, codexHide: result.codexHide,
       codexWhileHidden: result.codexWhileHidden, codexShow: result.codexShow,
     }))
@@ -316,14 +280,14 @@ async function run() {
       'Quickly reopened model extension must retain its draft and backend')
     assert.deepEqual(result.deferredNow, {
       hidden: true, catalogHidden: true, stillConnected: true, noDispose: true, noClear: true,
-    }, 'Cleanup must not run synchronously with the collapse event')
+    }, 'Collapsing must not run cleanup synchronously')
     assert.deepEqual(result.deferredLater, {
-      disposed: true, closed: true, clearCalled: true,
-    }, 'Cleanup must run after collapse even when no new extension is opened')
+      disposed: false, closed: false, clearCalled: false,
+    }, 'Closing Right Panel must never dispose without tab X')
     assert.equal(result.explicitCatalogVisible, true, 'Explicit store click must still open the catalog')
     assert.equal(result.explicitCatalogClosed, true, 'Store toggle must hide without a closing flash')
-    assert.deepEqual(result.mounts, ['github', 'github', 'github', 'chatgpt-web', 'codex-gateway'])
-    console.log('PASS hidden reuse and full collapse hide-first/deferred teardown')
+    assert.deepEqual(result.mounts, ['github', 'codex-gateway'])
+    console.log('PASS conversation changes and full collapse preserve mounted views without tab X')
   } finally { win.destroy() }
 }
 void run().then(() => app.quit(), cause => { console.error(cause); app.exit(1) })

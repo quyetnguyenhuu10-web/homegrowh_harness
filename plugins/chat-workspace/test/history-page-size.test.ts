@@ -3,10 +3,10 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { serialize } from "node:v8"
 import { createConversationStore, STORE_OPERATIONS } from "../../../lib/conversation-store/dist/index.js"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
 import { openRemoteStore } from "./store-service.fixture.js"
-import { object, type HostEvent } from "../src/protocol.js"
+import { error, object, type HostEvent } from "@hh/desktop-protocol"
 import type { PluginHandle, PluginRegistry } from "../../../package/chat-workspace/internal/session/dist/session.public.js"
 
 const root = resolve(import.meta.dir, "../../..")
@@ -14,7 +14,7 @@ const root = resolve(import.meta.dir, "../../..")
 test("direct Store restores >16 MiB using bounded pages/checkpoints, never read_all during history projection", async () => {
   const temporary = await mkdtemp(join(root, ".verify-audit/history-pages-")), workspace = join(temporary, "repo")
   await mkdir(workspace)
-  const config = await readConfig({ root, workspace, runtimePath: resolve(root, "configs/runtimev2.toml"), databaseRoot: join(temporary, "db") })
+  const config = await readConfig({ root, workspace, runtimePath: resolve(root, "configs/runtimev2.toml"), databaseRoot: join(temporary, "db") }, { error, object })
   const remote = await openRemoteStore()
   let host: Awaited<ReturnType<typeof createDesktopHost>> | undefined
   try {

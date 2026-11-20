@@ -1,8 +1,10 @@
+#include "event_port_fixture.h"
+#include <model_protocol>
 #include <tool/tool_call.h>
 #include <context/tool_result_projection.h>
 #include <util/build_protocol_request.h>
 #include <event_port>
-#include <error/event_port.h>
+#include <error/error.shared_leaf.h>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -22,7 +24,7 @@ int main()
 {
     try
     {
-        auto registration = sessions_v2::detail::checked_port(
+        auto registration = sessions_v2::detail::checked_port(test_event_port(),
             event_port::Register{"sessions_v2", {}});
         std::vector<event_port::EventPtr> events;
         std::exception_ptr reader_error;
@@ -42,11 +44,25 @@ int main()
             }
             catch (...) { reader_error = std::current_exception(); }
         });
+        // If an assertion below throws before the normal close, release the
+        // blocking EventPort reader before jthread joins. Preserve the original
+        // assertion and report its real error instead of hanging indefinitely.
+        struct ReaderCleanup final
+        {
+            event_port::Registration& registration;
+            std::jthread& reader;
+            ~ReaderCleanup() noexcept
+            {
+                if (!reader.joinable()) return;
+                (void)event_port::port(event_port::Close{registration});
+                reader.join();
+            }
+        } reader_cleanup{registration, reader};
         const json call = {{"id", "call_cancelled"}, {"type", "function"},
             {"function", {{"name", "read"}, {"arguments", "{}"}}}};
         sessions_v2::detail::RuntimeRequirements runtime;
         const auto workspace = std::filesystem::current_path();
-        sessions_v2::detail::ToolCallHandler handler(workspace, runtime, json::array(), 1000);
+        sessions_v2::detail::ToolCallHandler handler(test_event_port(), workspace, runtime, json::array(), 1000);
         require(!handler.has_result("call_cancelled"), "Tool already completed");
         auto missing = handler.unfinished(call);
         require(handler.has_result("call_cancelled"), "Missing result was not recorded");
@@ -73,7 +89,7 @@ int main()
         require(static_cast<bool>(result_rules_file), "Cannot open tool result rules");
         auto for_model = message;
         sessions_v2::detail::project_tool_result_for_model(
-            for_model, json::parse(result_rules_file));
+            for_model, json::parse(result_rules_file), &model_protocol::tool_results::project);
         require(json::parse(for_model.at("content").get<std::string>()) == payload,
             "Tool result projection must preserve cancelled status");
 
@@ -90,7 +106,7 @@ int main()
             for_model
         });
         const auto request = sessions_v2::detail::build_protocol_request(
-            protocol, "fixture", history, json::array(), "", json::object());
+            protocol, &model_protocol::history::convert, "fixture", history, json::array(), "", json::object());
         const auto& input = request.at("input");
         require(input.size() == 2 && input.at(0).at("type") == "function_call"
             && input.at(0).at("call_id") == "call_cancelled"
@@ -106,7 +122,7 @@ int main()
         require(mcp_missing.result_message.at("tool_call_id") == "mcp_cancelled"
             && !mcp_missing.result_message.contains("origin"),
             "MCP cancellation must preserve canonical tool output without metadata");
-        sessions_v2::detail::checked_port(event_port::Close{registration});
+        sessions_v2::detail::checked_port(test_event_port(), event_port::Close{registration});
         reader.join();
         if (reader_error) std::rethrow_exception(reader_error);
         require(events.size() == 4 && events.at(0)->type == "tool_call"

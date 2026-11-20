@@ -1,0 +1,27 @@
+{
+  "dbFile": "D:/homegrowh_harness/server/data/gateway.sqlite",
+  "streamEpoch": "replace-with-unique-server-epoch",
+  "eventRelay": { "enabled": true, "pollMs": 1000 },
+  "backends": [
+    {
+      "backendId": "local-backend",
+      "spawn": {
+        "root": "D:/homegrowh_harness",
+        "executable": "D:/homegrowh_harness/host/desktop/node_modules/electron/dist/electron.exe",
+        "entrypoint": "D:/homegrowh_harness/backend/dist/main.mjs",
+        "jobOwnerExecutable": "D:/homegrowh_harness/Debug/job_owner.exe",
+        "conversationId": "auto",
+        "workspace": "D:/homegrowh_harness"
+      }
+    }
+  ],
+  "users": [
+    {
+      "userId": "local-owner",
+      "clientIds": ["desktop"],
+      "conversations": [
+        { "conversationId": "REPLACE_WITH_EXISTING_CONVERSATION_ID", "backendId": "local-backend" }
+      ]
+    }
+  ]
+}

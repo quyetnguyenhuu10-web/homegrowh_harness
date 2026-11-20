@@ -1,0 +1,21 @@
+# Static transport capabilities. Credential and endpoint stay with each model.
+# Extensions declare their provider and transport in their in-memory models.
+[[provider]]
+id = "openai"
+transport = "http_sse"
+
+[[provider]]
+id = "deepseek"
+transport = "http_sse"
+
+[[provider]]
+id = "nanogpt"
+transport = "http_sse"
+
+[[provider]]
+id = "bonsai"
+transport = "http_sse"
+
+[[provider]]
+id = "hh-stress"
+transport = "http_sse"

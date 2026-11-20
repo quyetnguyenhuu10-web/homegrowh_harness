@@ -1,2 +1,3 @@
-/** Compatibility facade for the render_cancel leaf. */
-export * from "./render_cancel.js"
+/** Public TUI rendering facade for cancellation. */
+export { cancelStatusText, cancelTool } from "../../chat_container/container.public.js"
+export type { CancelRenderPayload } from "../../chat_container/container.public.js"

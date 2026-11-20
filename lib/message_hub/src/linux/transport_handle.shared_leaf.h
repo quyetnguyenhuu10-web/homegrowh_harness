@@ -1,4 +1,6 @@
 #pragma once
+// @shared-leaf-reason: Socket ownership and endpoint cleanup must remain one RAII primitive shared by independent Linux listen, accept, connect, read, write and interrupt leaves.
+// @shared-leaf-alternatives: Public retains these native resources across calls; moving cleanup into individual leaves would split lifetime ownership, and copying wrappers would duplicate close and unlink semantics.
 #include <sys/socket.h>
 #include <unistd.h>
 #include <atomic>
@@ -9,8 +11,8 @@
 namespace message_hub::detail {
 using Native = int;
 inline Native invalid_native() { return -1; }
-inline bool is_valid(Native native) { return native >= 0; }
-inline void close_native(Native native) { if (is_valid(native)) ::close(native); }
+inline bool is_valid_socket(Native native) { return native >= 0; }
+inline void close_native(Native native) { if (is_valid_socket(native)) ::close(native); }
 
 struct Transport {
     Native native = invalid_native();

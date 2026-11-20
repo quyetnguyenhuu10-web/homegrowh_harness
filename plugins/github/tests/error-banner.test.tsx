@@ -1,11 +1,23 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { GitHubErrorBanner } from "../src/panel/error_banner.js"
-import { clearPanelError, panelError, panelErrors, reportPanelError, watchPanelError } from "../src/panel/error_state.js"
+import { clearPanelError, panelError, panelErrorStore, panelErrors, reportPanelError, watchPanelError } from "../src/panel/panel_view.public.js"
 
 const failure = (message: string) => ({ source: "github", operation: "changes", type: "system_error",
   message, data: [{ exitCode: 128, stderr: "original git diagnostic" }], causes: [] })
 afterEach(() => clearPanelError())
+
+test("Public panel normalizes unknown errors once and forwards a valid HHError by identity", () => {
+  const raw = new Error("Git endpoint was unavailable")
+  const normalized = reportPanelError(raw, "load_changes_ui")
+  expect(normalized).toMatchObject({
+    source: "github_ui", operation: "load_changes_ui", type: "exception",
+    message: "Git endpoint was unavailable", causes: [],
+  })
+  expect(panelErrors()[0]?.error).toBe(normalized)
+  expect(reportPanelError(normalized, "poll_again")).toBe(normalized)
+  expect(panelErrors()).toHaveLength(1)
+})
 
 test("GitHub stacks five oldest-first errors, preserves causes and dismisses by identity", () => {
   const original = { ...failure("Context"), causes: [failure("Root cause")] }
@@ -52,7 +64,7 @@ test("repeat polling does not duplicate a visible error or restart its ten-secon
 test("banner matches Workspace controls while keeping the original error private until expanded", () => {
   reportPanelError({ ...failure("Wrapper context"), causes: [failure("Root cause")] }, "changes")
   reportPanelError(failure("Another error"), "changes")
-  const html = renderToStaticMarkup(<GitHubErrorBanner/>)
+  const html = renderToStaticMarkup(<GitHubErrorBanner store={panelErrorStore}/>)
   expect(html).toContain('class="github-panel-error-stack"')
   expect(html.match(/role="alert"/g)).toHaveLength(2)
   expect(html.match(/aria-expanded="false"/g)).toHaveLength(2)

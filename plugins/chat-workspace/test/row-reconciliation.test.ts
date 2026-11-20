@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import type { ChatRenderBufferChange, ChatRenderItem } from "../../../package/chat-workspace/src/presentation/chat_container/types.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import type { ChatRenderBufferChange, ChatRenderItem } from "../../../package/chat-ui-react/src/presentation/chat_container/types.js"
 
 test("UI owns diff: optimistic user echo and identical snapshots retain objects without publishing", () => {
   const user: ChatRenderItem = { id: "send-1", inputId: "send-1", type: "user", content: "hi" }

@@ -32,11 +32,15 @@ bounds IPC or separate panel preload is involved.
 
 ## Source responsibilities and naming
 
-`src/main.ts` and `src/preload.ts` are **Electron bundle entry shims only**.
-They must not own an IPC handler, background process, panel, or extension state.
-`src/desktop_host.public.ts` composes independently owned operations and
-implements the Host's startup/shutdown and authorized request policy.
-`src/desktop_preload.public.ts` composes the renderer-side view and buffer owners.
+`src/desktop_host.public.ts` and `src/desktop_preload.public.ts` are the
+**direct Electron bundle entrypoints**, emitted as `dist/main.cjs` and
+`dist/preload.cjs`. The Host Public owner starts exactly once when its bundle
+executes, composes independently owned operations, and implements startup,
+shutdown and authorized request policy. The Preload Public owner keeps
+`contextBridge` authority and composes renderer-side view and buffer owners.
+The old `main.ts` and `preload.ts` forwarding entries were retired. The
+independent Chat Workspace startup fixture now bundles the same authoritative
+Public preload source as production, exercising its actual contextBridge API.
 `src/desktop_protocol.public.ts` is the Host's thin re-export of the
 canonical `package/desktop_protocol` contract.
 
@@ -111,7 +115,7 @@ ChatContainer, history and restored composer selections as each is ready.
   optimistic user rows, and presentation activity state. Its composer generates
   a UUID `input.id`. The user row is appended synchronously using that ID before
   IPC. Host echo and persisted `input_id` use the same identity.
-- Host uses `manager_conversation`, `conversation_list`, `parse_token`, the
+- Host uses `manager_conversation`, `conversation_list`, `@hh/parse-token` (`lib/parse-token`), the
   existing Session API and tool-event dispatcher. It does not run tools or
   reconstruct the Session model/tool loop.
 - Send is routed with conversation and Send IDs. Host acknowledges promptly,
@@ -181,7 +185,9 @@ Plugin Service and page load the new contract. Session API 4.0.1 fixes the stale
 API 22 static runtime schema; it does not invent registry/permission fields.
 
 MCP dùng panel UI hiện có và native service `mcp_client_runtime` qua Message Hub.
-Host lưu `configs/mcp.toml`; thêm mới luôn `connected=false`. Model dùng `ListMcp({})`
+Chat Workspace sở hữu MCP qua public facade `lib/mcp-workspace`, lưu `configs/mcp.toml`
+và đóng kết nối khi workspace runtime kết thúc. Host chỉ khởi chạy workspace, không quản lý MCP.
+Thêm mới luôn `connected=false`. Model dùng `ListMcp({})`
 để xem MCP đã kết nối và `LoadMcp({servers:[id,...]})` để chọn chính xác một/nhiều MCP.
 Tool definitions được Session công bố từ Request kế tiếp; không có load-all.
 Xem [MCP contract](../../docs/MCP_RUNTIME.md). Chạy `npm run test:mcp` sau build

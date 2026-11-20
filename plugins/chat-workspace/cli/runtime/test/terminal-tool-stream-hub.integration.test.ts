@@ -2,11 +2,12 @@ import { test, expect } from "bun:test"
 import { existsSync } from "node:fs"
 import { randomUUID } from "node:crypto"
 import { resolve } from "node:path"
-import { HubChannel } from "../src/package/hub-channel.js"
+import { HubChannel } from "@hh/message-hub/channel"
 import { createUiHubOutbound } from "../src/package/ui-hub-outbound.js"
+import { is_hh_error } from "@hh/error-contract"
 import { createHostChatRenderBuffer } from "../src/package/host-ui-buffers.js"
 import { createTerminalToolStream } from "../src/package/terminal-tool-stream.public.js"
-import { createTuiHubRuntime } from "../../tui/src/host_cli_hub.js"
+import { createTuiHubRuntime } from "../../tui/src/chat_container/container.public.js"
 
 const executable = resolve(import.meta.dir, "../../../../../executable/homegrowth_harness.exe")
 
@@ -16,7 +17,7 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable)
     const id = "term-render-" + randomUUID()
     const hub = await HubChannel.own(`\\\\.\\pipe\\hh-terminal-bubble-${randomUUID()}`, executable)
     const errors: unknown[] = []
-    const outbound = createUiHubOutbound(hub, id, error => errors.push(error))
+    const outbound = createUiHubOutbound(hub, id, error => errors.push(error), is_hh_error)
     let tui: ReturnType<typeof createTuiHubRuntime> | undefined
     let incoming: HubChannel | undefined
     let terminal: ReturnType<typeof createTerminalToolStream> | undefined

@@ -1,9 +1,11 @@
+#include "event_port_fixture.h"
+#include <model_protocol>
 #include <tool/tool_worker.h>
 #include <tool/tool_worker.packet.h>
 #include <tool/tool_call.h>
 #include <util/build_protocol_request.h>
 #include <error/error.shared_leaf.h>
-#include <error/event_port.h>
+#include <error/error.shared_leaf.h>
 #include <event_port>
 #include <fstream>
 #include <iostream>
@@ -60,7 +62,7 @@ int main()
         // The first tool worker startup can fail before emitting ANY worker
         // packet. Session must still publish the failure with the provider's
         // original call ID and pair it with a function_call_output.
-        auto registration = sessions_v2::detail::checked_port(
+        auto registration = sessions_v2::detail::checked_port(test_event_port(),
             event_port::Register{"sessions_v2", {}});
         std::vector<event_port::EventPtr> events;
         std::exception_ptr reader_failure;
@@ -84,7 +86,7 @@ int main()
         runtime.runtime_path = std::filesystem::current_path() / "runtimev2.toml";
         runtime.tool_runtime_executable = std::filesystem::current_path()
             / "__hh_missing_tool_worker_fixture__.exe";
-        sessions_v2::detail::ToolCallHandler handler(std::filesystem::current_path(),
+        sessions_v2::detail::ToolCallHandler handler(test_event_port(), std::filesystem::current_path(),
             runtime, nlohmann::json::array(), 5000);
         const nlohmann::json failed_call = { {"id", "first-worker-failure"}, {"type", "function"},
             {"function", {{"name", "read"}, {"arguments", "{}"}}} };
@@ -110,7 +112,7 @@ int main()
             || propagated.at("causes").size() != 1
             || propagated.at("causes").at(0) != original) return 2;
 
-        sessions_v2::detail::checked_port(event_port::Close{registration});
+        sessions_v2::detail::checked_port(test_event_port(), event_port::Close{registration});
         reader.join();
         if (reader_failure) std::rethrow_exception(reader_failure);
         if (events.size() != 4) return 3;
@@ -135,7 +137,7 @@ int main()
         const nlohmann::json protocol{{"history_rules", nlohmann::json::parse(rules)},
             {"request", {{"endpoint", "responses"}, {"input", "input"},
                 {"context", "instructions"}, {"tools", "responses"}}}};
-        const auto model_request = sessions_v2::detail::build_protocol_request(protocol,
+        const auto model_request = sessions_v2::detail::build_protocol_request(protocol, &model_protocol::history::convert,
             "fixture", paired, nlohmann::json::array(), "", nlohmann::json::object());
         const auto& input = model_request.at("input");
         if (input.size() != 4 || input.at(0).at("type") != "function_call"

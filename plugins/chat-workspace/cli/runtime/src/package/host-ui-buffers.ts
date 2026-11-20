@@ -2,11 +2,10 @@ import type {
   ChatContextUsage, ChatRenderBufferChange, ChatRenderBufferMutation,
   ChatRenderItem, ChatPageDirection, ChatPageResponse, MutableChatActivityBuffer,
   MutableChatContextUsageBuffer, MutableChatRenderBuffer, MutableTerminalDisplayBuffer,
-  TerminalDisplayEvent, TerminalInfo, TerminalRequest, TerminalRequestBuffer,
+  TerminalDisplayEvent, TerminalInfo,
 } from "./ui-contract.js"
 
-export type { ChatRenderBufferChange, ChatRenderBufferMutation, MutableChatRenderBuffer,
-  MutableChatActivityBuffer, MutableChatContextUsageBuffer, MutableTerminalDisplayBuffer } from "./ui-contract.js"
+export type { ChatRenderBufferChange, ChatRenderBufferMutation, MutableChatRenderBuffer, MutableChatActivityBuffer, MutableChatContextUsageBuffer, MutableTerminalDisplayBuffer } from "./ui-contract.js";
 
 export function createHostChatActivityBuffer(initial = ""): MutableChatActivityBuffer {
   let current = initial
@@ -21,7 +20,6 @@ export function createHostChatActivityBuffer(initial = ""): MutableChatActivityB
     },
   }
 }
-
 export function createHostChatContextUsageBuffer(initial: ChatContextUsage): MutableChatContextUsageBuffer {
   let current = initial
   const listeners = new Set<(value: ChatContextUsage) => void>()
@@ -130,16 +128,5 @@ export function createHostTerminalDisplayBuffer(initial: readonly TerminalInfo[]
       } else if (event.type === "remove") terminals = terminals.filter(item => item.terminalId !== event.terminalId)
       for (const listener of listeners) listener(event)
     },
-  }
-}
-
-export function createHostTerminalRequestBuffer(
-  listener?: (request: TerminalRequest) => void,
-): TerminalRequestBuffer & { subscribe(callback: (request: TerminalRequest) => void): () => void } {
-  const listeners = new Set<(request: TerminalRequest) => void>()
-  if (listener) listeners.add(listener)
-  return {
-    push(request) { for (const callback of listeners) callback(request) },
-    subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback) },
   }
 }

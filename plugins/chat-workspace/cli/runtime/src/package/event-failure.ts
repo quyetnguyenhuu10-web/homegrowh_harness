@@ -1,6 +1,12 @@
-import type { SessionEvent } from "./session-runner.js"
-import { is_hh_error, normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
-import { isJsonObject } from "../lib/json-object.js"
+import type { SessionEvent } from "./session-runner-local.contract.js";
+import type { hostError } from "../error.shared_leaf.js"
+import { isJsonObject } from "../lib/json-object.shared_leaf.js"
+
+type HHError = ReturnType<typeof hostError>
+type ErrorPort = {
+  isError(value: unknown): value is HHError
+  normalizeError(value: unknown, context: { source: string; operation: string }): HHError
+}
 
 function object(value: unknown): Record<string, unknown> | null {
   return isJsonObject(value) ? value : null
@@ -11,14 +17,14 @@ function nonNullError(value: unknown): unknown {
 }
 
 /** Recognize failure facts independently of the EventPort event's type name. */
-export function sessionEventFailure(event: SessionEvent): HHError | null {
+export function sessionEventFailure(event: SessionEvent, errors: ErrorPort): HHError | null {
   const packet = event
   const data = object(event.data)
   const result = object(data?.result ?? packet.result)
   let native: unknown = nonNullError(packet.error)
     ?? nonNullError(data?.error)
     ?? nonNullError(result?.error)
-    ?? (is_hh_error(event.data) ? event.data : undefined)
+    ?? (errors.isError(event.data) ? event.data : undefined)
 
   // Tool runtime wraps individual failures in the tool_result content JSON.
   if (native === undefined && event.type === "tool_result") {
@@ -58,7 +64,7 @@ export function sessionEventFailure(event: SessionEvent): HHError | null {
     || result?.ok === false
     || result?.status === "failed" || result?.status === "error"
 
-  if (native !== undefined) return normalize_error(native, { source: event.source, operation: event.type })
+  if (native !== undefined) return errors.normalizeError(native, { source: event.source, operation: event.type })
   if (!markedFailed) return null
   // No original error object was supplied. Preserve the native event payload
   // verbatim as diagnostic data, without claiming an invented lower-level cause.

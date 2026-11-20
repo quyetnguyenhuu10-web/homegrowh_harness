@@ -1,24 +1,79 @@
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_TOOL_PROCESS_TIMEOUT_MS,
   processFailure,
   runProcess,
-} from "../_runtime/process_runner.js";
-import { executableInvocation, executableWorkingDirectory } from "./executable_invocation.js";
-import { parseExecutableOutput } from "./executable_output.js";
-import type { ToolExecutionContext } from "./native_tool.js";
+} from "../_runtime/process_runner.shared_leaf.js";
+import type { ToolExecutionContext } from "./native_tool.contract.js";
 import type {
   ExecutableCommand, OpenAIFunctionToolCall,
   OpenAIToolResultMessage,
 } from "./tool_types.js";
 import { toolResult } from "./tool_result.shared_leaf.js";
 
-export type {
-  ExecutableCommand, OpenAIFunctionToolCall,
-  OpenAIFunctionToolDefinition, OpenAIToolResultMessage,
-} from "./tool_types.js";
+export type { ExecutableCommand, OpenAIFunctionToolCall, OpenAIFunctionToolDefinition, OpenAIToolResultMessage } from "./tool_types.js";
 export { toolResult } from "./tool_result.shared_leaf.js";
+
+/** Only this executable adapter consumes command resolution and native stdout
+ * decoding. Keep both independent steps local instead of chaining to two
+ * single-consumer private implementation leaves. */
+function executableInvocation(
+  executableRelativePath: string,
+  configuredCommand?: string | ExecutableCommand,
+): { path: string; arguments: string[] } {
+  const command = configuredCommand ?? executableRelativePath;
+  const path = typeof command === "string" ? command : command.path;
+  const rawArguments: unknown = typeof command === "string" ? [] : (command.arguments ?? []);
+  if (
+    typeof path !== "string" ||
+    !path.trim() ||
+    !Array.isArray(rawArguments) ||
+    !rawArguments.every((arg: unknown) => typeof arg === "string")
+  ) {
+    throw new Error("Executable command requires a nonempty path and string arguments[].");
+  }
+  // Keep all configured arguments in order; exactly one protocol marker belongs at the end.
+  return { path, arguments: [...rawArguments.filter((arg) => arg !== "--toolcall-stdin"), "--toolcall-stdin"] };
+}
+
+function executableWorkingDirectory(
+  moduleUrl: string,
+  toolName: string,
+  executableRelativePath: string,
+): string {
+  const moduleDir = dirname(fileURLToPath(moduleUrl));
+  if (existsSync(resolve(moduleDir, executableRelativePath))) {
+    return moduleDir;
+  }
+
+  for (const start of [process.cwd(), moduleDir]) {
+    let current = resolve(start);
+    for (let depth = 0; depth < 10; depth += 1) {
+      if (existsSync(resolve(current, executableRelativePath))) {
+        return current;
+      }
+      const toolDir = join(current, "tools", toolName);
+      if (existsSync(resolve(toolDir, executableRelativePath))) {
+        return toolDir;
+      }
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+  throw new Error(`Không tìm thấy executable tương đối ${executableRelativePath} cho ${toolName}.`);
+}
+
+function parseExecutableOutput(stdout: string): unknown {
+  const text = stdout.trim();
+  if (!text) {
+    throw new Error("Executable không trả JSON trên stdout.");
+  }
+  return JSON.parse(text) as unknown;
+}
 
 interface RunExecutableToolOptions {
   toolName: string;

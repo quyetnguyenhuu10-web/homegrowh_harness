@@ -1,12 +1,18 @@
-import { expect, test } from "bun:test"
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
+import { afterAll, beforeAll, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createToolHandle } from "../../../package/chat-workspace/src/presentation/chat_container/tool_handle.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createToolHandle } from "../../../package/chat-ui-react/src/presentation/chat_container/tool_handle.js"
+import { getLocale, setLocale } from "../../../package/chat-ui-react/src/i18n/locale.public.js"
+
+const previousLocale = getLocale()
+beforeAll(() => setLocale("en"))
+afterAll(() => setLocale(previousLocale))
 import {
   decodeTerminalStream, terminalStreamDelta, terminalContentRows, terminalContentColumns, terminalViewportHeight,
   pipeTerminalDisplayBytes,
-} from "../../../package/chat-workspace/src/presentation/tools/terminal/render_terminal.js"
+} from "../../../package/chat-ui-react/src/presentation/tools/terminal/render_terminal.js"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
@@ -60,17 +66,18 @@ test("terminal logical width joins wrapped VT rows while retaining carriage-retu
 })
 
 test("terminal height is driven by xterm's parsed buffer, never a fixed 280px bubble", () => {
-  const css = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/tools/terminal/styles.css"), "utf8")
+  const css = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/tools/terminal/styles.css"), "utf8")
   const section = css.match(/\.hh-chat-container \.terminal-tool__viewport \{([^}]*)\}/)?.[1]
   expect(section).toContain("max-height: 360px")
   expect(section).toContain("overflow-x: auto")
-  expect(section).toContain("overflow-y: hidden")
+  expect(section).toContain("overflow-y: auto")
+  expect(section).toContain("overscroll-behavior-y: contain")
   expect(css).toMatch(/\.terminal-run-tool \.shell-tool__command \{[^}]*white-space: pre;[^}]*overflow-x: auto;/)
   expect(section).not.toMatch(/height:\s*280px/)
   // xterm.css defaults its scroll viewport to black; any surplus height would show
   // up as a dark strip at the bottom of our #242424 terminal bubble.
-  expect(css).toMatch(/\.terminal-tool__viewport \.xterm \.xterm-viewport \{\s*background-color: #242424;/)
-  const source = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/tools/terminal/render_terminal.tsx"), "utf8")
+  expect(css).toMatch(/\.terminal-tool__viewport \.xterm \.xterm-viewport \{[^}]*overflow-y: scroll;[^}]*scrollbar-width: thin;/)
+  const source = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/tools/terminal/render_terminal.tsx"), "utf8")
   expect(source).toContain("instance.onWriteParsed(scheduleToContent)")
   expect(source).toContain("terminalContentColumns(instance.buffer.active, instance.cols)")
   expect(source).toContain("observer?.observe(viewport)")
@@ -139,9 +146,9 @@ test("TerminalRun and TerminalWrite handles accept repeated PTY frames on the sa
   expect(buffer.snapshot()).toHaveLength(2)
   expect(run.finish({ stream: { ansiBase64: btoa(frames + "done\r\n"), completed: true } }, 3500)).toBe(true)
   expect(write.finish({ stream: { ansiBase64: btoa(frames + "done\r\n"), completed: true } }, 3500)).toBe(true)
-  const html = renderToStaticMarkup(<ChatContainer renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
-  expect(html.match(/Ran for 2s/g)).toHaveLength(2)
-  expect(html).not.toContain("Running for")
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
+  expect(html.match(/Ran command for 2s/g)).toHaveLength(2)
+  expect(html).not.toContain("Running command for")
   expect(html).not.toContain("done")
   expect(html).not.toContain("tool-failure")
   expect(buffer.snapshot()[0]).toMatchObject({ id: "terminal-run-1",

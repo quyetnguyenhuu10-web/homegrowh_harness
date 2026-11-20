@@ -8,10 +8,12 @@ import { join, resolve } from "node:path"
 
 import { createChatRenderBuffer } from "../../tui/src/index.js"
 import type { ConversationApi } from "../src/lib/conversation-api.js"
-import { createDatabaseApi } from "../src/lib/database-api.js"
+import { createDatabaseApi } from "../src/package/host_chat.public.js"
+import { HubChannel } from "@hh/message-hub/channel"
+import { normalize_error } from "@hh/error-contract"
 import type { PreparedSessionConfig } from "../src/lib/session-config-api.js"
-import { createChatOrchestrator } from "../src/package/chat-orchestrator.js"
-import { runSessionModel } from "../src/package/session-runner.js"
+import { createChatOrchestrator } from "../src/package/host_chat.public.js"
+import { runSessionModel } from "../src/package/host_chat.public.js"
 
 const root = resolve(import.meta.dir, "../../../../..")
 const enabled = process.env.HH_SESSION_RUNTIME_INTEGRATION === "1" && process.platform === "win32"
@@ -64,7 +66,7 @@ test.skipIf(!enabled)("/cancel crosses the real Host worker, plugin, native Sess
         databaseWorkers.push(this)
       }
     }
-    try { return await createDatabaseApi() }
+    try { return await createDatabaseApi(undefined, normalize_error, HubChannel.own) }
     finally { globalThis.Worker = NativeWorker }
   }
 

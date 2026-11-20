@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { plugin } from "../src/plugin.public.js"
-import { ConversationSplitLayout } from "../../../package/chat-workspace/src/presentation/navigation/split_layout.public.js"
-import { createConversationNavigationState } from "../../../package/chat-workspace/src/presentation/navigation/state.public.js"
+import { ConversationSplitLayout } from "../../../package/chat-ui-react/src/presentation/navigation/navigation.public.js"
+import { createConversationNavigationState } from "../../../package/chat-ui-react/src/presentation/navigation/state.public.js"
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
 

@@ -2,10 +2,10 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { renderToStaticMarkup } from "react-dom/server"
 import { processPatch, wrapCoreCSS } from "@pierre/diffs"
-import { ToolWorkspaceContext, resolveToolFilePath, fileName } from "../../../package/chat-workspace/src/presentation/tools/file_path.shared_leaf.js"
-import { buildDiffRows, DiffBubble, formatDiffCopy, snippetPatch } from "../../../package/chat-workspace/src/presentation/tools/diff/diff_view.shared_leaf.js"
-import { edit } from "../../../package/chat-workspace/src/presentation/tools/edit/render_edit.js"
-import { write } from "../../../package/chat-workspace/src/presentation/tools/write/render_write.js"
+import { ToolWorkspaceContext, resolveToolFilePath, fileName } from "../../../package/chat-ui-react/src/presentation/tools/file_path.shared_leaf.js"
+import { buildDiffRows, DiffBubble, formatDiffCopy, snippetPatch } from "../../../package/chat-ui-react/src/presentation/tools/diff/diff_view.shared_leaf.js"
+import { edit } from "../../../package/chat-ui-react/src/presentation/tools/edit/render_edit.js"
+import { write } from "../../../package/chat-ui-react/src/presentation/tools/write/render_write.js"
 import { createElement } from "react"
 
 test("Edit displays every oldContent line red and every newContent line green, without matching", () => {
@@ -57,11 +57,13 @@ test("REGRESSION: Pierre's core shadow CSS must be installed in the Bun Desktop 
   // Bun drops Pierre's side-effect web-component registration. Without the
   // library's own core CSS, gutter numbers render as blocks ABOVE the code,
   // which leaves the Edit/Write bubble apparently empty (confirmed in Electron).
-  const source = readFileSync(new URL("../../../package/chat-workspace/src/presentation/tools/diff/diff_view.shared_leaf.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/tools/diff/diff_view.shared_leaf.tsx", import.meta.url), "utf8")
   expect(source).toContain('import { wrapCoreCSS } from "@pierre/diffs"')
   expect(source).toContain('sheet.replaceSync(wrapCoreCSS(""))')
   expect(source).toContain("shadow.adoptedStyleSheets = [pierreCoreSheet]")
-  expect(source).toMatch(/useLayoutEffect\(\(\) => \{\s*if \(patch && body\.current\) attachPierreCoreStyles\(body\.current\)/)
+  expect(source).toContain("attachPierreCoreStyles(host)")
+  expect(source).toContain('shadow?.querySelector("pre")')
+  expect(source).toContain('className="file-diff-bubble__fallback"')
   const core = wrapCoreCSS("")
   expect(core).toContain("[data-code]")
   expect(core).toContain("display: grid;")
@@ -84,7 +86,8 @@ test("hover title resolves relative paths with injected workspace and preserves 
     edit("old", "new", "src/example.ts", true, 1, 0, "")))
   expect(html).toContain('title="D:/homegrowh_harness/src/example.ts"')
   expect(html).toContain('aria-expanded="false"')
-  expect(html).toContain("D:/homegrowh_harness/src/example.ts")
+  expect(html).toContain('class="edit-tool__path" title="D:/homegrowh_harness/src/example.ts">example.ts</span>')
+  expect(html).not.toContain('>D:/homegrowh_harness/src/example.ts</span>')
 })
 
 test("Edit and Write bubble renders changed lines, filename and copy without a generic tool frame", () => {

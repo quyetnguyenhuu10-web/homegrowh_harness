@@ -1,0 +1,16 @@
+version = 1
+
+[[extension]]
+id = "agent-demo-spark"
+name = "Agent Spark"
+version = "1.0"
+description = "Panel ánh sáng được agent tự viết, triển khai và mở trong phiên hiện tại."
+icon = "sparkles"
+location = "Right Panel"
+capability = "panel.agent-demo-spark"
+view = "right.panel"
+logic = "process"
+process_entry = "dist/plugin.mjs"
+process_order = "serial"
+script = "embedded.js"
+style = "embedded.css"

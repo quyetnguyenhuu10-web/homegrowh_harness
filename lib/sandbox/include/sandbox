@@ -13,7 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "../src/error/error.h"
+#include <sandbox_error_contract.h>
 
 namespace sandbox
 {
@@ -156,9 +156,64 @@ namespace sandbox
     };
 
     [[nodiscard]] Result<detached_process_info> launch_detached(const detached_process_request& request);
+
+    // Public permission registration contract. The native registration
+    // implementation and its resource ownership remain private to the library.
+    struct registry_request
+    {
+        std::filesystem::path path;
+        filesystem_access access = filesystem_access::read_only;
+        // Windows opt-in: grant only non-inheriting FILE_TRAVERSE to the
+        // requested tree's capability SID on existing parent directories.
+        bool traverse_ancestors = false;
+    };
+
+    struct registered_permission
+    {
+        std::filesystem::path path;
+        filesystem_access access = filesystem_access::read_only;
+        std::wstring capability_name;
+        std::wstring sid;
+        std::size_t updated_objects = 0;
+        std::shared_ptr<const detail::permission_resource> resource;
+        std::filesystem::path requested_path;
+    };
+
+    struct registry_path_error
+    {
+        std::filesystem::path path;
+        Error error;
+    };
+
+    struct registry_result
+    {
+        std::optional<registered_permission> registered;
+        std::optional<Error> final_error;
+        std::vector<registry_path_error> path_errors;
+    };
+
+    // Filesystem permission registration is deterministic and has no stored
+    // inventory. Windows grants native ACLs; Linux retains Landlock handles.
+    [[nodiscard]] registry_result registry(
+        const registry_request& request,
+        registry_mode mode);
+
+    struct access_path_error
+    {
+        std::filesystem::path path;
+        Error error;
+    };
+
+    struct apply_access_result
+    {
+        sandbox::config filesystem;
+        std::vector<access_path_error> path_errors;
+    };
+
+    [[nodiscard]] Result<apply_access_result> apply_access(
+        const std::filesystem::path& workspace_path,
+        sandbox::filesystem_access access,
+        bool apply,
+        sandbox::registry_mode mode,
+        bool traverse_ancestors = false);
 }
-
-
-#include "../src/access/registry.h"
-#include "../src/access/apply_access.h"
-

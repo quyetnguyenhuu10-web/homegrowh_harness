@@ -5,8 +5,8 @@ import {
   type ChatRenderBufferChange,
   type ChatRenderItem,
 } from "../../tui/src/index.js"
-import type { DatabaseApi } from "../src/lib/database-api.js"
-import { createDatabaseChatCaller, renderItemFromDatabaseEvent } from "../src/package/database-chat-caller.js"
+import type { DatabaseApi } from "../src/lib/database-api.contract.js"
+import { createDatabaseChatCaller, renderItemFromDatabaseEvent } from "../src/package/host_chat.public.js"
 import type { RuntimeEvent } from "../src/runtime.js"
 
 function userEvent(row: number): RuntimeEvent {
@@ -517,6 +517,28 @@ test("compaction starts as a running tool and finishes in the same row on summar
     type: "tool",
     name: "summary",
     payload: { status: "completed", seconds: 3 },
+  })
+})
+
+test("summary projection prefers native compaction duration over late event timestamps", async () => {
+  const stream = [{ type: "stream_id", value: "delayed-summary" }]
+  const started: RuntimeEvent = { ...userEvent(2), source: "provider", type: "started",
+    timestamp_ms: 200_000n, references: stream,
+    data: { phase: "summary", started_at_ms: 1000 } }
+  const snapshot: RuntimeEvent = { ...userEvent(3), source: "provider", type: "summary_snapshot",
+    timestamp_ms: 203_200n, references: stream,
+    data: { phase: "summary", content: "done", duration_ms: 198_500 } }
+  const buffer = createChatRenderBuffer()
+  await createDatabaseChatCaller(fakeDatabase([userEvent(1), started, snapshot]),
+    { directory: "fixture", file: "conversation.db" }, buffer).restoreLatest()
+  expect(buffer.snapshot().at(-1)).toMatchObject({
+    type: "tool", name: "summary", payload: { status: "completed", seconds: 198 },
+  })
+  expect(renderItemFromDatabaseEvent(started)).toMatchObject({
+    payload: { status: "running", startedAtMs: 1000 },
+  })
+  expect(renderItemFromDatabaseEvent(snapshot)).toMatchObject({
+    payload: { status: "completed", seconds: 198 },
   })
 })
 

@@ -1,12 +1,36 @@
 {
   "name": "@hh/desktop-protocol",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/protocol.public.ts"
+    ".": {
+      "types": "./dist/protocol.public.d.ts",
+      "default": "./src/protocol.public.ts"
+    },
+    "./chat-ui": { "types": "./dist/chat_ui.contract.d.ts" },
+    "./types": {
+      "types": "./dist/protocol.contract.d.ts"
+    },
+    "./vendor-title": {
+      "types": "./dist/vendor_title.public.d.ts",
+      "default": "./src/vendor_title.public.ts"
+    },
+    "./plugin-language": {
+      "types": "./dist/plugin_language.public.d.ts",
+      "default": "./src/plugin_language.public.ts"
+    }
   },
-  "dependencies": {
-    "@hh/error-contract": "file:../error_contract"
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "files": [
+    "src",
+    "dist"
+  ],
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }

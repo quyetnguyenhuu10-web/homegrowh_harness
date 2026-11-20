@@ -1,5 +1,8 @@
 #pragma once
 
+// @shared-leaf-reason: Provides uncompressed raw window pixel buffer struct shared between capture and PNG encoding leaves.
+// @shared-leaf-alternatives: Moving struct to public header would expose private GDI BitBlt layout to public consumers.
+
 #include <cstdint>
 #include <vector>
 

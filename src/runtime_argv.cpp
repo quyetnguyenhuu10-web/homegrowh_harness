@@ -1,5 +1,5 @@
 #include "runtime_argv.h"
-#include "error.h"
+#include "include/homegrowth_error.h"
 
 #include <Windows.h>
 
@@ -21,13 +21,13 @@ namespace homegrowth
             if (!length)
                 throw account_sandbox::ErrorException(
                     win32_error("WideCharToMultiByte(runtime arguments)", GetLastError()));
-            std::string utf8(static_cast<std::size_t>(length), '\0');
+            std::string utf8_argument(static_cast<std::size_t>(length), '\0');
             if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
-                argv[index], -1, utf8.data(), length, nullptr, nullptr))
+                argv[index], -1, utf8_argument.data(), length, nullptr, nullptr))
                 throw account_sandbox::ErrorException(
                     win32_error("WideCharToMultiByte(runtime arguments)", GetLastError()));
-            utf8.pop_back();
-            strings_.push_back(std::move(utf8));
+            utf8_argument.pop_back();
+            strings_.push_back(std::move(utf8_argument));
         }
 
         pointers_.reserve(strings_.size() + 1);

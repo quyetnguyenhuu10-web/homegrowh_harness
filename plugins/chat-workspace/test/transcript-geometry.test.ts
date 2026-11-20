@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createTranscriptGeometry, type GeometryRow } from "../../../package/chat-workspace/src/presentation/chat_container/transcript_geometry.js"
+import { createTranscriptGeometry, type GeometryRow } from "../../../package/chat-ui-react/src/presentation/chat_container/transcript_geometry.js"
 
 test("cached anchors use every natural row box, including user messages", () => {
   const geometry = createTranscriptGeometry()

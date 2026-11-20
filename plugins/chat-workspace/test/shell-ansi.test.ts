@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { parseAnsiOutput } from "../../../package/chat-workspace/src/presentation/tools/shell/ansi.js"
+import { parseAnsiOutput } from "../../../package/chat-ui-react/src/presentation/tools/shell/ansi.js"
 
 const esc = "\x1b"
 const plain = (source: string) => parseAnsiOutput(source).map(

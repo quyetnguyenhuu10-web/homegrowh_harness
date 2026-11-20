@@ -20,7 +20,12 @@ set(HH_EXECUTABLE_DIR "${HH_DEFAULT_EXECUTABLE_DIR}"
     CACHE PATH "Directory for installed Homegrowh runtime executables")
 # Existing Windows build trees cached the old source-directory destination.
 # Migrate only that known legacy default; preserve caller-supplied destinations.
-if(WIN32 AND HH_EXECUTABLE_DIR STREQUAL "${HH_REPOSITORY_ROOT}/executable")
+option(HH_USE_REPOSITORY_EXECUTABLE_DIR
+    "Build runtime into the checkout executable/ directory (no per-user deployment)" OFF)
+if(HH_USE_REPOSITORY_EXECUTABLE_DIR)
+    set(HH_EXECUTABLE_DIR "${HH_REPOSITORY_ROOT}/executable" CACHE PATH
+        "Directory for installed Homegrowh runtime executables" FORCE)
+elseif(WIN32 AND HH_EXECUTABLE_DIR STREQUAL "${HH_REPOSITORY_ROOT}/executable")
     set(HH_EXECUTABLE_DIR "${HH_DEFAULT_EXECUTABLE_DIR}" CACHE PATH
         "Directory for installed Homegrowh runtime executables" FORCE)
 endif()

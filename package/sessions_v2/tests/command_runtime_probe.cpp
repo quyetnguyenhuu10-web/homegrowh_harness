@@ -31,7 +31,8 @@ int wmain(int argc, wchar_t** argv)
         std::string last_output;
         const auto run = [&](const fs::path& name, const std::vector<std::string>& args, std::string initial_input = {}) {
             auto request = sessions_v2::detail::process_request(parent / "workspace", runtime, name,
-                parent / "workspace", args, std::move(initial_input));
+                parent / "workspace", args, std::move(initial_input),
+                &account_sandbox::configure_filesystem_permissions);
             request.startup_timeout_ms = 90000; request.timeout_ms = 120000;
             std::string output;
             request.stdout_sink = {&output, [](void* raw, std::string_view bytes) {

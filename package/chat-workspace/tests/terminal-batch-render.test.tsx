@@ -1,33 +1,40 @@
-import { expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { terminal, terminalBatchCommands, terminalErrorJson } from "../src/presentation/tools/terminal/render_terminal.js"
-import type { TerminalRenderPayload } from "../src/presentation/tool_renderer.types.js"
+import { terminal, terminalBatchCommands, terminalErrorJson } from "../../chat-ui-react/src/presentation/tools/terminal/render_terminal.js"
+import { formatTerminalManagerText, terminalManager } from "../../chat-ui-react/src/presentation/tools/terminal/render_manager.js"
+import type { TerminalRenderPayload } from "../../chat-ui-react/src/presentation/tool_renderer.types.js"
+import { getLocale, setLocale } from "../../chat-ui-react/src/i18n/locale.public.js"
+
+const previousLocale = getLocale()
+beforeAll(() => setLocale("en"))
+afterAll(() => setLocale(previousLocale))
 
 const payload: TerminalRenderPayload = {
   action: "write", arguments: { terminalId: "term-a", commands: ["echo first", "echo second"] },
-  result: { batch: true, terminalId: "term-a", commands: [
-    { index: 0, commandId: 7, command: "echo first", terminalId: "term-a", status: "running", pid: 431,
+  result: { batch: true, commands: [
+    { index: 0, command: "echo first", terminalId: "term-first", status: "running", pid: 431,
       logPath: "C:/logs/first.log", exitCode: null },
-    { index: 1, commandId: 8, command: "echo second", terminalId: "term-a", status: "running", pid: 432,
+    { index: 1, command: "echo second", terminalId: "term-second", status: "running", pid: 432,
       logPath: "C:/logs/second.log", exitCode: 2 },
   ] },
   success: true,
   streams: [
-    { index: 0, terminalId: "term-a", commandId: 7, ansiBase64: btoa("first\n"), completed: false },
-    { index: 1, terminalId: "term-a", commandId: 8, ansiBase64: btoa("second\n"), completed: true },
+    { index: 0, terminalId: "term-first", ansiBase64: btoa("first\n"), completed: false },
+    { index: 1, terminalId: "term-second", ansiBase64: btoa("second\n"), completed: true },
   ],
 }
 
-test("TerminalWrite batch preserves distinct command IDs, log paths, exit codes and ANSI snapshots", () => {
+test("historical TerminalWrite batch presents each unique terminal log, exit code and ANSI snapshot", () => {
   const commands = terminalBatchCommands(payload)
-  expect(commands.map(command => command.commandId)).toEqual([7, 8])
-  expect(commands.map(command => command.status)).toEqual(["running", "failed"])
+  expect(commands.map(command => command.terminalId)).toEqual(["term-first", "term-second"])
+  expect(commands.map(command => command.status)).toEqual(["running", "completed"])
   expect(commands.map(command => command.stream?.ansiBase64)).toEqual([btoa("first\n"), btoa("second\n")])
   expect(commands.map(command => command.logPath)).toEqual(["C:/logs/first.log", "C:/logs/second.log"])
   expect(commands.map(command => command.pid)).toEqual([431, 432])
   expect(commands.map(command => command.exitCode)).toEqual([null, 2])
   const html = renderToStaticMarkup(terminal(payload))
-  expect(html).toContain("2 commands · 1/2 done · 1 failed")
+  expect(html).toContain("2 commands · 1/2 done")
+  expect(html).not.toContain("1 failed")
   expect(html.match(/terminal-batch-tool/g)?.length).toBe(1)
 })
 
@@ -39,22 +46,22 @@ test("legacy TerminalWrite remains a single-command presentation and batch pendi
   const pending = terminalBatchCommands({ action: "write", arguments: { commands: ["first", "second"] },
     result: null, success: true })
   expect(pending.map(command => command.command)).toEqual(["first", "second"])
-  expect(pending.every(command => command.commandId === null)).toBe(true)
+  expect(pending.every(command => command.terminalId === "")).toBe(true)
 })
 
 test("a failed-to-start command keeps its error and does not claim another command's stream", () => {
   const mixed: TerminalRenderPayload = {
     action: "write", success: false, arguments: { terminalId: "term-a", commands: ["missing", "echo ok"] },
     result: { batch: true, commands: [
-      { index: 0, command: "missing", terminalId: "term-a", status: "failed",
+      { index: 0, command: "missing", terminalId: "term-failed", status: "failed",
         error: { message: "Cannot start process" } },
-      { index: 1, command: "echo ok", terminalId: "term-a", commandId: 13, status: "running" },
+      { index: 1, command: "echo ok", terminalId: "term-ok", status: "running" },
     ] },
-    streams: [{ index: 1, terminalId: "term-a", commandId: 13,
+    streams: [{ index: 1, terminalId: "term-ok",
       ansiBase64: btoa("ok\n"), completed: true }],
   }
   const rows = terminalBatchCommands(mixed)
-  expect(rows.map(row => row.commandId)).toEqual([null, 13])
+  expect(rows.map(row => row.terminalId)).toEqual(["term-failed", "term-ok"])
   expect(rows.map(row => row.status)).toEqual(["failed", "completed"])
   expect(rows.map(row => row.done)).toEqual([true, true])
   expect(rows[0]?.stream).toBeUndefined()
@@ -77,13 +84,13 @@ test("pipe stdout and stderr remain visible without native ANSI bytes, and kille
   expect(renderToStaticMarkup(terminal(data))).toContain("1 commands · 1/1 done · 1 failed")
 })
 
-test("TerminalRun renders an independent command bubble for new and existing terminals", () => {
-  for (const terminalId of [undefined, "term-existing"]) {
-    const args = { commands: ["echo one", "echo two"], ...(terminalId ? { terminalId } : {}) }
-    const pending: TerminalRenderPayload = { action: "run", arguments: args, result: null, success: true }
+test("TerminalRun renders an independent command bubble for each fresh terminal", () => {
+  {
+    const pending: TerminalRenderPayload = { action: "run",
+      arguments: { commands: ["echo one", "echo two"] }, result: null, success: true }
     const pendingCommands = terminalBatchCommands(pending)
     expect(pendingCommands.map(row => row.command)).toEqual(["echo one", "echo two"])
-    expect(pendingCommands.every(row => row.commandId === null)).toBe(true)
+    expect(pendingCommands.every(row => row.terminalId === "")).toBe(true)
     const pendingHtml = renderToStaticMarkup(terminal(pending))
     expect(pendingHtml).not.toContain("terminal-batch-tool")
     expect(pendingHtml.match(/class="tool-row shell-tool terminal-run-tool"/g)).toHaveLength(2)
@@ -92,21 +99,22 @@ test("TerminalRun renders an independent command bubble for new and existing ter
 
     const finished: TerminalRenderPayload = {
       ...pending,
-      result: { batch: true, terminalId: terminalId ?? "term-created", requested: 2,
+      result: { batch: true, requested: 2,
         started: 2, failed: 0, running: 0, commands: [
-          { index: 0, command: "echo one", terminalId: terminalId ?? "term-created",
-            commandId: 31, status: "completed", exitCode: 0, logPath: "31.log" },
-          { index: 1, command: "echo two", terminalId: terminalId ?? "term-created",
-            commandId: 32, status: "completed", exitCode: 0, logPath: "32.log" },
+          { index: 0, command: "echo one", terminalId: "term-one",
+            status: "completed", exitCode: 0, logPath: "31.log" },
+          { index: 1, command: "echo two", terminalId: "term-two",
+            status: "completed", exitCode: 0, logPath: "32.log" },
         ] },
       streams: [
-        { index: 0, terminalId: terminalId ?? "term-created", commandId: 31,
+        { index: 0, terminalId: "term-one",
           ansiBase64: btoa("one"), completed: true },
-        { index: 1, terminalId: terminalId ?? "term-created", commandId: 32,
+        { index: 1, terminalId: "term-two",
           ansiBase64: btoa("two"), completed: true },
       ],
     }
-    expect(terminalBatchCommands(finished).map(row => row.commandId)).toEqual([31, 32])
+    expect(terminalBatchCommands(finished).map(row => row.terminalId))
+      .toEqual(["term-one", "term-two"])
     expect(terminalBatchCommands(finished).map(row => row.stream?.ansiBase64)).toEqual([
       btoa("one"), btoa("two"),
     ])
@@ -118,6 +126,57 @@ test("TerminalRun renders an independent command bubble for new and existing ter
     expect(finishedHtml).not.toContain('Log: 32.log')
     expect(finishedHtml).not.toContain("terminal-batch-tool")
   }
+})
+
+test("production TerminalRun renders one row per distinct terminalId without commandId", () => {
+  const data: TerminalRenderPayload = {
+    action: "run", success: true, arguments: { commands: ["echo first", "echo second"] },
+    result: { batch: true, commands: [
+      { index: 0, command: "echo first", terminalId: "term-first",
+        status: "completed", exitCode: 1, logPath: "db/terminal_logs/term-first/terminal.log" },
+      { index: 1, command: "echo second", terminalId: "term-second",
+        status: "completed", exitCode: 0, logPath: "db/terminal_logs/term-second/terminal.log" },
+    ] },
+    nativeCommands: [
+      { terminalId: "term-first", status: "completed" },
+      { terminalId: "term-second", status: "completed" },
+    ],
+    streams: [
+      { index: 0, terminalId: "term-first", ansiBase64: btoa("first"), completed: true },
+      { index: 1, terminalId: "term-second", ansiBase64: btoa("second"), completed: true },
+    ],
+  }
+  const rows = terminalBatchCommands(data)
+  expect(rows.map(row => row.terminalId)).toEqual(["term-first", "term-second"])
+  expect(rows.map(row => row.terminalId)).toEqual(["term-first", "term-second"])
+  expect(rows.map(row => row.stream?.ansiBase64)).toEqual([btoa("first"), btoa("second")])
+  expect(rows.map(row => row.exitCode)).toEqual([1, 0])
+  expect(renderToStaticMarkup(terminal(data)).match(/class="tool-row shell-tool terminal-run-tool"/g))
+    .toHaveLength(2)
+})
+
+test("TerminalManager preserves status for each terminal even when Kill removed its DB log", () => {
+  const data: TerminalRenderPayload = {
+    action: "manager", arguments: {}, success: true, result: {
+      terminalIds: ["term-first", "term-second"], commands: [
+        { terminalId: "term-first", commandId: "000001", command: "echo first",
+          status: "completed", logPath: "db/terminal_logs/term-first/000001.log" },
+      ],
+    },
+    terminalStates: [
+      { terminalId: "term-first", status: "completed", running: false,
+        logPath: "db/terminal_logs/term-first/000001.log" },
+      { terminalId: "term-second", status: "killed", running: false,
+        logPath: "db/terminal_logs/term-second/000001.log" },
+    ],
+  }
+  const html = renderToStaticMarkup(terminalManager(data))
+  expect(html).toContain("term-first")
+  expect(html).toContain("term-second")
+  expect(formatTerminalManagerText([
+    { terminalId: "term-second", commandId: "1", command: "", status: "killed",
+      finishReason: null, logPath: "db/terminal_logs/term-second/000001.log" },
+  ])).toContain("term-second")
 })
 
 test("TerminalRun keeps modelText and native log metadata out of normal command bubbles", () => {
@@ -156,7 +215,7 @@ test("rejected TerminalRun keeps a neutral bubble for each command with original
   expect(terminalErrorJson(rejected)).toBe(JSON.stringify(error, null, 2))
   const html = renderToStaticMarkup(terminal(rejected))
   expect(html.match(/class="tool-row shell-tool terminal-run-tool"/g)).toHaveLength(2)
-  expect(html).toContain("Ran for 0s")
+  expect(html).toContain("Ran command for 0s")
   expect(html).toContain("Get-Location")
   expect(html).toContain("Get-ChildItem")
   expect(html).toContain('aria-expanded="false"')
@@ -166,17 +225,18 @@ test("rejected TerminalRun keeps a neutral bubble for each command with original
   expect(html).not.toContain("terminal-batch-tool")
 })
 
-test("TerminalInput presentation shows the targeted command and submitted text, not result echo", () => {
+test("TerminalInput presentation targets terminalId alone and never echoes submitted text", () => {
   const input: TerminalRenderPayload = {
-    action: "input", arguments: { terminalId: "term-existing", commandId: 37, text: "yes\n" },
-    result: { action: "input", terminalId: "term-existing", commandId: 37,
+    action: "input", arguments: { terminalId: "term-existing", text: "yes\n" },
+    result: { action: "input", terminalId: "term-existing",
       status: "queued", queuedBytes: 4 },
     success: true,
   }
   const html = renderToStaticMarkup(terminal(input))
   expect(html).toContain("terminal-input-tool")
-  expect(html).toContain("Input terminal")
-  expect(html).toContain("term-existing · #37")
+  expect(html).toContain("Terminal input")
+  expect(html).toContain("term-existing")
+  expect(html).not.toContain("#37")
   expect(html).not.toContain("yes\n")
   expect(html).not.toContain("terminal-batch-tool")
 })
@@ -184,14 +244,14 @@ test("TerminalInput presentation shows the targeted command and submitted text, 
 test("native command status cannot finish a batch before its own final PTY receipt", () => {
   const data: TerminalRenderPayload = {
     action: "run", success: true, arguments: { commands: ["not-a-program", "echo live"] },
-    result: { batch: true, terminalId: "term-a", commands: [
-      { index: 0, command: "not-a-program", terminalId: "term-a", status: "failed" },
-      { index: 1, command: "echo live", terminalId: "term-a", commandId: 17,
-        status: "completed", running: false, exitCode: 0 },
+    result: { batch: true, commands: [
+      { index: 0, command: "not-a-program", status: "failed" },
+      { index: 1, command: "echo live", terminalId: "term-live",
+        status: "running", running: true, exitCode: null },
     ] },
     streams: [
-      { index: 0, terminalId: "term-a", commandId: 123, ansiBase64: btoa("unrelated"), completed: true },
-      { index: 1, terminalId: "term-a", commandId: 17, ansiBase64: btoa("partial"), completed: false },
+      { index: 0, terminalId: "term-foreign", ansiBase64: btoa("unrelated"), completed: true },
+      { index: 1, terminalId: "term-live", ansiBase64: btoa("partial"), completed: false },
     ],
   }
   const rows = terminalBatchCommands(data)

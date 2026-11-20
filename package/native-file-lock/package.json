@@ -1,0 +1,32 @@
+{
+  "name": "@hh/native-file-lock",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Explicit Node client for the native transactional file-lock protocol",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "check:source": "node scripts/check-source.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "npm run check:source && tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "@types/node": "^26.6.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

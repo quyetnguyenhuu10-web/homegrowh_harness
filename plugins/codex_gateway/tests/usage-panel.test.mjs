@@ -1,72 +1,62 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
-import { runInNewContext } from "node:vm";
+import { openCodexSetupPanel, closeCodexSetupPanel } from "../dist/backend/plugin.public.mjs";
 
-// Minimal DOM harness exercises the real built contribution and async lifecycle.
-class Element {
-  children = []; textContent = ""; className = ""; dataset = {}; attributes = {};
-  listeners = {}; scrollTop = 0; scrollHeight = 0; clientHeight = 0;
-  append(...nodes) { this.children.push(...nodes); }
-  replaceChildren(...nodes) { this.children = nodes; }
-  setAttribute(name, value) { this.attributes[name] = value; }
-  addEventListener(name, listener) { this.listeners[name] = listener; }
-  querySelector() { return null; }
-  click() { if (!this.disabled) this.listeners.click?.(); }
-}
-const descendants = node => [node, ...node.children.flatMap(descendants)];
-const content = node => descendants(node).map(item => item.textContent).join("\n");
-const click = (root, label) => {
-  const node = descendants(root).find(item => item.textContent === label && item.listeners.click);
-  assert.ok(node, `missing button: ${label}`); node.click();
-};
-const settle = () => new Promise(done => setImmediate(done));
-
-test("Usage tab lazily fetches, keeps stale snapshots, preserves setup navigation and aborts on dispose", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "codex-panel-test-"));
+const a = "a".repeat(64), b = "b".repeat(64);
+test("Codex panel local routes are owned by plugin, scoped to panel origin and exact account IDs", async t => {
+  const rendererOrigin = "http://127.0.0.1:54321";
+  let activeAccountId = a, sideEffects = 0;
+  const opened = await openCodexSetupPanel("control-api-test", rendererOrigin, {
+    getAccounts: async () => ({ accounts: [{ id: a, label: "One" }, { id: b, label: "Two" }],
+      activeAccountId, running: true, verified: true, ownedByPanel: true }),
+    selectAccount: async id => { activeAccountId = id; sideEffects++; return { activeAccountId }; },
+    setupAction: async method => { sideEffects++; return { method }; },
+  });
+  const url = path => new URL(path, opened.url).href;
+  const request = (path, options = {}) => fetch(url(path), { ...options,
+    headers: { Origin: rendererOrigin, ...options.headers } });
   try {
-    const outfile = join(directory, "panel.js");
-    const build = spawnSync("bun", ["build", "src/panel/embedded.ts", "--target=browser",
-      "--format=iife", `--outfile=${outfile}`], { cwd: resolve(import.meta.dirname, ".."), encoding: "utf8" });
-    assert.equal(build.status, 0, build.stderr);
-    let registration, calls = 0, fail = false, pending;
-    let lastSignal;
-    const root = new Element();
-    runInNewContext(await readFile(outfile, "utf8"), {
-      window: { hostViewRegistry: { register(entry) { registration = entry; } },
-        desktopNative: { extensionSetup() { assert.fail("Usage must not run setup actions"); } } },
-      document: { createElement: () => new Element(), getElementById: () => root },
-      URL, AbortController, Intl, Date,
-      fetch: async (url, options) => {
-        calls++; lastSignal = options.signal;
-        assert.equal(url.href, "http://127.0.0.1:12345/private-instance/usage");
-        assert.equal(options.credentials, "omit");
-        if (calls === 3) return new Promise(done => { pending = done; });
-        return { ok: true, json: async () => fail ? { value: null, error: { message: "HTTP 429" } } : {
-          error: null, value: { fetchedAt: 1000, plan: "plus", limitReached: false,
-            fiveHour: { usedPercent: 25, remainingPercent: 75, resetsAt: Date.now() + 100000 }, weekly: null },
-        } };
-      },
+    const forbidden = await fetch(url("accounts")).catch(cause => {
+      if (cause?.cause?.code === "EACCES") {
+        t.skip("Workspace sandbox blocks loopback TCP connections");
+        return null;
+      }
+      throw cause;
     });
-    const dispose = registration.mount({ runtimeId: "root", assetBase: "http://127.0.0.1:12345/private-instance/" });
-    assert.equal(calls, 0, "mount is text-only");
-    click(root, "Usage");
-    assert.match(content(root), /Đang tải/);
-    await settle();
-    assert.equal(calls, 1); assert.match(content(root), /75% còn lại/);
-    assert.match(content(root), /Chưa có dữ liệu hạn mức này/);
-    click(root, "Cài đặt"); assert.match(content(root), /Thêm Codex Extension/);
-    click(root, "Usage"); assert.equal(calls, 1, "snapshot survives tab changes");
-    fail = true; click(root, "Tải lại quota"); await settle();
-    assert.match(content(root), /HTTP 429/); assert.match(content(root), /dữ liệu cũ/);
-    assert.match(content(root), /75% còn lại/);
-    click(root, "Tải lại quota");
-    click(root, "Cài đặt"); click(root, "Usage"); assert.equal(calls, 3, "no overlapping fetches");
-    dispose(); assert.equal(lastSignal.aborted, true);
-    pending({ ok: true, json: async () => ({ value: null, error: { message: "late reply" } }) });
-    await settle(); assert.equal(root.children.length, 0, "late reply never remounts disposed view");
-  } finally { await rm(directory, { recursive: true, force: true }); }
+    if (!forbidden) return;
+    assert.equal(forbidden.status, 403, "no Origin header must never read account metadata");
+    const incorrectOrigin = await request("accounts", {
+      headers: { Origin: "http://127.0.0.1:54322" },
+    });
+    assert.equal(incorrectOrigin.status, 403);
+    const list = await request("accounts");
+    assert.equal(list.status, 200);
+    const before = (await list.json()).value;
+    assert.equal(before.accounts.length, 2);
+    assert.equal(before.activeAccountId, a);
+    assert.equal(sideEffects, 0, "status only reads");
+    const malformed = await request("select", {
+      method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: "bad",
+    });
+    assert.equal(malformed.status, 409);
+    assert.equal(sideEffects, 0);
+    const select = await request("select", {
+      method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: b,
+    });
+    assert.equal(select.status, 200);
+    assert.equal((await select.json()).value.selected, b);
+    const setup = await request("action", { method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify({ method: "start" }),
+    });
+    assert.equal(setup.status, 200);
+    assert.equal((await setup.json()).value.method, "start");
+    assert.equal(sideEffects, 2, "only explicit POSTs mutate owner state");
+    const invalid = await request("action", { method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify({ method: "remove_everything" }),
+    });
+    assert.equal(invalid.status, 409); assert.equal(sideEffects, 2);
+  } finally {
+    assert.deepEqual(await closeCodexSetupPanel("control-api-test"), { closed: true });
+  }
+  assert.deepEqual(await closeCodexSetupPanel("control-api-test"), { closed: true });
 });

@@ -22,6 +22,10 @@ def internal_includes(path):
 def inspect():
     failures = []
     for source in SOURCE.rglob("*.cpp"):
+        # main.cpp is the executable entry; all implementation belongs to the
+        # owning Public runtime and its explicitly owned support groups.
+        if source.name == "main.cpp":
+            continue
         kind = category(source)
         if kind == "public":
             continue

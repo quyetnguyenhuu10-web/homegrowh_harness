@@ -1,0 +1,320 @@
+.hh-chat-container .terminal-run-tool .shell-tool__summary:hover {
+  --tool-heading-color: #fff;
+}
+.hh-chat-container .terminal-run-tool .shell-tool__summary:hover :is(
+  .shell-tool__name, .shell-tool__detail, .tool-indicator, .shell-tool__chevron
+) {
+  color: #fff;
+}
+/* While hovered, show the full white heading instead of the running text sweep. */
+.hh-chat-container .tool-sweep[data-tool-sweep="active"]
+  .terminal-run-tool .shell-tool__summary:hover .shell-tool__heading {
+  background: none;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  animation: none;
+}
+.hh-chat-container .tool-sweep[data-tool-sweep="active"]
+  .terminal-run-tool .shell-tool__summary:hover .shell-tool__heading :is(
+    .shell-tool__name, .shell-tool__detail
+  ) {
+  -webkit-text-fill-color: #fff;
+}
+/* A long command can be inspected horizontally without forcing extra rows. */
+.hh-chat-container .terminal-run-tool .shell-tool__command {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+.hh-chat-container .terminal-tool__error-json {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 11px 12px;
+  border-top: 1px solid #383838;
+  background: #242424;
+  color: #b8b8b8;
+  font: var(--tool-text-size)/1.55 monospace;
+  white-space: pre;
+  scrollbar-width: thin;
+}
+.hh-chat-container .terminal-manager__output {
+  max-height: 320px;
+  min-height: 40px;
+  overflow: auto;
+  padding: 10px 11px 12px;
+  color: #b8b8b8;
+  font: var(--tool-text-size)/1.55 var(--hh-interface-font);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.11) transparent;
+}
+.hh-chat-container .terminal-manager__entry + .terminal-manager__entry {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255,255,255,.12);
+}
+.hh-chat-container .terminal-manager__entry-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hh-chat-container .terminal-manager__command-id { color: #dedede; font-weight: 600; }
+.hh-chat-container .terminal-manager__status {
+  color: #96c6a5;
+  font-size: var(--chat-font-size);
+}
+.hh-chat-container .terminal-manager__status.is-running { color: #e9c27a; }
+.hh-chat-container .terminal-manager__command {
+  margin: 5px 0 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: #e2e2e2;
+  font: inherit;
+}
+.hh-chat-container .terminal-manager__meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 10px;
+  font-size: var(--chat-font-size);
+}
+.hh-chat-container .terminal-manager__meta-label { color: #8c8c8c; }
+.hh-chat-container .terminal-manager__path { overflow-wrap: anywhere; }
+.hh-chat-container .terminal-tool__viewport {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  max-height: 360px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 10px 10px 12px 11px;
+  border-top: 1px solid #383838;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.2) transparent;
+  color: #b8b8b8;
+  background: #242424;
+}
+.hh-chat-container .terminal-tool__viewport .xterm .xterm-viewport {
+  background-color: #242424;
+  overflow-y: scroll;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.2) transparent;
+  overscroll-behavior-y: contain;
+}
+.hh-chat-container .terminal-tool__canvas { min-width: 100%; }
+.hh-chat-container .terminal-tool__canvas .xterm { height: 100%; }
+.hh-chat-container .terminal-batch__command + .terminal-batch__command {
+  margin-top: 12px;
+  border-top: 1px solid rgba(255,255,255,.13);
+  padding-top: 12px;
+}
+.hh-chat-container .terminal-batch__terminal-id,
+.hh-chat-container .terminal-input__receipt {
+  padding: 9px 11px;
+  color: #999;
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+  overflow-wrap: anywhere;
+}
+.hh-chat-container .terminal-batch__meta {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  font-size: var(--chat-font-size);
+  color: #a1a1aa;
+}
+.hh-chat-container .terminal-batch__log {
+  color: #959595;
+  font: var(--chat-font-size)/1.5 var(--hh-interface-font);
+  overflow-wrap: anywhere;
+  padding: 0 11px 9px;
+}
+
+/* Keep the feedback action and disclosure directly after the command text.
+ * Do not push the chevron to the far edge of the tool row. */
+.hh-chat-container .terminal-run-tool__header {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.hh-chat-container .terminal-run-tool__header > .shell-tool__summary {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+}
+.hh-chat-container .terminal-run-tool__header .shell-tool__heading { min-width: 0; }
+.hh-chat-container .terminal-run-tool__disclosure {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  color: #a1a1aa;
+  background: transparent;
+  cursor: pointer;
+}
+.hh-chat-container .terminal-finish-early__trigger {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: #b9b9b9;
+  background: transparent;
+  cursor: pointer;
+}
+.hh-chat-container .terminal-finish-early__trigger:hover,
+.hh-chat-container .terminal-finish-early__trigger:focus-visible {
+  color: #fff;
+  background: #333;
+}
+.hh-chat-container .terminal-finish-early__trigger:focus-visible { outline: 1px solid #8b8b8b; }
+.hh-chat-container .terminal-run-tool__disclosure:hover,
+.hh-chat-container .terminal-run-tool__disclosure:focus-visible { color: #fff; }
+.hh-chat-container .terminal-run-tool__disclosure:focus-visible { outline: 1px solid #8b8b8b; }
+
+/* Dialog is portaled above the scrollable tool group: no clipping on long logs. */
+.hh-chat-container.terminal-finish-early__portal {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  /* Override the normal chat container background on this full-screen portal. */
+  background: transparent;
+}
+.terminal-finish-early__portal .terminal-finish-early__backdrop {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 18px;
+  box-sizing: border-box;
+  /* Keep the conversation, tool log and panels fully visible behind the dialog. */
+  background: transparent;
+}
+.terminal-finish-early__portal .terminal-finish-early__dialog {
+  width: min(440px, 100%);
+  max-height: min(80vh, 620px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #454545;
+  border-radius: 11px;
+  color: #ddd;
+  background: #252525;
+  box-shadow: 0 18px 56px rgba(0,0,0,.5);
+  font-family: var(--hh-interface-font, sans-serif);
+}
+.terminal-finish-early__portal .terminal-finish-early__header,
+.terminal-finish-early__portal .terminal-finish-early__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+}
+.terminal-finish-early__portal .terminal-finish-early__header {
+  border-bottom: 1px solid #383838;
+  font-size: var(--chat-font-size, 14px);
+}
+.terminal-finish-early__portal .terminal-finish-early__close,
+.terminal-finish-early__portal .terminal-finish-early__cancel {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #bbb;
+  cursor: pointer;
+}
+.terminal-finish-early__portal .terminal-finish-early__close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+.terminal-finish-early__portal .terminal-finish-early__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+.terminal-finish-early__portal .terminal-finish-early__label {
+  color: #c1c1c1;
+  font: var(--chat-font-size, 14px)/1.5 var(--hh-interface-font, sans-serif);
+}
+.terminal-finish-early__portal .terminal-finish-early__message {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 85px;
+  max-height: 220px;
+  resize: vertical;
+  border: 1px solid #484848;
+  border-radius: 7px;
+  padding: 9px 10px;
+  background: #1b1b1b;
+  color: #eee;
+  font: var(--chat-font-size, 14px)/1.55 var(--hh-interface-font, sans-serif);
+}
+.terminal-finish-early__portal .terminal-finish-early__message:focus-visible {
+  outline: 1px solid #a2a2a2;
+}
+.terminal-finish-early__portal .terminal-finish-early__message:disabled { opacity: .6; }
+.terminal-finish-early__portal .terminal-finish-early__footer {
+  border-top: 1px solid #383838;
+  justify-content: flex-end;
+}
+.terminal-finish-early__portal .terminal-finish-early__cancel { padding: 7px 11px; }
+.terminal-finish-early__portal .terminal-finish-early__confirm-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.terminal-finish-early__portal .terminal-finish-early__submit {
+  border: 1px solid #595959;
+  border-radius: 7px;
+  background: #373737;
+  color: #eee;
+  padding: 7px 12px;
+  cursor: pointer;
+  font: var(--chat-font-size, 14px)/1.4 var(--hh-interface-font, sans-serif);
+}
+.terminal-finish-early__portal .terminal-finish-early__submit:hover:not(:disabled) { background: #494949; color: #fff; }
+.terminal-finish-early__portal .terminal-finish-early__submit:disabled { cursor: not-allowed; opacity: .48; }
+.terminal-finish-early__portal .terminal-finish-early__why {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 5px;
+  color: #f2c45d;
+  background: transparent;
+  cursor: pointer;
+}
+.terminal-finish-early__portal .terminal-finish-early__why:hover,
+.terminal-finish-early__portal .terminal-finish-early__why:focus-visible { background: rgba(242,196,93,.12); }
+.terminal-finish-early__portal .terminal-finish-early__error,
+.terminal-finish-early__portal .terminal-finish-early__reason,
+.terminal-finish-early__portal .terminal-finish-early__saved {
+  margin: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.terminal-finish-early__portal .terminal-finish-early__error { color: #f2aaaa; }
+.terminal-finish-early__portal .terminal-finish-early__reason { color: #f2c45d; }
+.terminal-finish-early__portal .terminal-finish-early__saved { color: #ddd; }

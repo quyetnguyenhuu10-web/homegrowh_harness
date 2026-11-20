@@ -3,8 +3,9 @@ import { existsSync } from "node:fs"
 import { randomUUID } from "node:crypto"
 import { deserialize, serialize } from "node:v8"
 import { resolve } from "node:path"
-import { HubChannel } from "../src/package/hub-channel.js"
+import { HubChannel } from "@hh/message-hub/channel"
 import { createUiHubOutbound } from "../src/package/ui-hub-outbound.js"
+import { is_hh_error } from "@hh/error-contract"
 import {
   createHostChatActivityBuffer, createHostChatContextUsageBuffer,
   createHostChatRenderBuffer,
@@ -19,7 +20,7 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable)
     const id = "ui-" + randomUUID()
     const hub = await HubChannel.own(`\\\\.\\pipe\\hh-ui-outbound-${randomUUID()}`, executable)
     const errors: unknown[] = []
-    const outgoing = createUiHubOutbound(hub, id, cause => errors.push(cause))
+    const outgoing = createUiHubOutbound(hub, id, cause => errors.push(cause), is_hh_error)
     const tui = await HubChannel.connect(hub.endpoint, executable)
     try {
       await outgoing.activate()

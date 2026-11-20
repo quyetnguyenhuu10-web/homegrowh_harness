@@ -1,4 +1,4 @@
-#include <tool/tool_stream_parser.h>
+#include <request/turn.h>
 #include <session_v2>
 
 #include <nlohmann/json.hpp>
@@ -110,6 +110,31 @@ int main()
         require(duplicate, "Duplicate completed-item tool call must not execute twice");
     }
 
+    // Antigravity has a dedicated tools_use DSL selected by protocol_id,
+    // even though its wire events currently match OpenAI Responses. No extra
+    // URL field or localhost-port-specific routing is necessary.
+    {
+        std::ifstream input(std::filesystem::path(HH_TOOL_RULES_DIR) / "antigravity.json");
+        require(input.good(), "Dedicated Antigravity tools_use rule file is missing");
+        const auto rules = nlohmann::json::parse(input);
+        const auto& stream = rules.at("responses").at("stream");
+        sessions_v2::detail::ToolStreamParser selected(stream, std::in_place);
+        const auto completed = R"({"type":"response.output_item.done","item":{"type":"function_call","call_id":"ag_call_1","name":"read_file","arguments":"{\"path\":\"a.ts\"}"}})";
+        require(selected.is_tool_event(completed), "Dedicated Antigravity rule ignored function call");
+        selected.append(completed);
+        const auto entries = selected.snapshot();
+        require(entries.size() == 1 && entries[0]["ready"] == true &&
+                    entries[0]["tool_call"]["id"] == "ag_call_1" &&
+                    entries[0]["tool_call"]["function"]["name"] == "read_file" &&
+                    entries[0]["tool_call"]["function"]["arguments"] == R"({"path":"a.ts"})",
+                "Dedicated Antigravity rule lost the call ID, name or arguments");
+
+        const auto standalone_route = sessions_v2::detail::ToolStreamParser(
+            "http://127.0.0.1:20129/v1/responses");
+        require(standalone_route.is_tool_event(completed),
+                "Existing localhost Responses fallback should remain supported");
+    }
+
     bool unsupported = false;
     try
     {
@@ -144,6 +169,7 @@ int main()
             && custom.at(0).at("tool_call").at("id") == "custom-id"
             && custom.at(0).at("tool_call").at("function").at("arguments") == R"({"path":"README.md"})",
             "Custom vendor should require only new URL and selector JSON");
+
     }
     catch (...)
     {

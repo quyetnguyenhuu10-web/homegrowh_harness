@@ -1,11 +1,14 @@
+import { createChatSendOwner } from "../../../package/chat-client/src/send.public.js"
+import { error as desktopError } from "@hh/desktop-protocol"
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { createElement } from "react"
+import { createUiSendOwner } from "../../../package/chat-workspace/src/ui/send_owner.js"
 import { renderToStaticMarkup } from "react-dom/server"
-import { createChatActivityBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { createConversationActivityState } from "../../../package/chat-workspace/src/presentation/navigation/activity.public.js"
-import { createConversationNavigationState } from "../../../package/chat-workspace/src/presentation/navigation/state.public.js"
-import { ConversationNavigation } from "../../../package/chat-workspace/src/presentation/navigation/navigation.public.js"
+import { createChatActivityBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createConversationActivityState } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createConversationNavigationState } from "../../../package/chat-ui-react/src/presentation/navigation/state.public.js"
+import { ConversationNavigation } from "../../../package/chat-ui-react/src/presentation/navigation/navigation.public.js"
 
 test("conversation spinner is independent of selection and late starts cannot resurrect finished sends", () => {
   const activity = createConversationActivityState()
@@ -44,9 +47,9 @@ test("active session exposes the exact Send prompt and start time, then clears o
   expect(state.running("chat")).toBeNull()
 })
 
-test("REGRESSION: bottom status starts on local Send; sidebar spinner waits for Host activity", () => {
+test("bottom status starts on local Send; running Session state still waits for Host activity", async () => {
   // Local status must not be gated by Host acknowledgement, model mapping,
-  // permission locking or DB work. Host alone owns spinner lifecycle.
+  // permission locking or DB work. Only Host activity proves a running Session.
   const status = createChatActivityBuffer()
   const lifecycle = createConversationActivityState()
   status.set("Đang gọi mô hình")
@@ -58,12 +61,37 @@ test("REGRESSION: bottom status starts on local Send; sidebar spinner waits for 
   expect(lifecycle.isRunning("a")).toBe(false)
 
   const runtime = readFileSync(new URL("../../../package/chat-workspace/src/ui/runtime.public.tsx", import.meta.url), "utf8")
-  const send = runtime.slice(runtime.indexOf("const send = (input: ChatInput) => {"),
-    runtime.indexOf("const restoredSelection ="))
-  expect(send).toContain('activity.set("Đang gọi mô hình")')
-  expect(send.indexOf('activity.set("Đang gọi mô hình")')).toBeLessThan(send.indexOf("ui.optimistic(current.owner, input)"))
-  expect(send.indexOf("ui.optimistic(current.owner, input)")).toBeLessThan(send.indexOf('await call({ method: "open"'))
-  expect(send.indexOf('await call({ method: "open"')).toBeLessThan(send.indexOf('await call({ method: "send", input })'))
-  expect(send).not.toContain("ui.activity.observe(")
-  expect(send).toContain('if (ui.current()?.viewId === current.viewId && !ui.activity.isRunning(current.owner))')
+  expect(runtime).toContain("sendOwner.dispatch(input,")
+  expect(runtime).toContain("ui.activity.beginPending(owner, candidate.id)")
+  expect(runtime).toContain("return () => { rollbackPending(); rollbackRow() }")
+  const stages: string[] = []
+  let grantAccess!: () => void
+  const access = new Promise<void>(done => { grantAccess = done })
+  const owner = createUiSendOwner({ getItem: () => null,
+    setItem: () => { stages.push("persist") } }, () => {} ,desktopError, createChatSendOwner)
+  const pending = owner.dispatch({ type: "send", id: "a2", conversationId: "a",
+    text: "Task", items: {} }, {
+    current: () => ({ owner: "a", viewId: "view" }),
+    running: id => lifecycle.running(id), isRunning: id => lifecycle.isRunning(id),
+    optimistic: () => { stages.push("optimistic"); return () => {} },
+    optimisticCancel: () => () => {},
+    request: async request => {
+      stages.push(request.method)
+      return request.method === "send" ? { accepted: true, sendId: "a2" } : true
+    },
+    waitAccess: () => access,
+    status: text => { stages.push("status"); status.set(text) },
+    clearStatus: () => {}, onNewSend: () => {}, report: cause => { throw cause },
+  })
+  expect(stages).toEqual(["persist", "status", "optimistic"])
+  expect(status.value()).toBe("Đang gọi mô hình")
+  expect(lifecycle.isRunning("a")).toBe(false)
+  grantAccess()
+  for (let index = 0; index < 20 && !stages.includes("send"); index++)
+    await Promise.resolve()
+  expect(stages).toEqual(["persist", "status", "optimistic", "open", "send"])
+  owner.terminal("a", "a2", "completed")
+  expect(await pending).toBe(true)
+  expect(stages).toEqual(["persist", "status", "optimistic", "open", "send", "persist"])
+  expect(lifecycle.isRunning("a")).toBe(false)
 })

@@ -32,12 +32,12 @@ async function until(load, check, label) {
 }
 async function connect(page) {
   const socket = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject })
+  await new Promise((done, reject) => { socket.onopen = done; socket.onerror = reject })
   let id = 0
   return {
     socket,
     evaluate(expression) {
-      return new Promise((resolve, reject) => {
+      return new Promise((done, reject) => {
         const requestId = ++id
         const handler = event => {
           const packet = JSON.parse(event.data)
@@ -46,7 +46,7 @@ async function connect(page) {
           socket.removeEventListener("message", handler)
           if (packet.error || packet.result?.exceptionDetails) {
             reject(Error(JSON.stringify(packet)))
-          } else resolve(packet.result?.result?.value)
+          } else done(packet.result?.result?.value)
         }
         const timeout = setTimeout(() => {
           socket.removeEventListener("message", handler)

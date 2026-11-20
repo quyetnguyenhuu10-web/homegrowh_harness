@@ -1,9 +1,10 @@
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { afterEach, expect, test } from "bun:test"
 import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.js"
-import { createResyncController } from "../../../package/chat-workspace/src/ui/resync_controller.js"
-import { createIndexedHistoryPaging, PAGE_SIZE } from "../../../package/chat-workspace/src/backend/paging.js"
-import { createSessionRowRam } from "../../../package/chat-workspace/src/backend/session_row_ram.js"
-import type { DesktopResync, HostEvent, ChatRenderItem } from "../src/protocol.js"
+import { createResyncController } from "../../../package/chat-client/src/resync.public.js"
+import { createIndexedHistoryPaging, PAGE_SIZE } from "../../../backend/src/backend/paging.js"
+import { createSessionRowRam } from "../../../backend/src/backend/session_row_ram.js"
+import type { DesktopResync, ChatRenderItem } from "@hh/desktop-protocol"
 
 const rowRams: ReturnType<typeof createSessionRowRam>[] = []
 afterEach(async () => {
@@ -104,7 +105,7 @@ test("resume of an older history page keeps the cursor and scroll window intact"
 
   const history = Array.from({ length: 280 }, (_, i) => ({ id: `r-${i}`, type: "reply" as const, content: `${i}` }))
   const calls: string[] = []
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   rowRams.push(ram)
   const paging = createIndexedHistoryPaging(async (direction, anchor) => {
     calls.push(`${direction}:${anchor ?? ""}`)

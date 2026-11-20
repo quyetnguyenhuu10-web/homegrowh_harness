@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { getShellCommand, ShellResolutionError } from "../src/shell/command.js";
-import { executeShellToolCall } from "../src/shell/logic.js";
+import { executeShellToolCall } from "../src/_runtime/tool_host_operation.shell.support_public.js";
 import { tailWithMetadata } from "../src/shell/output.js";
 import type { OpenAIFunctionToolCall } from "../src/_shared/openai_executable_tool.js";
 
@@ -129,7 +129,7 @@ const failure = JSON.parse((await executeShellToolCall(call(failureCommand, "non
 };
 assert.equal(failure.metadata.exitCode, 17, "A failed command must not be retried in another shell");
 
-const script = fileURLToPath(new URL("../src/_runtime/tool_host.js", import.meta.url));
+const script = fileURLToPath(new URL("../src/_runtime/tool_host_operation.public.js", import.meta.url));
 const response = await new Promise<string>((done, fail) => {
   const child = spawn(process.execPath, [script], { cwd: workdir, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   const chunks: Buffer[] = [];

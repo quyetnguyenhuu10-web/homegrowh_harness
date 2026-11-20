@@ -1,4 +1,4 @@
-import type { TuiError } from "../../error.js"
+import type { TuiError } from "../../error.contract.js";
 
 type ComputerResultBase = { success: boolean; failureMessage?: string; error?: TuiError }
 export type ComputerSessionPayload = ComputerResultBase & { active: boolean }

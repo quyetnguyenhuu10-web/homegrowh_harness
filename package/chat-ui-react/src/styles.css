@@ -1,0 +1,6 @@
+/* Component styles are imported by their ESM entries. This optional entry
+ * loads the full SDK stylesheet set for consumers collecting CSS separately. */
+@import "./presentation/chat_container/theme.css";
+@import "./presentation/chat_container/composer.css";
+@import "./presentation/tools/styles.css";
+@import "./presentation/navigation/styles.css";

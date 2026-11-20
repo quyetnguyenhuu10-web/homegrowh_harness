@@ -1,5 +1,4 @@
-import type { EmbeddedViewContext, EmbeddedViewContribution } from "../../../desktop_protocol/src/protocol.public.js"
-import { normalize_error } from "@hh/error-contract"
+import type { EmbeddedViewContext, EmbeddedViewContribution, ProtocolError } from "@hh/desktop-protocol/types"
 // oxlint-disable-next-line import/no-unassigned-import -- inexpensive independently loaded workspace boot
 import "./embedded.css"
 
@@ -13,15 +12,30 @@ declare global {
   }
 }
 
+/** The embedded panel owns only the Host-granted outlet lifecycle. The actual
+ * independent browser Public entry supplies its canonical error normalizer;
+ * asset failures still retain full six-field native/JS cause metadata. */
+export function registerEmbeddedWorkspacePanel(
+  normalize_error: (cause: unknown, context: { source: string; operation: string }) => ProtocolError,
+) {
 window.hostViewRegistry.register({
   extensionId: "chat-workspace",
-  viewIds: ["workspace.navigation", "workspace.chat", "workspace.topbar"],
+  viewIds: ["workspace.rail", "workspace.navigation", "workspace.chat",
+    "workspace.application", "workspace.topbar"],
+  language: { setLocale(locale) {
+    window.dispatchEvent(new CustomEvent("hh:host-language", { detail: { locale } }))
+  } },
   mount(context) {
     const { runtimeId, slotIds, assetBase } = context
     const outlet = document.getElementById(runtimeId)
-    if (!outlet || !slotIds.topbar || !document.getElementById(slotIds.topbar))
+    const required = runtimeId === "hh-host-workspace-content"
+      ? ["rail", "navigation", "chat", "application",
+          "applicationNavigation", "applicationMain", "applicationOverlay"] : []
+    if (!outlet || !slotIds.topbar || !document.getElementById(slotIds.topbar)
+      || required.some(name => !slotIds[name] || !document.getElementById(slotIds[name]!)))
       throw { source: "chat_workspace", operation: "mount", type: "state_error",
-        message: "Workspace center/topbar outlets are missing", data: [{ runtime_id: runtimeId, slot_ids: slotIds }], causes: [] }
+        message: "Host-granted workspace panel outlets are missing",
+        data: [{ runtime_id: runtimeId, slot_ids: slotIds }], causes: [] }
     outlet.innerHTML = '<div class="hh-chat-embedded"><div id="hh-chat-plugin-root"></div>' +
       '<div class="hh-chat-workspace-boot" role="status" aria-label="Đang tải Chat Workspace">' + __CHAT_WORKSPACE_BOOT__ + '</div></div>'
     const frame = outlet.querySelector<HTMLElement>(".hh-chat-embedded")!
@@ -63,3 +77,4 @@ window.hostViewRegistry.register({
     }
   },
 })
+}

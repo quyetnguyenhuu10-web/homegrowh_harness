@@ -1,12 +1,13 @@
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { afterEach, expect, test } from "bun:test"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { createIndexedHistoryPaging, PAGE_SIZE, MAX_RENDER_ROWS } from "../../../package/chat-workspace/src/backend/paging.js"
-import { createSessionRowRam } from "../../../package/chat-workspace/src/backend/session_row_ram.js"
-import type { ChatRenderItem } from "../src/protocol.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createIndexedHistoryPaging, PAGE_SIZE, MAX_RENDER_ROWS } from "../../../backend/src/backend/paging.js"
+import { createSessionRowRam } from "../../../backend/src/backend/session_row_ram.js"
+import type { ChatRenderItem } from "@hh/desktop-protocol"
 
 const rowRams: ReturnType<typeof createSessionRowRam>[] = []
 const testRowRam = () => {
-  const ram = createSessionRowRam()
+  const ram = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
   rowRams.push(ram)
   return ram
 }

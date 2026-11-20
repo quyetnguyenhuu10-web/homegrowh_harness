@@ -1,22 +1,33 @@
+import { selectionCore } from '../../../../package/chat-workspace/src/ui/presentation.public.js'
 import { useMemo, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { ChatContainer } from "../../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatActivityBuffer, createChatRenderBuffer } from "../../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import type { ActiveConversationSession } from "../../../../package/chat-workspace/src/presentation/navigation/activity.public.js"
+import { ChatContainer } from "../support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../../package/chat-workspace/src/ui/presentation.public.js"
+import type { ActiveConversationSession } from "../../../../package/chat-ui-react/src/presentation/navigation/activity.public.js"
 
 function Fixture() {
   const buffer = useMemo(() => createChatRenderBuffer(Array.from({ length: 20 }, (_, index) => ({
     id: `old-${index}`, type: "reply" as const, content: "Existing conversation paragraph.\n\n".repeat(5),
   }))), [])
-  const activity = useMemo(createChatActivityBuffer, [])
   const [session, setSession] = useState<ActiveConversationSession | null>(null)
-  return <ChatContainer renderBuffer={buffer} activityBuffer={activity} activeSession={session}
+  return <ChatContainer selectionCore={selectionCore} renderBuffer={buffer} activeSession={session}
+    composerItems={[{ kind: "model", id: "model_id", label: "Model",
+      models: [{ model_id: "fixture-model", name: "Fixture Model", provider: "fixture" }] }]}
     scrollMode="tui" inputBuffer={{ push(input) {
       if (input.type !== "send") return
-      activity.set("Đang gọi mô hình")
+      // Production calls beginPending synchronously with the optimistic Send:
+      // its work-duration clock must begin NOW, not 80ms after a Host reply.
+      setSession({ sendId: input.id, prompt: input.text, startedAtMs: Date.now() })
       buffer.push({ id: input.id, type: "user", content: input.text })
-      // Host activity can arrive after the optimistic User, before any token.
-      setTimeout(() => setSession({ sendId: input.id, prompt: input.text, startedAtMs: Date.now() }), 80)
+      // Simulate the real optimistic -> authoritative echo and subsequent
+      // resync replacing the mounted window while the Send follows the tail.
+      setTimeout(() => {
+        buffer.reconcileSnapshot(buffer.snapshot().map(row =>
+          row.id === input.id ? { ...row, id: `saved:${input.id}`, inputId: input.id } : row))
+      }, 25)
+      setTimeout(() => {
+        buffer.reconcileSnapshot(buffer.snapshot())
+      }, 125)
     } }}/>
 }
 const root = document.getElementById("root")!
@@ -29,43 +40,46 @@ async function verify() {
   nativeSet.call(textarea, "New local Send before any model response.")
   textarea.dispatchEvent(new Event("input", { bubbles: true }))
   await paint()
-  document.querySelector<HTMLButtonElement>(".chat-composer__send")!.click()
+  // Sending from an older reading position is an explicit request to follow
+  // the new user message, not to restore that old anchor during Host echoes.
+  const beforeSend = document.querySelector<HTMLDivElement>(".chat-transcript")!
+  beforeSend.scrollTop = beforeSend.scrollHeight * .4
+  beforeSend.dispatchEvent(new Event("scroll", { bubbles: true }))
+  await paint()
+  const send = document.querySelector<HTMLButtonElement>(".chat-composer__send")!
+  if (send.disabled) throw Error("Fixture model/input did not enable the Send button")
+  send.click()
   const samples = []
+  const newestUser = () => [...document.querySelectorAll<HTMLElement>(".transcript-row--user")].at(-1)
   for (let frame = 0; frame < 40; frame++) {
     await new Promise<void>(done => requestAnimationFrame(() => done()))
-    const status = document.querySelector<HTMLElement>(".activity-row")!
+    const user = newestUser()
     const dock = document.querySelector<HTMLElement>(".chat-composer-dock")!
     const viewport = document.querySelector<HTMLElement>(".chat-transcript")!
-    const rect = status.getBoundingClientRect(), overlay = dock.getBoundingClientRect()
-    samples.push({ frame, text: status.textContent, statusBottom: rect.bottom, dockTop: overlay.top,
+    if (!user || document.querySelector(".activity-row")) throw Error("User row missing or obsolete activity row restored")
+    const rect = user.getBoundingClientRect(), overlay = dock.getBoundingClientRect()
+    samples.push({ frame, text: user.textContent, userBottom: rect.bottom, dockTop: overlay.top,
       visible: rect.bottom <= overlay.top && rect.top >= viewport.getBoundingClientRect().top,
       top: viewport.scrollTop, max: viewport.scrollHeight - viewport.clientHeight,
       clearance: getComputedStyle(viewport.firstElementChild!).paddingBottom })
   }
-  const status = document.querySelector<HTMLElement>(".activity-row")!
-  const label = status.querySelector<HTMLElement>(".activity-row__text")!
+  const user = newestUser()!
   const viewport = document.querySelector<HTMLElement>(".chat-transcript")!
-  const statusOrigin = status.getBoundingClientRect().top + viewport.scrollTop
-  const labelOrigin = label.getBoundingClientRect().top + viewport.scrollTop
-  const animation = label.getAnimations()[0]
+  const userOrigin = user.getBoundingClientRect().top + viewport.scrollTop
   const scrollErrors: unknown[] = []
   let fadeMutations = 0
   const fadeObserver = new MutationObserver(records => { fadeMutations += records.length })
   fadeObserver.observe(viewport, { attributes: true, attributeFilter: ["data-shadow-bottom"] })
-  let animationTime = Number(animation?.currentTime ?? 0)
   for (let frame = 0; frame < 72; frame++) {
     const before = viewport.scrollTop
     const deltaY = Math.floor(frame / 18) % 2 === 0 ? -4 : 4
     viewport.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }))
     const expected = Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight, before + deltaY))
     await new Promise<void>(done => requestAnimationFrame(() => done()))
-    const rowDrift = status.getBoundingClientRect().top + viewport.scrollTop - statusOrigin
-    const labelDrift = label.getBoundingClientRect().top + viewport.scrollTop - labelOrigin
-    const nextTime = Number(animation?.currentTime ?? 0)
-    if (Math.abs(rowDrift) > .5 || Math.abs(labelDrift) > .5 || Math.abs(viewport.scrollTop - expected) > 1
-      || status !== document.querySelector(".activity-row") || label.getAnimations()[0] !== animation || nextTime < animationTime)
-      scrollErrors.push({ frame, rowDrift, labelDrift, expected, actual: viewport.scrollTop, nextTime, animationTime })
-    animationTime = nextTime
+    const rowDrift = user.getBoundingClientRect().top + viewport.scrollTop - userOrigin
+    if (Math.abs(rowDrift) > .5 || Math.abs(viewport.scrollTop - expected) > 1
+      || user !== newestUser() || document.querySelector(".activity-row"))
+      scrollErrors.push({ frame, rowDrift, expected, actual: viewport.scrollTop })
   }
   fadeMutations += fadeObserver.takeRecords().length
   fadeObserver.disconnect()
@@ -84,9 +98,17 @@ async function verify() {
   output.id = "first-send-result"
   output.style.cssText = "position:fixed;inset:0 auto auto 0;z-index:9999;color:white;background:#111;max-height:60vh;overflow:auto;font:13px monospace"
   const failed = samples.filter(sample => !sample.visible)
-  output.textContent = JSON.stringify({ pass: !failed.length && manualPreserved && !scrollErrors.length, failed, manualPreserved, scrollErrors, last: samples.at(-1) }, null, 2)
+  const bounced = samples.filter(sample => sample.frame > 1 && sample.max - sample.top > 1)
+  output.textContent = JSON.stringify({ pass: !failed.length && !bounced.length && manualPreserved && !scrollErrors.length,
+    failed, bounced, manualPreserved, scrollErrors, last: samples.at(-1) }, null, 2)
   document.body.append(output)
   document.documentElement.dataset.firstSendResult = output.textContent
-  if (failed.length || !manualPreserved) throw Error("First Send visibility or manual-scroll regression")
+  if (failed.length || bounced.length || !manualPreserved) throw Error("First Send visibility, bottom-follow or manual-scroll regression")
 }
-void verify()
+void verify().catch(cause => {
+  if (!document.documentElement.dataset.firstSendResult)
+    document.documentElement.dataset.firstSendResult = JSON.stringify({
+      pass: false, error: cause instanceof Error ? cause.message : String(cause),
+    })
+  console.error(cause)
+})

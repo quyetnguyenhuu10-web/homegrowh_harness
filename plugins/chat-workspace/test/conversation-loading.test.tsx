@@ -1,11 +1,18 @@
-import { expect, test } from "bun:test"
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
+import { afterAll, beforeAll, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ConversationLoading } from "../../../package/chat-workspace/src/ui/conversation_loading.js"
-import { ChatContainer, createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createChatContextUsageBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { menuItems } from "../../../package/chat-workspace/src/presentation/chat_container/menu_data.js"
-import { DesktopSkeleton } from "../../../package/chat-workspace/src/presentation/chat_container/skeleton.public.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createChatContextUsageBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { menuItems } from "../../../package/chat-ui-react/src/presentation/chat_container/menu_data.js"
+import { DesktopSkeleton } from "../../../package/chat-ui-react/src/presentation/chat_container/skeleton.public.js"
+import { getLocale, setLocale } from "../../../package/chat-ui-react/src/i18n/locale.public.js"
+
+const previousLocale = getLocale()
+beforeAll(() => setLocale("en"))
+afterAll(() => setLocale(previousLocale))
 
 test("conversation loading renders two continuously staggered vector arrows", () => {
   const html = renderToStaticMarkup(<ConversationLoading/>)
@@ -28,25 +35,30 @@ test("failed history opens retain a readable error", () => {
 
 test("chat header reserves a fixed area and renders the caller-owned conversation title", () => {
   const buffer = createChatRenderBuffer([{ type: "user", id: "row", content: "Tin nhắn cũ" }])
-  const render = (conversationTitle: string) => renderToStaticMarkup(<ChatContainer renderBuffer={buffer}
+  const render = (conversationTitle: string) => renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer}
     conversationId="chat-01" conversationTitle={conversationTitle} inputBuffer={{ push() {} }}/>)
   const first = render("Hội thoại đầu tiên")
   const second = render("Tên mới sau khi gửi tin")
-  expect(first).toContain('<header class="chat-header"><h1 class="chat-header__title" title="Hội thoại đầu tiên">Hội thoại đầu tiên</h1></header>')
+  expect(first).toContain('<header class="chat-header"><h1 class="chat-header__title" title="Hội thoại đầu tiên"><span class="chat-header__title-text">Hội thoại đầu tiên</span></h1></header>')
   expect(first.indexOf('class="chat-header"')).toBeLessThan(first.indexOf('class="chat-transcript-region"'))
   expect(second).toContain('title="Tên mới sau khi gửi tin"')
   expect(second).not.toContain("Hội thoại đầu tiên")
   expect(buffer.snapshot()).toHaveLength(1)
-  const css = readFileSync(new URL("../../../package/chat-workspace/src/presentation/chat_container/styles.css", import.meta.url), "utf8")
+  const css = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/styles.css", import.meta.url), "utf8")
   expect(css).toMatch(/\.hh-chat-container \.chat-header \{[^}]*flex: 0 0 52px;/)
-  expect(css).toMatch(/\.hh-chat-container \.chat-header__title \{[^}]*text-overflow: ellipsis;/)
+  const skeletonCss = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/skeleton.css", import.meta.url), "utf8")
+  expect(skeletonCss).toMatch(/\.hh-skeleton-chat-header \{[^}]*flex: 0 0 52px;/)
+  const themeCss = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/theme.css", import.meta.url), "utf8")
+  expect(themeCss).toContain("height: calc(100% - 52px);")
+  expect(css).toMatch(/\.hh-chat-container \.chat-header__title\.is-overflowing \{[^}]*mask-image: linear-gradient\(to right,/)
+  expect(css).toContain("animation: chat-header-title-reveal var(--chat-header-title-duration, 1200ms) linear 1 forwards;")
   const skeleton = renderToStaticMarkup(<DesktopSkeleton/>)
   expect(skeleton).toContain('class="hh-skeleton-chat-header"')
 })
 
 test("selecting a conversation covers only the transcript while the composer remains visible", () => {
   const buffer = createChatRenderBuffer([{ type: "user", id: "loaded", content: "History behind loader" }])
-  const html = renderToStaticMarkup(<ChatContainer renderBuffer={buffer}
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer}
     inputBuffer={{ push() {} }} transcriptOverlay={<ConversationLoading/>}/>)
   const css = readFileSync(new URL("../../../package/chat-workspace/src/ui/styles.css", import.meta.url), "utf8")
   expect(html).toContain('class="chat-transcript-region"')
@@ -64,7 +76,7 @@ test("independent loading phases retain real rows and the mounted composer", () 
   const renderBuffer = createChatRenderBuffer([{ id: "history", type: "reply", content: "Existing content" }])
   const usage = createChatContextUsageBuffer({ used: null, limit: 8000 })
   const models = [{ model_id: "a", name: "Model A", provider: "fixture", reasoning_efforts: [] }]
-  const html = renderToStaticMarkup(<ChatContainer renderBuffer={renderBuffer}
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={renderBuffer}
     inputBuffer={{ push() {} }} canSend={false} composerSelectionKey="pending"
     composerItems={menuItems({ models, activeModelId: "a", contextUsageBuffer: usage })}
     transcriptLoading composerLoading/>)
@@ -79,7 +91,7 @@ test("independent loading phases retain real rows and the mounted composer", () 
   expect(renderBuffer.snapshot()).toHaveLength(1)
 
   const pending = createChatRenderBuffer()
-  const placeholder = renderToStaticMarkup(<ChatContainer renderBuffer={pending}
+  const placeholder = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={pending}
     inputBuffer={{ push() {} }} transcriptLoading composerLoading/>)
   expect(placeholder).toContain('aria-label="Đang tải tin nhắn"')
   expect(placeholder).toContain('class="hh-transcript-spinner"')
@@ -106,13 +118,13 @@ test("the actual composer stays visible and all controls are locked until restor
     addPanelItems: [{ id: "attachment", label: "Thêm tệp", icon: "plus" as const }],
     onAddPanelSelect() {},
   }
-  const loading = renderToStaticMarkup(<ChatContainer {...props} composerLoading transcriptLoading/>)
-  const ready = renderToStaticMarkup(<ChatContainer {...props}/>)
+  const loading = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} {...props} composerLoading transcriptLoading/>)
+  const ready = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} {...props}/>)
   expect(loading).toContain('class="composer-shell chat-composer"')
   expect(loading).not.toContain('class="hh-skeleton hh-composer-skeleton"')
   expect(loading).toMatch(/<textarea[^>]*disabled=""/)
   for (const name of ["chat-composer__add", "chat-composer__sandbox", "chat-composer__model",
-    "send-button chat-composer__send"]) {
+    "chat-composer__cancel"]) {
     expect(loading).toMatch(new RegExp(`class="${name}"[^>]*disabled=""`))
     expect(ready).not.toMatch(new RegExp(`class="${name}"[^>]*disabled=""`))
   }
@@ -169,8 +181,8 @@ test("chat topbar divider exists on the initial skeleton, React fallback and liv
 })
 
 test("chat skeleton background matches the live Chat Container background", () => {
-  const theme = readFileSync(new URL("../../../package/chat-workspace/src/presentation/chat_container/theme.css", import.meta.url), "utf8")
-  const skeletonCss = readFileSync(new URL("../../../package/chat-workspace/src/presentation/chat_container/skeleton.css", import.meta.url), "utf8")
+  const theme = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/theme.css", import.meta.url), "utf8")
+  const skeletonCss = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/skeleton.css", import.meta.url), "utf8")
   expect(theme).toMatch(/\.hh-chat-container\s*\{[^}]*--md-conversation-bg:\s*#101010/)
   expect(skeletonCss).toMatch(/\.hh-chat-skeleton\s*\{[^}]*background:\s*#101010/)
 })

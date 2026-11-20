@@ -22,6 +22,15 @@ not parse, encode or interpret its callers' payloads.
 - ACK and receipts are not themselves acknowledged. No hidden retry,
   reconnect, persistent storage or application workflow.
 
+## TypeScript bridge entry
+
+Local Bun/bundler consumers use `@hh/message-hub/channel` for `HubChannel` and
+`HubMessage`; the entry re-exports the existing bridge, without another wrapper.
+The caller still supplies executable/endpoint and owns `close()`. This source-TS
+entry does not promise vanilla Node can execute uncompiled parameter properties.
+Native transport declarations are paired beside their Windows/Linux implementations
+in `src/<platform>/transport_*.h/.cpp`; Public selects those headers directly.
+
 ## Binary frame protocol v1
 
 Both native IPC and the resident executable's stdin/stdout use the same

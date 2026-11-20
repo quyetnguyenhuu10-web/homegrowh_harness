@@ -1,0 +1,153 @@
+/* Only Host paints the physical workspace frame. Extensions render content
+ * into granted slots and never draw borders over this rounded frame. */
+/* Four quiet separators: navigation top, chat top, right panel top, and the
+ * rail/navigation edge. Keep the existing 1px strokes and all other edges. */
+#hh-host-shell {
+  --hh-frame-divider-subtle:rgba(255,255,255,.055);
+  /* Match the expanded Left Panel's rendered 1px stroke (#1d1d1d + 5.5% white).
+   * A translucent stroke is darker over the collapsed chat's #101010 base,
+   * making the top edge appear missing. Keep this edge opaque in both states. */
+  --hh-left-frame-stroke:#292929;
+}
+#hh-host-shell > .hh-right-panel-slot { border-top-color:var(--hh-frame-divider-subtle); }
+#hh-host-workspace { background:#222222; }
+#hh-host-workspace-frame {
+  /* Same shade as the Host titlebar/native window controls, 0.75 tone darker. */
+  --hh-home-rail-bg:#222222;
+  --hh-app-rail-width:52px;
+  --hh-host-navigation-split-width:12px;
+  --hh-navigation-visible-width:var(--hh-navigation-width,280px);
+  position:relative; display:flex; width:100%; height:100%; min-width:0; min-height:0;
+  overflow:hidden; background:var(--hh-home-rail-bg,#222222);
+  transition:--hh-navigation-visible-width 280ms cubic-bezier(.2,.8,.2,1);
+}
+@property --hh-navigation-visible-width { syntax:"<length>"; inherits:true; initial-value:280px; }
+#hh-host-workspace-frame[data-navigation-resizing="true"] { transition:none; }
+#hh-host-workspace-frame[data-navigation-open="false"] { --hh-navigation-visible-width:0px; }
+#hh-host-workspace-frame > .hh-app-rail {
+  box-sizing:border-box; flex:0 0 var(--hh-app-rail-width); width:var(--hh-app-rail-width);
+}
+#hh-host-workspace-frame > .left-panel-host {
+  position:relative; z-index:0; flex:0 0 auto; width:var(--hh-navigation-visible-width);
+  height:100%; min-width:0; overflow:hidden; box-sizing:border-box;
+  background:var(--left-panel-bg,#1e1e1e);
+  border:0; border-top:1px solid var(--hh-left-frame-stroke); border-left:1px solid var(--hh-left-frame-stroke);
+  border-bottom:1px solid var(--hh-frame-border);
+  border-radius:16px 0 0 16px;
+  transition:visibility 0s linear;
+}
+#hh-host-workspace-frame > .left-panel-host > :is(.left-panel,.hh-navigation-skeleton) {
+  width:var(--hh-navigation-width,280px);
+  height:100%; border:0; border-radius:0;
+}
+#hh-host-workspace-frame[data-navigation-open="false"] > .left-panel-host {
+  /* A zero-width navigation host must not retain a painted left border.
+   * That leftover edge appears beside the real rounded chat frame as a
+   * short vertical stroke after collapsing the conversation navigation. */
+  border:0; visibility:hidden; pointer-events:none; transition:visibility 0s linear 280ms;
+}
+#hh-host-workspace-frame[data-application-view="mcp"] > :is(.left-panel-host,.hh-chat-pane),
+#hh-host-workspace-frame[data-application-view="personalization"] > :is(.left-panel-host,.hh-chat-pane) {
+  visibility:hidden; pointer-events:none;
+}
+#hh-host-workspace-frame[data-application-view="mcp"] > .left-panel-host,
+#hh-host-workspace-frame[data-application-view="personalization"] > .left-panel-host { transition:none; }
+#hh-host-workspace-frame > .hh-chat-pane {
+  position:relative; display:flex; flex:1; min-width:0; min-height:0; overflow:visible;
+  margin-right:var(--hh-right-panel-visible-width,0px);
+  box-sizing:border-box; background:var(--md-conversation-bg,#171717);
+  border:0; border-top:1px solid var(--hh-left-frame-stroke); border-bottom:1px solid var(--hh-frame-border);
+}
+/* The native content must start beyond the half-width of the centered resize
+ * handle, but the header and its ORIGINAL bottom border must span the entire
+ * chat pane. Padding the pane itself shifted that border right by 6px and
+ * left a visible gap at the top-left corner (navigation/header junction). */
+#hh-host-workspace-frame[data-navigation-open="true"] > .hh-chat-pane {
+  --hh-chat-native-navigation-gutter:calc(var(--hh-host-navigation-split-width) / 2);
+}
+#hh-host-workspace-frame > .hh-chat-pane > .hh-chat-native-shell > .chat-header {
+  padding-left:calc(24px + var(--hh-chat-native-navigation-gutter,0px));
+}
+#hh-host-workspace-frame > .hh-chat-pane > .hh-chat-native-shell > .hh-chat-native-content {
+  box-sizing:border-box;
+  margin-left:var(--hh-chat-native-navigation-gutter,0px);
+  width:calc(100% - var(--hh-chat-native-navigation-gutter,0px));
+}
+#hh-host-shell:has(> #hh-host-panel[data-shell-open="false"]) #hh-host-workspace-frame[data-navigation-open="false"] > .hh-chat-pane {
+  border-radius:16px;
+}
+/* When the dock is closed, chat owns the right corners of the same box. */
+#hh-host-shell:has(> #hh-host-panel[data-shell-open="false"]) #hh-host-workspace-frame > .hh-chat-pane {
+  border-right:1px solid var(--hh-frame-border); border-top-right-radius:16px; border-bottom-right-radius:16px; overflow:hidden;
+}
+#hh-host-workspace-frame[data-navigation-open="false"][data-application-view="home"] > .hh-chat-pane {
+  border-left:1px solid var(--hh-left-frame-stroke); border-top-left-radius:16px; border-bottom-left-radius:16px; background:#101010;
+  overflow:hidden;
+}
+/* The SDK's collapsed-nav New Chat rule targets .hh-chat-layout. Desktop
+ * uses a Host-owned frame instead: restore that SAME header action here,
+ * leaving its existing callback, repository and vendor routing unchanged. */
+#hh-host-workspace-frame[data-navigation-open="false"] .chat-header__new-chat {
+  display:grid;
+}
+#hh-host-workspace-frame[data-navigation-open="false"][data-application-view="home"] > .hh-chat-pane > .hh-chat-container,
+#hh-host-workspace-frame[data-navigation-open="false"][data-application-view="home"] > .hh-chat-pane > .hh-chat-container > .chat-header {
+  border-top-left-radius:16px;
+}
+#hh-host-workspace-navigation-split {
+  position:absolute; z-index:1; top:0; bottom:0;
+  left:calc(var(--hh-app-rail-width) + var(--hh-navigation-visible-width));
+  transform:translateX(-50%); width:var(--hh-host-navigation-split-width); cursor:col-resize;
+  touch-action:none; user-select:none; background:transparent;
+}
+#hh-host-workspace-navigation-split > .hh-host-navigation-split-line {
+  position:absolute; top:0; bottom:0; left:50%; width:1px;
+  transform:translateX(-50%); background:var(--hh-frame-border); pointer-events:none;
+}
+#hh-host-workspace-navigation-split:is(:hover,:focus-visible,:active) > .hh-host-navigation-split-line {
+  width:2px; background:#383838;
+}
+#hh-host-workspace-navigation-split:focus-visible { outline:1px solid #888; outline-offset:-2px; }
+#hh-host-workspace-frame[data-navigation-open="false"] > #hh-host-workspace-navigation-split {
+  visibility:hidden; pointer-events:none;
+}
+#hh-host-workspace-frame[data-application-view="mcp"] > #hh-host-workspace-navigation-split,
+#hh-host-workspace-frame[data-application-view="personalization"] > #hh-host-workspace-navigation-split {
+  pointer-events:none;
+}
+#hh-host-workspace-frame > .hh-application-view {
+  position:absolute; z-index:40; inset:0 0 0 var(--hh-app-rail-width);
+  display:flex; background:var(--md-conversation-bg,#171717);
+  box-sizing:border-box; border:1px solid var(--hh-frame-border); border-radius:16px; overflow:hidden;
+}
+#hh-host-workspace-frame > .hh-application-view[hidden] { display:none; }
+#hh-host-workspace-app-shell {
+  display:flex; width:100%; height:100%; min-width:0; min-height:0;
+  background:var(--hh-home-rail-bg,#222222);
+}
+#hh-host-workspace-app-shell > #hh-host-workspace-app-navigation {
+  flex:0 0 clamp(180px,var(--hh-navigation-width,280px),min(520px,calc(100% - 326px)));
+  min-width:0; height:100%; overflow:hidden; padding:23px 14px;
+  box-sizing:border-box; background:var(--left-panel-bg,#1e1e1e);
+  border:0; border-right:1px solid var(--hh-frame-border);
+}
+#hh-host-workspace-app-shell > #hh-host-workspace-app-main {
+  flex:1; min-width:0; min-height:0; overflow-y:auto;
+  background:var(--md-conversation-bg,#171717);
+}
+#hh-host-workspace-app-shell > #hh-host-workspace-app-overlay { position:absolute; inset:0; pointer-events:none; }
+#hh-host-workspace-app-shell > #hh-host-workspace-app-overlay > * { pointer-events:auto; }
+#hh-host-workspace-application-content {
+  position:absolute; inset:0; pointer-events:none;
+}
+#hh-host-workspace-application-content > * { pointer-events:auto; }
+#hh-host-workspace-content {
+  position:absolute; inset:0; width:100%; height:100%; z-index:2;
+  pointer-events:none;
+}
+#hh-host-workspace-content .hh-chat-embedded,
+#hh-host-workspace-content #hh-chat-plugin-root { pointer-events:none; }
+#hh-host-workspace-content .hh-chat-workspace-boot[role="alert"] { pointer-events:auto; }
+@media (prefers-reduced-motion:reduce) {
+  #hh-host-workspace-frame,#hh-host-workspace-frame > .left-panel-host { transition:none; }
+}

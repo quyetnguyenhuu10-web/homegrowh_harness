@@ -1,13 +1,18 @@
 import { expect, test } from "bun:test"
 import { createChatRenderBuffer } from "../../tui/src/index.js"
-import type { DatabaseApi } from "../src/lib/database-api.js"
-import { createDatabaseChatCaller } from "../src/package/database-chat-caller.js"
+import type { DatabaseApi } from "../src/lib/database-api.contract.js"
+import { createDatabaseChatCaller } from "../src/package/host_chat.public.js"
 
 test("a page read failure reports through the callback without poisoning the paging queue", async () => {
   const received: unknown[] = []
+  const receipts: { requestId: number; hasMore: boolean; rejected?: boolean }[] = []
   const renderBuffer = createChatRenderBuffer([
     { type: "reply", id: "db-row-10", content: "existing" },
   ])
+  renderBuffer.subscribe(change => {
+    if (change.type === "batch" && change.response)
+      receipts.push(change.response)
+  })
   let reads = 0
   const database = {
     async page() {
@@ -24,6 +29,7 @@ test("a page read failure reports through the callback without poisoning the pag
   while (received.length === 0 && Date.now() < end) await Bun.sleep(5)
   expect(received).toHaveLength(1)
   expect(received[0]).toBeInstanceOf(Error)
+  expect(receipts).toContainEqual({ requestId: 1, hasMore: true, rejected: true })
 
   caller.requestBuffer.push({ type: "page", requestId: 2, direction: "older" })
   const later = Date.now() + 3000

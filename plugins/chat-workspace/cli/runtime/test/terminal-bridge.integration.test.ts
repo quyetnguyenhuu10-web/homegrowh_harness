@@ -4,6 +4,8 @@ import { spawnSync } from "node:child_process"
 import { join, resolve } from "node:path"
 import { createTerminalDisplayBuffer } from "../../tui/src/terminal/buffers.js"
 import { createTerminalBridge } from "../src/package/terminal-bridge.js"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+import { HubChannel } from "@hh/message-hub/channel"
 
 // Explicit native test: uses a disposable sandbox, Windows ConPTY and the
 // compiled terminal_runtime_v2.exe. Never launch inside ordinary fast tests.
@@ -42,6 +44,8 @@ test.skipIf(process.platform !== "win32" || process.env.HH_TEST_NATIVE_TERMINAL 
       if (event.type === "output") events.push(new TextDecoder().decode(event.bytes))
     })
     const makeBridge = () => createTerminalBridge({
+      isError: is_hh_error, normalizeError: normalize_error,
+      connectHub: (hubEndpoint, hubExecutable) => HubChannel.connect(hubEndpoint, hubExecutable),
       // Session canonicalizes workspace. Host may pass a lexical alias.
       ownerId, workspace: workspace + "\\.", runtimePath,
       conversationDbPath: join(workspace, "conversation-data", ownerId),

@@ -3,8 +3,9 @@ import { existsSync } from "node:fs"
 import { readFile, readdir } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { openSessionLibraries } from "./session-service.fixture.js"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
+import { error, object } from "@hh/desktop-protocol"
 
 const root = resolve(import.meta.dir, "../../..")
 
@@ -35,7 +36,7 @@ test("Desktop direct library obtains separate Session model/runtime handles and 
 })
 
 test("Desktop forwards missing Session capability errors without a private fallback", async () => {
-  const config = await readConfig({ root, workspace: root, runtimePath: resolve(root, "configs/runtimev2.toml") })
+  const config = await readConfig({ root, workspace: root, runtimePath: resolve(root, "configs/runtimev2.toml") }, { error, object })
   for (const missing of ["session.model", "session.runtime"]) {
     const calls: string[] = []
     const original = { source: "fixture_service", operation: "resolve", type: "dependency_error",
@@ -64,8 +65,8 @@ test("Desktop and CLI use public composition without retaining private Session/p
   }
   await scan(join(root, "package/chat-workspace/src/backend"))
   await scan(join(root, "plugins/chat-workspace/cli/runtime/src"))
-  const composition = await readFile(join(root, "package/chat-workspace/src/library_registry.public.ts"), "utf8")
-  expect(composition).toContain('from "../../../lib/session-runtime-v2/dist/index.js"')
+  const composition = await readFile(join(root, "backend/src/runtime.public.ts"), "utf8")
+  expect(composition).toContain('from "@hh/session-runtime-v2"')
   expect(composition).not.toMatch(/package\/plugin\/src|PluginRegistry\(/)
   expect(existsSync(join(root, "plugins/chat-workspace/private/session-api-v2"))).toBe(false)
   expect(existsSync(join(root, "plugins/chat-workspace/desktop/backend/private_session.ts"))).toBe(false)

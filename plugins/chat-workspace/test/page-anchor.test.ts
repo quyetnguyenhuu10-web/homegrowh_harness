@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { capturePageAnchor, pageAnchorTarget, createScrollCorrectionTracker } from "../../../package/chat-workspace/src/presentation/chat_container/page_anchor.js"
+import { capturePageAnchor, pageAnchorTarget, createScrollCorrectionTracker } from "../../../package/chat-ui-react/src/presentation/chat_container/page_anchor.js"
 
 const box = (id: string, top: number, height = 40) => ({ id, top, bottom: top + height })
 

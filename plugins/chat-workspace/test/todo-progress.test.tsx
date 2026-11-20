@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
-import { TodoProgressPanel, type TodoProgressTask } from "../../../package/chat-workspace/src/presentation/todo_progress/todo_progress.public.js"
+import { TodoProgressPanel, type TodoProgressTask } from "../../../package/chat-ui-react/src/presentation/todo_progress/todo_progress.public.js"
 
 const tasks: readonly TodoProgressTask[] = [
   { id: "done", title: "Đã hoàn thành", status: "completed" },
@@ -45,11 +45,11 @@ test("Todo Progress handles empty and fully completed lists", () => {
 test("Todo demo uses real ChatContainer and tool rows, not the legacy standalone preview", () => {
   const demo = readFileSync(resolve(import.meta.dir, "../demo/main.tsx"), "utf8")
   const production = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/ui/runtime.public.tsx"), "utf8")
-  const barrel = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/index.ts"), "utf8")
+  const barrel = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/index.ts"), "utf8")
   expect(demo).toContain('current === "todo-progress"')
   expect(demo).toContain("todoPreviewRows(todoDemoTasks)")
   expect(demo).toContain('name: "todowrite"')
-  expect(demo).toContain('<ChatContainer key={current ?? "new"}')
+  expect(demo).toContain('<ChatContainer selectionCore={selectionCore} key={current ?? "new"}')
   expect(demo).toContain("pendingWorkspaceAccess=")
   expect(demo).toContain("onWorkspaceAccessDecision=")
   expect(demo).not.toContain("<TodoProgressPanel")

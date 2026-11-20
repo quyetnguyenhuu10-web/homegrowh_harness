@@ -12,24 +12,18 @@ configure_file(
 
 add_library(sandbox STATIC
     "${sandbox_generated_config_dir}/configs/registry_config.h"
-    src/access/config.cpp
-    src/access/registry.cpp
-    src/access/registry.h
-    src/access/filesystem.cpp
-    src/access/filesystem_access.h
-    src/access/permission_resource.h
-    src/process/process.cpp
-    src/process/detached.cpp
+    src/access/config.public.cpp
+    src/access/registry.public.cpp
+    src/access/registry.public.h
+    src/access/permission.shared_leaf.h
+    src/process/process.public.cpp
+    src/process/detached.public.cpp
     src/process/process_config.cpp
     src/process/process_config.h
-    src/error/error.h
-    src/error/error.cpp
-    src/error/error_schema.h
-    src/process/io_failure.h
-    src/process/stream_io.h
-    src/access/apply_access.cpp
-    src/access/apply_access.h
-    src/access/bound_permission.h
+    include/sandbox_error_contract.h
+    src/error/error.public.cpp
+    src/error/error.shared_leaf.h
+    src/process/stream_io.shared_leaf.h
 )
 
 target_include_directories(sandbox
@@ -41,43 +35,42 @@ target_include_directories(sandbox
 )
 
 target_compile_features(sandbox PUBLIC cxx_std_20)
+# Keep native ACL settings bound to validated CMake values, without
+# requiring build-tree generated headers in the Windows implementation.
+target_compile_definitions(sandbox PRIVATE
+    SANDBOX_ACL_BATCH_LIMIT=${SANDBOX_ACL_BATCH_LIMIT}
+    SANDBOX_REGISTRY_LOCK_TIMEOUT_MS=${SANDBOX_REGISTRY_LOCK_TIMEOUT_MS})
 target_link_libraries(sandbox
     PUBLIC nlohmann_json::nlohmann_json
 )
 
 if(WIN32)
     target_sources(sandbox PRIVATE
-        src/windows/process/process.cpp
-        src/windows/process/process.h
-        src/windows/process/process_internal.h
+        src/windows/process/process.windows.support_public.cpp
+        src/windows/process/process.windows.support_public.h
+        src/windows/process/process_io.h
+        src/windows/process/process_launch.h
         src/windows/process/process_io.cpp
         src/windows/process/process_launch.cpp
-        src/windows/process/detached.cpp
+        src/windows/process/detached.windows.support_public.cpp
+        src/windows/process/detached.windows.support_public.h
         src/windows/process/appcontainer.cpp
         src/windows/process/appcontainer.h
         src/windows/process/job.cpp
         src/windows/process/job.h
-        src/windows/process/raii.h
+        src/windows/process/native_resource.shared_leaf.h
         src/windows/access/identity.cpp
         src/windows/access/identity.h
-        src/windows/access/error.h
-        src/windows/access/filesystem.cpp
-        src/windows/access/filesystem.h
+        src/windows/access/registry.windows.support_public.cpp
+        src/windows/access/registry.windows.support_public.h
         src/windows/access/acl.cpp
         src/windows/access/acl.h
         src/windows/access/acl_tree.cpp
         src/windows/access/acl_tree.h
-        src/windows/access/dacl.cpp
-        src/windows/access/dacl.h
-        src/windows/access/filesystem_operations.h
-        src/windows/access/filesystem_apply.cpp
-        src/windows/access/filesystem_release.cpp
         src/windows/access/acl_lock.cpp
         src/windows/access/acl_lock.h
-        src/windows/access/acl_object.cpp
-        src/windows/access/acl_object.h
-        src/windows/access/acl_policy.cpp
-        src/windows/access/acl_policy.h
+        src/windows/access/ancestor_paths.h
+        src/windows/access/ancestor_paths.cpp
     )
     target_link_libraries(sandbox PRIVATE
         Advapi32
@@ -86,21 +79,22 @@ if(WIN32)
     )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(sandbox PRIVATE
-        src/linux/process/process.cpp
-        src/linux/process/process.h
-        src/linux/process/process_internal.h
+        src/linux/process/process.linux.support_public.cpp
+        src/linux/process/process.linux.support_public.h
+        src/linux/process/process_handles.shared_leaf.h
+        src/linux/process/setup_error.shared_leaf.h
+        src/linux/process/child_setup_error.h
+        src/linux/process/child_setup_error.cpp
+        src/linux/process/process_io.h
         src/linux/process/process_io.cpp
-        src/linux/process/process_child.cpp
-        src/linux/process/detached.cpp
-        src/linux/process/detached.h
+        src/linux/process/detached.linux.support_public.cpp
+        src/linux/process/detached.linux.support_public.h
         src/linux/process/network.cpp
         src/linux/process/network.h
-        src/linux/access/landlock.cpp
+        src/linux/access/landlock_policy.cpp
         src/linux/access/landlock_policy.h
-        src/linux/access/identity.cpp
-        src/linux/access/identity.h
-        src/linux/access/filesystem.cpp
-        src/linux/access/filesystem.h
+        src/linux/access/registered_directory.cpp
+        src/linux/access/registered_directory.h
     )
 endif()
 
@@ -116,6 +110,14 @@ if(SANDBOX_BUILD_TESTS)
         ${sandbox_generated_config_dir}
     )
     add_test(NAME sandbox_error_schema COMMAND sandbox_error_schema_test)
+    add_executable(sandbox_child_setup_error_test tests/child_setup_error_test.cpp)
+    if(WIN32)
+        # The converter is data-only and can validate Linux native facts on Windows.
+        target_sources(sandbox_child_setup_error_test PRIVATE src/linux/process/child_setup_error.cpp)
+    endif()
+    target_include_directories(sandbox_child_setup_error_test PRIVATE src)
+    target_link_libraries(sandbox_child_setup_error_test PRIVATE sandbox)
+    add_test(NAME sandbox_child_setup_error COMMAND sandbox_child_setup_error_test)
     add_executable(sandbox_registry_test
         tests/registry_test.cpp
     )
@@ -139,6 +141,11 @@ if(SANDBOX_BUILD_TESTS)
     set_tests_properties(sandbox_registry sandbox_process PROPERTIES RUN_SERIAL TRUE)
 
     if(WIN32)
+        add_executable(sandbox_process_launch_test tests/process_launch_test.cpp)
+        target_link_libraries(sandbox_process_launch_test PRIVATE sandbox Shell32)
+        target_include_directories(sandbox_process_launch_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        add_test(NAME sandbox_process_launch COMMAND sandbox_process_launch_test)
         add_executable(sandbox_detached_process_test tests/detached_process_test.cpp)
         target_link_libraries(sandbox_detached_process_test PRIVATE sandbox)
         add_test(NAME sandbox_detached_process COMMAND sandbox_detached_process_test)

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
-import { menuItems } from "../../../package/chat-workspace/src/presentation/chat_container/menu_data.js"
-import { createChatContextUsageBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { initialSelection, selectedItems, selectOption } from "../../../package/chat-workspace/src/presentation/chat_container/composer_state.js"
+import { menuItems } from "../../../package/chat-ui-react/src/presentation/chat_container/menu_data.js"
+import { createChatContextUsageBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { initialSelection, selectedItems, selectOption } from "../../../package/chat-workspace/src/ui/presentation.js"
 
 test("restored conversation model and reasoning initialize the actual Send selection", () => {
   const usageBuffer = createChatContextUsageBuffer({ used: null, limit: 8000 })

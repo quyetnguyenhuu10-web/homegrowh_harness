@@ -1,2 +1,2 @@
-/** Compatibility facade for the render_terminal leaf. */
-export * from "./render_terminal.js"
+/** Public TUI rendering facade for terminal output. */
+export { terminal, parseTerminalOutput } from "../../chat_container/container.public.js"

@@ -3,11 +3,11 @@ import { expect, test } from "bun:test"
 import { createChatRenderBuffer } from "../../tui/src/index.js"
 import type { AccessOption } from "../src/lib/access-api.js"
 import type { ConversationApi } from "../src/lib/conversation-api.js"
-import type { DatabaseApi } from "../src/lib/database-api.js"
+import type { DatabaseApi } from "../src/lib/database-api.contract.js"
 import type { ModelApi, ModelOption } from "../src/lib/model-api.js"
 import type { PreparedSessionConfig, SessionConfigApi } from "../src/lib/session-config-api.js"
-import { createChatOrchestrator } from "../src/package/chat-orchestrator.js"
-import type { SessionEvent, SessionEventBuffer } from "../src/package/session-runner.js"
+import { createChatOrchestrator } from "../src/package/host_chat.public.js"
+import type { SessionEvent, SessionEventBuffer } from "../src/package/host_chat.public.js"
 import type { RuntimeEvent } from "../src/runtime.js"
 
 function event(
@@ -371,12 +371,12 @@ test("summary started stops the active Thinking clock before any tool, reply, or
         phase: "request", response: "reasoning",
         raw: JSON.stringify({ choices: [{ delta: { reasoning_content: "thinking" } }] }),
       }, "request-stream"), timestamp_ms: startedAt + 100 },
-      { ...event(2, "provider", "started", { phase: "summary" }, "summary-stream"), timestamp_ms: startedAt + 2200 },
+      { ...event(2, "provider", "started", { phase: "summary", started_at_ms: startedAt - 197_800 }, "summary-stream"), timestamp_ms: startedAt + 2200 },
     )
     await summaryGate
     buffer.push(
       { ...event(3, "provider", "reasoning_snapshot", { phase: "request", reasoning: "finished thinking" }, "request-stream"), timestamp_ms: startedAt + 3500 },
-      { ...event(4, "provider", "summary_snapshot", { phase: "summary", content: "compacted" }, "summary-stream"), timestamp_ms: startedAt + 5200 },
+      { ...event(4, "provider", "summary_snapshot", { phase: "summary", content: "compacted", duration_ms: 200_450 }, "summary-stream"), timestamp_ms: startedAt + 5200 },
       event(5, "sessions_v2", "session_finished", { turn_id: 1 }),
     )
   }
@@ -422,6 +422,11 @@ test("summary started stops the active Thinking clock before any tool, reply, or
   finishSummary()
   await until(() => persisted.some((item) => item.type === "summary_snapshot")
     && orchestrator.activityBuffer.value() === "")
+  expect(persisted.find((item) => item.type === "summary_snapshot")?.data).toMatchObject({
+    duration_ms: 200_450, seconds: 200,
+  })
+  expect(renderBuffer.snapshot().find((item) => item.type === "tool" && item.name === "summary"))
+    .toMatchObject({ payload: { status: "completed", seconds: 200 } })
   expect(renderBuffer.snapshot().filter((item) => item.type === "thinking")).toMatchObject([
     { id: "db-row-5", seconds: 2, content: "finished thinking" },
   ])

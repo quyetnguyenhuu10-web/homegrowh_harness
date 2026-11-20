@@ -1,6 +1,6 @@
 #include "main.h"
-#include "../error.h"
-#include "../runtime_argv.h"
+#include "../include/homegrowth_error.h"
+#include "../include/homegrowth_runtime_argv.h"
 
 // Linked from the original Session V1 executable, with main() renamed by the
 // opt-in multi-call target. All IPC commands and lifecycle logic are unchanged.

@@ -33,14 +33,16 @@ def test_role(executable, standalone, role):
 
     # Both variants must forward the original IPC error, not replace it with
     # a generic exit code. This probe never starts a live Session.
-    endpoint = "hh-multicall-" + uuid.uuid4().hex
+    # Exercise the real Message Hub connection failure, not the earlier
+    # runtime-identity validation guard.
+    endpoint = "hh-session-runtime-" + uuid.uuid4().hex
     native = invoke(standalone, endpoint)
     combined = invoke(executable, "--", role, endpoint)
     assert native.returncode == combined.returncode == 1, (native, combined)
     original_error = assert_error(native.stderr)
     received_error = assert_error(combined.stderr)
     assert received_error == original_error, (role, original_error, received_error)
-    assert received_error["source"] == "ipc", received_error
+    assert received_error["source"] == "message_hub", received_error
     assert received_error["operation"] == "connect", received_error
     assert not combined.stdout, combined
 

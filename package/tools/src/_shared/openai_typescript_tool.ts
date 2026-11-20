@@ -1,32 +1,46 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import toolHostExecutable from "../_runtime/tool_host_executable.json" with { type: "json" };
 
 import {
   DEFAULT_TOOL_PROCESS_TIMEOUT_MS,
   processFailure,
   runProcess,
-} from "../_runtime/process_runner.js";
-import { mergeReadFiles, readFilesFor } from "./read_state.js";
-import { failedToolEnvelope, toolError, type HHError } from "./tool_error.shared_leaf.js";
-import { decodeToolHostResponse } from "./tool_host_response.js";
+} from "../_runtime/process_runner.shared_leaf.js";
+import { mergeReadFiles, readFilesFor } from "./read_state.shared_leaf.js";
+import { failedToolEnvelope, toolError } from "./tool_error.shared_leaf.js";
+import type { HHError } from "./tool_error.contract.js";
+import { decodeToolHostResponse } from "./tool_error.shared_leaf.js";
 import type {
   TypeScriptToolHostRequest, TypeScriptToolHostResponse,
 } from "./tool_host_contract.js";
 import type {
   OpenAIFunctionToolCall,
   OpenAIToolResultMessage,
-} from "./openai_executable_tool.js";
-import { toolResult } from "./openai_executable_tool.js";
-import type { ToolExecutionContext } from "./native_tool.js";
+} from "./tool_types.js";
+import { toolResult } from "./tool_result.shared_leaf.js";
+import type { ToolExecutionContext } from "./native_tool.contract.js";
 
-export type {
-  TypeScriptToolHostRequest, TypeScriptToolHostResponse,
-} from "./tool_host_contract.js";
+export type { TypeScriptToolHostRequest, TypeScriptToolHostResponse } from "./tool_host_contract.js";
 
 interface RunOpenAITypeScriptToolOptions {
   toolName: string;
   toolCall: OpenAIFunctionToolCall;
   context: ToolExecutionContext;
+  /** Optional caller-owned executable capability; defaults to the installed process manifest. */
+  toolHostUrl?: URL;
+}
+
+/** Resolve a separately executable service, not a module to import into the
+ * caller. Keeping the deployed child entry in one manifest means tool Public
+ * APIs do not depend on another Public operation's source file or layout. */
+function installedToolHostUrl(): URL {
+  if (toolHostExecutable.protocol !== 1 || toolHostExecutable.runtime !== "node"
+    || typeof toolHostExecutable.entry !== "string"
+    || !/^\.\/[a-zA-Z0-9._-]+\.js$/.test(toolHostExecutable.entry)) {
+    throw new Error("Invalid installed Tool Host executable manifest");
+  }
+  return new URL(toolHostExecutable.entry, new URL("../_runtime/", import.meta.url));
 }
 
 function failureResult(
@@ -35,10 +49,6 @@ function failureResult(
   error: HHError,
 ): OpenAIToolResultMessage {
   return toolResult(toolCall.id, failedToolEnvelope(toolName, toolCall.id, error));
-}
-
-function toolHostPath(): string {
-  return fileURLToPath(new URL("../_runtime/tool_host.js", import.meta.url));
 }
 
 /**
@@ -71,7 +81,7 @@ export async function runOpenAITypeScriptTool(
     const runtimeExecutable = realpathSync.native(process.execPath);
     processResult = await runProcess({
       executable: runtimeExecutable,
-      args: [toolHostPath()],
+      args: [fileURLToPath(options.toolHostUrl ?? context.toolHostUrl ?? installedToolHostUrl())],
       cwd: context.repositoryPath,
       stdin: JSON.stringify(request),
       env: process.env,

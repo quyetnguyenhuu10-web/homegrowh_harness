@@ -106,7 +106,7 @@ finally:
     worker.stderr.close()
 
 for module in ("session_runtime_v2",):
-    endpoint = "hh-stdin-absent-" + uuid.uuid4().hex
+    endpoint = "hh-session-runtime-" + uuid.uuid4().hex
     original = run("--", module, endpoint)
     dispatched = run("--stdin", payload=selector(module, endpoint))
     assert original.returncode == dispatched.returncode == 1

@@ -1,0 +1,276 @@
+/* Isolated web design study. The native/Desktop Chat React SDK remains intact.
+ * One actual ChatContainer owns the transcript and composer. */
+.work-session-demo {
+  --bg: #171717;
+  --panel: #1e1e1e;
+  --border: #303030;
+  flex-direction: column;
+  overflow: hidden;
+  color: #dedede;
+  background: #171717;
+  font-family: "Segoe UI", "Segoe WPC", sans-serif;
+}
+.work-session-demo .work-session-titlebar {
+  display: flex;
+  flex: 0 0 44px;
+  height: 44px;
+  align-items: center;
+  gap: 17px;
+  padding: 0 15px;
+  border-bottom: 1px solid #292929;
+  background: #212121;
+  color: #b7b7b7;
+  user-select: none;
+  font-size: 13px;
+}
+.work-session-titlebar__nav { font-size: 22px; font-weight: 300; line-height: 1; }
+.work-session-titlebar__label { color: #929292; font-size: 12px; }
+.work-session-titlebar__window { margin-left: auto; white-space: nowrap; letter-spacing: 9px; color: #aaa; }
+.work-session-demo .work-session-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.work-session-demo .work-session-center {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.work-session-demo .hh-workspace-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #191919;
+}
+.work-session-demo .hh-chat-layout { flex: 1 1 auto; min-height: 0; min-width: 0; }
+.work-session-demo .left-panel-host { background: #1a1a1a; }
+.work-session-demo .hh-chat-pane { min-width: 0; background: #171717; }
+.work-session-demo .work-session-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: #171717;
+}
+.work-session-demo .work-session-chat-header {
+  display: flex;
+  flex: 0 0 50px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 14px;
+  padding: 0 20px;
+  border-bottom: 1px solid #282828;
+  background: #191919;
+  font-size: 13px;
+}
+.work-session-demo .work-session-chat-header__title {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #c6c6c6;
+}
+.work-session-demo .work-session-chat-header__actions { display: flex; color: #939393; }
+.work-session-demo .hh-chat-container {
+  flex: 1;
+  --md-conversation-bg: #171717;
+  --md-user-bubble: #1d3d63;
+  --md-composer: #2a2a2a;
+  background: #171717;
+  min-height: 0;
+}
+/* No generic 'calling model / thinking / using tool / retry' status. The SDK
+ * still owns every tool and retry row in the transcript; it is not hidden. */
+.work-session-demo .activity-row[data-active="false"] { display: none; }
+
+/* A straight, thin divider, not a hand-drawn stroke or a chat render row. */
+.work-session-demo .work-session-duration-portal {
+  flex: none;
+  width: 100%;
+  padding: 6px 0 30px;
+  pointer-events: none;
+}
+.work-session-demo .work-session-duration {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  /* Inside the SDK transcript-inner, which already owns the same horizontal
+   * padding as assistant content. Do not center or add a second inset. */
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+  color: #e5e5e5;
+}
+.work-session-demo .work-session-duration__line {
+  display: block;
+  width: 100%;
+  height: 1px;
+  background: rgba(255, 255, 255, .28);
+}
+.work-session-demo .work-session-duration__caption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-height: 23px;
+  padding: 4px 0;
+  color: var(--md-text);
+  /* Use precisely the assistant reply's typography tokens. */
+  font-family: var(--hh-interface-font);
+  font-size: var(--chat-font-size);
+  font-weight: var(--hh-chat-text-weight, 400);
+  line-height: 1.68;
+  letter-spacing: normal;
+}
+.work-session-demo .work-session-duration[data-finished="true"] .work-session-duration__caption {
+  color: #a9a9a9;
+}
+.work-session-demo .work-session-duration__icon {
+  display: block;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  /* The supplied SVG owns its looping SMIL IDs in an independent image
+   * document, so React never generates or rewrites animate begin/end IDs. */
+}
+
+.work-session-demo .work-session-right {
+  display: flex;
+  flex: 0 0 clamp(340px, 32%, 510px);
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-left: 1px solid #303030;
+  background: #171717;
+}
+.work-session-demo .work-session-right__tabbar {
+  display: flex;
+  flex: 0 0 50px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 11px;
+  border-bottom: 1px solid #262626;
+  font-size: 17px;
+  color: #999;
+}
+.work-session-demo .work-session-right__tab {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 44px;
+  min-width: 155px;
+  padding: 7px 11px;
+  border: 1px solid #383838;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #d2d2d2;
+  background: #1f1f1f;
+}
+.work-session-demo .work-session-right__tab span { color: #8f8f8f; }
+.work-session-demo .work-session-right__tabs {
+  display: flex;
+  flex: 0 0 40px;
+  justify-content: space-around;
+  min-width: 0;
+  border-bottom: 1px solid #303030;
+}
+.work-session-demo .work-session-right__tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 9px;
+  border-bottom: 2px solid transparent;
+  color: #989898;
+  background: transparent;
+  white-space: nowrap;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.work-session-demo .work-session-right__tabs button[aria-selected="true"] {
+  color: #d9d9d9;
+  border-bottom-color: #e3e3e3;
+}
+.work-session-demo .work-session-right__content {
+  flex: 1 1 auto;
+  padding: 35px 27px;
+  overflow: auto;
+  font-size: 13px;
+  color: #b5b5b5;
+}
+.work-session-demo .work-session-right__badge {
+  display: inline-block;
+  padding: 5px 8px;
+  border: 1px solid #343434;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .5px;
+  color: #a7bdda;
+}
+.work-session-demo .work-session-right__content h3 {
+  margin: 17px 0 10px; color: #e5e5e5; font-size: 16px;
+}
+.work-session-demo .work-session-right__content p {
+  margin: 0 0 24px; line-height: 1.65; color: #aaa;
+}
+.work-session-demo .work-session-right__line {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 15px 0;
+  border-bottom: 1px solid #303030;
+}
+.work-session-demo .work-session-right__line b { font-size: 12px; font-weight: 500; color: #d2d2d2; }
+.work-session-demo .work-session-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  border-top: 1px solid #333;
+  background: #212121;
+  font-size: 12px;
+}
+.work-session-demo .work-session-controls__tag { color: #add3ff; font-weight: 650; font-size: 11px; white-space: nowrap; }
+.work-session-demo .work-session-controls__detail { color: #979797; margin-right: auto; }
+.work-session-demo .work-session-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c4c4c4;
+  white-space: nowrap;
+}
+.work-session-demo .work-session-controls input { accent-color: #85a9da; }
+.work-session-demo .work-session-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid #414141;
+  border-radius: 7px;
+  background: #303030;
+  color: #e0e0e0;
+  white-space: nowrap;
+}
+.work-session-demo .work-session-controls button:hover:not(:disabled) { background: #414141; }
+.work-session-demo .work-session-controls button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 1120px) {
+  .work-session-demo .work-session-right { flex-basis: 300px; }
+  .work-session-demo .work-session-controls__detail { display: none; }
+}
+@media (max-width: 900px) {
+  .work-session-demo .work-session-right { display: none; }
+  .work-session-demo .work-session-controls { gap: 5px; padding: 7px; }
+  .work-session-demo .work-session-titlebar__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

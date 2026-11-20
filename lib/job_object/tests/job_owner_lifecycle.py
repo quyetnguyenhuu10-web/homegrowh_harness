@@ -1,5 +1,6 @@
 """Real Windows Job inheritance, normal exit and abrupt owner termination."""
 import ctypes
+import os
 import subprocess
 import sys
 import tempfile
@@ -65,8 +66,54 @@ def exercise(owner: str, fixture: str, abrupt: bool) -> None:
                 kernel32.CloseHandle(child_handle)
 
 
+def parent_lifetime(owner: str, fixture: str) -> None:
+    """A Host crash must revoke the Job even if the workspace keeps running."""
+    with tempfile.TemporaryDirectory(prefix="hh-host-job-lifetime-") as directory:
+        pid_file = Path(directory, "child.pid")
+        go_file = Path(directory, "finish.txt")
+        supervisor_pid_file = Path(directory, "supervisor.pid")
+        bootstrap = (
+            "import os,subprocess,sys,time,pathlib;"
+            "p=subprocess.Popen([sys.argv[1],'--parent-pid',str(os.getpid()),"
+            "'--',sys.argv[2],'parent',sys.argv[3],sys.argv[4]],cwd=sys.argv[6]);"
+            "pathlib.Path(sys.argv[5]).write_text(str(p.pid));"
+            "time.sleep(120)"
+        )
+        host = subprocess.Popen([sys.executable, "-c", bootstrap,
+            owner, fixture, str(pid_file), str(go_file),
+            str(supervisor_pid_file), directory], cwd=directory)
+        handles = []
+        try:
+            deadline = time.monotonic() + 10
+            while not pid_file.is_file() or not supervisor_pid_file.is_file():
+                assert host.poll() is None, f"Test Host exited early: {host.returncode}"
+                assert time.monotonic() < deadline, "Job child did not become ready"
+                time.sleep(0.02)
+            supervisor_pid = int(supervisor_pid_file.read_text())
+            native_pid = int(pid_file.read_text())
+            for pid in [supervisor_pid, native_pid]:
+                handle = kernel32.OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, False, pid)
+                assert handle, f"Cannot open test-owned PID={pid}"
+                handles.append(handle)
+            host.terminate()
+            host.wait(timeout=8)
+            for pid, handle in zip([supervisor_pid, native_pid], handles):
+                status = kernel32.WaitForSingleObject(handle, 7000)
+                assert status == WAIT_OBJECT_0, f"Orphaned PID={pid} after Host crash: {status}"
+            print("PASS: Host death revoked supervisor AND native child", supervisor_pid, native_pid)
+        finally:
+            if host.poll() is None:
+                host.terminate()
+                host.wait(timeout=8)
+            for handle in handles:
+                if kernel32.WaitForSingleObject(handle, 0) != WAIT_OBJECT_0:
+                    kernel32.TerminateProcess(handle, 1)
+                kernel32.CloseHandle(handle)
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         raise SystemExit("job_owner_lifecycle.py <job_owner.exe> <fixture.exe>")
     exercise(sys.argv[1], sys.argv[2], False)
     exercise(sys.argv[1], sys.argv[2], True)
+    parent_lifetime(sys.argv[1], sys.argv[2])

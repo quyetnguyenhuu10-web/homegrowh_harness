@@ -1,60 +1,56 @@
 #pragma once
 
-#include <session/session_failure.h>
-
 #include <string>
-#include <string_view>
+#include <cstddef>
 #include <filesystem>
-#include <functional>
-#include <stop_token>
-
+#include <map>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <utility>
+#include <vector>
 #include <nlohmann/json.hpp>
-#include <session_v2>
-#include <request/request.h>
 
 namespace sessions_v2::detail
 {
-    struct TurnResult
+// The independent stream-identity leaf owns the monotonic counter; the
+// Request Public owner orchestrates the provider and publishes its events.
+std::string next_request_stream_id();
+
+
+    class ToolStreamParser final
     {
-        CompactionResult request;
-        nlohmann::json tool_calls = nlohmann::json::array();
-        // Exact stateless Responses output, including commentary phase and opaque reasoning.
-        nlohmann::json response_output = nlohmann::json::array();
-        // Provider-normalized visible assistant text. Used only when a
-        // non-tool Request must continue because a user message was queued.
-        std::string response_content;
+    public:
+        explicit ToolStreamParser(std::string_view endpoint_url);
+        ToolStreamParser(std::string_view endpoint_url, const std::filesystem::path& rule_directory);
+        ToolStreamParser(const nlohmann::json& stream_rule, std::in_place_t);
+
+        void append(std::string_view event);
+        bool is_tool_event(std::string_view event) const;
+        nlohmann::json snapshot(bool final = false);
+        nlohmann::json finish();
+
+    private:
+        struct Entry final
+        {
+            nlohmann::json call = nlohmann::json::object();
+            nlohmann::json raw = nlohmann::json::array();
+            std::optional<nlohmann::json> frozen;
+        };
+
+        void append_snapshot_call(const nlohmann::json& call);
+        nlohmann::json collect(bool final);
+
+        // This parser owns the selected stream rule JSON. The rule-loading leaf
+        // runs only from the public parser implementation, never another leaf.
+        nlohmann::json rule_;
+        std::map<std::size_t, Entry> tool_calls_;
+        std::vector<nlohmann::json> malformed_calls_;
+        std::size_t completed_item_index_ = 0;
+        std::set<std::string> completed_ids_;
+        bool stream_finish_seen_ = false;
+        bool eof_ = false;
+        bool consumed_ = false;
     };
 
-    TurnResult run_turn(
-        const std::string& credential_signature,
-        const std::string& endpoint,
-        const std::string& model_id,
-        sessions_v2::TransportProvider selected_provider,
-        std::string_view compaction_prompt,
-        std::string_view context_prompt,
-        const nlohmann::json& session_current,
-        const nlohmann::json& tool_definitions,
-        bool compact,
-        const nlohmann::json& history,
-        const std::function<void(const nlohmann::json&)>& on_tools = {},
-        const std::function<void(const nlohmann::json&)>& on_messages = {},
-        std::stop_token stop = {},
-        const nlohmann::json& request_options = nlohmann::json::object(),
-        const nlohmann::json& request_protocol = nlohmann::json::object(),
-        const std::filesystem::path& workspace_path = {},
-        bool image_enabled = false,
-        const std::function<void()>& on_provider_response = {});
-
-    CompactionResult compact_turn_history(
-        const std::string& credential_signature,
-        const std::string& endpoint,
-        const std::string& model_id,
-        sessions_v2::TransportProvider selected_provider,
-        std::string_view compaction_prompt,
-        const nlohmann::json& history,
-        std::stop_token stop = {},
-        const nlohmann::json& request_options = nlohmann::json::object(),
-        const nlohmann::json& request_protocol = nlohmann::json::object());
-
-    void emit_session_failure(const SessionFailure& failure) noexcept;
-}
+} // namespace sessions_v2::detail

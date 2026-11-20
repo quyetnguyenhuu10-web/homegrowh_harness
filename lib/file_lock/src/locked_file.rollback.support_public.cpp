@@ -12,7 +12,11 @@ namespace file_lock::detail
 {
     OperationResult rollback(NativeHandle& file, const std::string& original, bool& dirty)
     {
-        auto written = native_write(file, original);
+#if defined(_WIN32)
+        auto written = windows::native_write(file, original);
+#else
+        auto written = linux::native_write(file, original);
+#endif
         if (!written)
             return OperationResult::failure(Error{"file_lock", "restore", "dependency_error",
                 "Restoring original file bytes failed", {}, {std::move(*written.error)}});

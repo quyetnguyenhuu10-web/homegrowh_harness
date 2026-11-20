@@ -13,36 +13,3 @@
   user-select: none;
 }
 .hh-production-preview__dot { width: 6px; height: 6px; border-radius: 50%; background: #8f9cba; }
-.hh-app-rail__mcp { cursor: pointer; }
-.hh-app-rail__mcp:hover { background: #292929; color: #eee; }
-html[data-preview-section="mcp"] .hh-app-rail__home { background: transparent; color: #a1a1a1; }
-html[data-preview-section="mcp"] .hh-app-rail__mcp { background: #292929; color: #f3f3f3; }
-.hh-production-preview__workspace {
-  position: absolute;
-  /* Cover production navigation popovers too, without covering the Home rail. */
-  z-index: 150;
-  inset: 0 0 0 var(--hh-app-rail-width, 56px);
-  min-height: 0;
-  min-width: 0;
-}
-.hh-production-preview__request {
-  position: fixed;
-  z-index: 250;
-  right: 16px;
-  bottom: 18px;
-  width: min(435px, calc(100vw - 32px));
-  max-height: 340px;
-  overflow: auto;
-  padding: 14px 16px;
-  border: 1px solid #454d62;
-  border-radius: 13px;
-  background: #202532;
-  box-shadow: 0 16px 45px #0008;
-  color: #e9e9ef;
-  font: 12px/1.5 "Segoe UI", sans-serif;
-}
-.hh-production-preview__request header { display: flex; align-items: center; justify-content: space-between; }
-.hh-production-preview__request header strong { font-size: 13px; }
-.hh-production-preview__request header button { border: 0; background: none; color: #ccc; font-size: 22px; cursor: pointer; }
-.hh-production-preview__request p { color: #aeb8ce; margin: 5px 0 9px; }
-.hh-production-preview__request pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

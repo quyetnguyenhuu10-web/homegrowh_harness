@@ -1,5 +1,5 @@
 import type { ChatInput } from "./ui-contract.js"
-import type { ModelOption } from "../lib/model-api.js"
+import type { ModelOption } from "../lib/model-api.contract.js";
 import type { RuntimeEvent } from "../runtime.js"
 
 let lastUserSequence = 0n

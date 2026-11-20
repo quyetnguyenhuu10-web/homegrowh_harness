@@ -136,10 +136,11 @@ export async function openGitStatistics(directory: string) {
     const available = await comparisonRefs()
     const target = base ?? available.defaultRef
     if (base && !available.refs.includes(base)) throw new Error("Comparison branch is not an available Git ref")
-    // Codex's branch view compares merge-base(selected, HEAD) against the
-    // current working tree (including staged and unstaged tracked edits).
-    // Stopping at HEAD misses ongoing changes; untracked files are excluded
-    // because they do not participate in git diff <merge-base>.
+    // Branch selection compares the SELECTED ref tip to the current working
+    // tree (including staged and unstaged tracked edits). Using merge-base
+    // here silently gave identical numbers for different selected branches
+    // whenever they shared an ancestor. Committed retains merge-base
+    // semantics, as that scope describes commits since divergence.
     if (commit) {
       if (!(await commits(base)).some(item => item.hash === commit)) {
         throw new Error("Selected commit is not in the comparison history")
@@ -153,10 +154,10 @@ export async function openGitStatistics(directory: string) {
     }
     if (!target) return { command: "diff", range: scope === "committed" || scope === "branch"
       ? ["HEAD", "HEAD"] : ["HEAD"] }
+    if (scope === "branch") return { command: "diff", range: [target] }
     const common = await exec(["merge-base", "HEAD", target], root, options)
     ensureSuccess("merge-base", common)
-    return { command: "diff", range: scope === "branch"
-      ? [common.stdout.trim()] : [common.stdout.trim(), "HEAD"] }
+    return { command: "diff", range: [common.stdout.trim(), "HEAD"] }
   }
 
   function parseChangedFiles(output: string): Map<string, GitChangedFile> {

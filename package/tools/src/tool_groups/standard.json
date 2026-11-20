@@ -3,16 +3,25 @@
     "type": "function",
     "function": {
       "name": "view_image",
-      "description": "Read an image from a path inside the active repository or a public HTTPS URL. The tool stages validated image bytes inside the workspace as an immutable binary asset for vision input. Supply exactly one of path or url. Supported formats: PNG, JPEG, WebP; maximum 10 MiB.",
+      "description": "Read 1 to 100 images in one call, each from a workspace path or public HTTPS URL. Always supply images as an array, including for one image. Returns ordered image metadata and vision input_image parts. Supported formats: PNG, JPEG, WebP; maximum 10 MiB per image.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
-        "minProperties": 1,
-        "maxProperties": 1,
         "properties": {
-          "path": { "type": "string", "minLength": 1, "description": "Image file path, relative to repository or absolute inside it." },
-          "url": { "type": "string", "minLength": 1, "description": "Public HTTPS image URL." }
-        }
+          "images": {
+            "type": "array", "minItems": 1, "maxItems": 100,
+            "description": "Ordered images (a single image is a one-element array).",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "minProperties": 1, "maxProperties": 1,
+              "properties": {
+                "path": { "type": "string", "minLength": 1, "description": "Image path inside the workspace." },
+                "url": { "type": "string", "minLength": 1, "description": "Public HTTPS image URL." }
+              }
+            }
+          }
+        },
+        "required": ["images"]
       }
     }
   },
@@ -64,7 +73,7 @@
     "type": "function",
     "function": {
       "name": "write",
-      "description": "Write one or more files in a single call using the nonempty writes array, even for a single file. Entries execute in order with per-path results; one failed entry does not stop later writes. Existing files must first be read with the read tool; use edit_file for small changes. Creates parent directories for new files.",
+      "description": "Write one or more files in a single call using the nonempty writes array, even for a single file. Entries execute in order with per-path results; one failed entry does not stop later writes. Overwrites existing files without requiring a prior read tool call; use edit_file for small changes. Creates parent directories for new files.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -189,16 +198,12 @@
     "type": "function",
     "function": {
       "name": "TerminalRun",
-      "description": "Run 1 to 32 independent commands as one batch. Omit terminalId to create a new conversation-owned terminal; supply terminalId to reuse its saved shell, workspace, PTY and sandbox policy. Each command has its own native commandId, process, log and completion signal. New commands NEVER interrupt existing commands. A single yield_time_ms applies to the whole PTY batch (default 0); pipe batches share one fixed 300000ms wait regardless of count, with unfinished processes left running.",
+      "description": "Run 1 to 32 independent commands. Each command receives its own terminalId, process, log, and native completion signal. sandbox defaults to true (per-process PSEC policy); sandbox=false requires explicit interactive user approval before any command starts and runs outside PSEC restrictions only if approved. No terminalId or commandId input is accepted. Use the returned terminalId with TerminalInput, TerminalManager, or TerminalKill. A single yield_time_ms applies to the entire PTY batch; pipe calls wait up to 420000ms for completion.",
       "strict": false,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "terminalId": {
-            "type": "string",
-            "description": "Optional existing terminal owned by the current conversation. When present shell, argv, workdir and pty must be omitted."
-          },
           "commands": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 },
@@ -208,7 +213,11 @@
           },
           "pty": {
             "type": "boolean",
-            "description": "Defaults to true (ConPTY). false uses non-interactive pipes, disables resizing, ignores yield_time_ms and waits for native completion up to 5 minutes without terminating unfinished commands."
+            "description": "Defaults to true (ConPTY). false uses non-interactive pipes, disables resizing, ignores yield_time_ms and waits for native completion up to 7 minutes without terminating unfinished commands."
+          },
+          "sandbox": {
+            "type": "boolean",
+            "description": "Defaults to true: run in the Session's native PSEC sandbox. false requests unsandboxed execution and MUST be explicitly approved by the user in the Desktop UI for this tool call; otherwise no command is started. A model argument alone never grants permission."
           },
           "shell": {
             "type": "string",
@@ -237,25 +246,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 300000,
-            "description": "Only applies when pty=true: wait at most this many milliseconds (default 0 = immediate), returning sooner on native completion. Ignored when pty=false, which always waits up to 300000 ms, then returns running without killing the command."
+            "description": "Only applies when pty=true: wait at most this many milliseconds (default 0 = immediate), returning sooner on native completion. Ignored when pty=false, which always waits up to 420000 ms, then returns running without killing the command."
           }
         },
         "required": [
           "commands"
-        ],
-        "not": {
-          "allOf": [
-            { "required": ["terminalId"] },
-            {
-              "anyOf": [
-                { "required": ["shell"] },
-                { "required": ["argv"] },
-                { "required": ["workdir"] },
-                { "required": ["pty"] }
-              ]
-            }
-          ]
-        }
+        ]
       }
     }
   },
@@ -263,7 +259,7 @@
     "type": "function",
     "function": {
       "name": "TerminalInput",
-      "description": "Queue exactly the provided text as stdin bytes for ONE running PTY command identified by terminalId and commandId. Never starts another process or targets an arbitrary active command. Rejects pipes, completed commands and foreign IDs. A successful response acknowledges queueing, not consumption or application-level success.",
+      "description": "Queue exact UTF-8 text to the one running PTY process owned by terminalId. One terminalId identifies one command; no commandId is accepted or needed. Never starts another process. Rejects pipes, completed terminals and foreign IDs. A successful response acknowledges queueing, not consumption.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -271,12 +267,7 @@
         "properties": {
           "terminalId": {
             "type": "string",
-            "description": "Persistent terminal identifier returned by run; required for all other actions."
-          },
-          "commandId": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Exact native command ID to receive stdin."
+            "description": "Unique terminal ID returned for this command by TerminalRun; identifies its only native process."
           },
           "text": {
             "type": "string",
@@ -286,7 +277,7 @@
           }
         },
         "required": [
-          "terminalId", "commandId", "text"
+          "terminalId", "text"
         ]
       }
     }
@@ -295,7 +286,7 @@
     "type": "function",
     "function": {
       "name": "TerminalManager",
-      "description": "Inspect native command status and log paths for one or more terminals owned by this conversation. Use terminalId for one, terminalIds for several, or {} to inspect ALL. Returns terminalId with every command to distinguish overlapping command IDs; use read to inspect log output.",
+      "description": "Inspect individual native terminalId statuses, exit codes and log paths. One terminalId owns one command. Supply terminalId, terminalIds, or {} to inspect ALL conversation-owned terminals. Uses native completion state, not log headers; logs live under conversation DB terminal_logs/<terminalId>/terminal.log.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -395,5 +386,95 @@
         ]
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "SessionPermissions",
+      "description": "Read the active repository and current Session permissions: network_access, host_loopback (local connectivity), filesystem_access, additional_writable_directories (paths granted extra write access beyond workspace defaults), and filesystem_overrides. No redundant read_only flag or directory-root inventory. Read-only; takes no arguments. Never infer the repository from cwd.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "RequestWorkspaceAccess",
+      "description": "Request user approval for write access to an existing directory. Use a SINGLE-CALL Execute batch for this tool, then a later Execute for writes. Grants do not apply retroactively.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "reason": {"type": "string"}
+        },
+        "required": ["path"]
+      }
+    }
+  },
+{
+  "type": "function",
+  "function": {
+    "name": "SendMessage",
+    "description": "Send text to a conversation in the same repository as a normal user message. A missing target is created there with the sending Session's current model and reasoning effort; existing targets keep their own selections. An active Session receives an automatic intervention; an idle conversation starts a new Session with its saved model/permissions. Receipt means admitted, not read or replied. Use a separate Execute batch from ordinary tools. Sender and input identity come from Session, never arguments. Recipient user text automatically includes the sending conversation ID and role: agent. Accept one conversationId or 1..64 unique conversationIds. Multi-target calls return a delivery/error per target; one failure does not undo other deliveries.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Target conversation ID. Existing IDs must be in this repository. A missing safe ID is created in this repository; new generates an ID."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Message content. Delivered text including its automatic source header must fit 65536 UTF-8 bytes; no NUL."
+        },
+        "conversationIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "One or more target IDs. Use either conversationId or conversationIds, never both. Missing IDs are created only in the sender repository."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "conversationId"
+          ]
+        },
+        {
+          "required": [
+            "conversationIds"
+          ]
+        }
+      ]
+    }
   }
+},
+{
+  "type": "function",
+  "function": {
+    "name": "ListConversations",
+    "description": "List all existing conversations in the calling agent's current project/repository, including the calling conversation itself. Returns currentConversationId and conversations with id, title and active/idle Session status. Repository and caller identity are supplied by Session, never by arguments or the selected UI tab. Conversations from other projects are excluded. Status is a snapshot, not delivery proof. Use an external-control-only Execute batch, separate from ordinary tools.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    }
+  }
+}
 ]

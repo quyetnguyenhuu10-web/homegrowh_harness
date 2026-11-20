@@ -8,7 +8,7 @@ if (!process.versions.electron) {
   fs.mkdirSync(path.join(root, ".verify-audit"), { recursive: true })
   const directory = fs.mkdtempSync(path.join(root, ".verify-audit/composer-image-upload-"))
   try {
-    const composer = path.join(root, "package/chat-workspace/src/presentation/chat_container/composer.public.tsx").replaceAll("\\", "/")
+    const composer = path.join(root, "package/chat-ui-react/src/presentation/chat_container/composer.public.tsx").replaceAll("\\", "/")
     const fixture = path.join(directory, "fixture.tsx")
     fs.writeFileSync(fixture, `
 import { createElement } from "react"

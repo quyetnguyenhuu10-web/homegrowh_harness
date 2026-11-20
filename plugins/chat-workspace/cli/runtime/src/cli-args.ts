@@ -1,11 +1,9 @@
 import { resolve } from "node:path"
-import { hostError } from "./error.js"
+import { hostError } from "./error.shared_leaf.js"
+import type { CliArgs } from "./cli-args.contract.js";
 
-export type CliArgs = {
-  workspace: string
-  conversation: string
-  credentials: Array<{ signature: string; rawApiKey: Buffer }>
-}
+
+export type { CliArgs } from "./cli-args.contract.js";
 
 function parseCredentials(value: string): Array<{ signature: string; rawApiKey: Buffer }> {
   return value
@@ -87,7 +85,7 @@ export function readArgs(argv: string[]): CliArgs {
 
   if (!workspace || !conversation) {
     throw hostError("parse_args", "validation_error",
-      "Usage: bun run start -- --workspace <path> --conversation <new|conversation_id>",
+      "Usage: npm run start -- --workspace <path> --conversation <new|conversation_id>",
     )
   }
 

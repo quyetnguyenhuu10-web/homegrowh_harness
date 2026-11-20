@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test"
 import { renderEntries } from "../src/package/database-render-projection.js"
 import type { RuntimeEvent } from "../src/runtime.js"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+
+const errors = { isError: is_hh_error, normalizeError: normalize_error }
 
 const event = (row: number, type: string, data: unknown): RuntimeEvent => ({
   kind: "event", row_position: BigInt(row), sequence: BigInt(row), timestamp_ms: BigInt(row),
@@ -21,7 +24,7 @@ function restored(name: string, args: Record<string, unknown>, value: unknown, f
   const source = call(id, name, args)
   const inner = packet(id, name, value, failure)
   const outer = { version: 1, tool: source, call_id: id, results: [{ ok: true, value: inner, error: null }] }
-  return renderEntries([
+  return renderEntries(errors, [
     event(1, "tool_snapshot", { call_id: id, tool_call: source }),
     event(2, "tool_result", { call_id: id, result: { role: "tool", tool_call_id: id,
       content: JSON.stringify(outer) } }),
@@ -105,7 +108,7 @@ test("Computer Screenshot projects PNG dimensions, never the model image data UR
   const source = call(id, "ComputerScreenshotWindow", { window: "12345" })
   const image = "data:image/png;base64,DO_NOT_FORWARD_THIS_TO_TUI"
   const inner = packet(id, "ComputerScreenshotWindow", { mime: "image/png", width: 729, height: 299 })
-  const item = renderEntries([
+  const item = renderEntries(errors, [
     event(1, "tool_snapshot", { call_id: id, tool_call: source }),
     event(2, "tool_result", { call_id: id, result: {
       role: "tool", tool_call_id: id, content: [

@@ -1,0 +1,26 @@
+{
+  "name": "@hh/tool-status",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Pure JSON tool-event projection and lifecycle reducer",
+  "type": "module",
+  "main": "./dist/tool_status.public.js",
+  "types": "./dist/tool_status.public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/tool_status.public.d.ts",
+      "import": "./dist/tool_status.public.js",
+      "default": "./dist/tool_status.public.js"
+    },
+    "./tool_status.json": "./dist/tool_status.json"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "verify:lean": "node tests/lean-equivalence.mjs",
+    "verify": "npm test && npm run verify:lean"
+  },
+  "devDependencies": { "typescript": "^7.0.2" }
+}

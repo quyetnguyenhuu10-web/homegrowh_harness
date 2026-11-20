@@ -7,12 +7,14 @@ state, input composition, and terminal screen attachments.
 
 ## Public orchestration
 
-- `src/host_cli_runtime.tsx` is the **process entrypoint**. Its filename is
-  fixed by the Host launcher. It creates the renderer, connects the TUI Hub
-  client, and closes the Hub on teardown.
-- `src/host_cli_hub.public.ts` owns Message Hub registration, addressed
-  send/page/terminal requests, receive loops, and dispatch to UI buffers.
-- `src/tool_renderer.public.tsx` selects the renderer for a typed tool result.
+- `src/chat_container/container.public.tsx` is the actual **process entrypoint**. The Host
+  launcher uses that file and the module starts the renderer only when executed
+  as the main Bun module, so test imports never spawn another UI. It connects
+  the TUI Hub client and closes it on teardown. The same concrete Public owner
+  renders the ChatContainer, registers Message Hub addresses, and manages
+  send/page/terminal requests, receive loops, and UI buffers. There is no
+  dependency on a second Public TUI orchestrator.
+- `src/chat_container/container.public.tsx` also owns typed tool dispatch; it directly composes the independent tool renderers.
 - `src/chat_container/*.public.ts(x)`, `src/menu_model/menu.public.tsx`,
   `src/error_banner/*.public.ts(x)`, `src/status_response/thinking.public.ts`,
   and `src/terminal/*.public.ts(x)` each own their indicated UI operation.

@@ -4,40 +4,111 @@
   "api_version": 1,
   "execution": {
     "mode": "module",
-    "runtimes": ["bun", "node"],
+    "runtimes": [
+      "node"
+    ],
     "entry": "./dist/plugin.mjs"
   },
-  "lifecycle": { "scope": "host" },
-  "sandbox": { "enabled": false, "filesystem": [], "network": "none" },
+  "lifecycle": {
+    "scope": "host"
+  },
+  "sandbox": {
+    "enabled": false,
+    "filesystem": [],
+    "network": "none"
+  },
   "references": [],
   "capabilities": {
     "provides": [
-      { "capability": "workspace.chat", "apis": ["get_error", "describe"] }
+      {
+        "capability": "workspace.chat",
+        "apis": [
+          "get_error",
+          "describe",
+          "uninstall"
+        ]
+      }
     ]
   },
   "apis": [
     {
       "id": 1,
       "name": "get_error",
-      "input": { "type": "object", "additionalProperties": false, "required": [], "properties": {} },
-      "output": { "type": "array" }
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "array"
+      }
     },
     {
       "id": 2,
       "name": "describe",
-      "input": { "type": "object", "additionalProperties": false, "required": [], "properties": {} },
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
       "output": {
-        "type": "object", "additionalProperties": false,
-        "required": ["pluginId", "runtimeEntry", "rendererEntry", "embeddedScript", "embeddedStyle"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pluginId",
+          "runtimeEntry",
+          "rendererEntry",
+          "embeddedScript",
+          "embeddedStyle"
+        ],
         "properties": {
-          "pluginId": { "const": "chat-workspace" },
-          "runtimeEntry": { "const": "desktop/backend/main.ts" },
-          "rendererEntry": { "const": "dist/desktop/index.html" },
-          "embeddedScript": { "const": "embedded.js" },
-          "embeddedStyle": { "const": "embedded.css" }
+          "pluginId": {
+            "const": "chat-workspace"
+          },
+          "runtimeEntry": {
+            "const": "dist/backend/main.mjs"
+          },
+          "rendererEntry": {
+            "const": "dist/desktop/index.html"
+          },
+          "embeddedScript": {
+            "const": "embedded.js"
+          },
+          "embeddedStyle": {
+            "const": "embedded.css"
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "uninstall",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uninstalled"
+        ],
+        "properties": {
+          "uninstalled": {
+            "const": true
+          },
+          "message": {
+            "type": "string"
+          }
         }
       }
     }
   ],
-  "data": { "display_name": "Chat Workspace" }
+  "data": {
+    "display_name": "Chat Workspace"
+  }
 }

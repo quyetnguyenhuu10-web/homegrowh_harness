@@ -1,66 +1,469 @@
-{"responses":
- {"rules":
-  {"user":
-   [{"emit":
-     {"object":
-      {"role": {"const": "user"}, "content": {"path": ["content"]}}}}],
-   "tool":
-   [{"emit":
-     {"object":
-      {"type": {"const": "function_call_output"},
-       "output": {"path": ["content"]},
-       "call_id": {"path": ["tool_call_id"]}}}}],
-   "assistant":
-   [{"when_present": ["response_item"], "emit": {"path": ["response_item"]}},
-    {"when_present": ["content"],
-     "when_absent": ["response_item"],
-     "emit":
-     {"object":
-      {"role": {"const": "assistant"},
-       "phase": {"optional_path": ["phase"]},
-       "content": {"path": ["content"]}}}},
-    {"when_absent": ["response_item"],
-     "emit":
-     {"object":
-      {"type": {"const": "function_call"},
-       "name": {"path": ["function", "name"]},
-       "call_id": {"path": ["id"]},
-       "arguments": {"path": ["function", "arguments"]}}},
-     "each": ["tool_calls"]}]}},
- "chat_completions":
- {"rules":
-  {"user":
-   [{"emit":
-     {"object":
-      {"role": {"const": "user"},
-       "content":
-       {"map_if_array":
-        {"source": {"path": ["content"]},
-         "cases":
-         [{"when": {"path": ["type"], "equals": "input_text"},
-           "emit": {"object": {"type": {"const": "text"}, "text": {"path": ["text"]}}}},
-          {"when": {"path": ["type"], "equals": "input_image"},
-           "emit": {"object": {"type": {"const": "image_url"},
-                               "image_url": {"object": {"url": {"path": ["image_url"]}}}}}}
-         ],
-         "otherwise": {"path": []}}}}}}],
-   "tool":
-   [{"emit":
-     {"object":
-      {"tool_call_id": {"path": ["tool_call_id"]},
-       "role": {"const": "tool"},
-       "content": {"path": ["content"]}}}}],
-   "assistant":
-   [{"when_present": ["content"],
-     "emit":
-     {"object":
-      {"tool_calls": {"optional_path": ["tool_calls"]},
-       "role": {"const": "assistant"},
-       "content": {"optional_path": ["content"]}}}},
-    {"when_present": ["tool_calls"],
-     "when_absent": ["content"],
-     "emit":
-     {"object":
-      {"tool_calls": {"optional_path": ["tool_calls"]},
-       "role": {"const": "assistant"},
-       "content": {"optional_path": ["content"]}}}}]}}}
+{
+  "responses": {
+    "rules": {
+      "user": [
+        {
+          "emit": {
+            "object": {
+              "role": {
+                "const": "user"
+              },
+              "content": {
+                "path": [
+                  "content"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "tool": [
+        {
+          "emit": {
+            "object": {
+              "type": {
+                "const": "function_call_output"
+              },
+              "output": {
+                "path": [
+                  "content"
+                ]
+              },
+              "call_id": {
+                "path": [
+                  "tool_call_id"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "assistant": [
+        {
+          "when_present": [
+            "response_item"
+          ],
+          "emit": {
+            "path": [
+              "response_item"
+            ]
+          }
+        },
+        {
+          "when_present": [
+            "content"
+          ],
+          "when_absent": [
+            "response_item"
+          ],
+          "emit": {
+            "object": {
+              "role": {
+                "const": "assistant"
+              },
+              "phase": {
+                "optional_path": [
+                  "phase"
+                ]
+              },
+              "content": {
+                "path": [
+                  "content"
+                ]
+              }
+            }
+          },
+          "when_type": {
+            "path": [
+              "content"
+            ],
+            "equals": "not_array"
+          }
+        },
+        {
+          "when_absent": [
+            "response_item"
+          ],
+          "when_type": {
+            "path": [
+              "content"
+            ],
+            "equals": "array"
+          },
+          "each": [
+            "content"
+          ],
+          "emit": {
+            "choose": {
+              "cases": [
+                {
+                  "when": {
+                    "path": [
+                      "type"
+                    ],
+                    "equals": "input_image"
+                  },
+                  "emit": {
+                    "object": {
+                      "type": {
+                        "const": "image_generation_call"
+                      },
+                      "status": {
+                        "const": "completed"
+                      },
+                      "result": {
+                        "after": {
+                          "source": {
+                            "path": [
+                              "image_url"
+                            ]
+                          },
+                          "delimiter": ";base64,",
+                          "on_missing": {
+                            "preserve_prefix": "hhasset:"
+                          }
+                        }
+                      },
+                      "id": {
+                        "concat": [
+                          {
+                            "const": "ig_local_"
+                          },
+                          {
+                            "hash64": {
+                              "path": [
+                                "image_url"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "when": {
+                    "path": [
+                      "type"
+                    ],
+                    "equals": "input_text"
+                  },
+                  "emit": {
+                    "object": {
+                      "role": {
+                        "const": "assistant"
+                      },
+                      "phase": {
+                        "optional_root_path": [
+                          "phase"
+                        ]
+                      },
+                      "content": {
+                        "array": [
+                          {
+                            "object": {
+                              "type": {
+                                "const": "output_text"
+                              },
+                              "text": {
+                                "path": [
+                                  "text"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "when": {
+                    "path": [
+                      "type"
+                    ],
+                    "equals": "output_text"
+                  },
+                  "emit": {
+                    "object": {
+                      "role": {
+                        "const": "assistant"
+                      },
+                      "phase": {
+                        "optional_root_path": [
+                          "phase"
+                        ]
+                      },
+                      "content": {
+                        "array": [
+                          {
+                            "path": []
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "when": {
+                    "path": [
+                      "type"
+                    ],
+                    "equals": "refusal"
+                  },
+                  "emit": {
+                    "object": {
+                      "role": {
+                        "const": "assistant"
+                      },
+                      "phase": {
+                        "optional_root_path": [
+                          "phase"
+                        ]
+                      },
+                      "content": {
+                        "array": [
+                          {
+                            "path": []
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "when_absent": [
+            "response_item"
+          ],
+          "emit": {
+            "object": {
+              "type": {
+                "const": "function_call"
+              },
+              "name": {
+                "path": [
+                  "function",
+                  "name"
+                ]
+              },
+              "call_id": {
+                "path": [
+                  "id"
+                ]
+              },
+              "arguments": {
+                "path": [
+                  "function",
+                  "arguments"
+                ]
+              }
+            }
+          },
+          "each": [
+            "tool_calls"
+          ]
+        }
+      ]
+    }
+  },
+  "chat_completions": {
+    "rules": {
+      "user": [
+        {
+          "emit": {
+            "object": {
+              "role": {
+                "const": "user"
+              },
+              "content": {
+                "map_if_array": {
+                  "source": {
+                    "path": [
+                      "content"
+                    ]
+                  },
+                  "cases": [
+                    {
+                      "when": {
+                        "path": [
+                          "type"
+                        ],
+                        "equals": "input_text"
+                      },
+                      "emit": {
+                        "object": {
+                          "type": {
+                            "const": "text"
+                          },
+                          "text": {
+                            "path": [
+                              "text"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "when": {
+                        "path": [
+                          "type"
+                        ],
+                        "equals": "input_image"
+                      },
+                      "emit": {
+                        "object": {
+                          "type": {
+                            "const": "image_url"
+                          },
+                          "image_url": {
+                            "object": {
+                              "url": {
+                                "path": [
+                                  "image_url"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "otherwise": {
+                    "path": []
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "tool": [
+        {
+          "emit": {
+            "object": {
+              "tool_call_id": {
+                "path": [
+                  "tool_call_id"
+                ]
+              },
+              "role": {
+                "const": "tool"
+              },
+              "content": {
+                "path": [
+                  "content"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "assistant": [
+        {
+          "when_present": [
+            "content"
+          ],
+          "emit": {
+            "object": {
+              "tool_calls": {
+                "optional_path": [
+                  "tool_calls"
+                ]
+              },
+              "role": {
+                "const": "assistant"
+              },
+              "content": {
+                "map_if_array": {
+                  "source": {
+                    "optional_path": [
+                      "content"
+                    ]
+                  },
+                  "cases": [
+                    {
+                      "when": {
+                        "path": [
+                          "type"
+                        ],
+                        "equals": "input_text"
+                      },
+                      "emit": {
+                        "object": {
+                          "type": {
+                            "const": "text"
+                          },
+                          "text": {
+                            "path": [
+                              "text"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "when": {
+                        "path": [
+                          "type"
+                        ],
+                        "equals": "input_image"
+                      },
+                      "emit": {
+                        "object": {
+                          "type": {
+                            "const": "image_url"
+                          },
+                          "image_url": {
+                            "object": {
+                              "url": {
+                                "path": [
+                                  "image_url"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "otherwise": {
+                    "path": []
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "when_present": [
+            "tool_calls"
+          ],
+          "when_absent": [
+            "content"
+          ],
+          "emit": {
+            "object": {
+              "tool_calls": {
+                "optional_path": [
+                  "tool_calls"
+                ]
+              },
+              "role": {
+                "const": "assistant"
+              },
+              "content": {
+                "optional_path": [
+                  "content"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

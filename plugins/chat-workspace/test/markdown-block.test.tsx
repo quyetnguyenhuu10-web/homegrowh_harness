@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import {
   createMarkdownBlockPipeline, diffMarkdownBlocks, markdownRenderBlocks, markdownTokenToHtml,
-} from "../../../package/chat-workspace/src/presentation/chat_container/markdown.js"
+} from "../../../package/chat-ui-react/src/presentation/chat_container/markdown.js"
 
 test("all popular Markdown formatting is supported with stable block identities", () => {
   const source = [

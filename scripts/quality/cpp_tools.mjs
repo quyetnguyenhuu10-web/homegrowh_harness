@@ -11,8 +11,8 @@ if (!modes.includes(mode)) {
   process.exit(2);
 }
 const nativeDirs = ["lib/", "package/"];
-const cpp = /.(?:c|cc|cpp|cxx|h|hpp|hh|hxx)$/i;
-const sources = /.(?:c|cc|cpp|cxx)$/i;
+const cpp = /\.(?:c|cc|cpp|cxx|h|hpp|hh|hxx)$/i;
+const sources = /\.(?:c|cc|cpp|cxx)$/i;
 
 function command(name, args, cwd = root, options = {}) {
   return spawnSync(name, args, { cwd, encoding: "utf8", windowsHide: true,

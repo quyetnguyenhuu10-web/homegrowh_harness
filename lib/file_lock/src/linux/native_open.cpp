@@ -7,7 +7,7 @@
 #include <unistd.h>
 #include <system_error>
 
-namespace file_lock::detail
+namespace file_lock::detail::linux
 {
     namespace
     {

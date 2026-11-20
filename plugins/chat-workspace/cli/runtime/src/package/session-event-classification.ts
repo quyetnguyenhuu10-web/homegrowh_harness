@@ -1,20 +1,22 @@
-import type { SessionEvent } from "./session-runner.js"
-import { is_hh_error } from "../../../../../../package/error_contract/error.mjs"
-import { isJsonObject } from "../lib/json-object.js"
+import type { SessionEvent } from "./session-runner-local.contract.js";
+import { isJsonObject } from "../lib/json-object.shared_leaf.js"
 
 export function isCancelEvent(event: SessionEvent): boolean {
   return event.source === "sessions_v2" && (event.type === "cancel_started"
     || event.type === "cancel_finished" || event.type === "cancel_failed")
 }
 
-export function isCancellation(error: unknown): boolean {
-  return is_hh_error(error) && (error.type === "cancelled" || error.causes.some(isCancellation))
+export function isCancellation(error: unknown,
+  isError: (value: unknown) => value is { type: string; causes: unknown[] }): boolean {
+  return isError(error) && (error.type === "cancelled"
+    || error.causes.some(cause => isCancellation(cause, isError)))
 }
 
 export function activityFromEvent(event: SessionEvent): string | null {
   if (event.source === "sessions_v2" && event.type === "session_finished") return ""
   if (event.source === "sessions_v2" && event.type === "failed") return ""
-  if (event.source === "sessions_v2" && (event.type === "tool_snapshot" || event.type === "tool_ready")) {
+  if (event.source === "sessions_v2" && (event.type === "tool_snapshot"
+    || event.type === "tool_batch_snapshot" || event.type === "tool_ready")) {
     return "Đang dùng công cụ"
   }
 
@@ -60,6 +62,7 @@ export function refreshesTranscript(event: SessionEvent, failure: unknown): bool
         && isJsonObject(event.data) && event.data.phase === "summary")
   }
   return event.source === "sessions_v2"
-    && (event.type === "tool_snapshot" || event.type === "tool_result")
+    && (event.type === "tool_snapshot" || event.type === "tool_result"
+      || event.type === "tool_batch_snapshot" || event.type === "tool_batch_result")
 }
 

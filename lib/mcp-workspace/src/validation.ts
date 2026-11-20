@@ -1,6 +1,6 @@
 import Ajv2020 from "ajv/dist/2020.js"
 import schemas from "./validation.schemas.json" with { type: "json" }
-import { mcpError } from "./mcp_store.js"
+import { mcpError } from "./error.shared_leaf.js"
 
 // Direct library schema validation, independent of a plugin manifest or Loader.
 const ajv = new Ajv2020({ allErrors: true, strict: false })

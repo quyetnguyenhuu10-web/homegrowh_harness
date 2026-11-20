@@ -4,7 +4,7 @@ import type { JSX } from "@opentui/solid"
 import { For, Show } from "solid-js"
 
 import type { TodoStatus, TodoTask } from "./types.js"
-export type { TodoStatus, TodoPriority, TodoTask } from "./types.js"
+export type { TodoStatus, TodoPriority, TodoTask } from "./types.js";
 
 const theme = {
   toolTitle: "#e8ecf4",

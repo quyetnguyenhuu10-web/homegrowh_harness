@@ -1,4 +1,4 @@
-import type { HHError } from "./tool_error.shared_leaf.js";
+import type { HHError } from "./tool_error.contract.js";
 import type { OpenAIFunctionToolCall, OpenAIToolResultMessage } from "./tool_types.js";
 
 export interface TypeScriptToolHostRequest {

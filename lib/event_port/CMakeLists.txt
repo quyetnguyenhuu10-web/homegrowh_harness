@@ -3,12 +3,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_library(event_port
-    src/event.public.cpp
+    include/event_port_error.contract.h
     src/port.public.cpp
-    src/port.public.h
-    src/registration.public.cpp
-    src/error/error.h
-    src/error/schema.h
+    src/error/error.shared_leaf.cpp
+    src/error/error.shared_leaf.h
     src/filter/matches.cpp
     src/filter/matches.h
     src/mailbox/mailbox.cpp

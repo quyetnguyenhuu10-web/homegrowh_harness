@@ -2,11 +2,11 @@ import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { createConversationStore } from "../../../lib/conversation-store/dist/index.js"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
 import type { PluginHandle, PluginRegistry, SessionEvent } from
   "../../../package/chat-workspace/internal/session/dist/session.public.js"
-import type { Bootstrap, HostEvent, WorkspaceAccessApproval } from "../src/protocol.js"
+import type { Bootstrap, HostEvent, WorkspaceAccessApproval } from "@hh/desktop-protocol"
 
 const root = resolve(import.meta.dir, "../../..")
 const ok = (value: unknown) => ({ value, error: null })
@@ -18,7 +18,7 @@ async function until(predicate: () => boolean) {
   throw Error("workspace approval did not settle")
 }
 
-async function scenario(outcome: "allow" | "deny" | "cancel" | "close") {
+async function scenario(outcome: "allow" | "deny" | "cancel" | "close", nestedExecute = false) {
   await mkdir(join(root, ".verify-audit"), { recursive: true })
   const temporary = await mkdtemp(join(root, ".verify-audit", "workspace-consent-"))
   const workspace = join(temporary, "repo"), external = join(temporary, "other-repo")
@@ -30,10 +30,18 @@ async function scenario(outcome: "allow" | "deny" | "cancel" | "close") {
   let resume: (() => void) | undefined, seq = 0, approved = false
   const emit = (source: string, type: string, data: unknown = {}) => {
     events.push({ kind: "event", sequence: ++seq, timestamp_ms: Date.now(),
-      source, type, data, level: 2, references: [] })
+      source, type, data, level: 2,
+      references: source === "provider" ? [{ type: "stream_id", value: "permission-fixture" }] : [] })
     resume?.(); resume = undefined
   }
-  const toolCall = { id: "request-access-call", type: "function",
+  const parentCallId = "request-access-call"
+  const displayCallId = nestedExecute ? parentCallId + "/child/0" : parentCallId
+  const toolCall = { id: parentCallId, type: "function",
+    function: nestedExecute
+      ? { name: "Execute", arguments: JSON.stringify({ calls: [{ id: "grant", tool: "RequestWorkspaceAccess",
+        data: { path: external } }] }) }
+      : { name: "RequestWorkspaceAccess", arguments: JSON.stringify({ path: external }) } }
+  const childCall = { id: displayCallId, type: "function",
     function: { name: "RequestWorkspaceAccess", arguments: JSON.stringify({ path: external }) } }
   const status = () => ({ turn_id: 1n, model_finished: true,
     tools_seen: 1n, tools_completed: approved ? 1n : 0n,
@@ -63,12 +71,29 @@ async function scenario(outcome: "allow" | "deny" | "cancel" | "close") {
     }
     if (name === "approve_tool") {
       approved = true
-      emit("sessions_v2", "tool_result", { turn_id: 1n, tool_index: 0n,
-        call_id: "request-access-call", result: {
-          role: "tool", tool_call_id: "request-access-call", content: JSON.stringify({ status: "granted" }),
-        } })
+      if (nestedExecute) {
+        emit("sessions_v2", "tool_batch_snapshot", { turn_id: 1n, tool_index: 0n,
+          batch_parent_call_id: parentCallId, batch_child_id: "grant", tool_call: childCall, ready: true })
+        emit("sessions_v2", "tool_batch_result", {
+          batch_parent_call_id: parentCallId, batch_child_id: "grant",
+          call_id: displayCallId, result: { role: "tool", tool_call_id: displayCallId,
+            content: JSON.stringify({ results: [{ ok: true, error: null,
+              value: { status: outcome === "allow" ? "approved" : "denied", path: external } }] }) },
+        })
+      } else {
+        emit("sessions_v2", "tool_result", { turn_id: 1n, tool_index: 0n,
+          call_id: parentCallId, result: {
+            role: "tool", tool_call_id: parentCallId, content: JSON.stringify({ status: "granted" }),
+          } })
+      }
     }
-    if (name === "complete_request") emit("sessions_v2", "session_finished")
+    if (name === "complete_request") {
+      // A successful model Send has a visible assistant outcome, not merely a
+      // tool permission receipt. This fixture must exercise a valid EOF.
+      emit("provider", "content_snapshot", { phase: "request", content: "Permission operation concluded" })
+      emit("sessions_v2", "request_finished")
+      emit("sessions_v2", "session_finished")
+    }
     if (name === "close") emit("session_runtime", "command_finished", { command_id: args.command_id })
     return ok({ command_id: args.command_id,
       state: name === "complete_request" ? "finished" : "completed",
@@ -96,7 +121,13 @@ async function scenario(outcome: "allow" | "deny" | "cancel" | "close") {
       Extract<HostEvent, { type: "workspace_access_requested" }>
     const approval: WorkspaceAccessApproval = started.approval
     expect(approval).toMatchObject({ conversationId: owner, sendId: "send-workspace-access",
-      path: external, toolCallId: "request-access-call" })
+      path: external, toolCallId: displayCallId })
+    // Consent visibility comes from the RAM-worker row handoff. The native
+    // pending-approval notification can legitimately precede that async render.
+    await until(() => hostEvents.some(event => event.type === "render"
+      && event.conversationId === owner && event.change.type === "append"
+      && event.change.items.some(item => item.type === "tool"
+        && item.name === "RequestWorkspaceAccess" && item.callId === approval.toolCallId)))
     const placeholders = hostEvents.filter((event): event is Extract<HostEvent, { type: "render" }> =>
       event.type === "render" && event.conversationId === owner && event.change.type === "append"
         && event.change.items.some(item => item.type === "tool" && item.name === "RequestWorkspaceAccess"
@@ -122,6 +153,18 @@ async function scenario(outcome: "allow" | "deny" | "cancel" | "close") {
         event.type === "render" && event.conversationId === owner && event.change.type === "append"
           && event.change.items.some(item => item.type === "tool" && item.name === "RequestWorkspaceAccess"
             && item.callId === approval.toolCallId))).toHaveLength(1)
+      if (nestedExecute) {
+        const placeholder = placeholders[0]!.change
+        if (placeholder.type !== "append") throw Error("Expected one workspace access placeholder")
+        const id = placeholder.items.find(item => item.type === "tool" && item.name === "RequestWorkspaceAccess")?.id
+        await until(() => hostEvents.some(event => event.type === "render"
+          && event.conversationId === owner && event.change.type === "update"
+          && event.change.id === id && event.change.item.type === "tool"
+          && event.change.item.lifecycle?.status === "completed"))
+        expect(hostEvents.filter(event => event.type === "render" && event.change.type === "append"
+          && event.change.items.some(item => item.type === "tool"
+            && item.callId === displayCallId))).toHaveLength(1)
+      }
     } else if (outcome === "cancel") {
       expect(await host.request({ method: "cancel", conversationId: owner }))
         .toEqual({ accepted: true, sendId: "send-workspace-access" })
@@ -148,6 +191,9 @@ test("Desktop Host keeps an inline workspace approval pending until an owner gra
 }, 20000)
 test("Desktop Host explicit refusal keeps the following native tool sandboxed", async () => {
   await scenario("deny")
+}, 20000)
+test("Execute child RequestWorkspaceAccess updates its original pending tool row", async () => {
+  await scenario("allow", true)
 }, 20000)
 test("Desktop Host cancels and rejects stale workspace access decisions", async () => {
   await scenario("cancel")

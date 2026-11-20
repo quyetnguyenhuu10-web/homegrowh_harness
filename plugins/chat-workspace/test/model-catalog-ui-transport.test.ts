@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test"
 import { createDesktopTransport } from "../../../package/chat-workspace/src/ui/transport.js"
-import { choicesAt } from "../../../package/chat-workspace/src/presentation/chat_container/composer_state.js"
+import { error, object } from "@hh/desktop-protocol"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+const testTransportProtocol = { error, object, isError: is_hh_error, normalizeError: normalize_error }
+import { choicesAt } from "../../../package/chat-workspace/src/ui/presentation.js"
 
 test("opening the model picker reuses the UI option array until models actually change", () => {
   const models = [{ model_id: "model-a", name: "Model A", provider: "openai" }]
@@ -31,13 +34,13 @@ test("UI transport sends models only on the first bootstrap of a catalog version
         status: 200, headers: { "Content-Type": "application/json" },
       })
     }
-    const first = createDesktopTransport("http://127.0.0.1:44004/session/")
+    const first = createDesktopTransport("http://127.0.0.1:44004/session/", testTransportProtocol)
     const boot1 = await first.request({ method: "bootstrap" })
     expect(boot1.error).toBeNull()
     if (boot1.error) throw boot1.error
     const models = (boot1.value as { models: unknown[] }).models
     expect(models).toEqual([model])
-    const reopened = createDesktopTransport("http://127.0.0.1:44004/session/")
+    const reopened = createDesktopTransport("http://127.0.0.1:44004/session/", testTransportProtocol)
     const boot2 = await reopened.request({ method: "bootstrap" })
     expect(boot2.error).toBeNull()
     if (boot2.error) throw boot2.error

@@ -1,0 +1,130 @@
+.hh-personalization { display:flex; width:100%; height:100%; min-width:0; min-height:0; background:var(--hh-home-rail-bg); color:#eaeaea; font:13px/1.5 "Segoe UI",system-ui,sans-serif; }
+.hh-personalization * { box-sizing:border-box; }
+.hh-personalization__navigation { flex:0 0 clamp(180px,var(--hh-navigation-width,280px),min(520px,calc(100% - 326px))); min-width:0; height:100%; padding:23px 14px; background:var(--left-panel-bg); border-top:1px solid var(--ui-border); border-left:1px solid var(--ui-border); border-right:1px solid var(--ui-border); border-top-left-radius:16px; }
+.hh-personalization__brand { padding:0 9px; margin-bottom:33px; color:#f1f1f1; font-size:14px; font-weight:650; }
+.hh-personalization__nav-sections { display:flex; flex-direction:column; gap:3px; font-size:14px; }
+.hh-personalization__nav-active,.hh-personalization__nav-link { display:flex; align-items:center; width:100%; gap:10px; padding:9px 12px; border:0; border-radius:9px; background:transparent; text-align:left; cursor:pointer; }
+.hh-personalization__nav-active { color:#f4f4f4; font-weight:550; }
+.hh-personalization button.hh-personalization__nav-active { background:#303030; }
+.hh-personalization__nav-link { opacity:.72; }
+.hh-personalization__nav-link:hover { background:#252525; opacity:1; }
+.hh-personalization button.hh-personalization__nav-active:hover { background:#444; }
+.hh-personalization__nav-active:focus-visible,.hh-personalization__nav-link:focus-visible { outline:2px solid #9fb7d8; outline-offset:2px; }
+.hh-personalization__main { flex:1; min-width:0; min-height:0; overflow-y:auto; border-top:1px solid var(--ui-border); background:var(--md-conversation-bg); }
+/* Cover both the standalone panel and the Host-issued main portal slot. */
+:is(.hh-personalization__main, .hh-personalization > main) { scrollbar-width:auto; scrollbar-color:auto; scrollbar-gutter:stable; color-scheme:dark; }
+:is(.hh-personalization__main, .hh-personalization > main)::-webkit-scrollbar { width:8px; height:8px; }
+:is(.hh-personalization__main, .hh-personalization > main)::-webkit-scrollbar-track { background:transparent; }
+:is(.hh-personalization__main, .hh-personalization > main)::-webkit-scrollbar-thumb { min-height:36px; border:2px solid transparent; border-radius:999px; background:rgba(255,255,255,.18); background-clip:padding-box; }
+:is(.hh-personalization__main, .hh-personalization > main)::-webkit-scrollbar-thumb:hover { background-color:rgba(255,255,255,.28); }
+:is(.hh-personalization__main, .hh-personalization > main)::-webkit-scrollbar-thumb:active { background-color:rgba(255,255,255,.36); }
+:is(.hh-personalization__main, .hh-personalization > main)::-webkit-scrollbar-button { display:none; width:0; height:0; }
+:is(.hh-personalization__main, .hh-personalization > main)::-webkit-scrollbar-corner { background:transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  :is(.hh-personalization__main, .hh-personalization > main) { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.18) transparent; }
+}
+.hh-personalization__inner { width:min(100%,1050px); margin:0 auto; padding:42px 50px 64px; }
+.hh-personalization__header h1 { margin:0; font:650 24px/1.4 "Segoe UI",system-ui,sans-serif; }
+.hh-personalization__header p { margin:7px 0 0; color:#a6a6a6; font-size:14px; }
+.hh-personalization__group { margin-top:36px; scroll-margin-top:24px; }
+.hh-personalization__group-title { all:unset; display:block; margin:0 0 12px; font-size:14px; font-weight:650; }
+.hh-personalization__subsection-title { margin-top:36px; }
+.hh-personalization__group-card { border:1px solid #303030; border-radius:13px; background:#191919; }
+.hh-personalization__card { position:relative; display:flex; align-items:center; justify-content:space-between; gap:22px; min-height:82px; padding:16px 19px; }
+.hh-personalization__card + .hh-personalization__card::before { content:""; position:absolute; top:0; left:18px; right:18px; border-top:1px solid #303030; }
+.hh-personalization__card:focus-within { z-index:4; }
+.hh-personalization__card-copy { flex:1; min-width:0; }
+.hh-personalization__card-copy h2 { margin:0; font-size:14px; font-weight:600; }
+.hh-personalization__card-copy p { margin:5px 0 0; color:#aaa; font-size:12px; }
+.hh-personalization__picker { position:relative; flex:none; }
+.hh-personalization button { font:inherit; cursor:pointer; }
+.hh-personalization__choice { display:flex; align-items:center; gap:9px; min-width:152px; justify-content:space-between; min-height:36px; padding:6px 11px; color:#eee; background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.06); border-radius:9px; }
+.hh-personalization__choice:hover { background:rgba(255,255,255,.065); }
+.hh-personalization__option:hover { background:#333; }
+.hh-personalization__choice:focus-visible,.hh-personalization__option:focus-visible { outline:2px solid #9fb7d8; outline-offset:2px; }
+.hh-personalization__flag { display:block; flex:none; width:24px; height:16px; overflow:hidden; border-radius:2px; box-shadow:0 0 0 1px #ffffff26; }
+.hh-personalization__chevron { margin-left:auto; color:#aaa; transition:transform 150ms ease; }
+.hh-personalization__choice[aria-expanded="true"] .hh-personalization__chevron { transform:rotate(180deg); }
+.hh-personalization__language-picker .hh-personalization__choice { min-width:0; width:max-content; justify-content:flex-start; gap:6px; }
+.hh-personalization__language-picker .hh-personalization__chevron { margin-left:0; flex:none; }
+.hh-personalization__menu { position:absolute; top:calc(100% + 5px); right:0; width:max(100%,173px); padding:5px; border:1px solid #454545; border-radius:10px; background:#232323; box-shadow:0 14px 35px #000a; z-index:3; }
+.hh-personalization__option { width:100%; display:flex; align-items:center; gap:9px; min-height:39px; padding:7px 9px; border:0; border-radius:7px; color:#eee; background:transparent; text-align:left; }
+.hh-personalization__option svg:not(.hh-personalization__flag) { margin-left:auto; color:#d8d8d8; }
+/* Session retry count is the only personalized Session control. */
+.hh-personalization__stepper { background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.06); border-radius:9px; }
+.hh-personalization__stepper { display:grid; grid-template-columns:38px minmax(0,1fr) 38px; align-items:center; width:152px; height:36px; overflow:hidden; }
+.hh-personalization__stepper-button { display:flex; align-items:center; justify-content:center; width:38px; min-width:0; height:34px; min-height:0; margin:0; padding:0; border:0; border-radius:0; color:#dedede; background:transparent; }
+.hh-personalization__stepper-button svg { display:block; flex:none; }
+.hh-personalization__stepper-button:not(:disabled):hover { background:rgba(255,255,255,.065); }
+.hh-personalization__stepper-button:disabled { color:#878787; opacity:1; cursor:default; }
+.hh-personalization__stepper-button:focus-visible { outline:2px solid #9fb7d8; outline-offset:-3px; border-radius:7px; }
+.hh-personalization__stepper-value { display:grid; place-items:center; min-width:0; height:34px; line-height:1; font-variant-numeric:tabular-nums; }
+.hh-personalization__toggle { position:relative; display:inline-flex; align-items:center; width:32px; height:20px; flex:none; cursor:pointer; }
+.hh-personalization__toggle input { position:absolute; inset:0; z-index:1; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.hh-personalization__toggle-track { display:block; position:relative; width:32px; height:20px; border-radius:999px; background:#555; transition:background-color 150ms ease; pointer-events:none; }
+.hh-personalization__toggle-track::after { content:""; position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px #0003; transition:transform 150ms ease; }
+.hh-personalization__toggle input:checked + .hh-personalization__toggle-track { background:#3b82f6; }
+.hh-personalization__toggle input:checked + .hh-personalization__toggle-track::after { transform:translateX(12px); }
+.hh-personalization__toggle input:focus-visible + .hh-personalization__toggle-track { outline:2px solid #9fb7d8; outline-offset:2px; }
+.hh-personalization__color-choice {
+  display:flex; align-items:center; gap:8px; flex:none; min-height:36px; padding:5px 10px;
+  background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.06); border-radius:9px;
+  font-variant-numeric:tabular-nums; cursor:pointer;
+}
+.hh-personalization__color-choice:hover { background:rgba(255,255,255,.065); }
+.hh-personalization__color-choice:focus-within { outline:2px solid #9fb7d8; outline-offset:2px; }
+.hh-personalization__color-choice input[type="color"] {
+  width:22px; height:22px; padding:0; border:0; background:transparent; cursor:pointer;
+}
+.hh-personalization__color-choice input[type="color"]::-webkit-color-swatch-wrapper { padding:2px; }
+.hh-personalization__color-choice input[type="color"]::-webkit-color-swatch { border:0; border-radius:5px; }
+@media(max-width:850px) { .hh-personalization__inner{padding:32px 26px;} .hh-personalization__card{align-items:stretch;flex-direction:column;} .hh-personalization__picker{align-self:flex-start;} }
+@media(max-width:620px) { .hh-personalization__navigation{flex-basis:130px;} .hh-personalization__inner{padding:24px 14px;} }
+@media(prefers-reduced-motion:reduce) { .hh-personalization__chevron,.hh-personalization__toggle-track,.hh-personalization__toggle-track::after{transition:none;} }
+
+/* Each area has one independently persisted font/color card. */
+.hh-personalization__text-help { margin:0 0 16px; color:#aaa; font-size:13px; line-height:1.65; }
+.hh-personalization__text-card { flex-wrap:wrap; align-items:center; }
+.hh-personalization__text-card .hh-personalization__card-copy { min-width:180px; }
+.hh-personalization__text-controls { display:flex; align-items:flex-end; flex-wrap:wrap; gap:12px; }
+.hh-personalization__font-choice,.hh-personalization__text-color { display:flex; flex-direction:column; gap:6px; font-size:12px; color:#bdbdbd; }
+.hh-personalization__font-choice input { width:220px; max-width:100%; min-height:36px; padding:7px 10px; border:1px solid #454545; border-radius:8px; color:#eee; background:#242424; font:13px/1.4 "Segoe UI",sans-serif; }
+.hh-personalization__font-choice input { appearance:none; -webkit-appearance:none; outline:none; box-shadow:none; }
+.hh-personalization__font-choice input:is(:focus, :focus-visible) { outline:none; box-shadow:none; border-color:#858585; }
+.hh-personalization__font-toggle:focus-visible { outline:1px solid #858585; outline-offset:-2px; }
+.hh-personalization__font-choice [role="alert"] { max-width:220px; color:#f2a1a1; }
+.hh-personalization__font-choice input[aria-invalid="true"] { border-color:#e99292; }
+.hh-personalization__text-color .hh-personalization__color-choice { min-width:126px; }
+.hh-personalization__text-card .hh-personalization__text-sample { margin-top:9px; font-size:14px; }
+@media(max-width:850px) { .hh-personalization__text-card { align-items:stretch; } .hh-personalization__text-card .hh-personalization__card-copy { min-width:0; } }
+@media(max-width:620px) { .hh-personalization__text-controls { width:100%; } .hh-personalization__font-choice { flex:1 1 200px; } .hh-personalization__font-choice input { width:100%; } }
+
+.hh-personalization__font-import,.hh-personalization__font-list button { flex:none; padding:8px 12px; border:1px solid #454545; border-radius:8px; color:#eee; background:#282828; }
+.hh-personalization__font-import:disabled,.hh-personalization__font-list button:disabled { opacity:.45; cursor:default; }
+.hh-personalization__font-import:not(:disabled):hover,.hh-personalization__font-list button:not(:disabled):hover { background:#363636; }
+.hh-personalization__font-import:focus-visible,.hh-personalization__font-list button:focus-visible { outline:2px solid #9fb7d8; outline-offset:2px; }
+.hh-personalization__font-list { list-style:none; margin:0; padding:0 19px 12px; }
+.hh-personalization__font-list li { display:flex; gap:16px; align-items:center; justify-content:space-between; padding:12px 0; border-top:1px solid #303030; }
+.hh-personalization__font-list li > div { flex:1; min-width:0; }
+.hh-personalization__font-name { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#ddd; }
+.hh-personalization__font-meta { display:block; margin-top:4px; color:#999; font-size:12px; }
+.hh-personalization__font-empty { margin:0; padding:0 19px 18px; color:#999; font-size:13px; }
+.hh-personalization__font-error { margin:0; padding:0 19px 18px; color:#f2a1a1; overflow-wrap:anywhere; }
+
+
+
+/* Fully styled editable font picker; no native select/datalist popup. */
+.hh-personalization__font-combobox { position:relative; width:220px; max-width:100%; }
+.hh-personalization__font-combobox input { display:block; width:100%; padding-right:34px; }
+.hh-personalization__font-toggle { position:absolute; top:4px; right:4px; display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:5px; background:transparent; color:#aaa; }
+.hh-personalization__font-toggle:hover { background:#353535; color:#eee; }
+.hh-personalization__font-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
+.hh-personalization__font-menu { z-index:10000; box-sizing:border-box; overflow:auto; padding:5px; border:1px solid #454545; border-radius:10px; background:#242424; color:#ddd; box-shadow:0 14px 35px #0009; font:400 13px/1.45 "Segoe UI",sans-serif; scrollbar-width:thin; scrollbar-color:#ffffff2b transparent; color-scheme:dark; }
+.hh-personalization__font-option { display:flex; align-items:center; gap:8px; width:100%; min-height:34px; padding:7px 9px; border:0; border-radius:6px; background:transparent; color:#ddd; font:inherit; text-align:left; cursor:pointer; }
+.hh-personalization__font-option:hover,.hh-personalization__font-option.is-active { background:#353535; color:#fff; }
+.hh-personalization__font-option[aria-selected="true"] { color:#f3f3f3; }
+.hh-personalization__font-option-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hh-personalization__control-label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
+.hh-personalization__font-option svg { flex:none; color:#c7d8ee; }
+.hh-personalization__font-no-results { padding:10px; color:#aaa; font-size:12px; }
+@media(max-width:620px) { .hh-personalization__font-combobox { width:100%; } }

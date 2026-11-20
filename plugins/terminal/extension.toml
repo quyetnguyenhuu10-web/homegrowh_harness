@@ -1,0 +1,19 @@
+version = 1
+
+[[extension]]
+id = "terminal"
+name = "Terminal"
+version = "1.0.1"
+description = "PowerShell tương tác nhiều tab, ConPTY và xterm.js như md_ai."
+icon = "asset:icon.svg"
+location = "Right Panel"
+capability = "panel.terminal"
+view = "right.panel"
+logic = "process"
+process_entry = "dist/plugin.mjs"
+process_order = "serial"
+script = "embedded.js"
+style = "embedded.css"
+switch_lifecycle = "dispose"
+tab_mode = "independent"
+

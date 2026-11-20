@@ -1,0 +1,92 @@
+/* Above-composer + menu: caller-defined actions, ChatGPT-style compact rows. */
+.hh-chat-container .composer-add-panel {
+  position: absolute;
+  z-index: 60; /* Menus cover session/Todo/approval surfaces. */
+  /* Positioned within .chat-composer-main, not the padded .composer-area. */
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 2px);
+  width: auto;
+  box-sizing: border-box;
+  min-width: 0;
+  max-height: min(60vh, 440px);
+  padding: 7px;
+  overflow: hidden;
+  border: 1px solid #353535;
+  border-radius: 19px;
+  background: #2a2a2a;
+  box-shadow: none;
+}
+.hh-chat-container .composer-add-panel__scroll {
+  max-height: calc(min(60vh, 440px) - 14px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.16) transparent;
+}
+.hh-chat-container .composer-add-panel__item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 39px;
+  padding: 8px 11px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: #f4f4f5;
+  text-align: left;
+  cursor: pointer;
+  font: var(--chat-font-size)/1.45 var(--hh-interface-font);
+}
+.hh-chat-container .composer-add-panel__item:hover,
+.hh-chat-container .composer-add-panel__item:focus-visible {
+  background: #323232;
+  outline: none;
+}
+.hh-chat-container .composer-add-panel__item:disabled {
+  opacity: .4;
+  cursor: default;
+}
+.hh-chat-container .composer-add-panel__item:disabled:hover { background: transparent; }
+.hh-chat-container .composer-add-panel__icon {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  place-items: center;
+  color: #d4d4d8;
+}
+.hh-chat-container .composer-add-panel__contents {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.hh-chat-container .composer-add-panel__title {
+  flex: none;
+  white-space: nowrap;
+  font-weight: 520;
+}
+.hh-chat-container .composer-add-panel__description {
+  min-width: 0;
+  overflow: hidden;
+  color: #aaa;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hh-chat-container .composer-add-panel__section-label {
+  padding: 12px 11px 5px;
+  color: #999;
+  font: 600 12px/1.4 var(--hh-interface-font);
+}
+.hh-chat-container .composer-add-panel__empty {
+  padding: 8px 11px;
+  color: #999;
+  font: var(--chat-font-size)/1.4 var(--hh-interface-font);
+}
+@media (max-width: 570px) {
+  .hh-chat-container .composer-add-panel__contents { flex-wrap: wrap; gap: 0 8px; }
+  .hh-chat-container .composer-add-panel__title { white-space: normal; }
+  .hh-chat-container .composer-add-panel__description { flex-basis: 100%; }
+}

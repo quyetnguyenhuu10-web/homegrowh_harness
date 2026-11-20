@@ -1,74 +1,25 @@
-import { failure, makeError, success, type Result } from "./error.shared_leaf.js";
-import { isUInt64, type UInt64 } from "./uint64.shared_leaf.js";
+import { failure, makeError, success } from "./error.shared_leaf.js";
+import type { Result } from "./error.contract.js";
+import { isUInt64 } from "./uint64.shared_leaf.js";
+import type { UInt64 } from "./uint64.contract.js";
+import type { CommandId, SessionConfig, SessionCommand } from "./commands.contract.js";
+
 export { isUInt64 } from "./uint64.shared_leaf.js";
-export type { UInt64 } from "./uint64.shared_leaf.js";
+export type { UInt64 } from "./uint64.contract.js";
 
-export type CommandId = UInt64;
+export type { CommandId } from "./commands.contract.js";
 
-export type StreamingRequestStatus = {
-    turn_id: UInt64;
-    model_finished: boolean;
-    tools_seen: UInt64;
-    tools_completed: UInt64;
-    next_tool: { tool_index: UInt64; tool_call: unknown; ready: boolean } | null;
-    context_usage: UInt64;
-    context_limit: UInt64;
-    checkpoint_exact: boolean;
-};
+export type { StreamingRequestStatus } from "./commands.contract.js";
 
-export type SessionConfigV2 = {
-    model: {
-        id: string; url: string; credential_signature: string; reasoning_effort?: string;
-        /** Model feature declarations; only image execution is implemented for now. */
-        multimodal?: Array<"image" | "video" | "audio">;
-    };
-    protocol: { registry_path: string; include_thinking_in_history?: boolean };
-    conversation: {
-        history: unknown[]; current: unknown; compaction_prompt: string;
-        context_prompt?: string;
-        // Trusted Host conversation identifier, never a model tool argument.
-        terminal_owner_id?: string;
-        conversation_db_path?: string;
-        mcp_endpoint?: string;
-        mcp_address?: string;
-    };
-    tools: { definitions: unknown[]; groups?: Record<string, unknown[]>; result_timeout_ms: number };
-    context: { limit_tokens: UInt64; compact_threshold_tokens: UInt64 };
-    runtime: {
-        workspace_path: string;
-        runtime_path: string;
-        session_timeout_ms: number;
-        /** Native PSEC enforces read-only workspace for this Session. */
-        workspace_read_only?: boolean;
-        /** Independent permission for local host TCP/UDP loopback. */
-        host_loopback?: boolean;
-    };
-};
+export type { SessionConfigV2 } from "./commands.contract.js";
 
-export type SessionConfig = SessionConfigV2;
+export type { SessionConfig } from "./commands.contract.js";
 
-type SessionConfigWireV2 = Omit<SessionConfigV2, "context"> & {
-    context: { limit_tokens: bigint; compact_threshold_tokens: bigint };
-};
 
-type SessionConfigWire = SessionConfigWireV2;
 
-export type SessionCommand =
-    | readonly [bigint, 1, SessionConfigWire]
-    | readonly [bigint, 2]
-    | readonly [bigint, 8]
-    | readonly [bigint, 9]
-    | readonly [bigint, 10]
-    | readonly [bigint, 11, { turn_id: bigint; tool_index: bigint }]
-    | readonly [bigint, 12, { turn_id: bigint }]
-    | readonly [bigint, 13]
-    | readonly [bigint, 14, { path: string }]
-    | readonly [bigint, 15, { runtime_context: string }]
-    | readonly [bigint, 16]
-    | readonly [bigint, 17, { turn_id: bigint; tool_index: bigint;
-        tool_call_id: string; tool_name: string;
-        result: { value: unknown; error: unknown } }]
-    | readonly [bigint, 18, { input_id: string; content: string }];
+
+
+export type { SessionCommand } from "./commands.contract.js";
 
 export function uint64(value: UInt64, operation = "uint64", field = "value", positive = false): Result<bigint> {
     if (!isUInt64(value) || (positive && value === (typeof value === "bigint" ? 0n : 0))) {
@@ -99,9 +50,15 @@ export function registerSession(commandId: CommandId, config: SessionConfig): Re
         || typeof config.model.url !== "string" || !config.model.url
         || typeof config.model.credential_signature !== "string" || !config.model.credential_signature)
         return invalid("model", config.model, "model requires id, url and credential_signature");
+    if (typeof config.model.provider_id !== "string" || !config.model.provider_id
+        || typeof config.model.protocol_id !== "string" || !config.model.protocol_id
+        || config.model.transport_id !== "http_sse")
+        return invalid("model", config.model, "model requires provider_id, protocol_id and supported transport_id");
     if (config.model.reasoning_effort !== undefined
         && (typeof config.model.reasoning_effort !== "string" || !config.model.reasoning_effort))
         return invalid("reasoning_effort", config.model.reasoning_effort, "reasoning_effort must be a nonempty string");
+    if (config.model.transcript !== undefined && typeof config.model.transcript !== "boolean")
+        return invalid("model.transcript", config.model.transcript, "transcript must be a boolean");
     if (config.model.multimodal !== undefined
         && (!Array.isArray(config.model.multimodal)
         || config.model.multimodal.some(item => !["image", "video", "audio"].includes(item))
@@ -149,6 +106,16 @@ export function registerSession(commandId: CommandId, config: SessionConfig): Re
     if (!config.runtime || !validPath(config.runtime.workspace_path)
         || !validPath(config.runtime.runtime_path))
         return invalid("runtime", config.runtime, "runtime configuration is invalid");
+    if (config.runtime.filesystem_permissions !== undefined
+        && (!Array.isArray(config.runtime.filesystem_permissions)
+        || config.runtime.filesystem_permissions.some(entry => !entry || typeof entry !== "object"
+            || Array.isArray(entry) || Object.keys(entry).sort().join(",") !== "access,path"
+            || !validPath(entry.path)
+            || !((/^[a-zA-Z]:/.test(entry.path) && (entry.path[2] === "\\" || entry.path[2] === "/"))
+                || entry.path.startsWith("\\\\"))
+            || (entry.access !== "read_only" && entry.access !== "read_write"))))
+        return invalid("runtime.filesystem_permissions", config.runtime.filesystem_permissions,
+            "filesystem_permissions must contain absolute directory paths and read_only/read_write modes");
     if (config.runtime.host_loopback !== undefined && typeof config.runtime.host_loopback !== "boolean")
         return invalid("runtime.host_loopback", config.runtime.host_loopback,
             "host_loopback must be a boolean");
@@ -156,31 +123,59 @@ export function registerSession(commandId: CommandId, config: SessionConfig): Re
     if (limit.error !== null) return failure(limit.error);
     const threshold = uint64(config.context?.compact_threshold_tokens, "register_session", "context.compact_threshold_tokens");
     if (threshold.error !== null) return failure(threshold.error);
+    const previous = config.context?.previous_request_context_usage === undefined
+        ? null : uint64(config.context.previous_request_context_usage,
+            "register_session", "context.previous_request_context_usage");
+    if (previous?.error) return failure(previous.error);
+    const previousCount = config.context?.previous_history_message_count === undefined
+        ? null : uint64(config.context.previous_history_message_count,
+            "register_session", "context.previous_history_message_count");
+    if (previousCount?.error) return failure(previousCount.error);
+    const fingerprint = config.context?.previous_history_fingerprint;
+    if ((previous === null) !== (previousCount === null)
+        || (previous === null) !== (fingerprint === undefined)
+        || (fingerprint !== undefined && (typeof fingerprint !== "string"
+            || !/^[a-f0-9]{64}$/.test(fingerprint))))
+        return invalid("context.previous_history_fingerprint", fingerprint,
+            "Previous usage requires count and SHA-256 model-facing history fingerprint");
     return success([id.value, 1, {
         ...config,
-        context: { limit_tokens: limit.value, compact_threshold_tokens: threshold.value },
+        context: { limit_tokens: limit.value, compact_threshold_tokens: threshold.value,
+            ...(previous === null ? {} : {
+                previous_request_context_usage: previous.value,
+                previous_history_message_count: previousCount!.value,
+                previous_history_fingerprint: fingerprint,
+            }) },
     }]);
 }
 
-function command(commandId: CommandId, kind: 2 | 8 | 9 | 10 | 13 | 16, operation: string): Result<SessionCommand> {
+function command(commandId: CommandId, kind: 2 | 8 | 9 | 10 | 13 | 20 | 21, operation: string): Result<SessionCommand> {
     const id = uint64(commandId, operation, "command_id", true);
     return id.error === null ? success([id.value, kind]) : failure(id.error);
-}
-
-export function runtimeTerminals(id: CommandId): Result<SessionCommand> { return command(id, 16, "runtime_terminals"); }
-
-export function setRuntimeContext(id: CommandId, context: string): Result<SessionCommand> {
-    const commandId = uint64(id, "set_runtime_context", "command_id", true);
-    if (commandId.error !== null) return failure(commandId.error);
-    if (typeof context !== "string")
-        return failure(makeError("set_runtime_context", "validation_error", "runtime_context must be a string"));
-    return success([commandId.value, 15, { runtime_context: context }]);
 }
 
 export function declareRequest(id: CommandId): Result<SessionCommand> { return command(id, 2, "declare_request"); }
 export function closeSession(id: CommandId): Result<SessionCommand> { return command(id, 8, "close"); }
 export function cancelSession(id: CommandId): Result<SessionCommand> { return command(id, 13, "cancel_session"); }
+export function pauseSession(id: CommandId): Result<SessionCommand> { return command(id, 20, "pause_session"); }
+export function resumeSession(id: CommandId): Result<SessionCommand> { return command(id, 21, "resume_session"); }
 export function startRequest(id: CommandId): Result<SessionCommand> { return command(id, 9, "start_request"); }
+/** Retries the exact failed native turn. The caller decides whether and when. */
+export function retryRequest(id: CommandId, failedTurnId: UInt64, originTurnId: UInt64,
+    attempt: number, maximum: number): Result<SessionCommand> {
+    const commandId = uint64(id, "retry_request", "command_id", true);
+    if (commandId.error !== null) return failure(commandId.error);
+    const turn = uint64(failedTurnId, "retry_request", "failed_turn_id", true);
+    if (turn.error !== null) return failure(turn.error);
+    const origin = uint64(originTurnId, "retry_request", "origin_turn_id", true);
+    if (origin.error !== null) return failure(origin.error);
+    if (!Number.isSafeInteger(attempt) || !Number.isSafeInteger(maximum)
+        || maximum < 1 || maximum > 100 || attempt < 1 || attempt > maximum)
+        return failure(makeError("retry_request", "validation_error", "Invalid retry attempt or maximum"));
+    return success([commandId.value, 22, {
+        failed_turn_id: turn.value, origin_turn_id: origin.value, attempt, maximum,
+    }]);
+}
 export function requestStatus(id: CommandId): Result<SessionCommand> { return command(id, 10, "request_status"); }
 
 /** Send an intervention to the native Session mailbox, NOT a new Send and
@@ -212,6 +207,56 @@ export function approveTool(id: CommandId, turnId: UInt64, toolIndex: UInt64): R
     }]);
 }
 
+export function approveTools(id: CommandId, turnId: UInt64, indices: UInt64[]): Result<SessionCommand> {
+    const commandId = uint64(id, "approve_tools", "command_id", true);
+    if (commandId.error !== null) return failure(commandId.error);
+    const turn = uint64(turnId, "approve_tools", "turn_id", true);
+    if (turn.error !== null) return failure(turn.error);
+    if (!Array.isArray(indices) || indices.length === 0 || indices.length > 64)
+        return failure(makeError("approve_tools", "validation_error", "Expected 1..64 tool indices"));
+    const toolIndices: bigint[] = [];
+    let last: bigint | null = null;
+    for (const index of indices) {
+        const valid = uint64(index, "approve_tools", "tool_index");
+        if (valid.error !== null) return failure(valid.error);
+        if (last !== null && valid.value <= last)
+            return failure(makeError("approve_tools", "validation_error", "Tool indices must be strictly increasing"));
+        toolIndices.push(valid.value);
+        last = valid.value;
+    }
+    return success([commandId.value, 19, { turn_id: turn.value, tool_indices: toolIndices }]);
+}
+
+/** A trusted Host approval for one ready TerminalRun or a subset of Execute's
+ * sandbox:false children. An empty child list means a direct TerminalRun.
+ * Native rechecks the exact ready call and consumes this grant once. */
+export function grantTerminalUnsandboxed(id: CommandId, turnId: UInt64,
+    toolIndex: UInt64, childIndices: UInt64[]): Result<SessionCommand> {
+    const commandId = uint64(id, "grant_terminal_unsandboxed", "command_id", true);
+    if (commandId.error !== null) return failure(commandId.error);
+    const turn = uint64(turnId, "grant_terminal_unsandboxed", "turn_id", true);
+    if (turn.error !== null) return failure(turn.error);
+    const index = uint64(toolIndex, "grant_terminal_unsandboxed", "tool_index");
+    if (index.error !== null) return failure(index.error);
+    if (!Array.isArray(childIndices) || childIndices.length > 64)
+        return failure(makeError("grant_terminal_unsandboxed", "validation_error",
+            "child_indices must be an array of at most 64 unique uint64 indices"));
+    const children: bigint[] = [];
+    const seen = new Set<bigint>();
+    for (const child of childIndices) {
+        const converted = uint64(child, "grant_terminal_unsandboxed", "child_index");
+        if (converted.error !== null) return failure(converted.error);
+        if (seen.has(converted.value))
+            return failure(makeError("grant_terminal_unsandboxed", "validation_error",
+                "child_indices must be distinct"));
+        seen.add(converted.value);
+        children.push(converted.value);
+    }
+    return success([commandId.value, 23, {
+        turn_id: turn.value, tool_index: index.value, child_indices: children,
+    }]);
+}
+
 /** Trusted external result staging; only the native Session pairs it with
  * an already-ready provider tool call upon approve_tool. This is never a
  * provider message written by a renderer or by the model itself.
@@ -225,12 +270,15 @@ export function externalToolResult(id: CommandId, turnId: UInt64, toolIndex: UIn
     const index = uint64(toolIndex, "external_tool_result", "tool_index");
     if (index.error !== null) return failure(index.error);
     if (typeof callId !== "string" || !callId
-        || !["ExtensionDeploy", "ExtensionList", "ExtensionOpen"].includes(name)
+        // Execute is the provider-facing parent of Extension* child calls.
+        // The native Session checks that this exact ready Execute contains
+        // extension children before it accepts the staged Host result.
+        || !["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "Execute"].includes(name)
         || !result || typeof result !== "object" || Array.isArray(result)
         || !Object.hasOwn(result, "value") || !Object.hasOwn(result, "error")
         || ((result.value === null) === (result.error === null))) {
         return failure(makeError("external_tool_result", "validation_error",
-            "Exact Extension* call identity and a valid Result envelope are required"));
+            "Exact Extension*/Execute call identity and a valid Result envelope are required"));
     }
     return success([commandId.value, 17, {
         turn_id: turn.value, tool_index: index.value,

@@ -1,0 +1,22 @@
+{
+  "name": "@hh/sequence-replay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dependency-free ordered envelopes, per-hop cursors and exact in-window replay",
+  "main": "./dist/sequence.public.js",
+  "types": "./dist/sequence.public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/sequence.public.d.ts",
+      "import": "./dist/sequence.public.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "stress": "npm run build && node --test tests/stress.test.mjs"
+  },
+  "files": ["dist"]
+}

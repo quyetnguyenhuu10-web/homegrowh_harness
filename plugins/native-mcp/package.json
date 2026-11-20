@@ -1,0 +1,29 @@
+{
+  "name": "@hh/native-mcp",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "description": "Standalone two-tool MCP broker with native PSEC sandbox and downstream MCP connections",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test:extension": "npm run build && node --test tests/extension.test.mjs",
+    "start": "node src/server.public.ts --config config.toml",
+    "tunnel:start": "node src/tunnel.ts start --config tunnel.toml",
+    "tunnel:status": "node src/tunnel.ts status --config tunnel.toml",
+    "tunnel:stop": "node src/tunnel.ts stop --config tunnel.toml",
+    "test": "node --test tests/contract.test.mjs tests/computer.test.mjs tests/tunnel.test.mjs tests/model_text.test.mjs",
+    "test:integration": "node --test tests/bridge.test.mjs",
+    "test:all": "node --test tests/contract.test.mjs tests/computer.test.mjs tests/bridge.test.mjs tests/tunnel.test.mjs tests/model_text.test.mjs"
+  },
+  "dependencies": {
+    "ajv": "8.17.1",
+    "smol-toml": "1.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}

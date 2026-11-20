@@ -5,9 +5,14 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./index.ts",
-  "exports": { ".": { "types": "./index.ts", "default": "./dist/index.js" } },
+  "exports": {
+    ".": {
+      "types": "./index.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "scripts": {
-    "build": "bun scripts/build.ts",
+    "build": "node scripts/build.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "bun test tests",
     "test:contracts": "bun test tests/direct.test.ts tests/mcp-contract.test.ts"
@@ -16,5 +21,10 @@
     "ajv": "^8.17.1",
     "smol-toml": "^1.9.0"
   },
-  "devDependencies": { "@types/node": "^26.6.3", "@types/bun": "^1.4.2", "typescript": "^7.0.2" }
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "@types/node": "^26.6.3",
+    "esbuild": "0.28.2",
+    "typescript": "^7.0.2"
+  }
 }

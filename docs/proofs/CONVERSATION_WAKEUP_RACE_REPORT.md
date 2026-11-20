@@ -39,19 +39,19 @@ Gặp timeout/ACK không rõ đã được native chấp nhận hay chưa: **kh�
 
 ## 3. Định lý Lean đã được kernel kiểm tra
 
-| Định lý | Phát biểu |
-|---|---|
-| `two_simultaneous_wakeups` | Hai sender khác ID từ sleeping có đúng 2 tuần tự hóa A→B hoặc B→A. Mỗi trường hợp chỉ tạo lease **1**, `nextLease=2`, FIFO chứa đúng hai ID. |
-| `all_traces_ordered` | **Với mọi chuỗi hành động hữu hạn**, `admitted = delivered ++ pending`; không mất/nhảy hàng khi nhận, đóng native, proof hoặc Group append. |
-| `all_traces_unique` | **Với mọi chuỗi**, `admitted.Nodup`; request ID gửi lại không sinh message mới. |
-| `admit_idempotent` | `admit (admit s id) id = admit s id`. |
-| `all_traces_no_stranded_wakeup` | Với mọi chuỗi, `sleeping → pending = []`. Không thể ngủ khi còn Direct chờ trong mô hình. |
-| `close_with_work_rearms` | Native đóng khi pending còn tin thì queue giữ nguyên, cấp **lease kế** atomically. |
-| `failed_start_with_work_rearms` | Khởi động native thất bại mà còn backlog thì giữ nguyên FIFO và cấp lease mới; không bỏ tin. |
-| `cannot_prove_non_head` | Native inclusion proof không khớp phần tử đầu FIFO không làm thay đổi state. |
-| `prove_head` | Proof đúng đầu FIFO chuyển chính xác một ID sang delivered; pending còn lại giữ nguyên. |
-| `stale_start_is_inert`, `stale_stop_is_inert`, `stale_proof_is_inert` | Mọi callback native có `leaseId` không trùng owner hiện tại là vô tác dụng. |
-| `group_never_wakes` | Append Group chỉ cập nhật group inbox, không đổi phase hoặc pending Direct. |
+| Định lý                                                               | Phát biểu                                                                                                                                    |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `two_simultaneous_wakeups`                                            | Hai sender khác ID từ sleeping có đúng 2 tuần tự hóa A→B hoặc B→A. Mỗi trường hợp chỉ tạo lease **1**, `nextLease=2`, FIFO chứa đúng hai ID. |
+| `all_traces_ordered`                                                  | **Với mọi chuỗi hành động hữu hạn**, `admitted = delivered ++ pending`; không mất/nhảy hàng khi nhận, đóng native, proof hoặc Group append.  |
+| `all_traces_unique`                                                   | **Với mọi chuỗi**, `admitted.Nodup`; request ID gửi lại không sinh message mới.                                                              |
+| `admit_idempotent`                                                    | `admit (admit s id) id = admit s id`.                                                                                                        |
+| `all_traces_no_stranded_wakeup`                                       | Với mọi chuỗi, `sleeping → pending = []`. Không thể ngủ khi còn Direct chờ trong mô hình.                                                    |
+| `close_with_work_rearms`                                              | Native đóng khi pending còn tin thì queue giữ nguyên, cấp **lease kế** atomically.                                                           |
+| `failed_start_with_work_rearms`                                       | Khởi động native thất bại mà còn backlog thì giữ nguyên FIFO và cấp lease mới; không bỏ tin.                                                 |
+| `cannot_prove_non_head`                                               | Native inclusion proof không khớp phần tử đầu FIFO không làm thay đổi state.                                                                 |
+| `prove_head`                                                          | Proof đúng đầu FIFO chuyển chính xác một ID sang delivered; pending còn lại giữ nguyên.                                                      |
+| `stale_start_is_inert`, `stale_stop_is_inert`, `stale_proof_is_inert` | Mọi callback native có `leaseId` không trùng owner hiện tại là vô tác dụng.                                                                  |
+| `group_never_wakes`                                                   | Append Group chỉ cập nhật group inbox, không đổi phase hoặc pending Direct.                                                                  |
 
 Lean dùng state machine thuần, một trạng thái owner cho mỗi target. Tương tranh thực được biểu diễn bằng mọi trình tự tuyến tính hóa của các thao tác nguyên tử. `#print axioms` không thấy axiom tùy biến hoặc `sorryAx`. Không có giả định về worker tự chạy xong, do đó **không tuyên bố liveness vô điều kiện**.
 
@@ -59,15 +59,15 @@ Lean dùng state machine thuần, một trạng thái owner cho mỗi target. T�
 
 ### 4.1. Model-facing tools (chỉ schema, chưa tạo)
 
-| Tool | Arguments bắt buộc | Semantics |
-|---|---|---|
-| `ConversationList` | `{}` | Liệt kê hội thoại **cùng repository** của caller; backend xác thực repo. |
-| `ConversationCreate` | `{}` | Tạo hội thoại mới **trong repository hiện tại**; model không tự chọn filesystem root/permission. |
-| `SendDirect` | `{targetConversationId, requestId, message}` | Một lệnh theo target; `requestId` idempotent. Sleeping → giành lease và wake; active/starting/stopping → FIFO. Chỉ native inclusion proof mới tạo user row. |
-| `RoomCreate` | `{}` | Tạo Room với founder là `(conversationId, modelId)` xác thực từ native call, không do model tự khai. |
-| `RoomInvite` | `{roomId, conversationId}` | Thành viên hiện hữu được thêm thành viên khác trong cùng repo, thao tác membership atomically. Không có Leave/Kick. |
-| `SendGroup` | `{roomId, messageId, message}` | Ghi một tin vào transcript Room; chỉ đưa tới context của các thành viên ở Request tiếp theo. **Không tạo user row, không wake.** |
-| `RoomDissolve` | `{roomId}` | Chỉ founder hiện hữu đúng conversation+model được đóng Room. Không rời riêng; xóa quyền projection Room khỏi Request tiếp theo; generation cũ không tái nạp. |
+| Tool                 | Arguments bắt buộc                           | Semantics                                                                                                                                                    |
+| -------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ConversationList`   | `{}`                                         | Liệt kê hội thoại **cùng repository** của caller; backend xác thực repo.                                                                                     |
+| `ConversationCreate` | `{}`                                         | Tạo hội thoại mới **trong repository hiện tại**; model không tự chọn filesystem root/permission.                                                             |
+| `SendDirect`         | `{targetConversationId, requestId, message}` | Một lệnh theo target; `requestId` idempotent. Sleeping → giành lease và wake; active/starting/stopping → FIFO. Chỉ native inclusion proof mới tạo user row.  |
+| `RoomCreate`         | `{}`                                         | Tạo Room với founder là `(conversationId, modelId)` xác thực từ native call, không do model tự khai.                                                         |
+| `RoomInvite`         | `{roomId, conversationId}`                   | Thành viên hiện hữu được thêm thành viên khác trong cùng repo, thao tác membership atomically. Không có Leave/Kick.                                          |
+| `SendGroup`          | `{roomId, messageId, message}`               | Ghi một tin vào transcript Room; chỉ đưa tới context của các thành viên ở Request tiếp theo. **Không tạo user row, không wake.**                             |
+| `RoomDissolve`       | `{roomId}`                                   | Chỉ founder hiện hữu đúng conversation+model được đóng Room. Không rời riêng; xóa quyền projection Room khỏi Request tiếp theo; generation cũ không tái nạp. |
 
 Những tên trên là **API thiết kế đã chốt trong báo cáo, chưa tồn tại**. `RoomInvite` là phép thêm thành viên nguyên tử để giảm state; nếu sau này cần consent riêng thì đó là thay đổi contract.
 
@@ -113,31 +113,31 @@ createConversationExchange(deps): {
 
 Các support dưới đây **chỉ được gọi từ Public sở hữu tên tiền tố**, không support→support:
 
-| File mới | Trách nhiệm |
-|---|---|
-| `conversation_ingress.admit.support_public.ts` | Validate, dedup (ID + fingerprint), cấp ordinal và reserve lease atomically. |
-| `conversation_ingress.native.support_public.ts` | Xác thực native event + lease ID; kiểm tra head proof; chuyển `running/stopping/closed`. |
-| `conversation_ingress.handoff.support_public.ts` | Quyết định sau native close: ngủ khi queue rỗng, rearm khi còn pending; reconcile ACK mơ hồ. |
-| `conversation_exchange.membership.support_public.ts` | Kiểm tra cùng repo, founder, thành viên; cập nhật Room; không rời phòng. |
-| `conversation_exchange.dispatch.support_public.ts` | Ghi SendGroup bền và idempotent; chỉ phân phối vào inbox, không wake. |
-| `conversation_exchange.snapshot.support_public.ts` | Xác định group revision + trạng thái native thành viên; dựng fixed context trước Request. |
-| `session.exchange.support_public.ts` | Adapter trong `package/chat-workspace/internal/session/src/`: chuyển trusted ready tool → backend public → native correlated result; đóng gói snapshot theo Request. |
+| File mới                                             | Trách nhiệm                                                                                                                                                          |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conversation_ingress.admit.support_public.ts`       | Validate, dedup (ID + fingerprint), cấp ordinal và reserve lease atomically.                                                                                         |
+| `conversation_ingress.native.support_public.ts`      | Xác thực native event + lease ID; kiểm tra head proof; chuyển `running/stopping/closed`.                                                                             |
+| `conversation_ingress.handoff.support_public.ts`     | Quyết định sau native close: ngủ khi queue rỗng, rearm khi còn pending; reconcile ACK mơ hồ.                                                                         |
+| `conversation_exchange.membership.support_public.ts` | Kiểm tra cùng repo, founder, thành viên; cập nhật Room; không rời phòng.                                                                                             |
+| `conversation_exchange.dispatch.support_public.ts`   | Ghi SendGroup bền và idempotent; chỉ phân phối vào inbox, không wake.                                                                                                |
+| `conversation_exchange.snapshot.support_public.ts`   | Xác định group revision + trạng thái native thành viên; dựng fixed context trước Request.                                                                            |
+| `session.exchange.support_public.ts`                 | Adapter trong `package/chat-workspace/internal/session/src/`: chuyển trusted ready tool → backend public → native correlated result; đóng gói snapshot theo Request. |
 
 Public chịu orchestration, Support Public chỉ quản trách nhiệm đã nêu, không gọi xuyên file Support và không nắm ownership khác.
 
 ### 4.4. Native C++ Public / Support Public dự kiến
 
-| API / file | Chính xác phải làm gì |
-|---|---|
-| **Đã có:** `enqueue_user_message(Session&, input_id, content)` — `session/enqueue_user_message.public.cpp` | Mutex `intervention_mutex`, dedup, FIFO max 128. Dùng cho Direct đang active, không làm phép giành quyền tạo Send của backend. |
-| **Đã có:** `complete_request(Session&, turn_id)` — `session/complete_request.public.cpp` | Chốt FIFO pending ở ranh giới Request; khi kết thúc nhận can thiệp có khóa; native proof mới xác nhận Request chứa nội dung. |
-| **Đã có:** `set_runtime_context(Session&, string)` — `session/declare_request.public.cpp` | Nhận snapshot fixed context trước `declare_request`; **replace**, không append. Không đưa Room transcript vào history bị compaction. |
-| **Mới:** `enqueue_group_message(Session&, roomId, sequence, senderId, content)` — `session/enqueue_group_message.public.cpp` | Mailbox riêng cho Group, idempotent `roomId + sequence`; không enqueue user, không tạo Send, không user row. |
-| **Mới:** `set_group_baseline(Session&, roomId, generation, revision, transcript)` — `session/set_group_baseline.public.cpp` | Trên Session mới, khởi tạo lại transcript Room từ store; không hồi sinh generation đã đóng. |
-| **Mới:** `set_group_members_snapshot(Session&, roomId, generation, members)` — `session/set_group_members_snapshot.public.cpp` | Thay toàn bộ trạng thái thành viên cho Request sau; không append thành message vào transcript. |
-| **Mới:** `close_group_context(Session&, roomId, generation)` — `session/close_group_context.public.cpp` | Vô hiệu hóa transcript của Room đã đóng ở Request kế tiếp; callback sai generation không ảnh hưởng Room mới. |
-| **Mới:** `declare_request.group_context.support_public.cpp/.h` | Tại boundary trước Request, fold Group queue **theo room sequence** vào fixed context snapshot; member-status thay mới; không tạo history/tool row. Chỉ được gọi từ `declare_request.public.cpp`. |
-| **Mới:** `complete_request.group_boundary.support_public.cpp/.h` | Nếu cần native queue group được chuyển về request boundary sau tool loop: duy trì revision và snapshot consistency; chỉ `complete_request.public.cpp` gọi; không gọi support khác. |
+| API / file                                                                                                                     | Chính xác phải làm gì                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Đã có:** `enqueue_user_message(Session&, input_id, content)` — `session/enqueue_user_message.public.cpp`                     | Mutex `intervention_mutex`, dedup, FIFO max 128. Dùng cho Direct đang active, không làm phép giành quyền tạo Send của backend.                                                                    |
+| **Đã có:** `complete_request(Session&, turn_id)` — `session/complete_request.public.cpp`                                       | Chốt FIFO pending ở ranh giới Request; khi kết thúc nhận can thiệp có khóa; native proof mới xác nhận Request chứa nội dung.                                                                      |
+| **Đã có:** `set_runtime_context(Session&, string)` — `session/declare_request.public.cpp`                                      | Nhận snapshot fixed context trước `declare_request`; **replace**, không append. Không đưa Room transcript vào history bị compaction.                                                              |
+| **Mới:** `enqueue_group_message(Session&, roomId, sequence, senderId, content)` — `session/enqueue_group_message.public.cpp`   | Mailbox riêng cho Group, idempotent `roomId + sequence`; không enqueue user, không tạo Send, không user row.                                                                                      |
+| **Mới:** `set_group_baseline(Session&, roomId, generation, revision, transcript)` — `session/set_group_baseline.public.cpp`    | Trên Session mới, khởi tạo lại transcript Room từ store; không hồi sinh generation đã đóng.                                                                                                       |
+| **Mới:** `set_group_members_snapshot(Session&, roomId, generation, members)` — `session/set_group_members_snapshot.public.cpp` | Thay toàn bộ trạng thái thành viên cho Request sau; không append thành message vào transcript.                                                                                                    |
+| **Mới:** `close_group_context(Session&, roomId, generation)` — `session/close_group_context.public.cpp`                        | Vô hiệu hóa transcript của Room đã đóng ở Request kế tiếp; callback sai generation không ảnh hưởng Room mới.                                                                                      |
+| **Mới:** `declare_request.group_context.support_public.cpp/.h`                                                                 | Tại boundary trước Request, fold Group queue **theo room sequence** vào fixed context snapshot; member-status thay mới; không tạo history/tool row. Chỉ được gọi từ `declare_request.public.cpp`. |
+| **Mới:** `complete_request.group_boundary.support_public.cpp/.h`                                                               | Nếu cần native queue group được chuyển về request boundary sau tool loop: duy trì revision và snapshot consistency; chỉ `complete_request.public.cpp` gọi; không gọi support khác.                |
 
 **Quyết định được chốt:** dùng **`set_group_baseline` đúng một lần trên Session mới + `enqueue_group_message` khi có delta**. Trước mọi Request, Chat Workspace đối chiếu revision trong DB và chỉ gửi phần **chưa nhận** theo `roomId + generation + sequence`; native dedup trên bộ ba này, xếp đúng thứ tự rồi fold vào một fixed group context. Cùng một message không thể đi vừa baseline vừa delta để xuất hiện hai lần. Khi đóng Room, gọi `close_group_context`; request đã khởi chạy không sửa. Không dùng thêm đường `set_runtime_context` lặp lại **toàn bộ** Room transcript gây chèn đôi. Mô hình Lean hiện mới chứng minh Group không wake, **chưa chứng minh lịch sử Group đồng nhất giữa mọi thành viên**; việc đối chiếu revision cần proof/integration tests riêng.
 

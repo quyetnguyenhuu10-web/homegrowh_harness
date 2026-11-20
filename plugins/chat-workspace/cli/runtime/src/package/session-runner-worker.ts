@@ -1,21 +1,55 @@
-import type { WorkerRequest, WorkerResponse } from "./session-runner.js"
-import { normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
+import type { WorkerRequest, WorkerResponse } from "./session-runner.contract.js";
 import { serialize, deserialize } from "node:v8"
-import { HubChannel } from "./hub-channel.js"
-import { isJsonObject } from "../lib/json-object.js"
-import type { PreparedSessionConfig } from "../lib/session-config-api.js"
-import {
-  runSessionModelLocal,
-  type SessionEventBuffer,
-  type SessionRunControl,
-} from "./session-runner-local.js"
+import { isJsonObject } from "../lib/json-object.shared_leaf.js"
+import type { hostError } from "../error.shared_leaf.js"
+import type { PreparedSessionConfig } from "../lib/session-config-api.contract.js";
+import type { SessionEventBuffer, SessionRunControl } from "./session-runner-local.contract.js";
+import type { ScheduleVendorDeadline } from "./vendor-idle-watchdog.contract.js"
+
+type HHError = ReturnType<typeof hostError>
+type NormalizeError = (cause: unknown, context: {
+  source: string; operation: string; data?: unknown[]
+}) => HHError
+type WorkerHubConnection = {
+  register(address: string): Promise<string>
+  send(address: string, payload: Uint8Array, replyAddress?: string): Promise<string>
+  receive(handle: string): Promise<{
+    kind: "data" | "receipt"; status: string; message_id: string; payload: Uint8Array
+  }>
+  close(): void
+}
+
+/** One native Session Worker implementation. The actual Public executable
+ * injects the canonical Hub, normalization and resident Session operation
+ * inside this Worker, preserving all event order, cancel IDs and isolation. */
+export async function installSessionRunnerWorker(ports: {
+  connectHub(endpoint: string, executable: string): Promise<WorkerHubConnection>
+  normalizeError: NormalizeError
+  runSessionModelLocal(
+    config: PreparedSessionConfig,
+    buffer: SessionEventBuffer,
+    exposeControl?: (control: SessionRunControl) => void,
+    onFailure?: (cause: unknown) => void,
+    errors?: { normalizeError: NormalizeError; scheduleVendorDeadline: ScheduleVendorDeadline },
+  ): Promise<void>
+}): Promise<void> {
+const normalize_error: NormalizeError = (cause, context) => ports.normalizeError(cause, context)
+const scheduleVendorDeadline: ScheduleVendorDeadline = (delayMs, callback) => {
+  try {
+    const timer = setTimeout(callback, delayMs)
+    return () => { clearTimeout(timer) }
+  } catch (cause) {
+    throw normalize_error(cause, { source: "host_cli", operation: "schedule_vendor_deadline",
+      data: [{ delay_ms: delayMs }] })
+  }
+}
 
 const controls = new Map<number, SessionRunControl>()
 const hubEndpoint = process.env.HH_RUNNER_HUB_ENDPOINT
 const hubExecutable = process.env.HH_RUNNER_HUB_EXECUTABLE
 const requestAddress = process.env.HH_RUNNER_REQUESTS_ADDRESS
 const responseAddress = process.env.HH_RUNNER_RESPONSES_ADDRESS
-let hub: HubChannel | null = null
+let hub: WorkerHubConnection | null = null
 let receiveHandle: string | null = null
 let hubStartupError: HHError | null = null
 let outbound = Promise.resolve()
@@ -51,7 +85,7 @@ function decodeWorkerRequest(value: unknown): DecodedWorkerRequest {
 }
 if (hubEndpoint && hubExecutable && requestAddress && responseAddress) {
   try {
-    hub = await HubChannel.connect(hubEndpoint, hubExecutable)
+    hub = await ports.connectHub(hubEndpoint, hubExecutable)
     receiveHandle = await hub.register(requestAddress)
   } catch (cause) {
     hubStartupError = normalize_error(cause, {
@@ -133,14 +167,14 @@ const handleRequest = (request: DecodedWorkerRequest) => {
     },
   }
 
-  void runSessionModelLocal(request.config, sink, (control) => {
+  void ports.runSessionModelLocal(request.config, sink, (control) => {
     controls.set(request.id, control)
     emit({ type: "control_ready", id: request.id } satisfies WorkerResponse)
   }, (cause) => {
     // A pre-request HHError must reach Host and DB even if native shutdown or
     // the repository lock release cannot finish. Retain the original causes.
     reportHandoffFailure(request.id, cause)
-  })
+  }, { normalizeError: normalize_error, scheduleVendorDeadline })
     .then(() => {
       controls.delete(request.id)
       emit({ type: "done", id: request.id } satisfies WorkerResponse)
@@ -175,4 +209,5 @@ if (hub && receiveHandle) {
   })
 } else if (hubStartupError === null) {
   self.onmessage = (message: MessageEvent<WorkerRequest>) => handleRequest(message.data)
+}
 }

@@ -1,14 +1,20 @@
-import { expect, test } from "bun:test"
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
+import { afterAll, beforeAll, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
 import { toolFixtures } from "../demo/tool-fixtures.js"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { createToolHandle } from "../../../package/chat-workspace/src/presentation/chat_container/tool_handle.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { createToolHandle } from "../../../package/chat-ui-react/src/presentation/chat_container/tool_handle.js"
+import { getLocale, setLocale } from "../../../package/chat-ui-react/src/i18n/locale.public.js"
+
+const previousLocale = getLocale()
+beforeAll(() => setLocale("en"))
+afterAll(() => setLocale(previousLocale))
 
 const ui = (buffer: ReturnType<typeof createChatRenderBuffer>) =>
-  renderToStaticMarkup(<ChatContainer renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
+  renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={buffer} inputBuffer={{ push() {} }}/>)
 
 test("all UI tool types can start, update and finish on the same row ID", () => {
   for (const item of toolFixtures) {
@@ -50,7 +56,7 @@ test("Cancel handle updates the same separator row and stops the running scan on
   expect(running).toContain('data-row-id="cancel:session-1"')
   expect(running).toContain('data-tool-status="running"')
   expect(running).toContain('class="tool-row cancel-tool" data-status="running"')
-  expect(running).toContain("Phiên đang dừng")
+  expect(running).toContain("Stopping session")
   expect(handle.finish({}, 2000)).toBe(true)
   expect(handle.finish({}, 3000)).toBe(false)
   expect(buffer.snapshot()).toHaveLength(1)
@@ -61,8 +67,8 @@ test("Cancel handle updates the same separator row and stops the running scan on
   const completed = ui(buffer)
   expect(completed).toContain('data-row-id="cancel:session-1"')
   expect(completed).toContain('class="tool-row cancel-tool" data-status="completed"')
-  expect(completed).toContain("Phiên đã dừng")
-  expect(completed).not.toContain("Phiên đang dừng")
+  expect(completed).toContain("Session stopped")
+  expect(completed).not.toContain("Stopping session")
   expect(completed).not.toContain('data-tool-status="running"')
   expect(changes).toEqual(["append", "update"])
 
@@ -70,12 +76,12 @@ test("Cancel handle updates the same separator row and stops the running scan on
     id: "cancel:session-2", type: "tool", name: "cancel", payload: { status: "running" },
   }, 3000)
   expect(second.finish({}, 3500)).toBe(true)
-  expect(ui(buffer)).toContain("Phiên đã dừng")
-  expect(ui(buffer)).not.toContain("Dừng phiên thất bại")
+  expect(ui(buffer)).toContain("Session stopped")
+  expect(ui(buffer)).not.toContain("Failed to stop session")
   expect(buffer.snapshot()).toHaveLength(2)
 })
 
-test("Read shows its input range only, Edit and Write gain their diff after receiving a result", () => {
+test("Read shows basename only, Edit and Write expose their diffs after receiving a result", () => {
   const buffer = createChatRenderBuffer()
   const read = createToolHandle(buffer, { id: "read-1", type: "tool", name: "read",
     payload: { path: "src/secret.ts", start: 1, offset: 0, limit: 100, status: "running", output: "SECRET_CONTENT" } }, 1000)
@@ -87,7 +93,9 @@ test("Read shows its input range only, Edit and Write gain their diff after rece
   expect(before).toContain('data-tool-status="running"')
   expect(before).toContain("src/secret.ts")
   expect(before).not.toContain("start:")
-  expect(before).toContain("offset: 0")
+  expect(before).not.toContain("offset: 0")
+  expect(before).toContain('data-tool-icon="book-open-3"')
+  expect(before).toContain('data-tool-icon="pencil-animated"')
   expect(before).not.toContain("SECRET_CONTENT")
   expect(before).not.toContain("edit-tool__stats")
   expect(before).not.toContain("write-tool__added")
@@ -134,8 +142,8 @@ test("Compaction, Shell and TerminalRun/Write display the frozen handle duration
   expect(glob.finish({}, 15_200)).toBe(true)
   const finished = ui(buffer)
   expect(finished).toContain("Context compressed (5s)")
-  expect(finished.match(/Ran for 5s/g)).toHaveLength(4)
-  expect(finished).not.toContain("Running for")
+  expect(finished.match(/Ran command for 5s/g)).toHaveLength(4)
+  expect(finished).not.toContain("Running command for")
   expect(finished).not.toContain("Glob for 5s")
   expect(finished).not.toContain('data-tool-status="running"')
 })
@@ -149,14 +157,14 @@ test("Shell renders live running seconds and freezes on completion without a des
   }, start)
   const running = ui(buffer)
   expect(running).toContain('data-tool-status="running"')
-  expect(running).toContain("Running for 2s")
+  expect(running).toContain("Running command for 2s")
   expect(running).toContain('class="shell-tool__detail" title="bun test --watch">bun test --watch</span>')
   expect(running).not.toContain("Should remain hidden")
   expect(handle.update({ output: "\u001b[32mPASS\u001b[0m" })).toBe(true)
   expect(handle.finish(undefined, start + 4200)).toBe(true)
   const completed = ui(buffer)
-  expect(completed).toContain("Ran for 4s")
-  expect(completed).not.toContain("Running for")
+  expect(completed).toContain("Ran command for 4s")
+  expect(completed).not.toContain("Running command for")
   expect(completed).not.toContain('data-tool-status="running"')
   expect(buffer.snapshot()).toHaveLength(1)
 })
@@ -177,7 +185,7 @@ test("tool handle refuses row replacement, trimming, collisions, and double comp
 })
 
 test("running gradient is one continuous heading sweep rather than one animation per text span", () => {
-  const styles = readFileSync(join(import.meta.dir, "../../../package/chat-workspace/src/presentation/tools/styles.css"), "utf8")
+  const styles = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/tools/styles.css"), "utf8")
   expect(styles).toContain('.tool-sweep[data-tool-sweep="active"] :is(')
   expect(styles).toContain(".shell-tool__heading")
   expect(styles).toContain(".edit-tool__heading")
@@ -189,7 +197,7 @@ test("running gradient is one continuous heading sweep rather than one animation
   expect(styles).toContain("100% { background-position: calc(100% + var(--tool-sweep-band))")
   expect(styles).not.toContain("tool-running-text-scan")
   expect(styles).toContain("prefers-reduced-motion: reduce")
-  const row = readFileSync(join(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/render_tool_row.tsx"), "utf8")
+  const row = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/container.public.tsx"), "utf8")
   expect(row).toContain("animation.updatePlaybackRate(speed)")
   expect(row).toContain("getBoundingClientRect().width")
   expect(row).toContain("runningSweepPlaybackRate(")
@@ -200,7 +208,8 @@ test("running gradient is one continuous heading sweep rather than one animation
 
 test("View image uses the same single-heading sweep and running-to-completed handle as other tools", () => {
   const buffer = createChatRenderBuffer()
-  const payload = { src: "data:image/png;base64,iVBORw0KGgo=", alt: "A screenshot" }
+  const payload = { requestedImages: [{ path: "A screenshot" }],
+    images: [{ src: "data:image/png;base64,iVBORw0KGgo=" }] }
   const image = createToolHandle(buffer, {
     id: "image-1", type: "tool", name: "view_image", payload,
   }, 1000)
@@ -223,7 +232,7 @@ test("View image uses the same single-heading sweep and running-to-completed han
   // Running on an already-mounted row keeps the existing CSS animation.
   // The shared RenderToolRow takes over when the tool result arrives:
   // animation.updatePlaybackRate(speed) plays the remaining sweep.
-  const source = readFileSync(join(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/render_tool_row.tsx"), "utf8")
+  const source = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/container.public.tsx"), "utf8")
   expect(source).toContain('item.name === "webfetch" || item.name === "view_image"')
   expect(source).toContain("animation.updatePlaybackRate(speed)")
 })

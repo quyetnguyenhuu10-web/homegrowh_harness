@@ -1,2 +1,2 @@
-/** Compatibility facade for the render_computer_use leaf. */
-export * from "./render_computer_use.js"
+/** Public TUI rendering facade for computer use. */
+export { computerUseTool } from "../../chat_container/container.public.js"

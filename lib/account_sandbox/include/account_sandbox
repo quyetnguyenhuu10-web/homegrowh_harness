@@ -142,6 +142,13 @@ namespace account_sandbox
     [[nodiscard]] Result<network_policy> acquire_network_policy(
         const account& identity, network_access access);
 
+    enum class filesystem_access { read_only, read_write };
+    struct filesystem_permission
+    {
+        std::filesystem::path path;
+        filesystem_access access = filesystem_access::read_only;
+    };
+
     // Native PSEC request. Permissions are filesystem roots, independent of
     // the selected command. No account provisioning, ACL grants or tree scan.
     struct native_request
@@ -197,6 +204,13 @@ namespace account_sandbox
         std::stop_token stop_token;
     };
 
+    // Atomically prepares one complete directory permission set for a native
+    // PSEC request. Exactly one entry must name the workspace. Existing
+    // read-only/deny roots are preserved; no OS policy or ACL is applied here.
+    // A later run_native() applies the assembled policy once per new process.
+    [[nodiscard]] Result<void> configure_filesystem_permissions(native_request& request,
+        const std::vector<filesystem_permission>& permissions);
+
     // Stages an existing absolute file/directory as writable in a SUBSEQUENT
     // run_native() PSEC launch, without changing running processes or OS ACLs.
     // Rejects volume roots, workspace/deny-write overlap, reparse aliases and
@@ -240,6 +254,12 @@ namespace account_sandbox
     // Never switches accounts, grants RX, changes ACLs or scans a directory
     // tree. Unsupported native enforcement fails without an unsandboxed fallback.
     result run_native(const native_request& req);
+
+    // Trusted Session-only terminal launch under the current Windows user.
+    // Deliberately omits the PSEC security environment, while retaining the
+    // same child stdio, owned Job Object, cancellation, PTY and error contract.
+    // Do not dispatch this API from model-selected tool arguments.
+    result run_unsandboxed(const native_request& req);
 
     // Entry point used only by the trusted account_sandbox_runner executable.
     // The caller has already switched to the separate sandbox account.

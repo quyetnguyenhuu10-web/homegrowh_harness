@@ -1,13 +1,35 @@
-import { error, object, type DesktopBridge, type DesktopNavigationLocation,
-  type DesktopPanelState, type HostEvent, type ImageAttachment, type Result } from "../protocol.public.js"
-import { createUiModelCatalogCache } from "./model_catalog_cache.js"
+import type { ProtocolError as HHError, Bootstrap, BootstrapWire, Model,
+  DesktopBridge, DesktopNavigationLocation, DesktopPanelState,
+  HostEvent, ImageAttachment, Result } from "@hh/desktop-protocol/types"
+import { createModelCatalogCache } from "./model_catalog_cache.shared_leaf.js"
+import type { ReadonlyFolderEvent } from "../readonly_folder_event.js"
+import type { FontUploadTransport } from "./uploaded_fonts.contract.js"
+import type { ReadonlyDirectoryEntry } from "./transport.contract.js"
 
-// Shared across Chat Workspace mounts for the lifetime of this renderer.
-const modelCatalogCache = createUiModelCatalogCache()
+type CustomFont = Awaited<ReturnType<FontUploadTransport["listFonts"]>>[number]
 
+/** Browser-native capabilities belong to Host. The transport composes them
+ * with the backend HTTP/SSE operations without exposing a second owner. */
 type NativeBridge = {
+  chatSurfaces?: {
+    open(input: { surfaceId: string; slotId: string; conversationId: string;
+      kind: "primary" | "sidebar" | "vendor" }): Promise<void>
+    close(surfaceId: string): Promise<void>
+  }
+  vendorConversations?: {
+    register(port: import("@hh/desktop-protocol/types").VendorConversationWorkspacePort): () => void
+    open(conversation: import("@hh/desktop-protocol/types").Conversation): Promise<void>
+    createFrom(conversation: import("@hh/desktop-protocol/types").Conversation): Promise<void>
+    subscribe(listener: () => void): () => void
+    refresh(conversations: import("@hh/desktop-protocol/types").Conversation[]): void
+    mountIcon(extensionId: string, slotId: string): Promise<void>
+  }
+  pages?: import("@hh/desktop-protocol/types").HostPagePort
   shellReady(): Promise<void>
+  setLanguage(locale: "vi" | "en"): void
   setLayoutState(state: DesktopPanelState): void
+  setWorkspaceFrame?(state: { view: "home" | "mcp" | "personalization"; navigationOpen: boolean }): void
+  mountOverviewAction?(slotId: string): () => void
   extensionConversation(conversationId: string): void
   activeRepository(value: { conversationId: string; repositoryPath: string }): void
   navigationVisit(location: DesktopNavigationLocation): void
@@ -17,11 +39,7 @@ type NativeBridge = {
   openRepository(path: string): Promise<Result<true>>
   copyText(text: string): Promise<Result<true>>
 }
-export type ImageUploadTransport = {
-  uploadImage(conversationId: string, file: File, progress: (loaded: number, total: number) => void): Promise<{
-    id: string; mime: string; size: number }>
-  imageUrl(conversationId: string, id: string): string
-}
+
 declare global {
   interface Window {
     desktop: DesktopBridge
@@ -29,104 +47,96 @@ declare global {
   }
 }
 
-const host = (): NativeBridge => {
-  if (!window.desktopNative) throw error("desktop_native", "Chat Workspace native window bridge is unavailable")
-  return window.desktopNative
+// Shared across Chat Workspace mounts for the lifetime of this renderer.
+let modelCatalogCache: ReturnType<typeof createModelCatalogCache<Model, BootstrapWire, Bootstrap, HostEvent>> | undefined
+
+export type TransportProtocol = {
+  error(operation: string, message: string, data?: unknown[]): HHError
+  object(value: unknown): value is Record<string, unknown>
+  isError(value: unknown): value is HHError
+  normalizeError(cause: unknown, context: { source: string; operation: string; data?: unknown[] }): HHError
+}
+
+export type { ImageUploadTransport } from "./transport.contract.js";
+/** Decode the Result on both success and failure HTTP statuses. HTTP metadata
+ * is context, never a replacement for an error already supplied by the backend. */
+function decodeResult(body: string, status: number, operation: string, context: Record<string, unknown>,
+  port: TransportProtocol): Result {
+  const { error, object, isError: is_hh_error, normalizeError: normalize_error } = port
+  const data = [{ ...context, status, body }]
+  let payload: unknown
+  try { payload = JSON.parse(body) }
+  catch (cause) {
+    throw { ...error(operation, "Chat Workspace response is not JSON", data),
+      causes: [normalize_error(cause, { source: "desktop", operation: "JSON.parse" })] } satisfies HHError
+  }
+  if (object(payload) && is_hh_error(payload.error) && (!("value" in payload) || payload.value === null))
+    return { value: null, error: payload.error }
+  if (!object(payload) || !("value" in payload) || !("error" in payload)
+    || payload.error !== null && (payload.value !== null || !is_hh_error(payload.error))) {
+    throw { ...error(operation, "Invalid Chat Workspace Result envelope", [{ ...context, status, payload }]),
+      causes: object(payload) && is_hh_error(payload.error) ? [payload.error] : [] } satisfies HHError
+  }
+  if (status < 200 || status >= 300) throw error(operation, "Chat Workspace HTTP request failed", data)
+  return { value: payload.value, error: null }
 }
 
 /** Session events and paged history stay between the plugin renderer and its
  * private localhost HTTP server. Native windows and clipboard use Host IPC;
  * extensions have their own Host-owned contribution and lifecycle channel.
  */
-export function createDesktopTransport(assetBase: string): DesktopBridge {
+export type ChatWorkspaceTransport = DesktopBridge & FontUploadTransport & {
+  listExplorerDirectory(conversationId: string, path: string): Promise<ReadonlyDirectoryEntry[]>
+  subscribeReadonlyFolderEvents(listener: (event: ReadonlyFolderEvent) => void): () => void
+}
+
+export function createDesktopTransport(assetBase: string, port: TransportProtocol): ChatWorkspaceTransport {
+  const { error, object, isError: is_hh_error, normalizeError: normalize_error } = port
+  const nativeHost = (): NativeBridge => {
+    if (!window.desktopNative) throw error("desktop_native", "Chat Workspace native window bridge is unavailable")
+    return window.desktopNative
+  }
+  const cache = modelCatalogCache ??= createModelCatalogCache<Model, BootstrapWire, Bootstrap, HostEvent>({ object, error })
   const base = new URL(assetBase)
-  return {
-  imageUrl(conversationId, id) {
-    return new URL(`image/${encodeURIComponent(conversationId)}/${encodeURIComponent(id)}`, base).href
-  },
-  uploadImage(conversationId, file, progress) {
-    return new Promise<ImageAttachment>((resolve, reject) => {
-      const xhr = new XMLHttpRequest()
-      xhr.open("POST", new URL(`image-upload/${encodeURIComponent(conversationId)}`, base).href)
-      xhr.setRequestHeader("Content-Type", "application/octet-stream")
-      xhr.upload.onprogress = event => progress(event.loaded, event.lengthComputable ? event.total : file.size)
-      xhr.onerror = () => reject(Error("Không thể tải ảnh lên Host."))
-      xhr.onabort = () => reject(Error("Tải ảnh đã bị hủy."))
-      xhr.onload = () => {
-        try {
-          const packet: unknown = JSON.parse(xhr.responseText)
-          if (!object(packet) || packet.error !== null || !object(packet.value))
-            throw Error(object(packet) && object(packet.error) && typeof packet.error.message === "string"
-              ? packet.error.message : "Host từ chối ảnh.")
-          const value = packet.value
-          if (typeof value.id !== "string" || typeof value.mime !== "string" || typeof value.size !== "number")
-            throw Error("Host trả thông tin ảnh không hợp lệ.")
-          resolve({ id: value.id, mime: value.mime, size: value.size })
-        } catch (cause) { reject(cause) }
-      }
-      xhr.send(file)
-    }).then(async attachment => {
-      // Prepare the SAME URL used by transcript images, not just the local
-      // draft blob. Upload is ready only when the complete image is decoded.
-      const preview = new Image()
-      preview.src = new URL(`image/${encodeURIComponent(conversationId)}/${encodeURIComponent(attachment.id)}`, base).href
-      try { await preview.decode() }
-      catch (cause) {
-        throw error("image_preview", "Không thể tải đầy đủ ảnh để hiển thị. Hãy xóa ảnh và thử lại.",
-          [{ url: preview.src, reason: String(cause) }])
-      }
-      return attachment
-    })
-  },
-  async request(request) {
-    try {
-      const outgoing = request.method === "bootstrap" && modelCatalogCache.token()
-        ? { ...request, knownModelCatalogToken: modelCatalogCache.token() } : request
-      const response = await fetch(new URL("api", base), {
-        method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request: outgoing }),
-        // A stalled catch-up must not block future focus/reconnect attempts.
-        ...(request.method === "resync" ? { signal: AbortSignal.timeout(20000) } : {}),
-      })
-      if (!response.ok) throw error("chat_api", "Chat Workspace HTTP request failed",
-        [{ status: response.status, method: request.method }])
-      const payload: unknown = await response.json()
-      if (!object(payload) || !("error" in payload) || !("value" in payload))
-        throw error("chat_api", "Invalid Chat Workspace Result envelope")
-      if (request.method === "bootstrap" && payload.error === null) {
-        return { ...payload, value: modelCatalogCache.hydrate(payload.value) } as Result
-      }
-      return payload as Result
-    } catch (cause) {
-      return { value: null, error: object(cause) && typeof cause.source === "string" &&
-        typeof cause.operation === "string" && typeof cause.type === "string" &&
-        typeof cause.message === "string" && Array.isArray(cause.data) &&
-        Array.isArray(cause.causes) ? cause as Result<never>["error"] : error("chat_api",
-        "Chat Workspace request failed", [{ method: request.method, reason: String(cause) }]) }
-    }
-  },
-  chooseRepository: () => host().chooseRepository(),
-  openRepository: path => host().openRepository(path),
-  copyText: text => host().copyText(text),
-  subscribe(listener) {
+  const readonlyFolderListeners = new Set<(event: ReadonlyFolderEvent) => void>()
+  const observers = new Set<(event: HostEvent) => void>()
+  let disconnectEvents: (() => void) | undefined
+  const startEvents = (listener: (event: HostEvent) => void) => {
     let stream: EventSource
     let stopped = false, opened = false, interrupted = false
     let retry: ReturnType<typeof setTimeout> | undefined
     const message = (event: MessageEvent) => {
+      let update: HostEvent
       try {
         const parsed: unknown = JSON.parse(event.data)
-        if (!object(parsed) || typeof parsed.type !== "string") throw Error("Invalid agent event")
-        const update = parsed as HostEvent
-        if (update.type === "model_catalog") {
-          const cached = modelCatalogCache.accept(update)
-          if (cached) { listener({ ...update, models: cached }); return }
+        if (!object(parsed) || typeof parsed.type !== "string") throw error("event_stream", "Invalid agent event", [{ payload: parsed }])
+        if (parsed.type === "readonly_folder_changed" || parsed.type === "readonly_folder_selection") {
+          if (typeof parsed.conversationId !== "string"
+            || parsed.type === "readonly_folder_changed"
+              && (!Array.isArray(parsed.directories) || !parsed.directories.every(path =>
+                path === null || typeof path === "string"))
+            || parsed.type === "readonly_folder_selection" && (!Array.isArray(parsed.paths)
+              || !parsed.paths.every(path => typeof path === "string")))
+            throw error("event_stream", "Invalid read-only folder event")
+          for (const observer of readonlyFolderListeners) observer(parsed as ReadonlyFolderEvent)
+          return
         }
-        listener(update)
+        update = parsed as HostEvent
+        if (update.type === "model_catalog") {
+          const cached = cache.accept(update)
+          if (cached) update = { ...update, models: cached }
+        }
       } catch (cause) {
-        listener({ type: "error", error: error("event_stream",
-          "Chat Workspace event could not be decoded", [{ reason: String(cause) }]) })
+        listener({ type: "error", error: { ...error("event_stream",
+          "Chat Workspace event could not be decoded", [{ payload: event.data }]),
+          causes: [normalize_error(cause, { source: "desktop", operation: "decode_event" })] } })
+        return
       }
+      // Observer failures belong to the observer, not the SSE/JSON decoder.
+      try { listener(update) }
+      catch (cause) { listener({ type: "error", error: normalize_error(cause, {
+        source: "desktop", operation: "event_listener",
+      }) }) }
     }
     const connect = () => {
       if (stopped) return
@@ -150,6 +160,158 @@ export function createDesktopTransport(assetBase: string): DesktopBridge {
     }
     connect()
     return () => { stopped = true; if (retry) clearTimeout(retry); stream.close() }
+  }
+  const isFont = (value: unknown): value is CustomFont => object(value)
+    && typeof value.id === "string" && /^[a-f0-9]{64}$/.test(value.id)
+    && value.family === `HHFont_${value.id}` && typeof value.name === "string" && value.name.length > 0
+    && typeof value.format === "string" && ["ttf", "otf", "woff", "woff2"].includes(value.format)
+    && Number.isSafeInteger(value.size) && Number(value.size) > 0 && Number(value.size) <= 8 * 1024 * 1024
+  const fontRequest = async (endpoint: string, init?: RequestInit): Promise<unknown> => {
+    let response: Response
+    try { response = await fetch(new URL(endpoint, base), { cache: "no-store", ...init }) }
+    catch (cause) { throw normalize_error(cause, { source: "desktop", operation: "font_request",
+      data: [{ endpoint, method: init?.method ?? "GET" }] }) }
+    const result = decodeResult(await response.text(), response.status, "font_request", { endpoint }, port)
+    if (result.error) throw result.error
+    return result.value
+  }
+  const fontList = (value: unknown): CustomFont[] => {
+    if (!Array.isArray(value) || !value.every(isFont)) throw error("font_list", "Invalid font library metadata")
+    return value
+  }
+  const fontPath = (id: string) => {
+    if (!/^[a-f0-9]{64}$/.test(id)) throw error("font_request", "Invalid font ID")
+    return `font/${id}`
+  }
+  return {
+  async listFonts() { return fontList(await fontRequest("fonts")) },
+  async uploadFont(file) {
+    const value = await fontRequest(`font-upload?name=${encodeURIComponent(file.name)}`, {
+      method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+    })
+    if (!isFont(value)) throw error("font_import", "Invalid imported font metadata")
+    return value
+  },
+  async fontBytes(id) {
+    const endpoint = fontPath(id)
+    let response: Response
+    try { response = await fetch(new URL(endpoint, base), { cache: "no-store" }) }
+    catch (cause) { throw normalize_error(cause, { source: "desktop", operation: "font_read", data: [{ id }] }) }
+    if (!response.ok) {
+      const result = decodeResult(await response.text(), response.status, "font_read", { id }, port)
+      if (result.error) throw result.error
+      throw error("font_read", "Font data could not be read", [{ id, status: response.status }])
+    }
+    return response.arrayBuffer()
+  },
+  async removeFont(id) { return fontList(await fontRequest(fontPath(id), { method: "DELETE" })) },
+  async listExplorerDirectory(conversationId, path) {
+    const url = new URL("directory", base)
+    url.searchParams.set("conversationId", conversationId)
+    url.searchParams.set("path", path)
+    const response = await fetch(url, { cache: "no-store" })
+    const result = decodeResult(await response.text(), response.status, "list_directory", { conversationId, path }, port)
+    if (result.error !== null) throw result.error
+    if (!Array.isArray(result.value) || !result.value.every(entry => object(entry)
+      && typeof entry.name === "string" && typeof entry.path === "string"
+      && (entry.type === "directory" || entry.type === "file"
+        || entry.type === "symlink" || entry.type === "other")))
+      throw error("list_directory", "Chat Workspace returned invalid directory entries")
+    return result.value as ReadonlyDirectoryEntry[]
+  },
+  subscribeReadonlyFolderEvents(listener) {
+    readonlyFolderListeners.add(listener)
+    return () => { readonlyFolderListeners.delete(listener) }
+  },
+  imageUrl(conversationId, id) {
+    return new URL(`image/${encodeURIComponent(conversationId)}/${encodeURIComponent(id)}`, base).href
+  },
+  uploadImage(conversationId, file, progress) {
+    return new Promise<ImageAttachment>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open("POST", new URL(`image-upload/${encodeURIComponent(conversationId)}`, base).href)
+      xhr.setRequestHeader("Content-Type", "application/octet-stream")
+      xhr.upload.onprogress = event => progress(event.loaded, event.lengthComputable ? event.total : file.size)
+      xhr.onerror = () => reject({ ...error("image_upload", "Không thể tải ảnh lên Host.", [{ status: xhr.status }]), type: "dependency_error" })
+      xhr.onabort = () => reject({ ...error("image_upload", "Tải ảnh đã bị hủy."), type: "cancelled" })
+      xhr.onload = () => {
+        try {
+          const packet = decodeResult(xhr.responseText, xhr.status, "image_upload", { conversationId }, port)
+          if (packet.error !== null) throw packet.error
+          const value = packet.value
+          if (!object(value) || typeof value.id !== "string" || typeof value.mime !== "string" || typeof value.size !== "number")
+            throw error("image_upload", "Host trả thông tin ảnh không hợp lệ.", [{ payload: value }])
+          resolve({ id: value.id, mime: value.mime, size: value.size })
+        } catch (cause) { reject(normalize_error(cause, { source: "desktop", operation: "image_upload" })) }
+      }
+      xhr.send(file)
+    }).then(async attachment => {
+      // Prepare the SAME URL used by transcript images, not just the local
+      // draft blob. Upload is ready only when the complete image is decoded.
+      const preview = new Image()
+      preview.src = new URL(`image/${encodeURIComponent(conversationId)}/${encodeURIComponent(attachment.id)}`, base).href
+      try { await preview.decode() }
+      catch (cause) {
+        throw { ...error("image_preview", "Không thể tải đầy đủ ảnh để hiển thị. Hãy xóa ảnh và thử lại.",
+          [{ url: preview.src }]), causes: [normalize_error(cause, { source: "desktop", operation: "image_decode" })] } satisfies HHError
+      }
+      return attachment
+    })
+  },
+  async request(request) {
+    try {
+      const outgoing = request.method === "bootstrap" && cache.token()
+        ? { ...request, knownModelCatalogToken: cache.token() } : request
+      let response: Response
+      try {
+        response = await fetch(new URL("api", base), {
+          method: "POST", cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ request: outgoing }),
+          // A stalled catch-up must not block future focus/reconnect attempts.
+          ...(request.method === "resync" ? { signal: AbortSignal.timeout(20000) } : {}),
+        })
+      } catch (cause) {
+        // fetch rejects before an HTTP status exists (backend exited, socket
+        // closed, network blocked, or an aborted request). This is NOT a
+        // protocol decoding error and must retain its original diagnostic.
+        const timedOut = object(cause) && cause.name === "TimeoutError"
+        return { value: null, error: {
+          source: "desktop", operation: "chat_api", type: "dependency_error",
+          message: timedOut ? "Chat Workspace backend không phản hồi kịp thời"
+            : "Mất kết nối với Chat Workspace backend",
+          data: [{ method: request.method, endpoint: base.origin, reason: String(cause) }],
+          causes: [normalize_error(cause, { source: "desktop", operation: "fetch" })],
+        } }
+      }
+      const payload = decodeResult(await response.text(), response.status, "chat_api", { method: request.method }, port)
+      if (request.method === "bootstrap" && payload.error === null) {
+        return { ...payload, value: cache.hydrate(payload.value) } as Result
+      }
+      return payload
+    } catch (cause) {
+      return { value: null, error: is_hh_error(cause) ? cause : normalize_error(cause,
+        { source: "desktop", operation: "chat_api", data: [{ method: request.method }] }) }
+    }
+  },
+  chooseRepository: () => nativeHost().chooseRepository(),
+  openRepository: (path: string) => nativeHost().openRepository(path),
+  copyText: (text: string) => nativeHost().copyText(text),
+  subscribe(listener) {
+    observers.add(listener)
+    if (!disconnectEvents) disconnectEvents = startEvents(event => {
+      for (const receive of observers) {
+        try { receive(event) }
+        catch (cause) { receive({ type: "error", error: normalize_error(cause, {
+          source: "desktop", operation: "event_listener",
+        }) }) }
+      }
+    })
+    return () => {
+      observers.delete(listener)
+      if (!observers.size) { disconnectEvents?.(); disconnectEvents = undefined }
+    }
+
   },
 }
 }

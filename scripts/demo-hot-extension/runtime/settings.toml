@@ -1,0 +1,100 @@
+tool_definitions_path = "D:/homegrowh_harness/package/tools/src/tool_groups/standard.json"
+active_model = "hh-demo-extension"
+
+[[model]]
+active_endpoint = "https://api.openai.com/v1/responses"
+model_id = "gpt-5.6-sol"
+multimodal = ["image"]
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
+name = "GPT-5.6 Sol"
+credential_id = "openai/default"
+context_limit = 1050000
+compact_threshold = 840000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+active_endpoint = "https://api.deepseek.com/responses"
+model_id = "deepseek-flash"
+include_thinking_in_history = true
+reasoning_effort = "high"
+reasoning_efforts = ["low", "medium", "high"]
+name = "DeepSeek V4.1 Flash"
+credential_id = "deepseek/default"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+active_endpoint = "https://api.deepseek.com/responses"
+model_id = "deepseek-v4-pro"
+include_thinking_in_history = true
+reasoning_effort = "high"
+reasoning_efforts = ["low", "medium", "high"]
+name = "DeepSeek V4 Pro"
+credential_id = "deepseek/default"
+context_limit = 1000000
+compact_threshold = 800000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+active_endpoint = "https://flanking-strategic-murkiness.ngrok-free.dev/v1/chat/completions"
+model_id = "bonsai2"
+include_thinking_in_history = true
+reasoning_efforts = []
+name = "Bonsai 2"
+credential_id = "bonsai/default"
+context_limit = 64000
+compact_threshold = 50000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+active_endpoint = "http://127.0.0.1:18080/v1/chat/completions"
+model_id = "hh-stress-model"
+include_thinking_in_history = true
+reasoning_efforts = []
+name = "Mock Stress"
+credential_id = "hh-stress/local"
+context_limit = 200000
+compact_threshold = 180000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+[[model]]
+active_endpoint = "https://nano-gpt.com/api/v1/responses"
+model_id = "inception/mercury-2.5-preview"
+multimodal = [] # Mercury 2.5 Preview is text-only; use ["image"] for a verified vision model.
+include_thinking_in_history = true
+reasoning_effort = "medium"
+reasoning_efforts = ["low", "medium", "high"]
+name = "Mercury 2.5 Preview - NanoGPT"
+credential_id = "openai/default"
+context_limit = 256000
+compact_threshold = 228000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+# Offline SSE tool-loop fixture; run tests/stress/mock_responses_provider.mjs first.
+# Shares the existing local stress credential (a dummy key is sufficient).
+[[model]]
+active_endpoint = "http://127.0.0.1:18081/v1/responses"
+model_id = "hh-mock-tool-stress"
+include_thinking_in_history = true
+reasoning_efforts = []
+name = "Mock SSE Tool Loop (local)"
+credential_id = "hh-stress/local"
+context_limit = 200000
+compact_threshold = 170000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"
+
+
+# Isolated deterministic video fixture
+[[model]]
+active_endpoint = "http://127.0.0.1:18083/v1/responses"
+model_id = "hh-demo-extension"
+include_thinking_in_history = true
+reasoning_efforts = []
+name = "Agent Extension Demo (mock)"
+credential_id = "hh-demo-extension/local"
+context_limit = 120000
+compact_threshold = 90000
+compaction_prompt_path = "D:/homegrowh_harness/COMPACTION.md"

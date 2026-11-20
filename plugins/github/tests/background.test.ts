@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs"
 
 test("Git Explorer, code view, and upper review surfaces match the Chat Container background", () => {
   const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8")
-  const chat = read("../../../package/chat-workspace/src/presentation/chat_container/theme.css")
+  const chat = read("../../../package/chat-ui-react/src/presentation/chat_container/theme.css")
   const review = read("../src/changes/changes.css")
-  const reviewSource = read("../src/changes/changes.public.tsx")
+  const reviewSource = read("../src/review.public.tsx")
   const diff = read("../src/diff/diff.css")
   const explorer = read("../src/explorer/tree.css")
   expect(chat).toContain("--md-conversation-bg: #101010")
@@ -26,7 +26,7 @@ test("Git Explorer, code view, and upper review surfaces match the Chat Containe
 
 test("Git Right Panel boot and Host-owned embedded frames match Chat Container", () => {
   const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8")
-  const theme = read("../../../package/chat-workspace/src/presentation/chat_container/theme.css")
+  const theme = read("../../../package/chat-ui-react/src/presentation/chat_container/theme.css")
   const boot = read("../src/panel/boot.css")
   const desktop = read("../../../host/desktop/src/desktop_shell.css")
   expect(theme).toContain("--md-conversation-bg: #101010")

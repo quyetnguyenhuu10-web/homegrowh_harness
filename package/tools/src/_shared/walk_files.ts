@@ -1,15 +1,13 @@
 import { readdir, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
+import type { WalkedFile } from "./walk_files.contract.js";
+
 
 const IGNORED_WALK_DIRS = new Set([
   ".git", "node_modules", "dist", "build", ".next", ".vite", ".turbo", ".codebase-memory",
 ]);
 
-export interface WalkedFile {
-  path: string;
-  relativePath: string;
-  mtimeMs: number;
-}
+export type { WalkedFile } from "./walk_files.contract.js";
 
 /** Enumerate ordinary files, respecting the established ignored-directory policy. */
 export async function walkFiles(root: string): Promise<WalkedFile[]> {

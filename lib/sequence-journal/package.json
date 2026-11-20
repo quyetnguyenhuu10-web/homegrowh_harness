@@ -1,0 +1,26 @@
+{
+  "name": "@hh/sequence-journal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SQLite-backed per-hop ordered envelope and receipt ledger (Node 24)",
+  "type": "module",
+  "main": "./dist/journal.public.js",
+  "types": "./dist/journal.public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/journal.public.d.ts",
+      "import": "./dist/journal.public.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "stress": "npm run build && node --test tests/stress.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "typescript": "^7.0.2"
+  },
+  "files": ["dist"]
+}

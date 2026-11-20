@@ -42,13 +42,6 @@ namespace sessions_v2::detail
                 wake_.notify_all();
             }));
     }
-    ToolWorker::~ToolWorker() { cancel(); }
-    void ToolWorker::cancel() noexcept
-    {
-        process_.request_stop();
-        wake_.notify_all();
-        if (process_.joinable()) process_.join();
-    }
     account_sandbox::Result<std::optional<std::string>> ToolWorker::input(void* raw, std::stop_token stop)
     {
         try

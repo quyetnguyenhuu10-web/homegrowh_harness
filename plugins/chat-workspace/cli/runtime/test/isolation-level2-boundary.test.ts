@@ -70,8 +70,8 @@ test("Host does not import plugin-loader types, functions or runtime", async () 
 })
 
 test("UI has its own process entrypoint and Host only launches it by executable path", async () => {
-  const host = await readFile(join(sourceRoot, "main.tsx"), "utf8")
-  const ui = await readFile(resolve(import.meta.dir, "../../tui/src/host_cli_runtime.tsx"), "utf8")
+  const host = await readFile(join(sourceRoot, "package/host_chat.public.ts"), "utf8")
+  const ui = await readFile(resolve(import.meta.dir, "../../tui/src/chat_container/container.public.tsx"), "utf8")
   expect(host).toContain('spawn(process.execPath')
   expect(host).toContain('HH_TUI_HUB_ENDPOINT')
   expect(ui).toContain('createTuiHubRuntime')

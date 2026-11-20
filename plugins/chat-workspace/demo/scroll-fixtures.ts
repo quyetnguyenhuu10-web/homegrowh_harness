@@ -1,4 +1,4 @@
-import type { ChatRenderItem } from "../../../package/chat-workspace/src/presentation/chat_container/types.js"
+import type { ChatRenderItem } from "@hh/chat-ui-react/types"
 
 /** Long, varied transcript for manual scrollbar/anchor testing. No tools are executed. */
 // Four rows per turn: user, thinking, one tool and assistant reply.

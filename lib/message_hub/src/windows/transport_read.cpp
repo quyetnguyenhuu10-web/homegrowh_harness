@@ -1,23 +1,32 @@
-#include "../transport_read.h"
+#include "transport_read.h"
 #include <array>
-namespace message_hub::detail {
-Result<Frame> transport_read(Transport& conn) {
-    auto exact = [&](char* p, std::size_t remaining) -> std::optional<Error> {
-        while (remaining) {
+namespace message_hub::detail::windows
+{
+Result<Frame> transport_read(Transport& conn)
+{
+    auto exact = [&](char* p, std::size_t remaining) -> std::optional<Error>
+    {
+        while (remaining)
+        {
             HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-            if (!event) return system_failure("read_frame", "CreateEventW", GetLastError());
+            if (!event)
+                return system_failure("read_frame", "CreateEventW", GetLastError());
             OVERLAPPED overlapped{};
             overlapped.hEvent = event;
             DWORD read = 0;
             BOOL ok = ReadFile(conn.native, p, static_cast<DWORD>(remaining), &read, &overlapped);
             DWORD code = ok ? ERROR_SUCCESS : GetLastError();
-            if (!ok && code == ERROR_IO_PENDING) {
+            if (!ok && code == ERROR_IO_PENDING)
+            {
                 ok = GetOverlappedResult(conn.native, &overlapped, &read, TRUE);
-                if (!ok) code = GetLastError();
+                if (!ok)
+                    code = GetLastError();
             }
             CloseHandle(event);
-            if (!ok) return system_failure("read_frame", "ReadFile", code);
-            if (!read) return failure("read_frame", "connection_closed", "Peer closed the stream");
+            if (!ok)
+                return system_failure("read_frame", "ReadFile", code);
+            if (!read)
+                return failure("read_frame", "connection_closed", "Peer closed the stream");
             remaining -= read;
             p += read;
         }
@@ -35,4 +44,4 @@ Result<Frame> transport_read(Transport& conn) {
         return Result<Frame>::failure(std::move(*e));
     return decode_frame(body);
 }
-}
+} // namespace message_hub::detail::windows

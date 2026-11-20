@@ -12,15 +12,15 @@ Một lệnh terminal tương tác có thể còn chạy trong khi agent đã ti
 ```text
 Provider Request A
     model tạo tool_call_id = call-17: TerminalRun(pty=true, commands=["..."])
-    Session cấp phép -> Terminal Runtime tạo terminalId=T, commandId=C
-    tool_result(call-17): {terminalId:T, batch:true, commands:[{commandId:C, status:running, logPath:...}]}
+    Session cấp phép -> Terminal Runtime tạo terminalId=T, commandId=1
+    tool_result(call-17): {batch:true, commands:[{terminalId:T, commandId:1, status:running, logPath:...}]}
     Request A khép lại đúng trình tự tool call/result
 
 Provider Request B/C/...
-    model đọc file, sửa code, gọi nhiều tool khác; command C vẫn chạy
+    model đọc file, sửa code, gọi nhiều tool khác; command 1 vẫn chạy
 
-Native command C hoàn tất, PTY có thêm output
-    -> runtime cập nhật trạng thái và log của (T,C)
+Native command 1 hoàn tất, PTY có thêm output
+    -> runtime cập nhật trạng thái và log của (T,1)
     -> UI có thể cập nhật giao diện terminal
     -X-> KHÔNG tự chèn tool_result mới vào model history
 ```
@@ -52,10 +52,9 @@ truy vấn vào context của Request tiếp theo. Không tái sử dụng `tool
 không synthesize tool call thay model, không push tool result bất đồng bộ vào
 history. UI và model history là hai kênh khác nhau.
 
-`runtime_terminals` có thể được lấy thành **snapshot trạng thái** trước khi
-declare Request mới qua `set_runtime_context`; đây là fixed context về trạng
-thái, **không phải** một tool result, không đọc/nhúng toàn bộ PTY log, và không
-chỉnh sửa Request đã bắt đầu.
+Không còn cơ chế lấy snapshot terminal/TODO để chèn vào model context.
+Trạng thái terminal vẫn được quản lý bởi native terminal runtime; model
+chỉ nhận dữ liệu khi chính nó gọi công cụ tương ứng và Session cấp phép.
 
 ## 3. Vì sao không tự nhét PTY output vào context?
 
@@ -81,13 +80,14 @@ raw log hoặc coi text đã lọc ANSI là bằng chứng command đã hoàn t�
 | `pty: false`           | Pipes stdin/stdout/stderr, chờ native completion tối đa **300000 ms**. Kết thúc sớm thì trả ngay; hết hạn trả `running` **không kill** command. `yield_time_ms` bị bỏ qua.              | Lint, test, build và lệnh không tương tác; ưu tiên để agent nhận kết quả cuối trong chính tool call. |
 | `pty: true` (mặc định) | ConPTY; `yield_time_ms` là thời gian chờ tối đa **0–300000 ms**, mặc định **0** (trả gần như ngay), hoặc trả sớm khi native completion. Command tiếp tục chạy khi kết quả là `running`. | Tác vụ tương tác, tiến trình dài, cần theo dõi output theo thời gian thực.                           |
 
-`TerminalRun` luôn nhận `commands` gồm 1–32 phần tử và có thể tạo terminal
-mới hoặc tái sử dụng `terminalId` có sẵn. Mỗi command có `commandId`, log và
-completion riêng cho từng command. **Thời gian chờ chỉ có một ngân sách cho
+`TerminalRun` luôn nhận `commands` gồm 1–32 phần tử. Mỗi phần tử **tạo một
+terminalId mới**, có duy nhất một native command (`commandId=1`), log DB và
+completion riêng. `terminalId` trong arguments chỉ là mẫu shell/workdir/PTY,
+không dùng lại terminal cũ hoặc quyền PSEC của nó. **Thời gian chờ chỉ có một ngân sách cho
 toàn batch**, không tính lại cho mỗi command: với PTY là `yield_time_ms`; với
 pipes là hạn tối đa 300000 ms. Hết hạn không tự kill các command còn chạy.
 Để tương tác với tiến trình PTY đang chạy, gọi `TerminalInput` với chính xác
-`terminalId`, `commandId` và `text` (kèm ký tự xuống dòng nếu cần).
+`terminalId` và `text` (kèm ký tự xuống dòng nếu cần); không truyền `commandId`.
 Trả `queued` chỉ xác nhận việc đưa bytes vào stdin queue; `TerminalInput`
 không tạo process, không đổi quyền và không tạo tool result terminal mới.
 

@@ -26,35 +26,38 @@ add_library(tool_runtime_core STATIC
     src/tool_runtime/platform/path_text.shared_leaf.h
     src/tool_runtime/platform/read_json_file.cpp
     src/tool_runtime/platform/read_json_file.h
-    src/tool_runtime/process/process.h
-    src/tool_runtime/process/process.public.cpp
+    src/tool_runtime/tool_runtime.execution_process.support_public.h
+    src/tool_runtime/tool_runtime.execution_process.support_public.cpp
     src/tool_runtime/process/process_types.shared_leaf.h
-    src/tool_runtime/process/run_platform.h
     src/tool_runtime/process/validate_process.cpp
     src/tool_runtime/process/validate_process.h
     src/tool_runtime/runtime/dispatch_native.cpp
     src/tool_runtime/runtime/dispatch_native.h
-    src/tool_runtime/runtime/execution.dispatch.support_public.cpp
+    src/tool_runtime/tool_runtime.execution_dispatch.support_public.cpp
+    src/tool_runtime/tool_runtime.execution_dispatch.support_public.h
     src/tool_runtime/runtime/dispatch_typescript.cpp
     src/tool_runtime/runtime/dispatch_typescript.h
-    src/tool_runtime/runtime/execution.public.cpp
+    src/tool_runtime/tool_runtime.public.cpp
+    src/tool_runtime/tool_runtime.public.h
     src/tool_runtime/runtime/extract_tool_call.cpp
     src/tool_runtime/runtime/extract_tool_call.h
     src/tool_runtime/runtime/is_typescript_tool.cpp
     src/tool_runtime/runtime/is_typescript_tool.h
     src/tool_runtime/runtime/load_runtime_requirements.cpp
     src/tool_runtime/runtime/load_runtime_requirements.h
-    src/tool_runtime/runtime/load_tool_rule.public.cpp
+    src/tool_runtime/tool_runtime.load_rule.support_public.cpp
+    src/tool_runtime/tool_runtime.load_rule.support_public.h
     src/tool_runtime/runtime/normalize_result.cpp
     src/tool_runtime/runtime/normalize_result.h
-    src/tool_runtime/runtime/execution.normalize.support_public.cpp
+    src/tool_runtime/tool_runtime.execution_normalize.support_public.cpp
+    src/tool_runtime/tool_runtime.execution_normalize.support_public.h
     src/tool_runtime/runtime/parse_tool_call.cpp
     src/tool_runtime/runtime/parse_tool_call.h
     src/tool_runtime/runtime/prepare_call.cpp
     src/tool_runtime/runtime/prepare_call.h
     src/tool_runtime/runtime/read_state.cpp
     src/tool_runtime/runtime/read_state.h
-    src/tool_runtime/runtime/runtime.h
+
     src/tool_runtime/runtime/runtime_types.shared_leaf.h
     src/tool_runtime/runtime/terminal_arguments.cpp
     src/tool_runtime/runtime/terminal_arguments.h
@@ -63,9 +66,9 @@ add_library(tool_runtime_core STATIC
     include/tool_runtime/tool_runtime.h
 )
 if(WIN32)
-    target_sources(tool_runtime_core PRIVATE src/tool_runtime/process/windows/run_platform.cpp)
+    target_sources(tool_runtime_core PRIVATE src/tool_runtime/process/windows/run_platform.h src/tool_runtime/process/windows/run_platform.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(tool_runtime_core PRIVATE src/tool_runtime/process/linux/run_platform.cpp)
+    target_sources(tool_runtime_core PRIVATE src/tool_runtime/process/linux/run_platform.h src/tool_runtime/process/linux/run_platform.cpp)
 else()
     message(FATAL_ERROR "Unsupported operating system")
 endif()
@@ -76,7 +79,7 @@ if(MSVC)
     target_compile_options(tool_runtime_core PRIVATE /utf-8)
 endif()
 
-add_executable(tool_runtime src/tool_runtime/tool_runtime.public.cpp)
+add_executable(tool_runtime src/tool_runtime/main.cpp)
 target_include_directories(tool_runtime PRIVATE src/tool_runtime)
 target_link_libraries(tool_runtime PRIVATE tool_runtime_core)
 
@@ -123,6 +126,7 @@ if(TOOL_RUNTIME_PACKAGE_WORKERS)
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_definitions.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/src/tool_definitions.json"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_groups/standard.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/src/tool_groups/standard.json"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_groups/computer_use.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/src/tool_groups/computer_use.json"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/src/tool_groups/extension.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/src/tool_groups/extension.json"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${TOOLS_PACKAGE_DIR}/node_modules" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/node_modules"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TOOLS_PACKAGE_DIR}/package.json" "${TOOL_RUNTIME_WORKER_PACKAGE_DIR}/package.json"
         COMMENT "Packaging tool runtime workers"

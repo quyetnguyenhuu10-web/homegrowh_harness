@@ -7,31 +7,31 @@
 
 namespace mcp_client::detail
 {
-    // Owns exactly one spawned stdio MCP server process and its pipe ends.
-    class StdioChannel
-    {
-    public:
-        static Result<std::unique_ptr<StdioChannel>> start(const ServerConfig& config);
-        ~StdioChannel();
-        StdioChannel(const StdioChannel&) = delete;
-        StdioChannel& operator=(const StdioChannel&) = delete;
-        Result<void> write_line(const std::string& line);
-        Result<std::string> read_line();
-        Result<void> stop();
+// Owns exactly one spawned stdio MCP server process and its pipe ends.
+class StdioChannel
+{
+  public:
+    static Result<std::unique_ptr<StdioChannel>> start(const ServerConfig& config);
+    ~StdioChannel();
+    StdioChannel(const StdioChannel&) = delete;
+    StdioChannel& operator=(const StdioChannel&) = delete;
+    Result<void> write_line(const std::string& line);
+    // 0 means no receive deadline; only the handshake supplies a timeout.
+    Result<std::string> read_line(std::uint32_t timeout_ms);
+    Result<void> stop();
 
-    private:
-        StdioChannel() = default;
+  private:
+    StdioChannel() = default;
 #ifdef _WIN32
-        void* process_ = nullptr;
-        void* input_ = nullptr;
-        void* output_ = nullptr;
+    void* process_ = nullptr;
+    void* input_ = nullptr;
+    void* output_ = nullptr;
 #else
-        int pid_ = -1;
-        int input_ = -1;
-        int output_ = -1;
+    int pid_ = -1;
+    int input_ = -1;
+    int output_ = -1;
 #endif
-        std::string buffered_;
-        std::uint32_t timeout_ms_ = 0;
-        bool stopped_ = false;
-    };
-}
+    std::string buffered_;
+    bool stopped_ = false;
+};
+} // namespace mcp_client::detail

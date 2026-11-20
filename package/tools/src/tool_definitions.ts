@@ -1,6 +1,6 @@
 import definitions from "./tool_groups/standard.json" with { type: "json" };
 
-import type { OpenAIFunctionToolDefinition } from "./_shared/openai_executable_tool.js";
+import type { OpenAIFunctionToolDefinition } from "./_shared/tool_types.js";
 
 function isToolDefinition(value: unknown): value is OpenAIFunctionToolDefinition {
   if (typeof value !== "object" || value === null || Array.isArray(value)

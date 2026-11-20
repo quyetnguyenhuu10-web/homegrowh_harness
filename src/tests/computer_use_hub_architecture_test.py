@@ -3,7 +3,7 @@
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-computer_service = (root / "src/computer_use_v2/main.cpp").read_text(encoding="utf-8")
+computer_service = (root / "package/computer_use_cli/src/command.public.cpp").read_text(encoding="utf-8")
 session_client = (root / "package/sessions_v2/src/tool/computer_resident.cpp").read_text(encoding="utf-8")
 terminal_broker = (root / "package/sessions_v2/src/tool/terminal/broker.cpp").read_text(encoding="utf-8")
 terminal_daemon = (root / "package/sessions_v2/executable/terminal_runtime/main.cpp").read_text(encoding="utf-8")

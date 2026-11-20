@@ -1,7 +1,7 @@
 .desktop-titlebar .hh-titlebar-history {
   position: absolute;
   z-index: 1;
-  top: 0;
+  top: 3px;
   left: 12px;
   height: 32px;
   display: flex;

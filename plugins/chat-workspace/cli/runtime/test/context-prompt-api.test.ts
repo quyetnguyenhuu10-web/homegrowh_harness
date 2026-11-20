@@ -3,23 +3,20 @@ import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { buildContextPrompt } from "../src/lib/context-prompt-api.js"
 
-test("Host includes only a concise tool catalog in fixed context", async () => {
-  const [workspaceActiveTemplate, guideToolPrompt] = await Promise.all([
-    readFile(resolve(import.meta.dir, "../src/prompt/WORKSPACE_ACTIVE.md"), "utf8"),
-    readFile(resolve(import.meta.dir, "../src/prompt/GUIDE_TOOL.md"), "utf8"),
-  ])
-  const prompt = buildContextPrompt({
-    workspacePath: "D:/my workspace", workspaceActiveTemplate, guideToolPrompt,
-  })
-  expect(prompt).toContain("D:/my workspace")
-  expect(prompt).toContain('LoadTool({"group":"standard"})')
-  expect(prompt).toContain("ComputerScanWindows")
+test("Host context instructions are stable and contain no repository identity", async () => {
+  const guideToolPrompt = await readFile(
+    resolve(import.meta.dir, "../src/prompt/GUIDE_TOOL.md"), "utf8",
+  )
+  const prompt = buildContextPrompt({ guideToolPrompt })
+  expect(prompt).toBe(guideToolPrompt.trim())
+  expect(prompt).toContain("SessionPermissions")
+  expect(prompt).toContain("Execute")
+  expect(prompt).not.toContain("D:/my workspace")
   expect(prompt).not.toContain("STANDARD_TOOL_AGENT.md")
-  expect(prompt).not.toContain("Running graphical applications and GUI tests")
   expect(prompt).not.toContain("{{WORKSPACE_PATH}}")
 })
 
-test("GUIDE_TOOL briefly enumerates every tool in the configured JSON groups", async () => {
+test("GUIDE_TOOL remains concise and uses ToolCatalog for optional native schemas", async () => {
   const guide = await readFile(resolve(import.meta.dir, "../src/prompt/GUIDE_TOOL.md"), "utf8")
   const base = resolve(import.meta.dir, "../../../../../package/tools/src")
   const names = async (path: string): Promise<string[]> => {
@@ -27,26 +24,22 @@ test("GUIDE_TOOL briefly enumerates every tool in the configured JSON groups", a
     return defs.map(def => def.function.name)
   }
   expect(await names("tool_definitions.json")).toEqual([
-    "RequestWorkspaceAccess", "LoadTool", "ListMcp", "LoadMcp",
-    "ExtensionDeploy", "ExtensionList", "ExtensionOpen",
+    "ToolCatalog", "Execute",
   ])
-  for (const group of ["standard", "computer_use"]) {
-    expect(guide).toContain(`\`${group}\``)
-    for (const name of await names(`tool_groups/${group}.json`)) {
-      expect(guide).toContain(`\`${name}\``)
-    }
+  for (const group of ["standard", "computer_use", "extension"]) {
+    expect(guide).toContain(group)
+    expect((await names(`tool_groups/${group}.json`)).length).toBeGreaterThan(0)
   }
-  // The complete Computer Use tool names are intentional: a shorthand group
-  // expression is not an actual tool name the model can invoke.
+  // Schemas stay in the tool definition files; no need to copy all of them
+  // into the system instructions or insert dynamic repository identity.
+  expect(guide).toContain("ToolCatalog")
+  expect(guide).toContain("SessionPermissions")
   expect(guide.length).toBeLessThan(5000)
   expect(guide).not.toContain("STANDARD_TOOL_AGENT.md")
 })
 
-test("Host fixed context builder fails on missing workspace/template", () => {
+test("Host fixed context builder rejects empty guide", () => {
   expect(() => buildContextPrompt({
-    workspacePath: "", workspaceActiveTemplate: "{{WORKSPACE_PATH}}", guideToolPrompt: "Tools",
-  })).toThrow("workspacePath")
-  expect(() => buildContextPrompt({
-    workspacePath: "D:/repo", workspaceActiveTemplate: "missing", guideToolPrompt: "Tools",
-  })).toThrow("workspaceActiveTemplate")
+    guideToolPrompt: "",
+  })).toThrow("guideToolPrompt")
 })

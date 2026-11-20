@@ -8,6 +8,7 @@
 #include <unordered_set>
 
 #include <event_port>
+#include <event_port_capabilities.contract.h>
 #include <message_hub/message_hub.h>
 
 namespace sessions_v2_runtime
@@ -16,7 +17,7 @@ namespace sessions_v2_runtime
     {
     public:
         EventForwarder(message_hub::Client& connection, std::string address,
-            std::string reply_address);
+            std::string reply_address, sessions_v2::detail::EventPortCapabilities port);
 
         EventForwarder(const EventForwarder&) = delete;
         EventForwarder& operator=(const EventForwarder&) = delete;
@@ -34,6 +35,7 @@ namespace sessions_v2_runtime
         void run() noexcept;
         void set_error(std::exception_ptr error) noexcept;
 
+        const sessions_v2::detail::EventPortCapabilities port_;
         message_hub::Client& connection_;
         std::string address_;
         std::string reply_address_;

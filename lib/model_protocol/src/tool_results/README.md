@@ -45,6 +45,15 @@ An empty rules/removal document explicitly disables projection.
 Production `configs/tool_results.json` selects concise text. Ordered `rules`
 are evaluated first: when a tool supplies purpose-built `modelText` (read,
 write, edit or terminal), the model receives that string with real newlines.
+When a result wraps an `Execute` batch, the Session's authoritative
+`results[0].value.modelText` (built per child in
+`package/sessions_v2/src/model_text/`) is used verbatim. A legacy batch
+without that field is projected structurally, with each child id and name
+kept as a text heading. This works for one or many children and affects only
+the model-facing copy.
+Native multimodal child records retain text plus an image attachment marker;
+the real `input_image` remains a separate provider content part. MCP child
+results simply use the general text fallback; no MCP-only formatter is needed.
 Read keeps the path, numbered lines and per-file errors. Terminal retains
 the terminal ID needed for follow-up commands, status/exit code, the usable
 stdout/stderr, and a log path for reading retained or delayed output; purely

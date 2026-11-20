@@ -16,11 +16,16 @@ test("model-facing tool guide agrees with registered standard definitions", () =
   expect(registered).not.toContain("Shell")
   for (const guide of guides) {
     const text = readFileSync(guide, "utf8").replace(/\r\n/g, "\n")
-    const standard = text.match(/^- `standard`: ([\s\S]*?)(?=\n\n)/m)?.[1]
-    expect(standard).toBeDefined()
-    const listed = [...(standard ?? "").matchAll(/`([a-zA-Z_][\w]*)`/g)]
-      .map(match => match[1])
-      .filter(name => name !== "standard")
-    expect([...listed].sort()).toEqual([...registered].sort())
+    expect(text).toContain("**ToolCatalog**")
+    expect(text).toContain("**Execute**")
+    const embedded = text.match(/```json\n([\s\S]*?)\n```/)?.[1]
+    if (guide === guides[0]) {
+      // Desktop embeds complete schemas, not the retired hand-maintained list.
+      expect(embedded).toBeDefined()
+      expect(JSON.parse(embedded!)).toEqual(definitions)
+    } else {
+      expect(text).toContain("The `standard` group includes")
+      for (const name of registered) expect(text).toContain(`\`${name}\``)
+    }
   }
 })

@@ -1,4 +1,4 @@
-import type { SessionEvent } from "./session-runner.js"
+import type { SessionEvent } from "./session-runner-local.contract.js";
 
 /** Single-reader FIFO: push always wakes the pending consumer; close drains queued events. */
 export class WakeEventBuffer extends Array<SessionEvent> {

@@ -4,7 +4,7 @@ import type { JSX } from "@opentui/solid"
 import { Show, createMemo } from "solid-js"
 
 import type { GlobResult } from "./types.js"
-export type { GlobResult } from "./types.js"
+export type { GlobResult } from "./types.js";
 
 const theme = {
   toolTitle: "#e8ecf4",

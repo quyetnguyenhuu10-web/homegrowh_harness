@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../src/error/schema.h"
+#include "event_port_error.contract.h"
 
 #include <chrono>
 #include <cstdint>
@@ -114,6 +114,13 @@ namespace event_port
         Registration& registration;
     };
 
+    // Fixed operation entrypoints are ABI-stable overloads. Each operation
+    // still requires a temporary (rvalue) and retains its original Result.
+    Result<Registration> port(Register&& operation);
+    Result<EventPtr> port(Read&& operation);
+    Result<EventPtr> port(Emit&& operation);
+    Result<void> port(Close&& operation);
+
     namespace detail
     {
         class PortDispatch
@@ -124,46 +131,22 @@ namespace event_port
             static Result<EventPtr> apply(Emit&& operation);
             static Result<void> apply(Close&& operation);
 
-            template <typename Operation>
-            friend auto event_port::port(Operation&& operation);
+            friend Result<Registration> event_port::port(Register&& operation);
+            friend Result<EventPtr> event_port::port(Read&& operation);
+            friend Result<EventPtr> event_port::port(Emit&& operation);
+            friend Result<void> event_port::port(Close&& operation);
         };
     }
 
     template <typename Operation>
-    auto port(Operation&& operation)
+    auto port(Operation&&)
     {
         static_assert(
             !std::is_lvalue_reference_v<Operation>,
             "event_port: operation must be passed as an rvalue");
-
-        using Type = std::remove_cvref_t<Operation>;
-
-        if constexpr (std::is_same_v<Type, Register>)
-        {
-            return detail::PortDispatch::apply(
-                std::forward<Operation>(operation));
-        }
-        else if constexpr (std::is_same_v<Type, Read>)
-        {
-            return detail::PortDispatch::apply(
-                std::forward<Operation>(operation));
-        }
-        else if constexpr (std::is_same_v<Type, Emit>)
-        {
-            return detail::PortDispatch::apply(
-                std::forward<Operation>(operation));
-        }
-        else if constexpr (std::is_same_v<Type, Close>)
-        {
-            return detail::PortDispatch::apply(
-                std::forward<Operation>(operation));
-        }
-        else
-        {
-            static_assert(
-                detail::unsupported_operation<Type>,
-                "event_port: unsupported operation");
-        }
+        static_assert(
+            detail::unsupported_operation<std::remove_cvref_t<Operation>>,
+            "event_port: unsupported operation");
     }
 
     struct Event

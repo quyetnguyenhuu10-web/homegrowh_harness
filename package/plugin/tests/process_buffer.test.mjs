@@ -4,7 +4,30 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { createProcessBuffer } from "../runtime/process_buffer.mjs";
+
+test("published and legacy transport entrypoints share the exact same runtime functions", async () => {
+  const published = await import("@hh/plugin/process-buffer");
+  const legacy = await import("../runtime/process_buffer.mjs");
+  assert.strictEqual(published.createProcessBuffer, legacy.createProcessBuffer);
+  assert.strictEqual(published.serveProcessBuffer, legacy.serveProcessBuffer);
+});
+
+test("Electron plugin runtime is a distinct Electron main process, not Node mode", async t => {
+  const require = createRequire(new URL("../../../host/desktop/package.json", import.meta.url));
+  const electronExecutable = require("electron");
+  const transport = createProcessBuffer(new URL("./process_buffer.worker.mjs", import.meta.url),
+    { electron: true, executable: electronExecutable });
+  t.after(() => transport.close());
+  const result = await transport.invoke({ api: 8 });
+  assert.equal(typeof result.electron, "string");
+  assert.equal(result.nodeMode, false);
+  const pid = transport.pid;
+  assert.ok(pid > 0 && pid !== process.pid);
+  await transport.close();
+  assertProcessGone(pid);
+});
 
 function assertProcessGone(pid) {
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" },

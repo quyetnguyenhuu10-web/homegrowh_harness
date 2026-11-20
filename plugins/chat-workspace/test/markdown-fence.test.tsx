@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { markdownTokenToHtml, stableMarkdownFences } from "../../../package/chat-workspace/src/presentation/chat_container/markdown.js"
+import { markdownTokenToHtml, stableMarkdownFences } from "../../../package/chat-ui-react/src/presentation/chat_container/markdown.js"
 
 test("certifies complete top-level fences only when their closing line has LF", () => {
   const source = [

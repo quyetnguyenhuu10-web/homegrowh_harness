@@ -1,44 +1,35 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { parse } from "smol-toml"
 import { basename, resolve } from "node:path"
 
-import { normalize_error, type HHError } from "../../../../../../package/error_contract/error.mjs"
-import { hostError } from "../error.js"
-import type { DatabaseApi } from "./database-api.js"
-import { lockFile, type LockedFile } from "./file-lock-api.js"
-import { isJsonObject } from "./json-object.js"
+import { hostError } from "../error.shared_leaf.js"
+type HHError = ReturnType<typeof hostError>
+type NormalizeError = (cause: unknown, context: { source: string; operation: string; data?: unknown[] }) => HHError
+import type { DatabaseApi } from "./database-api.contract.js"
+import { isJsonObject } from "./json-object.shared_leaf.js"
+import type { ConversationAccess, ConversationAccessSelection, ConversationRepository, ConversationApi } from "./conversation-api.contract.js";
 
-export type ConversationAccess = "approval_required" | "full_access" | "read_only" | "none" | "internet_client"
-export type ConversationAccessState = ConversationAccess | "pending"
 
-export type ConversationAccessSelection = {
-  id: string
-  filesystem_access: "read_only" | "read_write"
-  network_access: "none" | "internet_client"
+export type { ConversationAccess } from "./conversation-api.contract.js";
+export type { ConversationAccessState } from "./conversation-api.contract.js";
+
+export type { ConversationAccessSelection } from "./conversation-api.contract.js";
+
+export type { ConversationRepository } from "./conversation-api.contract.js";
+
+export type { ConversationValue } from "./conversation-api.contract.js";
+
+export type { ConversationApi } from "./conversation-api.contract.js";
+
+// The CLI composition root owns native locking. Conversation state only
+// requires this operation-level port and never creates a lock client.
+type RepositoryFile = {
+  read(): Promise<string>
+  write(value: string): Promise<void>
+  commit(): Promise<void>
+  close(): Promise<void>
 }
-
-export type ConversationRepository = {
-  path: string
-  access: ConversationAccessState
-  filesystem_access: "read_only" | "read_write"
-  network_access: "none" | "internet_client"
-}
-
-export type ConversationValue = {
-  conversation_id: string
-  db_path: string
-  db_file: string
-  repository: ConversationRepository | null
-}
-
-export type ConversationApi = {
-  currentConversation(): ConversationValue
-  setAccess(access: ConversationAccessSelection): Promise<void>
-  acquireAccessPending(): Promise<{ repository: ConversationRepository; selected_access: ConversationAccess; token: string }>
-  completePendingAccess(token: string): Promise<ConversationRepository>
-  setErrorHandler(handler: (error: unknown) => void): void
-}
-
-type RepositoryFile = LockedFile
+type OpenRepositoryFile = (path: string) => Promise<RepositoryFile>
 
 const CONVERSATION_CONFIG = new URL("../../../../../../configs/conversation.toml", import.meta.url)
 const DATABASE_FILE = "conversation.db"
@@ -59,8 +50,8 @@ function conversationError(operation: string, type: string, message: string, dat
 }
 
 async function databaseRoot(): Promise<string> {
-  const source = await Bun.file(CONVERSATION_CONFIG).text()
-  const parsed: unknown = Bun.TOML.parse(source)
+  const source = await readFile(CONVERSATION_CONFIG, "utf8")
+  const parsed: unknown = parse(source)
   if (!isJsonObject(parsed)) {
     throw hostError("database_root", "configuration_error", "conversation.toml must be a table")
   }
@@ -105,7 +96,7 @@ function lockedRepository(raw: string, operation: string, workspace: string): Co
   return { ...current, access: current.access }
 }
 
-async function readRepository(path: string): Promise<ConversationRepository | null> {
+async function readRepository(path: string, normalize_error: NormalizeError): Promise<ConversationRepository | null> {
   try {
     const parsed: unknown = JSON.parse(await readFile(path, "utf8"))
     if (!isJsonObject(parsed)) return null
@@ -121,13 +112,11 @@ async function writeRepository(path: string, conversationId: string, repository:
   await writeFile(path, `${JSON.stringify({ conversation_id: conversationId, repository }, null, 2)}\n`, "utf8")
 }
 
-async function openRepositoryFile(path: string): Promise<RepositoryFile> {
-  return lockFile(path)
-}
-
 async function createConversationState(
   workspace: string,
   conversationArgument: string,
+  openRepositoryFile: OpenRepositoryFile,
+  normalize_error: NormalizeError,
   defaultAccess?: ConversationAccessSelection,
   databaseApi?: DatabaseApi,
 ): Promise<ConversationApi> {
@@ -137,7 +126,7 @@ async function createConversationState(
   const dbPath = resolve(await databaseRoot(), repositoryName, conversationId)
   const repositoryFile = resolve(dbPath, REPOSITORY_FILE)
   const dbFile = DATABASE_FILE
-  let repository = await readRepository(repositoryFile)
+  let repository = await readRepository(repositoryFile, normalize_error)
   if (conversationArgument === "new") {
     if (defaultAccess === undefined || !validAccess(defaultAccess.id)) {
       throw conversationError("create_conversation", "configuration_error", "new conversation requires a valid default access", [
@@ -264,7 +253,8 @@ async function createConversationState(
 }
 
 export async function createConversationApi(workspace: string, conversationArgument: string,
-  defaultAccess?: ConversationAccessSelection, databaseApi?: DatabaseApi): Promise<ConversationApi> {
-  try { return await createConversationState(workspace, conversationArgument, defaultAccess, databaseApi) }
+  openRepositoryFile: OpenRepositoryFile, normalize_error: NormalizeError, defaultAccess?: ConversationAccessSelection,
+  databaseApi?: DatabaseApi): Promise<ConversationApi> {
+  try { return await createConversationState(workspace, conversationArgument, openRepositoryFile, normalize_error, defaultAccess, databaseApi) }
   catch (cause) { throw normalize_error(cause, { source: "cli_conversation", operation: "create", data: [{ workspace, conversationArgument }] }) }
 }

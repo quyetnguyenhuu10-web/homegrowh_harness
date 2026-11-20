@@ -17,6 +17,8 @@ serveProcessBuffer({
       return new Promise(() => {}); // A live operation that cannot finish.
     }
     if (api === 7) return { args: process.argv.slice(2), pid: process.pid };
+    if (api === 8) return { electron: process.versions.electron ?? null,
+      nodeMode: process.env.ELECTRON_RUN_AS_NODE === "1" };
     throw new Error("Unknown fixture method");
   },
 }, { serial: true });

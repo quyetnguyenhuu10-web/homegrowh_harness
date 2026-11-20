@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { acquireAccess } from "../../../package/chat-workspace/src/backend/access.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
-import { readCatalog, removeConversation } from "../../../package/chat-workspace/src/backend/catalog.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { acquireAccess } from "../../../backend/src/backend/catalog.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
+import { readCatalog, removeConversation } from "../../../backend/src/backend/catalog.js"
 import type { PluginHandle, PluginRegistry } from "../../../package/chat-workspace/internal/session/dist/session.public.js"
-import type { Bootstrap, HostEvent } from "../src/protocol.js"
+import type { Bootstrap, HostEvent } from "@hh/desktop-protocol"
 
 const root = resolve(import.meta.dir, "../../..")
 const success = (value: unknown) => ({ value, error: null })
@@ -18,7 +18,8 @@ async function fixture() {
   const temporary = await mkdtemp(join(root, ".verify-audit", "desktop-delete-"))
   const workspace = join(temporary, "working-repo")
   await mkdir(workspace)
-  const config = await readConfig({ root, workspace, databaseRoot: join(temporary, "db") })
+  const config = await readConfig({ root, workspace, databaseRoot: join(temporary, "db"),
+    runtimePath: join(root, "configs", "runtimev2.toml") })
   const model: PluginHandle = { async invoke(name) {
     return success(name === "list_models" ? [fixtureModel] : fixtureModel)
   } }
@@ -38,6 +39,28 @@ async function fixture() {
     async close() { await host.close(); await rm(temporary, { recursive: true, force: true }) },
   }
 }
+
+
+test("conversation database path is resolved from the backend owner by ID, including a changed database pointer", async () => {
+  const f = await fixture()
+  try {
+    const selected = (await f.host().request({ method: "bootstrap" }) as Bootstrap).selectedId
+    const owner = (await readCatalog(f.config.databaseRoot)).find(item => item.id === selected)!
+    const initial = await f.host().request({
+      method: "get_conversation_database_path", conversationId: selected,
+    }) as { conversationId: string; databasePath: string }
+    expect(initial).toEqual({ conversationId: selected, databasePath: join(owner.directory, owner.databaseFile) })
+
+    await writeFile(join(owner.directory, "database_owner.json"), JSON.stringify({ database_file: "active-v2.db" }))
+    await f.restart()
+    expect(await f.host().request({
+      method: "get_conversation_database_path", conversationId: selected,
+    })).toEqual({ conversationId: selected, databasePath: join(owner.directory, "active-v2.db") })
+    await expect(f.host().request({
+      method: "get_conversation_database_path", conversationId: "missing-conversation",
+    })).rejects.toMatchObject({ operation: "conversation" })
+  } finally { await f.close() }
+}, 15000)
 
 test("delete selected conversation removes only its durable directory, updates catalog and survives restart", async () => {
   const f = await fixture()

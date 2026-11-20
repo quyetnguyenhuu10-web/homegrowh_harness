@@ -1,4 +1,4 @@
-#include "platform/linux/credential/linux_credential.h"
+#include "platform/linux/credential/credential.linux.support_public.h"
 
 #include <cerrno>
 #include <cstdint>

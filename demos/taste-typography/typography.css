@@ -1,0 +1,20 @@
+/* Only font-size and color adjustments. Originals are never altered. */
+html[data-mode="taste"] .hh-extension-tab-title {font-size:13px;color:#efefef;}
+html[data-mode="taste"] .hh-chat-container {font-size:14px;color:#f0f0f0;--chat-font-size:14px;--md-text:#f0f0f0;--md-muted:#aeaeae;}
+html[data-mode="taste"] .hh-chat-container .chat-header__title {font-size:16px;color:#f5f5f5;}
+html[data-mode="taste"] .hh-chat-container .user-bubble {font-size:14px;color:#f0f0f0;}
+html[data-mode="taste"] .left-panel {font-size:13.5px;color:#bdbdbd;--left-panel-font-size:13.5px;--left-panel-conversation-font-size:14px;--left-panel-meta-font-size:12px;--left-panel-text-strong:#f1f1f1;--left-panel-text-primary:#d6d6d6;--left-panel-text-secondary:#bdbdbd;--left-panel-text-conversation:#d1d1d1;--left-panel-text-muted:#a1a1a1;}
+html[data-mode="taste"] .left-panel__title {font-size:16px;color:#f2f2f2;}
+html[data-mode="taste"] .left-panel__conversation {font-size:14px;color:#d2d2d2;}
+html[data-mode="taste"] .left-panel__action-button {font-size:14px;color:#d6d6d6;}
+html[data-mode="taste"] .left-panel__section-toggle {font-size:12.5px;color:#aaa;}
+html[data-mode="taste"] .composer-shell textarea {font-size:14px;color:#f0f0f0;}
+html[data-mode="taste"] .github-review {font-size:13px;color:#e5e5e5;}
+html[data-mode="taste"] .github-review-toolbar .github-review-pill {font-size:13px;color:#f0f0f0;}
+html[data-mode="taste"] .github-review-menu-option {font-size:13px;color:#e6e6e6;}
+html[data-mode="taste"] .github-review-menu-title {font-size:12px;color:#aaa;}
+html[data-mode="taste"] .github-review-add,html[data-mode="taste"] .github-change-add {color:#50f49b;}
+html[data-mode="taste"] .github-review-delete,html[data-mode="taste"] .github-change-delete {color:#ff7880;}
+html[data-mode="taste"] #hh-extension-view .hh-browser-start-input {font-size:14px;color:#f1f1f1;}
+html[data-mode="taste"] #hh-extension-view .hh-browser-address {font-size:13px;color:#f0f0f0;}
+html[data-mode="taste"] .hh-browser-toolbar {color:#bcbcbc;}

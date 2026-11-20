@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="vi" data-mode="taste">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Legacy mock · Taste Typography Lab</title>
+  <link rel="icon" href="./homegrowth_harness.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./demo.js"></script>
+</head>
+<body>
+  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m17 17 4 4"/></symbol>
+    <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 11.4a8.7 8.7 0 0 1-9 8.5 10 10 0 0 1-3.7-.7L3 21l1.7-5.1A8 8 0 0 1 3 11.4 8.7 8.7 0 0 1 12 3a8.7 8.7 0 0 1 9 8.4Z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2V19H3z"/></symbol>
+    <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M8 6h8M6 8v3c0 4 6 2 6 5M18 8v3c0 4-6 2-6 5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2.7h4l.6 2.5 2 1.1 2.4-.8 2 3.5-1.9 1.8v2.4l1.9 1.8-2 3.5-2.4-.8-2 1.1-.6 2.5h-4l-.6-2.5-2-1.1-2.4.8-2-3.5 1.9-1.8v-2.4L3 9l2-3.5 2.4.8 2-1.1Z"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m12 19 0-14m-6 6 6-6 6 6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.5 9a7 7 0 0 1 12-2L20 12M4 12l1.5 5a7 7 0 0 0 12-2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-3 18"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-6 6-6 12 0 18M12 3c6 6 6 12 0 18"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m6 9 4 3-4 3m6 0h5"/></symbol>
+  </svg>
+
+  <div class="demo-marker" aria-label="Bản demo tách biệt production">BẢN DEMO · KHÔNG KẾT NỐI PRODUCTION</div>
+
+  <div id="app" class="app">
+    <header class="titlebar">
+      <div class="titlebar-history">
+        <button class="icon-button title-btn" aria-label="Quay lại" title="Quay lại"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
+        <button class="icon-button title-btn" aria-label="Tiến" title="Tiến"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
+        <button id="toggle-nav" class="icon-button title-btn" aria-label="Ẩn hoặc hiện thanh điều hướng" title="Ẩn / hiện điều hướng"><svg class="icon"><use href="#i-sidebar"/></svg></button>
+      </div>
+      <div class="titlebar-drag">homegrowh_harness</div>
+      <div class="window-controls"><span>—</span><span>□</span><span>×</span></div>
+    </header>
+
+    <div class="layout">
+      <aside class="app-rail" aria-label="Lối tắt">
+        <button class="rail-btn active" title="Trang chủ" aria-label="Trang chủ"><img src="./homegrowth_harness.svg" alt=""></button>
+        <button class="rail-btn" title="MCP" aria-label="MCP"><svg class="icon"><use href="#i-grid"/></svg></button>
+        <button class="rail-btn" title="Cá nhân hóa" aria-label="Cá nhân hóa"><svg class="icon"><use href="#i-settings"/></svg></button>
+        <div class="rail-spacer"></div>
+        <button class="rail-btn" title="Tiện ích" aria-label="Tiện ích"><svg class="icon"><use href="#i-grid"/></svg></button>
+      </aside>
+
+      <aside class="navigation" id="navigation" aria-label="Điều hướng hội thoại">
+        <div class="nav-brand">
+          <span class="brand-title">Homegrowh Harness</span>
+          <button class="icon-button" aria-label="Tùy chọn"><svg class="icon small"><use href="#i-ellipsis"/></svg></button>
+        </div>
+        <div class="nav-actions">
+          <button id="new-conversation" class="nav-action"><svg class="icon"><use href="#i-plus"/></svg><span class="role-nav-action">Hội thoại mới</span></button>
+          <button id="toggle-search" class="nav-action"><svg class="icon"><use href="#i-search"/></svg><span class="role-nav-action">Tìm kiếm hội thoại</span></button>
+          <input id="nav-search" class="nav-search" type="search" placeholder="Tìm hội thoại..." hidden aria-label="Tìm hội thoại">
+        </div>
+        <div class="nav-scroll">
+          <div class="nav-section"><span class="role-section">GẦN ĐÂY</span><svg class="icon mini"><use href="#i-chevron-down"/></svg></div>
+          <div class="conversations">
+            <button class="conversation active" data-conversation="Điều chỉnh typography toàn app"><svg class="icon small"><use href="#i-message"/></svg><span class="role-nav-item">Điều chỉnh typography toàn app</span></button>
+            <button class="conversation" data-conversation="Vòng đời tab extension"><svg class="icon small"><use href="#i-message"/></svg><span class="role-nav-item">Vòng đời tab extension</span></button>
+            <button class="conversation" data-conversation="Tối ưu prompt caching"><svg class="icon small"><use href="#i-message"/></svg><span class="role-nav-item">Tối ưu prompt caching</span></button>
+          </div>
+          <div class="nav-section project-section"><span class="role-section">DỰ ÁN</span><button class="icon-button mini-button" title="Thêm dự án"><svg class="icon mini"><use href="#i-plus"/></svg></button></div>
+          <div class="project-name"><svg class="icon small"><use href="#i-chevron-down"/></svg><svg class="icon small"><use href="#i-folder"/></svg><span class="role-project">homegrowh_harness</span></div>
+          <div class="project-children">
+            <button class="conversation project-chat" data-conversation="Sửa giao diện Overview"><span class="role-nav-item">Sửa giao diện Overview</span></button>
+            <button class="conversation project-chat" data-conversation="Phân cấp màu chữ"><span class="role-nav-item">Phân cấp màu chữ</span></button>
+            <button class="conversation project-chat" data-conversation="Browser extension"><span class="role-nav-item">Browser extension</span></button>
+            <button class="subtle-link" id="show-more">Xem thêm hội thoại</button>
+          </div>
+          <div class="project-name"><svg class="icon small"><use href="#i-chevron-right"/></svg><svg class="icon small"><use href="#i-folder"/></svg><span class="role-project">axios-harness</span></div>
+        </div>
+        <div class="nav-footer"><button class="nav-action"><svg class="icon"><use href="#i-settings"/></svg><span class="role-nav-action">Cài đặt</span></button></div>
+      </aside>
+
+      <main class="chat">
+        <header class="chat-header">
+          <h1 id="chat-title" class="role-header">Điều chỉnh typography toàn app</h1>
+          <div class="chat-header-actions">
+            <button id="toggle-overview" class="icon-button" aria-expanded="false" title="Tổng quan"><svg class="icon"><use href="#i-grid"/></svg></button>
+            <button id="toggle-right" class="icon-button" aria-expanded="true" title="Ẩn / hiện right panel"><svg class="icon"><use href="#i-panel"/></svg></button>
+          </div>
+        </header>
+        <div id="transcript" class="transcript" aria-label="Nội dung hội thoại">
+          <div class="transcript-inner">
+            <section class="user-group">
+              <div class="user-bubble role-body">Sử dụng skill Taste để thiết kế lại hệ phân cấp cỡ chữ và màu chữ cho toàn app. Giữ nguyên mọi thành phần giao diện, spacing, surface và behavior hiện tại. Chỉ thực hiện trong demo riêng.</div>
+              <div class="bubble-meta"><span class="role-meta">20:31</span><svg class="icon tiny"><use href="#i-copy"/></svg></div>
+            </section>
+            <section class="assistant-group">
+              <p class="role-body">Tôi đã đối chiếu khung giao diện hiện tại với các nguyên tắc typography của <strong>Taste Skill</strong>. Các thay đổi trong bản xem trước tập trung vào sự phân cấp, không tạo thêm màu nhấn cho chrome.</p>
+              <div class="section-heading role-subheading">Định hướng chữ</div>
+              <p class="role-body">Nội dung chính giữ độ tương phản cao; nhãn phụ và metadata lùi một bước. Tiêu đề và thông tin tương tác được phân biệt bằng kích thước, còn màu chữ phản ánh mức độ quan trọng.</p>
+              <div class="tool-run">
+                <div class="tool-run-header"><svg class="icon small"><use href="#i-check"/></svg><span class="role-tool">Đã đọc giao diện Homegrowh Harness</span><span class="tool-right role-meta">8 tệp</span><svg class="icon tiny"><use href="#i-chevron-down"/></svg></div>
+                <div class="tool-run-body">
+                  <div class="tool-file"><svg class="icon tiny"><use href="#i-file"/></svg><span class="role-code">desktop_shell.css</span><span class="role-meta">Host</span></div>
+                  <div class="tool-file"><svg class="icon tiny"><use href="#i-file"/></svg><span class="role-code">navigation/styles.css</span><span class="role-meta">Navigation</span></div>
+                  <div class="tool-file"><svg class="icon tiny"><use href="#i-file"/></svg><span class="role-code">chat_container/theme.css</span><span class="role-meta">Chat</span></div>
+                </div>
+              </div>
+              <div class="section-heading role-subheading">Các vai trò chữ</div>
+              <div class="typography-examples">
+                <div><span class="role-meta">Tiêu đề hội thoại</span><span class="role-header">Rõ trọng tâm, không quá lớn</span></div>
+                <div><span class="role-meta">Văn bản nội dung</span><span class="role-body">Đọc lâu mà vẫn dễ chịu, nét chữ sáng vừa đủ.</span></div>
+                <div><span class="role-meta">Thông tin thứ cấp</span><span class="role-secondary">Kích thước và sắc độ lùi lại có chủ ý.</span></div>
+                <div><span class="role-meta">Thông tin thời gian</span><span class="role-meta">Cập nhật 20:31 · Hôm nay</span></div>
+              </div>
+              <p class="role-body end-note">Chuyển giữa <strong>Nguyên bản</strong> và <strong>Taste</strong> ở thanh so sánh phía dưới để xem sự khác biệt trực tiếp.</p>
+            </section>
+          </div>
+        </div>
+        <div class="composer-dock">
+          <div class="composer-card">
+            <label class="sr-only" for="composer-input">Nhập tin nhắn</label>
+            <textarea id="composer-input" class="composer-input role-body" rows="2" placeholder="Nhắn tin cho Homegrowh Harness..." aria-label="Nhắn tin cho Homegrowh Harness"></textarea>
+            <div class="composer-actions">
+              <button class="round-icon" title="Đính kèm" aria-label="Đính kèm"><svg class="icon"><use href="#i-plus"/></svg></button>
+              <button class="model-choice"><span class="role-control">GPT-6</span><svg class="icon mini"><use href="#i-chevron-down"/></svg></button>
+              <button class="model-choice"><span class="role-control">Truy cập đầy đủ</span><svg class="icon mini"><use href="#i-chevron-down"/></svg></button>
+              <div class="composer-spacer"></div>
+              <button id="send-button" class="send-btn" aria-label="Gửi tin nhắn" title="Gửi (demo)"><svg class="icon"><use href="#i-arrow-up"/></svg></button>
+            </div>
+          </div>
+          <div class="composer-session">
+            <span class="session-dot"></span><span class="role-control">Máy cục bộ</span>
+            <span class="composer-spacer"></span>
+            <span class="role-meta">Chỉ mô phỏng · Không gửi request</span>
+          </div>
+        </div>
+        <aside id="overview" class="overview" hidden aria-label="Tổng quan">
+          <div class="overview-header"><span class="role-panel-title">Tổng quan</span><button id="close-overview" class="icon-button" aria-label="Đóng"><svg class="icon small"><use href="#i-x"/></svg></button></div>
+          <button class="overview-row"><svg class="icon small"><use href="#i-file"/></svg><span class="role-secondary">Thay đổi</span><span class="spacer"></span><span class="role-positive">+12</span><span class="role-negative">−5</span></button>
+          <button class="overview-row"><svg class="icon small"><use href="#i-check"/></svg><span class="role-secondary">Tiến trình</span><span class="spacer"></span><span class="role-meta">3 / 4 bước</span></button>
+          <button class="overview-row"><svg class="icon small"><use href="#i-grid"/></svg><span class="role-secondary">Tiện ích mở rộng</span><span class="spacer"></span><span class="role-meta">6</span></button>
+        </aside>
+      </main>
+
+      <aside id="right-panel" class="right-panel" aria-label="Right panel">
+        <div class="right-tabs">
+          <div class="tab-strip" role="tablist" aria-label="Extension tabs">
+            <button class="tab active" role="tab" data-panel="changes" aria-selected="true"><svg class="icon small"><use href="#i-git"/></svg><span class="role-tab">Git</span><span class="tab-close">×</span></button>
+            <button class="tab" role="tab" data-panel="browser" aria-selected="false"><svg class="icon small"><use href="#i-globe"/></svg><span class="role-tab">Browser</span></button>
+          </div>
+          <button class="icon-button" id="right-refresh" aria-label="Làm mới" title="Làm mới"><svg class="icon"><use href="#i-refresh"/></svg></button>
+          <button class="icon-button" id="right-close" aria-label="Đóng right panel" title="Đóng panel"><svg class="icon"><use href="#i-panel"/></svg></button>
+        </div>
+        <div class="right-inner">
+          <div class="right-body" id="changes-panel">
+            <div class="right-toolbar"><span class="role-panel-title">Thay đổi</span><span class="spacer"></span><span class="role-meta">3 tệp</span><button class="icon-button" aria-label="Tùy chọn"><svg class="icon small"><use href="#i-ellipsis"/></svg></button></div>
+            <div class="branch-row"><svg class="icon small"><use href="#i-git"/></svg><span class="role-secondary">main</span><svg class="icon mini"><use href="#i-chevron-down"/></svg><span class="spacer"></span><span class="role-meta">Working tree</span></div>
+            <div class="changes-stats"><span class="role-section">CHANGES</span><span class="spacer"></span><span class="role-positive">+12</span><span class="role-negative">−5</span></div>
+            <div class="file-list" role="list">
+              <button class="file-row selected" data-file="type.css"><svg class="icon small"><use href="#i-file"/></svg><span class="role-file">typography.css</span><span class="file-metrics"><span class="role-positive">+8</span><span class="role-negative">−3</span></span></button>
+              <button class="file-row" data-file="nav.css"><svg class="icon small"><use href="#i-file"/></svg><span class="role-file">navigation.css</span><span class="file-metrics"><span class="role-positive">+3</span><span class="role-negative">−2</span></span></button>
+              <button class="file-row" data-file="notes.md"><svg class="icon small"><use href="#i-file"/></svg><span class="role-file">README.md</span><span class="file-metrics"><span class="role-positive">+1</span></span></button>
+            </div>
+            <div class="diff-toolbar"><span id="diff-name" class="role-file">typography.css</span><span class="spacer"></span><span class="role-meta">Diff preview</span><button class="icon-button" id="diff-copy" title="Sao chép ví dụ"><svg class="icon small"><use href="#i-copy"/></svg></button></div>
+            <div class="diff-view" id="diff-view">
+              <div class="diff-row diff-context"><span class="diff-line role-meta">08</span><code class="role-code">/* Typography-only overrides */</code></div>
+              <div class="diff-row diff-deleted"><span class="diff-line role-meta">09</span><code class="role-code">- --text-main: #ededed;</code></div>
+              <div class="diff-row diff-added"><span class="diff-line role-meta">09</span><code class="role-code">+ --text-main: #f2f2f2;</code></div>
+              <div class="diff-row diff-deleted"><span class="diff-line role-meta">10</span><code class="role-code">- --body-size: 13.5px;</code></div>
+              <div class="diff-row diff-added"><span class="diff-line role-meta">10</span><code class="role-code">+ --body-size: 14px;</code></div>
+              <div class="diff-row diff-context"><span class="diff-line role-meta">11</span><code class="role-code">/* Layout unchanged */</code></div>
+            </div>
+            <div class="right-hint role-meta">Dữ liệu minh họa trong demo, không phải trạng thái Git thực.</div>
+          </div>
+          <div class="browser-body" id="browser-panel" hidden>
+            <div class="browser-bar"><button class="icon-button"><svg class="icon small"><use href="#i-chevron-left"/></svg></button><div class="browser-address role-control">taste-typography.local/preview</div><button class="icon-button"><svg class="icon small"><use href="#i-refresh"/></svg></button></div>
+            <div class="browser-content"><span class="role-meta">LIVE PREVIEW · DEMO</span><h2 class="role-panel-title">Typography preview</h2><p class="role-body">Màu chữ và kích thước được chuẩn hóa theo vai trò, giữ nguyên không gian và các bề mặt.</p><p class="role-secondary">Không có kết nối với phiên làm việc thật.</p></div>
+          </div>
+        </div>
+        <div class="extension-rail" aria-label="Extension launcher">
+          <button class="ext-rail-btn active" title="Git"><svg class="icon"><use href="#i-git"/></svg></button>
+          <button class="ext-rail-btn" title="Browser"><svg class="icon"><use href="#i-globe"/></svg></button>
+          <div class="ext-divider"></div>
+          <button class="ext-rail-btn" title="Extensions"><svg class="icon"><use href="#i-grid"/></svg></button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="preview-control" aria-label="So sánh Typography">
+    <div class="preview-label"><span class="preview-dot"></span><span class="role-meta">TYPE SYSTEM / DEMO</span></div>
+    <div class="preview-segments" role="group" aria-label="Chọn kiểu typography">
+      <button class="preview-mode role-control" data-set-mode="original" aria-pressed="false">Nguyên bản</button>
+      <button class="preview-mode active role-control" data-set-mode="taste" aria-pressed="true">Taste</button>
+    </div>
+    <div class="preview-note role-meta" id="preview-note">Chỉ đổi cỡ chữ và màu chữ</div>
+  </div>
+</body>
+</html>

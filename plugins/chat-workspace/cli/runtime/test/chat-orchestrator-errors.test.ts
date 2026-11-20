@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test"
 
 import { createChatRenderBuffer } from "../../tui/src/index.js"
-import type { DatabaseApi } from "../src/lib/database-api.js"
+import type { DatabaseApi } from "../src/lib/database-api.contract.js"
 import type { ConversationApi } from "../src/lib/conversation-api.js"
-import { createChatOrchestrator } from "../src/package/chat-orchestrator.js"
-import type { runSessionModel, SessionEvent } from "../src/package/session-runner.js"
+import { createChatOrchestrator } from "../src/package/host_chat.public.js"
+import type { runSessionModel, SessionEvent } from "../src/package/host_chat.public.js"
 import type { RuntimeEvent } from "../src/runtime.js"
 
 async function until(predicate: () => boolean): Promise<void> {

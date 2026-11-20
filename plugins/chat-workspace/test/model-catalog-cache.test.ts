@@ -2,12 +2,13 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, rm } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { createConversationStore } from "../../../lib/conversation-store/dist/index.js"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { createCachedModelHandle } from "../../../package/chat-workspace/src/backend/model_catalog_cache.js"
-import { createUiModelCatalogCache } from "../../../package/chat-workspace/src/ui/model_catalog_cache.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { createCachedModelHandle } from "../../../backend/src/backend/model_catalog_cache.js"
+import { createModelCatalogCache } from "../../../package/chat-workspace/src/ui/model_catalog_cache.shared_leaf.js"
+import { error, object, type BootstrapWire } from "../../../package/chat-workspace/src/protocol.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
 import type { PluginHandle, PluginRegistry } from "../../../package/chat-workspace/internal/session/dist/session.public.js"
-import type { Bootstrap, HostEvent, Model } from "../src/protocol.js"
+import type { Bootstrap, HostEvent, Model } from "@hh/desktop-protocol"
 
 const root = resolve(import.meta.dir, "../../..")
 const grant = "model-catalog-test-grant"
@@ -22,7 +23,7 @@ const extensionModel = {
 }
 
 test("renderer uses the same RAM model array for later bootstrap responses without models", () => {
-  const cache = createUiModelCatalogCache()
+  const cache = createModelCatalogCache<Model, BootstrapWire, Bootstrap, HostEvent>({ object, error })
   const token = "48b93106-1991-4803-aaeb-f54d46d54135"
   const wire = {
     conversations: [], accessOptions: [], selectedId: "a", activeModelId: "static-a",
@@ -71,7 +72,7 @@ test("model catalog stays in app RAM, changes only on registration changes and e
   const workspace = join(temporary, "repo")
   await mkdir(workspace)
   const config = await readConfig({ root, workspace, databaseRoot: join(temporary, "db"),
-    modelRegistrationGrant: grant })
+    modelRegistrationGrant: grant, runtimePath: join(root, "configs/runtimev2.toml") })
   let source = [baseModel()], reads = 0
   const modelProvider: PluginHandle = { async invoke(name) {
     if (name === "list_models") { reads++; return { value: source, error: null } }

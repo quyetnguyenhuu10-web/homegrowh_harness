@@ -10,9 +10,10 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable))(
   "Session Worker forwards Hub connect HHError without stringifying it",
   async () => {
     const endpoint = String.raw`\\.\pipe\hh-missing-` + randomUUID()
-    const worker = new Worker(new URL("../src/package/session-runner-worker.ts", import.meta.url).href, {
+    const worker = new Worker(new URL("../src/package/host_chat.public.ts", import.meta.url).href, {
       env: {
         ...process.env,
+        HH_HOST_SESSION_WORKER: "1",
         HH_RUNNER_HUB_ENDPOINT: endpoint,
         HH_RUNNER_HUB_EXECUTABLE: executable,
         HH_RUNNER_REQUESTS_ADDRESS: "test.runner.requests",

@@ -6,13 +6,15 @@ set(leaves
     context/checked_add
     context/fixed_context_estimate
     context/exact_context_usage
-    context/project_tool_result_for_model
+    context/load_result_text
+    context/tool_result_projection
     util/append_messages
     util/reset_current_messages
     util/append_tool_call
     util/append_tool_result
     util/build_protocol_request
     tool/tool_worker.packet
+    request/emit_request_payload
 )
 foreach(leaf IN LISTS leaves)
     set(source "${root}/src/${leaf}.cpp")

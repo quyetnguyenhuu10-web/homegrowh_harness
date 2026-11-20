@@ -80,7 +80,7 @@ test("unannounced exit 1 is still a failure, even if it happens after UI startup
 })
 
 test("actual standalone TUI bootstrap failure preserves its original diagnostic on stderr", async () => {
-  const entry = resolve(import.meta.dir, "../../tui/src/host_cli_runtime.tsx")
+  const entry = resolve(import.meta.dir, "../../tui/src/chat_container/container.public.tsx")
   const child = spawn(process.execPath, [
     "--preload", "@opentui/solid/preload", entry,
   ], {
@@ -114,7 +114,8 @@ test("actual standalone TUI bootstrap failure preserves its original diagnostic 
   expect(result.signal).toBeNull()
   expect(stderr).toContain("TUI bootstrap failed:")
   expect(stderr).toContain("TUI requires HH_TUI_HUB_ENDPOINT")
-})
+  // The probe owns an 8s deadline; Bun's default 5s must not preempt it.
+}, 10_000)
 
 test("OpenTUI's own Ctrl+C handler destroys renderer and exits cleanly in a standalone process", async () => {
   const child = await probe([
@@ -146,7 +147,7 @@ test("nonzero TUI failure retains original stderr as an HHError nested cause", (
 
 // Production source contract: Host owns the child lifecycle, TUI owns renderer.
 // Capture stderr separately because OpenTUI's alternate screen can conceal it.
-const mainPath = resolve(import.meta.dir, "../src/main.tsx")
+const mainPath = resolve(import.meta.dir, "../src/package/host_chat.public.ts")
 
 test("Host retains stderr pipe while TUI exclusively owns terminal stdin/stdout", async () => {
   const source = await readFile(mainPath, "utf8")

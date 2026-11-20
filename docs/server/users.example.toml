@@ -1,0 +1,7 @@
+# Ví dụ cấu hình dự kiến cho configs/users.toml; KHÔNG phải config production.
+# Chỉ đặt root chứa toàn bộ user ở đây, không ghi đường dẫn tuyệt đối từng DB.
+[storage]
+users_root = "D:/Harness/user"
+
+# Ví dụ đường dẫn DB tương đối (không thêm các key sau vào TOML):
+# user1/db/<repo>/<conversation-id>/conversation.db

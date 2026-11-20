@@ -10,7 +10,7 @@ import type {
   ServiceRequest, ServiceResult,
 } from "../../../../package/plugin/src/protocol.js"
 import type { HubChannel } from "../../../../lib/message_hub/ts/hub-channel.js"
-import { object } from "../../src/protocol.js"
+import { object } from "@hh/desktop-protocol"
 
 /** Host-facing handle: no Loader manifest, implementation path or Loader type. */
 export type RemotePluginResult<T> = ServiceResult<T>
@@ -175,7 +175,7 @@ export async function createRemotePluginRegistry(hub: HubChannel): Promise<Remot
 export async function startPluginHubService(hub: HubChannel): Promise<PluginHubService> {
   const readyAddress = SERVICE_READY_ADDRESS
   const readyHandle = await hub.register(readyAddress)
-  const entry = resolvePath(import.meta.dir, "../../../../package/plugin/src/service/main.ts")
+  const entry = resolvePath(import.meta.dir, "../../cli/service/plugin_service.public.ts")
   const child = spawn(process.execPath, [entry], {
     cwd: resolvePath(import.meta.dir, "../../../.."),
     env: { ...process.env, HH_PLUGIN_HUB_ENDPOINT: hub.endpoint,

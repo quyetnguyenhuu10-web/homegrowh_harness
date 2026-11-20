@@ -4,8 +4,8 @@ import type { HubMessage } from "../../../../../lib/message_hub/ts/hub-channel.j
 import {
   applyHostRenderChange, createTuiHubRuntime, parseTuiInit,
   type TuiHubConnection,
-} from "../src/host_cli_hub.js"
-import { createChatRenderBuffer } from "../src/chat_container/buffers.js"
+} from "../src/chat_container/container.public.js"
+import { createChatRenderBuffer } from "../src/chat_container/buffers.public.js"
 import type { ChatRenderItem } from "../src/chat_container/types.js"
 
 const messageText = (value: unknown): string | undefined =>

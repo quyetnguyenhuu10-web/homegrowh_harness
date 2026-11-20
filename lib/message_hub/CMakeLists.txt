@@ -8,6 +8,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_library(message_hub STATIC
+    include/message_hub/detail/frame_contract.h
+    src/error.shared_leaf.cpp
+    src/error.shared_leaf.h
     src/wire_frame.shared_leaf.cpp
     src/server.public.cpp
     src/server.connection.support_public.cpp
@@ -27,20 +30,34 @@ add_library(message_hub STATIC
 if(WIN32)
     target_include_directories(message_hub PRIVATE src/windows)
     target_sources(message_hub PRIVATE
+        src/windows/transport_handle.shared_leaf.h
+        src/windows/transport_handle.shared_leaf.cpp
+        src/windows/transport_listen.h
         src/windows/transport_listen.cpp
+        src/windows/transport_accept.h
         src/windows/transport_accept.cpp
+        src/windows/transport_connect.h
         src/windows/transport_connect.cpp
+        src/windows/transport_read.h
         src/windows/transport_read.cpp
+        src/windows/transport_write.h
         src/windows/transport_write.cpp
+        src/windows/transport_interrupt.h
         src/windows/transport_interrupt.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_include_directories(message_hub PRIVATE src/linux)
     target_sources(message_hub PRIVATE
+        src/linux/transport_listen.h
         src/linux/transport_listen.cpp
+        src/linux/transport_accept.h
         src/linux/transport_accept.cpp
+        src/linux/transport_connect.h
         src/linux/transport_connect.cpp
+        src/linux/transport_read.h
         src/linux/transport_read.cpp
+        src/linux/transport_write.h
         src/linux/transport_write.cpp
+        src/linux/transport_interrupt.h
         src/linux/transport_interrupt.cpp)
 else()
     message(FATAL_ERROR "message_hub requires Windows or Linux transport")

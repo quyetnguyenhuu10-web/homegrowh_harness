@@ -4,7 +4,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { type HHError, type PluginHandle, PluginRegistry, normalize_error } from "@hh/plugin";
+import { type HHError, type PluginHandle, PluginRegistry } from "@hh/plugin";
+import { is_hh_error, normalize_error } from "@hh/error-contract";
 
 import { startMockOpenAIEndpoint, type MockEndpointHandle, type StressExpectation } from "./mock_openai_endpoint.ts";
 import { parseOptions, type Options } from "./options.ts";
@@ -1267,7 +1268,7 @@ async function main(): Promise<void> {
     });
     const failureLog = new FailureJsonl(options.failureLog);
     try {
-        const registry = new PluginRegistry();
+        const registry = new PluginRegistry({ normalize_error, is_hh_error });
         const loaded = await registry.load(sessionApiManifest);
         if (loaded.error !== null) throw loaded.error;
         const plugin = loaded.value;

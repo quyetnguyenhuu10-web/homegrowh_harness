@@ -1,8 +1,9 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { flushSync } from "react-dom"
-import { renderTool } from "../../../../package/chat-workspace/src/presentation/tool_renderer.public.js"
-import { CodePane } from "../../../../package/chat-workspace/src/presentation/tools/presentation.shared_leaf.js"
+import { renderTool } from "../../../../package/chat-ui-react/src/presentation/chat_container/container.public.js"
+import { CodePane } from "../../../../package/chat-ui-react/src/presentation/tools/presentation.shared_leaf.js"
+import { UserMessageActions } from "../../../../package/chat-ui-react/src/presentation/chat_container/user_message_actions.js"
 
 declare global {
   interface Window { copyFeedbackRegression: Promise<string> }
@@ -56,6 +57,7 @@ window.copyFeedbackRegression = (async () => {
     ["write-terminal", renderTool("TerminalWrite", { action: "write", arguments: { command: "echo next" }, result: { output: "next output" }, success: true }, undefined, undefined, copyText)],
     ["manager", renderTool("TerminalManager", { action: "manager", arguments: { terminalId: "terminal-1" }, result: { commands: [] }, success: true }, undefined, undefined, copyText)],
     ["pane", <CodePane content="plain output"/>],
+    ["user", <UserMessageActions content="User message to copy" timestampMs={1793254898675} copyText={copyText}/>],
   ] as const
   try {
     flushSync(() => root.render(<StrictMode><div className="hh-chat-container">
@@ -64,8 +66,25 @@ window.copyFeedbackRegression = (async () => {
     for (const header of mount.querySelectorAll<HTMLButtonElement>(".tool-header[aria-expanded=false]"))
       flushSync(() => header.click())
     await settle()
-    const buttons = [...mount.querySelectorAll<HTMLButtonElement>(".file-diff-bubble__copy,.shell-tool__copy,.tool-code-panel__copy")]
-    assert(buttons.length === 11, `expected 11 copy controls across 7 families, got ${buttons.length}`)
+    for (const name of ["edit", "write"]) {
+      const bubble = mount.querySelector<HTMLElement>(`[data-case="${name}"] .file-diff-bubble`)
+      const container = bubble?.querySelector<HTMLElement>("diffs-container")
+      const shadow = container?.shadowRoot
+      const body = bubble?.querySelector<HTMLElement>(".file-diff-bubble__body")
+      assert(bubble && body && container && shadow,
+        `${name}: opened disclosure has no mounted diff bubble/shadow root`)
+      assert(shadow!.adoptedStyleSheets.length > 0,
+        `${name}: Pierre did not receive core styles`)
+      const fallback = bubble!.querySelector<HTMLElement>(".file-diff-bubble__fallback")
+      const expected = name === "edit" ? "new" : "written"
+      const pierreVisible = Boolean(shadow!.querySelector("pre")?.textContent?.includes(expected))
+      const fallbackVisible = Boolean(fallback && fallback.textContent?.includes(expected)
+        && getComputedStyle(fallback).display !== "none" && fallback.getBoundingClientRect().height >= 20)
+      assert(body!.getBoundingClientRect().height >= 20 && (pierreVisible || fallbackVisible),
+        `${name}: disclosure contains neither Pierre code nor visible native-content fallback`)
+    }
+    const buttons = [...mount.querySelectorAll<HTMLButtonElement>(".file-diff-bubble__copy,.shell-tool__copy,.tool-code-panel__copy,.user-message__copy")]
+    assert(buttons.length === 12, `expected 12 copy controls across 8 families, got ${buttons.length}`)
     const original = buttons.map(button => ({ icon: button.querySelector("svg")!.innerHTML,
       title: button.title, label: button.getAttribute("aria-label") }))
     const click = async (button: HTMLButtonElement) => {
@@ -82,7 +101,8 @@ window.copyFeedbackRegression = (async () => {
       assert(button.title === original[index]!.title && button.getAttribute("aria-label") === original[index]!.label,
         `button ${index}: accessible label/title did not reset`)
     }
-    assert(writes.includes("echo copy") && writes.includes("copied output") && writes.includes("+ new\n- old"),
+    assert(writes.includes("echo copy") && writes.includes("copied output") && writes.includes("+ new\n- old")
+      && writes.includes("User message to copy"),
       "clipboard payloads changed")
     const first = buttons[0]!, second = buttons[1]!
     await click(first)
@@ -106,7 +126,7 @@ window.copyFeedbackRegression = (async () => {
     deferred?.()
     await settle()
     assert(timers.size === 0, "late clipboard completion scheduled feedback after unmount")
-    return "PASS 11 tool copy controls: tick reset, labels, payloads, repeated success, independent state, failure, StrictMode and unmount cleanup"
+    return "PASS 12 copy controls including user messages: tick reset, labels, payloads, repeated success, independent state, failure, StrictMode and unmount cleanup"
   } finally {
     flushSync(() => root.unmount())
     window.setTimeout = realSetTimeout

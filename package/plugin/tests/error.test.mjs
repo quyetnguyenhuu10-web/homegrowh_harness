@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { is_hh_error, normalize_error, PluginErrorQueue } from "@hh/plugin";
+import { PluginErrorQueue } from "@hh/plugin";
+import { is_hh_error, normalize_error } from "../../error_contract/error.mjs";
 import { assertHHError, field } from "./error_helpers.mjs";
 
 const context = { source: "plugin_loader", operation: "invoke" };
+const errorPort = { is_hh_error, normalize_error };
 
 function providerError() {
     return {
@@ -19,7 +21,7 @@ test("normalizing HHError forwards its exact identity and complete open payload"
     const original = providerError();
     assert.equal(normalize_error(original, { ...context, data: [{ pluginId: "example" }] }), original);
     assertHHError(original);
-    assert.equal(new PluginErrorQueue().push(original), original);
+    assert.equal(new PluginErrorQueue(errorPort).push(original), original);
     for (const invalid of [
         { ...original, code: 429 }, { ...original, data: {} },
         { ...original, causes: [new Error("raw")] }, { ...original, causes: new Array(1) },

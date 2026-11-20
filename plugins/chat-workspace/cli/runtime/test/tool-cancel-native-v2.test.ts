@@ -4,10 +4,11 @@ import { randomUUID } from "node:crypto"
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { join, relative, resolve, sep } from "node:path"
-import { normalize_error, type HHError } from "@hh/plugin"
+import { normalize_error } from "@hh/error-contract"
+import type { HHError } from "@hh/plugin"
 
 import type { PreparedSessionConfig } from "../src/lib/session-config-api.js"
-import { runSessionModel, type SessionEvent, type SessionRunControl } from "../src/package/session-runner.js"
+import { runSessionModel, type SessionEvent, type SessionRunControl } from "../src/package/host_chat.public.js"
 
 const root = resolve(import.meta.dir, "../../../../..")
 const enabled = process.platform === "win32" && process.env.HH_SESSION_RUNTIME_V2_INTEGRATION === "1"

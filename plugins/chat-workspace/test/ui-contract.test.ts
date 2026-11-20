@@ -1,23 +1,26 @@
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
 import { expect, test } from "bun:test"
-import { createChatActivityBuffer, createChatContextUsageBuffer, createChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import { createErrorBanner } from "../../../package/chat-workspace/src/presentation/error_banner/banner.public.js"
-import { menuItems } from "../../../package/chat-workspace/src/presentation/chat_container/menu_data.js"
-import { initialSelection, selectOption, selectedItems, validateComposerItems } from "../../../package/chat-workspace/src/presentation/chat_container/composer_state.js"
-import { searchModels } from "../../../package/chat-workspace/src/presentation/menu_model/search.js"
-import { ModelMenu } from "../../../package/chat-workspace/src/presentation/menu_model/menu.public.js"
+import { translate } from "../../../package/chat-ui-react/src/i18n/locale.public.js"
+import { createChatActivityBuffer, createChatContextUsageBuffer, createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createErrorBanner } from "../../../package/chat-ui-react/src/presentation/error_banner/banner.public.js"
+import { menuItems } from "../../../package/chat-ui-react/src/presentation/chat_container/menu_data.js"
+import { initialSelection, selectOption, selectedItems, validateComposerItems } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { searchModels } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { ModelMenu } from "../../../package/chat-ui-react/src/presentation/menu_model/menu.public.js"
 import { renderToStaticMarkup } from "react-dom/server"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { ConversationNavigation } from "../../../package/chat-workspace/src/presentation/navigation/navigation.public.js"
-import { ConversationSplitLayout } from "../../../package/chat-workspace/src/presentation/navigation/split_layout.public.js"
-import type { ConversationNavigationItem } from "../../../package/chat-workspace/src/presentation/navigation/navigation.public.js"
-import { bindConversationId, createConversationNavigationState } from "../../../package/chat-workspace/src/presentation/navigation/state.public.js"
-import { createConversationActivityState } from "../../../package/chat-workspace/src/presentation/navigation/activity.public.js"
+import { ConversationNavigation } from "../../../package/chat-ui-react/src/presentation/navigation/navigation.public.js"
+import { ConversationSplitLayout } from "../../../package/chat-ui-react/src/presentation/navigation/navigation.public.js"
+import type { ConversationNavigationItem } from "../../../package/chat-ui-react/src/presentation/navigation/navigation.public.js"
+import { isRequest } from "../../../package/desktop_protocol/src/protocol.public.js"
+import { bindConversationId, createConversationNavigationState } from "../../../package/chat-ui-react/src/presentation/navigation/state.public.js"
+import { createConversationActivityState } from "../../../package/chat-workspace/src/ui/presentation.js"
 import { createElement } from "react"
-import { ChatContainer } from "../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { ChatComposer } from "../../../package/chat-workspace/src/presentation/chat_container/composer.public.js"
-import { ComposerAddPanel } from "../../../package/chat-workspace/src/presentation/chat_container/composer_add_panel.js"
-import type { ChatComposerAddItem, ChatComposerItem } from "../../../package/chat-workspace/src/presentation/chat_container/types.js"
+import { ChatContainer } from "./support/composed_chat_container.js"
+import { ChatComposer } from "../../../package/chat-ui-react/src/presentation/chat_container/composer.public.js"
+import { ComposerAddPanel } from "../../../package/chat-ui-react/src/presentation/chat_container/composer_add_panel.js"
+import type { ChatComposerAddItem, ChatComposerItem } from "../../../package/chat-ui-react/src/presentation/chat_container/types.js"
 
 test("conversation navigation has no Library, Settings or repository Explorer action", () => {
   const html = renderToStaticMarkup(createElement(ConversationNavigation, {
@@ -56,7 +59,7 @@ test("desktop brand is beside the corrected navigation title, not in the titleba
 
 test("conversation ellipsis hover changes only its own color, not the row hover behavior", () => {
   const css = readFileSync(resolve(import.meta.dir,
-    "../../../package/chat-workspace/src/presentation/navigation/styles.css"), "utf8")
+    "../../../package/chat-ui-react/src/presentation/navigation/styles.css"), "utf8")
   expect(css).toMatch(/\.left-panel__conversation-row:hover:not\(:has\(\.left-panel__conversation-actions-button:hover\)\)\s*> \.left-panel__conversation:not\(\.is-active\) \{\s*background: var\(--left-panel-surface-hover\);/)
   expect(css).toMatch(/\.left-panel__conversation-row:is\(:hover, :focus-within\)[\s\S]*?\{\s*opacity: 1;\s*color: #dce3ea;\s*background: transparent;/)
   expect(css).toMatch(/\.left-panel__conversation-actions-button:is\(:hover, :focus-visible\) \{\s*color: #fff;\s*background: var\(--left-panel-surface-hover\);/)
@@ -75,7 +78,44 @@ test("conversation ellipsis hover changes only its own color, not the row hover 
   expect(html).toMatch(/class="left-panel__conversation-row"><button[^>]*class="left-panel__conversation[^"]*"[^>]*>[\s\S]*?<\/button><span class="left-panel__conversation-actions">/)
 })
 
-test("only independently running conversations display a sidebar spinner", () => {
+test("conversation actions remain inside navigation beside native chat and delete without a confirmation dialog", () => {
+  const source = readFileSync(resolve(import.meta.dir,
+    "../../../package/chat-ui-react/src/presentation/navigation/navigation.public.tsx"), "utf8")
+  const html = renderToStaticMarkup(createElement(ConversationNavigation, {
+    items: [{ kind: "conversation", id: "deletable", title: "Deletable chat" }],
+    state: createConversationNavigationState("deletable"), requestBuffer: { push() {} },
+  }))
+  expect(source).toContain('const above = rect.top - height - gap')
+  expect(source).toContain('button.closest(".left-panel")?.getBoundingClientRect()')
+  expect(source).toContain('const navRight = Math.min(window.innerWidth - margin,')
+  expect(source).toContain('rect.right - width')
+  expect(source).toContain('width: conversationActionsPosition.width')
+  expect(source).toContain('above >= margin ? above : below')
+  expect(source).toContain('await requestBuffer.push({ type: "delete_conversation", conversationId: conversation.id })')
+  expect(source).toContain('onClick={() => { void deleteConversation(conversation) }}')
+  expect(source).not.toContain('deleteDialog')
+  expect(html).not.toContain('left-panel__delete-dialog')
+})
+
+test("copy conversation database path uses a selected ID, backend request and guarded clipboard", () => {
+  expect(isRequest({ method: "get_conversation_database_path", conversationId: "convo-123" })).toBe(true)
+  for (const id of ["", "../other", "a/b", " "]) {
+    expect(isRequest({ method: "get_conversation_database_path", conversationId: id })).toBe(false)
+  }
+  expect(isRequest({ method: "get_conversation_database_path" })).toBe(false)
+  const navigation = readFileSync(resolve(import.meta.dir,
+    "../../../package/chat-ui-react/src/presentation/navigation/navigation.public.tsx"), "utf8")
+  const runtime = readFileSync(resolve(import.meta.dir,
+    "../../../package/chat-workspace/src/ui/runtime.public.tsx"), "utf8")
+  expect(navigation).toContain('t("nav.copyDatabasePath")')
+  expect(navigation).toContain('if (typeof conversation.id !== "string" || !conversation.id.trim())')
+  expect(navigation).toContain('await requestBuffer.push({ type: "copy_conversation_database_path", conversationId: conversation.id })')
+  expect(runtime).toContain('method: "get_conversation_database_path", conversationId: id')
+  expect(runtime).toContain('result.conversationId !== id')
+  expect(runtime).toContain('await copyText(result.databasePath)')
+})
+
+test("only independently running conversations display the supplied animated BlocksWave icon", () => {
   const html = renderToStaticMarkup(createElement(ConversationNavigation, {
     items: [{ kind: "repository", path: "D:/work", name: "work", conversations: [
       { kind: "conversation", id: "active", title: "Active chat" },
@@ -91,6 +131,13 @@ test("only independently running conversations display a sidebar spinner", () =>
   expect(active).toBeGreaterThan(0)
   expect(html.slice(active, background)).not.toContain("left-panel__activity-spinner")
   expect((html.match(/class="left-panel__activity-spinner"/g) ?? [])).toHaveLength(1)
+  const wave = html.slice(spinner, html.indexOf("</svg>", spinner))
+  expect(wave).toContain('viewBox="0 0 24 24"')
+  expect(wave).toContain('fill="currentColor"')
+  expect((wave.match(/<rect\b/g) ?? [])).toHaveLength(9)
+  expect((wave.match(/<animate\b/g) ?? [])).toHaveLength(36)
+  expect(wave).toContain('values="7.33;1.33;7.33"')
+  expect(wave).toContain("Đang hoạt động")
 })
 
 test("navigation renders caller-defined item order and content without inferring repository membership", () => {
@@ -115,13 +162,13 @@ test("navigation renders caller-defined item order and content without inferring
 
 test("split layout composes navigation, actual separator and independent ChatContainer siblings", () => {
   const renderBuffer = createChatRenderBuffer()
-  const base = { renderBuffer, inputBuffer: { push() {} } }
+  const base = { selectionCore, renderBuffer, inputBuffer: { push() {} } }
   const navigation = {
     items: [{ kind: "conversation" as const, id: "chat-1", title: "Independent navigation" }],
     state: createConversationNavigationState("chat-1"), requestBuffer: { push() {} },
   }
   const withNavigation = renderToStaticMarkup(createElement(ConversationSplitLayout, { navigation },
-    createElement(ChatContainer, { ...base, conversationId: "chat-1" })))
+    createElement(ChatContainer, { selectionCore, ...base, conversationId: "chat-1" })))
   expect(withNavigation).toContain("Independent navigation")
   expect(withNavigation).toContain("hh-chat-layout")
   expect(withNavigation).toContain('role="separator"')
@@ -173,11 +220,11 @@ test("empty repo emits one create request, including across remounts, then clear
 })
 
 test("composer has no Send while navigation has no current conversation", () => {
-  const html = renderToStaticMarkup(createElement(ChatContainer, {
+  const html = renderToStaticMarkup(createElement(ChatContainer, { selectionCore,
     renderBuffer: createChatRenderBuffer(), inputBuffer: { push() {} }, canSend: false,
   }))
-  expect(html).toContain('aria-label="Send message"')
-  expect(html).toContain('type="button" disabled="" aria-label="Send message"')
+  expect(html).toContain(`aria-label="${translate("composer.send")}"`)
+  expect(html).toContain(`type="button" disabled="" aria-label="${translate("composer.send")}"`)
 })
 
 test("forgetting a deleted conversation clears its activity without affecting other conversations", () => {
@@ -233,7 +280,7 @@ test("model selector keeps a pending catalog without inventing a model selection
   expect(items[0]?.kind).toBe("model")
   validateComposerItems(items)
   expect(selectedItems(items, initialSelection(items))).toEqual({})
-  const pending = renderToStaticMarkup(createElement(ChatComposer, {
+  const pending = renderToStaticMarkup(createElement(ChatComposer, { selectionCore,
     composerItems: items, inputBuffer: { push() {} }, pinToBottom() {},
   }))
   expect(pending).toContain('class="chat-composer__model"')
@@ -243,21 +290,21 @@ test("model selector keeps a pending catalog without inventing a model selection
   expect(pending.match(/class="model-dropup__skeleton-row"/g)).toHaveLength(5)
   expect(pending).toContain('aria-expanded="false"')
 
-  const open = renderToStaticMarkup(createElement(ModelMenu, { models: [], isOpen: true, onSelect() {} }))
+  const open = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels, models: [], isOpen: true, onSelect() {} }))
   expect(open).not.toContain('class="composer-popover model-menu model-dropup" hidden=""')
   expect(open).toContain('aria-label="Đang chuẩn bị danh sách mô hình"')
-  const prepared = renderToStaticMarkup(createElement(ModelMenu, { isOpen: false,
+  const prepared = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels, isOpen: false,
     models: [{ model_id: "a", name: "Model A", provider: "A" }], onSelect() {} }))
   expect(prepared).toContain('class="composer-popover model-menu model-dropup" hidden=""')
   expect(prepared).not.toContain('data-model-id="a"')
   expect(prepared).toContain('model-dropup__skeleton-row')
-  const empty = renderToStaticMarkup(createElement(ModelMenu, {
+  const empty = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels,
     models: [], loading: false, deferContent: false, onSelect() {},
   }))
   expect(empty).toContain('Chưa có mô hình')
   expect(empty).not.toContain('model-dropup__skeleton-row')
   expect(empty).not.toContain('Đang chuẩn bị')
-  const reasoningPending = renderToStaticMarkup(createElement(ModelMenu, {
+  const reasoningPending = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels,
     models: [{ model_id: "a", name: "Model A", provider: "A" }], reasoningLoading: true, onSelect() {},
   }))
   expect(reasoningPending).toContain('data-model-id="a"')
@@ -270,7 +317,7 @@ test("model panel opens choices above the dark reasoning path without reset or l
     { model_id: "gpt-six", name: "GPT-6.1 Sol", provider: "OpenAI" },
     { model_id: "other", name: "Other Model", provider: "Other" },
   ]
-  const html = renderToStaticMarkup(createElement(ModelMenu, {
+  const html = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels,
     models, selectedModelId: "gpt-six", onSelect() {},
     reasoning: {
       options: ["Low", "Medium", "High", "Max"].map((label) => ({ label })),
@@ -303,7 +350,7 @@ test("model panel opens choices above the dark reasoning path without reset or l
   expect(html).not.toContain("lightning")
   expect(html).not.toContain("zap")
 
-  const middle = renderToStaticMarkup(createElement(ModelMenu, {
+  const middle = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels,
     models, selectedModelId: "gpt-six", onSelect() {},
     reasoning: { options: ["Low", "Medium", "High"].map(label => ({ label })),
       selectedIndex: 1, onChange() {} },
@@ -318,7 +365,7 @@ test("model panel opens choices above the dark reasoning path without reset or l
   expect(middle).toContain('data-current-label="Medium" data-at-end="false"')
   expect(middle).toContain('aria-label="Mức suy luận: Medium" aria-pressed="true"')
 
-  const lastWithoutMax = renderToStaticMarkup(createElement(ModelMenu, {
+  const lastWithoutMax = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels,
     models, selectedModelId: "gpt-six", onSelect() {},
     reasoning: { options: [{ label: "Low" }, { label: "High" }], selectedIndex: 1, onChange() {} },
   }))
@@ -326,7 +373,7 @@ test("model panel opens choices above the dark reasoning path without reset or l
   expect(lastWithoutMax).not.toContain('model-dropup__reasoning-flow')
   expect(lastWithoutMax.match(/class="model-dropup__moon model-dropup__moon--/g)).toHaveLength(5)
 
-  const single = renderToStaticMarkup(createElement(ModelMenu, {
+  const single = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels,
     models, selectedModelId: "gpt-six", onSelect() {},
     reasoning: { options: [{ label: "High" }], selectedIndex: 0, onChange() {} },
   }))
@@ -336,7 +383,7 @@ test("model panel opens choices above the dark reasoning path without reset or l
   expect(single).toContain('class="model-dropup__reasoning-illumination" style="width:0%"')
   expect(single).toContain('data-current-label="High" data-at-end="false"')
 
-  const withoutReasoning = renderToStaticMarkup(createElement(ModelMenu, {
+  const withoutReasoning = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels,
     models, selectedModelId: "other", onSelect() {},
   }))
   expect(withoutReasoning).toContain('data-model-list-open="true"')
@@ -346,7 +393,7 @@ test("model panel opens choices above the dark reasoning path without reset or l
   expect(withoutReasoning).not.toContain('class="model-dropup__effort"')
   expect(withoutReasoning.indexOf('class="model-dropup__options"'))
     .toBeLessThan(withoutReasoning.indexOf('class="model-dropup__controls"'))
-  const waiting = renderToStaticMarkup(createElement(ModelMenu, { models: [], onSelect() {} }))
+  const waiting = renderToStaticMarkup(createElement(ModelMenu, { searchModels: selectionCore.searchModels, models: [], onSelect() {} }))
   expect(waiting).toContain('data-model-list-open="true"')
   expect(waiting).toContain('data-models-pending="true"')
   expect(waiting).toContain('aria-busy="true"')
@@ -354,9 +401,9 @@ test("model panel opens choices above the dark reasoning path without reset or l
   expect(waiting.match(/class="model-dropup__skeleton-row"/g)).toHaveLength(5)
   expect(waiting).not.toContain('Không tìm thấy mô hình')
   expect(waiting).not.toContain('class="model-dropup__option model-menu__choice')
-  const composer = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/composer.public.tsx"), "utf8")
-  const css = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/composer.css"), "utf8")
-  const panelStyles = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/menu_model/styles.css"), "utf8")
+  const composer = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/composer.public.tsx"), "utf8")
+  const css = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/composer.css"), "utf8")
+  const panelStyles = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/menu_model/styles.css"), "utf8")
   expect(composer.indexOf('<div className="chat-composer__model-cluster">'))
     .toBeLessThan(composer.indexOf('{modelItem?.kind === "model" && <ModelMenu'))
   expect(composer).toContain('isOpen={picker === modelIndex}')
@@ -392,7 +439,7 @@ test("model panel opens choices above the dark reasoning path without reset or l
   expect(panelStyles).not.toContain("min-height: 42px")
 })
 test("permission button and + launcher exist only when caller defines their items", () => {
-  const props = { composerItems: [] as readonly ChatComposerItem[], inputBuffer: { push: () => {} }, pinToBottom: () => {} }
+  const props = { selectionCore, composerItems: [] as readonly ChatComposerItem[], inputBuffer: { push: () => {} }, pinToBottom: () => {} }
   const empty = renderToStaticMarkup(createElement(ChatComposer, props))
   expect(empty).toContain('aria-label="Chọn mô hình, hiện tại Mô hình"')
   expect(empty).toContain('class="chat-composer__model"')
@@ -407,27 +454,31 @@ test("permission button and + launcher exist only when caller defines their item
       { label: "Trusted workspace", value: "trusted" },
     ],
   }
-  const html = renderToStaticMarkup(createElement(ChatComposer, {
+  const html = renderToStaticMarkup(createElement(ChatComposer, { selectionCore,
     ...props, composerItems: [permission],
     addPanelItems: [{ id: "file", label: "My files", description: "From device", icon: "file" }],
     onAddPanelSelect: () => {},
   }))
   expect(html).toContain("Review every action")
-  expect(html).toContain("Add to conversation")
+  expect(html).toContain(translate("composer.add"))
   expect(html).toContain('aria-expanded="false"')
   expect(html).not.toContain("full_access")
   expect(html).not.toContain("approval_required")
-  expect(() => renderToStaticMarkup(createElement(ChatComposer, {
+  expect(() => renderToStaticMarkup(createElement(ChatComposer, { selectionCore,
     ...props, addPanelItems: [{ id: "orphan", label: "No handler", icon: "file" }],
   }))).toThrow("Add panel items require onAddPanelSelect")
   expect(() => validateComposerItems([permission, { ...permission, id: "another" }]))
     .not.toThrow()
   expect(() => validateComposerItems([permission, { ...permission, id: "another" },
-    { ...permission, id: "third" }])).toThrow("Only two permission composer items")
+    { ...permission, id: "third" }])).not.toThrow()
+  expect(() => renderToStaticMarkup(createElement(ChatComposer, { ...props, selectionCore,
+    composerItems: [permission, { ...permission, id: "another" },
+    { ...permission, id: "third" }, { ...permission, id: "fourth" }] })))
+    .toThrow("Only three permission composer items")
 })
 
 test("permission popover provides its own button styles without requiring an .hh-ui parent", () => {
-  const css = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/composer.css"), "utf8")
+  const css = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/composer.css"), "utf8")
   const reset = css.match(/\.hh-chat-container \.composer-popover:where\(:not\(\.model-dropup\)\) button \{([^}]*)\}/)?.[1]
   expect(reset).toContain("border: 0")
   expect(reset).toContain("background: transparent")
@@ -455,7 +506,7 @@ test("+ panel renders only caller-supplied icon, title and description rows", ()
   expect(html).toContain("Unavailable")
   expect(html).toContain("disabled")
   expect(html).not.toContain("Tích hợp")
-  const source = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/composer_add_panel.css"), "utf8")
+  const source = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/composer_add_panel.css"), "utf8")
   expect(source).toContain("left: var(--chat-x-padding)")
   // Match the composer's actual left/right gutters, including split layouts.
   expect(source).toContain("width: auto")
@@ -465,7 +516,7 @@ test("+ panel renders only caller-supplied icon, title and description rows", ()
 })
 
 test("+ button is transparent at rest and its circular background is hover-only", () => {
-  const css = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/composer.css"), "utf8")
+  const css = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/composer.css"), "utf8")
   const normal = css.match(/\.hh-chat-container \.chat-composer__add \{([^}]*)\}/)?.[1]
   const hover = css.match(/\.hh-chat-container \.chat-composer__add:hover \{([^}]*)\}/)?.[1]
   expect(normal).toContain("border-radius: 50%")
@@ -475,10 +526,10 @@ test("+ button is transparent at rest and its circular background is hover-only"
 })
 
 test("+ panel opens native image picker or caller action, closing the menu on selection", () => {
-  const source = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/chat_container/composer.public.tsx"), "utf8")
+  const source = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/composer.public.tsx"), "utf8")
   expect(source).toContain('className="composer-area" ref={composerAreaRef}')
   expect(source).toContain('if (!composerAreaRef.current?.contains(event.target)) setAddOpen(false)')
-  expect(source).toContain('onClick={() => setAddOpen((value) => !value)}')
+  expect(source).toMatch(/onClick=\{\(\) => \{\s*if \(!addOpen\) onAddPanelOpen\?\.\(\)\s*setAddOpen\(value => !value\)/)
   expect(source).not.toContain('onClick={() => { setPicker(null); setAddOpen((value) => !value) }}')
   expect(source).toContain('onSelect={(id) => {')
   expect(source).toContain('if (id === "__attach_image") imagePicker.current?.click()')
@@ -507,6 +558,18 @@ test("error banner exposes the newest notice and dismisses the stack", () => {
   banner.show("one", "raw one", "error")
   banner.show("two", "raw two", "warning")
   expect(banner.current()?.summary).toBe("two")
+  banner.dismiss()
+  expect(banner.current()).toBeNull()
+  banner.dispose()
+})
+
+test("error notices stay visible until dismissed; nonerrors retain expiry", () => {
+  const source = readFileSync(resolve(import.meta.dir,
+    "../../../package/chat-ui-react/src/presentation/error_banner/banner.public.tsx"), "utf8")
+  expect(source).toContain('if (status !== "error")')
+  const banner = createErrorBanner()
+  banner.show("Send không có phản hồi", "{ \"type\": \"empty_response\" }", "error")
+  expect(banner.current()?.summary).toBe("Send không có phản hồi")
   banner.dismiss()
   expect(banner.current()).toBeNull()
   banner.dispose()

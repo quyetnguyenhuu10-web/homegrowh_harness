@@ -2,15 +2,63 @@ import { copyFile, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
-import { PluginRegistry } from "../../../package/plugin/src/index.js"
-import { parseManifest } from "../../../package/plugin/src/loader/manifest.js"
-import { createProcessBuffer } from "../../../package/plugin/runtime/process_buffer.mjs"
-import type { PluginApiHandle, PluginHandle } from "../../../package/plugin/src/plugin.js"
-import type { PluginResult } from "../../../package/plugin/src/result.js"
-import type { ExtensionSpec } from "./extension_catalog.owner.js"
-import { error } from "./desktop_protocol.public.js"
 
-type ProcessBuffer = ReturnType<typeof createProcessBuffer>
+/** Narrow process-boundary protocol. Host Public injects the actual PluginRegistry;
+ * this resident owner does not resolve or construct the Loader implementation. */
+type PluginError = { source: string; operation: string; type: string; message: string;
+  data: unknown[]; causes: PluginError[] }
+type PluginResult<T> = { value: T; error: null } | { value: null; error: PluginError }
+type PluginManifest = {
+  id: string
+  capabilities?: { provides: readonly { capability: string }[] }
+  execution: { entry: string; runtimes: readonly string[] }
+  apis: readonly { id: number; name: string; input: boolean | Record<string, unknown>;
+    output: boolean | Record<string, unknown> }[]
+}
+type PluginApiHandle = { id: number; name: string; input: boolean | Record<string, unknown>;
+  output: boolean | Record<string, unknown>;
+  invoke(input: unknown): Promise<PluginResult<unknown>> }
+type PluginHandle = { manifest: PluginManifest; apis: readonly PluginApiHandle[];
+  call(name: string, ...args: unknown[]): Promise<PluginResult<unknown>> }
+type ErrorPort = {
+  /** Supplied by Desktop Public from the one canonical HHError owner. */
+  normalize_error(value: unknown, context: { source: string; operation: string; data?: unknown[] }): PluginError
+  is_hh_error(value: unknown): value is PluginError
+}
+type RegistryPort = {
+  new(errorPort: ErrorPort): { load(path: string): Promise<PluginResult<PluginHandle>> }
+  parseManifest(value: unknown, errorPort: ErrorPort, options: { manifestPath: string }): PluginResult<PluginManifest>
+}
+
+/** Runtime loader receives only the identity and execution policy already
+ * validated by the Catalog. The catalog's parsing/storage owner never flows
+ * into this independently owned runtime/worker lifecycle. */
+type ExtensionRuntimeInput = {
+  id: string
+  capability: string
+  directory?: string
+  logicMode: "embedded" | "process"
+  processEntry?: string
+  processOrder?: "serial" | "parallel"
+}
+
+/** Host Public composes the trusted Loader, process launcher and wire error
+ * constructor. This private resident-map owner never resolves those services. */
+type ProcessBuffer = {
+  invoke(request: { api: number; input: Record<string, unknown> }): Promise<unknown>
+  close(): Promise<void>
+}
+type ExtensionRuntimeServices = {
+  Registry: RegistryPort
+  errorPort: ErrorPort
+  /** A test/runtime host may supply the exact Node executable for managed
+   * non-Electron extensions. Production defaults to its existing host binary. */
+  nodeExecutable?: string
+  createProcessBuffer(worker: URL, options: {
+    args: string[]; electron: boolean; executable?: string
+  }): ProcessBuffer
+  error(operation: string, message: string, data?: unknown[]): unknown
+}
 type Resident = { handle: PluginHandle; buffer?: ProcessBuffer; stagedPaths?: string[] }
 
 /**
@@ -20,17 +68,27 @@ type Resident = { handle: PluginHandle; buffer?: ProcessBuffer; stagedPaths?: st
  *   PluginRegistry and the actual backend module execute in the worker.
  * Plugin packages cannot choose or spawn their own backend process.
  */
-export function createExtensionRuntimeOwner(root: string) {
+export function createExtensionRuntimeOwner(root: string, {
+  Registry, errorPort, nodeExecutable, createProcessBuffer, error,
+}: ExtensionRuntimeServices) {
   const residents = new Map<string, Resident>()
   const loading = new Map<string, Promise<Resident>>()
   const staged = new Map<string, Resident>()
   const staging = new Map<string, Promise<Resident>>()
 
-  const load = async (spec: ExtensionSpec): Promise<Resident> => {
+  /** The runtime owner already owns PluginRegistry. Built-in Workspace uses
+   * the same loader without joining the installable extension resident map. */
+  const loadWorkspacePlugin = async (manifestPath: string): Promise<PluginHandle> => {
+    const loaded = await new Registry(errorPort).load(manifestPath)
+    if (loaded.error !== null) throw loaded.error
+    return loaded.value
+  }
+
+  const load = async (spec: ExtensionRuntimeInput): Promise<Resident> => {
     const packageDirectory = resolve(root, "plugins", spec.directory ?? spec.id)
     const manifestPath = resolve(packageDirectory, "plugin.json")
     const contents: unknown = JSON.parse(await readFile(manifestPath, "utf8"))
-    const parsed = parseManifest(contents, { manifestPath })
+    const parsed = Registry.parseManifest(contents, errorPort, { manifestPath })
     if (parsed.error !== null) throw parsed.error
     const manifest = parsed.value
     if (manifest.id !== spec.id || !manifest.capabilities?.provides.some(p =>
@@ -61,7 +119,7 @@ export function createExtensionRuntimeOwner(root: string) {
           execution: { ...manifest.execution,
             entry: relative(packageDirectory, stagedEntry).replaceAll("\\", "/") },
         }), { flag: "wx" })
-        const plugin = await new PluginRegistry().load(stagedManifest)
+        const plugin = await new Registry(errorPort).load(stagedManifest)
         if (plugin.error !== null) throw plugin.error
         return { handle: plugin.value, stagedPaths: [stagedEntry, stagedManifest] }
       } catch (cause) {
@@ -83,17 +141,25 @@ export function createExtensionRuntimeOwner(root: string) {
     if (!offset || offset === ".." || offset.startsWith(".." + sep) || isAbsolute(offset))
       throw error("extension_resolve", "Extension process entry escapes its plugin directory",
         [{ extensionId: spec.id, entry }])
-    const worker = pathToFileURL(resolve(root, "package/plugin/runtime/managed_worker.mjs"))
-    const buffer = createProcessBuffer(worker, { args: [manifestPath, spec.processOrder] })
+    const worker = pathToFileURL(resolve(root, "host/desktop/runtime/managed_worker.mjs"))
+    const electron = manifest.execution.runtimes.includes("electron")
+    // Development and packaged releases use the same stock Electron runner.
+    // The packaged Host executable starts bootstrap.cjs, not a worker script.
+    const executable = electron
+      ? resolve(root, "host/desktop/node_modules/electron/dist/electron.exe")
+      : nodeExecutable
+    const buffer = createProcessBuffer(worker, {
+      args: [manifestPath, spec.processOrder], electron, executable,
+    })
     const apis: PluginApiHandle[] = manifest.apis.map(api => ({
       id: api.id, name: api.name, input: api.input, output: api.output,
-      invoke: (input: unknown): Promise<PluginResult<unknown>> => {
+      invoke: (input: unknown): ReturnType<PluginApiHandle["invoke"]> => {
         if (input === null || typeof input !== "object" || Array.isArray(input))
           return Promise.resolve({ value: null, error: {
             source: "plugin_loader", operation: "api_invoke", type: "validation_error",
             message: "Plugin API input must be an object", data: [{ api: api.name }], causes: [],
           } })
-        return buffer.invoke({ api: api.id, input: input as Record<string, unknown> }) as Promise<PluginResult<unknown>>
+        return buffer.invoke({ api: api.id, input: input as Record<string, unknown> }) as ReturnType<PluginApiHandle["invoke"]>
       },
     }))
     const handle: PluginHandle = {
@@ -120,7 +186,7 @@ export function createExtensionRuntimeOwner(root: string) {
     return { handle, buffer }
   }
 
-  const resolveExtension = async (spec: ExtensionSpec): Promise<PluginHandle> => {
+  const resolveExtension = async (spec: ExtensionRuntimeInput): Promise<PluginHandle> => {
     const previous = residents.get(spec.id)
     if (previous) return previous.handle
     let creating = loading.get(spec.id)
@@ -156,7 +222,7 @@ export function createExtensionRuntimeOwner(root: string) {
   }
   /** Loads a validated replacement independently of the live installed
    * instance. A bad rebuild must never evict the working backend. */
-  const stageExtension = async (spec: ExtensionSpec): Promise<PluginHandle> => {
+  const stageExtension = async (spec: ExtensionRuntimeInput): Promise<PluginHandle> => {
     if (staging.has(spec.id) || staged.has(spec.id))
       throw error("extension_stage", "Extension replacement is already staged", [{ id: spec.id }])
     const task = load(spec)
@@ -188,5 +254,6 @@ export function createExtensionRuntimeOwner(root: string) {
     for (const id of new Set([...residents.keys(), ...loading.keys()]))
       await releaseExtension(id)
   }
-  return { resolveExtension, releaseExtension, stageExtension, discardStaged, promoteStaged, shutdown }
+  return { resolveExtension, releaseExtension, stageExtension, discardStaged, promoteStaged,
+    loadWorkspacePlugin, shutdown }
 }

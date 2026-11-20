@@ -1,13 +1,17 @@
 /** Store-owned normalization at its public/SQLite boundary.
  * Kept inside this leaf library so persistence does not depend on upper layers.
  */
-export type HHError = {
-    source: string;
-    operation: string;
-    type: string;
-    message: string;
-    data: unknown[];
-    causes: HHError[];
+
+import type { HHError } from "./error.contract.js";
+export type { HHError } from "./error.contract.js";
+// Snapshot the intrinsic stringifier; error capture must not invoke a
+// user-supplied function's shadowed .toString or dynamic code constructors.
+const intrinsicFunctionSource: unknown = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(() => {}), "toString")?.value;
+if (typeof intrinsicFunctionSource !== "function") throw new TypeError("Function source stringifier is unavailable");
+const functionSource = (value: unknown): string => {
+    const rendered: unknown = Reflect.apply(intrinsicFunctionSource, value, []);
+    if (typeof rendered !== "string") throw new TypeError("Function source stringifier returned a non-string");
+    return rendered;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -37,7 +41,7 @@ function capture(value: unknown, seen: WeakSet<object>): unknown {
         value_type: "symbol", description: value.description ?? null, key: Symbol.keyFor(value) ?? null,
     };
     if (typeof value === "function")
-        return { value_type: "function", source: Function.prototype.toString.call(value) };
+        return { value_type: "function", source: functionSource(value) };
     if (seen.has(value)) return { value_type: "circular_reference" };
     seen.add(value);
     try {

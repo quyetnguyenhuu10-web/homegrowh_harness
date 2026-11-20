@@ -89,7 +89,7 @@ namespace terminal
     };
     // Launch one trusted orchestration binary outside workspace; the caller
     // owns its protocol/lifetime. This primitive never executes model payload.
-    std::uint32_t launch_service(const service_launch& request);
+    std::uint32_t launch_service(const service_launch& launch_config);
     std::uint32_t signal_service_ready(std::uint64_t inherited_event);
 #endif
     // Binds a random endpoint name to the owning worker PID. Neither the

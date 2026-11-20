@@ -1,8 +1,12 @@
-import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
-
-/** Host-owned Extension Store error notices. Same appearance and behaviour as
- * Git View's independent panel banner; no Chat Workspace state or renderer. */
-type Notice = { id: number; error: HHError; element: HTMLElement; timer: ReturnType<typeof setTimeout> }
+/** Extension Store banner uses the same error/warning/success states and
+ * lifetime policy as Chat Workspace, without importing its renderer. */
+type BannerStatus = "error" | "warning" | "success"
+type Notice = { id: number; raw: string; element: HTMLElement; timer?: ReturnType<typeof setTimeout> }
+type DisplayError = { message: string; causes: DisplayError[] }
+type ErrorPort = {
+  isError(value: unknown): value is DisplayError
+  normalizeError(cause: unknown, operation: string): DisplayError
+}
 
 const element = <T extends keyof HTMLElementTagNameMap>(tag: T, className?: string): HTMLElementTagNameMap[T] => {
   const value = document.createElement(tag)
@@ -43,10 +47,11 @@ const icon = (name: Glyph): SVGSVGElement => {
 export function createExtensionNotifications(
   hostContent: HTMLElement,
   copyRaw: (raw: string) => Promise<void>,
+  { isError, normalizeError }: ErrorPort,
 ) {
   const stack = element("div", "extension-notification-stack")
   stack.setAttribute("role", "region")
-  stack.setAttribute("aria-label", "Thông báo lỗi Extension")
+  stack.setAttribute("aria-label", "Thông báo Extension")
   hostContent.append(stack)
   let nextId = 0
   const notices: Notice[] = []
@@ -54,29 +59,21 @@ export function createExtensionNotifications(
     for (let i = notices.length - 1; i >= 0; --i) {
       const notice = notices[i]!
       if (id !== undefined && notice.id !== id) continue
-      clearTimeout(notice.timer)
+      if (notice.timer !== undefined) clearTimeout(notice.timer)
       notice.element.remove()
       notices.splice(i, 1)
     }
   }
-  const show = (cause: unknown) => {
-    const issue = is_hh_error(cause) ? cause : normalize_error(cause,
-      { source: "desktop", operation: "extension_store" })
-    const raw = JSON.stringify(issue, null, 2)
-    // Git View deduplicates identical active errors, without refreshing their
-    // ten-second timer. More than five distinct notices removes the oldest.
-    if (notices.some(notice => JSON.stringify(notice.error, null, 2) === raw)) return
+  const present = (summary: string, raw: string, status: BannerStatus, persistent = false): number => {
+    if (status === "error" && notices.some(notice => notice.raw === raw)) return -1
     const id = ++nextId
-    const card = element("article", "extension-notification")
-    card.setAttribute("role", "alert")
+    const card = element("article", "extension-notification " + status)
+    card.setAttribute("role", status === "error" ? "alert" : "status")
     const iconSlot = element("span", "extension-notification__icon")
-    iconSlot.append(icon("error"))
+    iconSlot.append(icon(status === "success" ? "check" : "error"))
     const body = element("div", "extension-notification__body")
     const heading = element("div", "extension-notification__summary")
-    let detail = issue
-    while (detail.causes.length) detail = detail.causes[0]!
-    heading.textContent = detail.message
-    heading.title = `${detail.source} · ${detail.operation}`
+    heading.textContent = summary
     body.append(heading)
     const details = element("pre", "extension-notification__details")
     details.id = `extension-notification-details-${id}`
@@ -91,16 +88,16 @@ export function createExtensionNotifications(
       button.append(icon(glyph))
       return button
     }
-    const disclosure = control("Xem chi tiết lỗi", "down")
+    const disclosure = control("Xem chi tiết", "down")
     disclosure.setAttribute("aria-expanded", "false")
     disclosure.setAttribute("aria-controls", details.id)
     disclosure.addEventListener("click", () => {
       details.hidden = !details.hidden
       disclosure.setAttribute("aria-expanded", String(!details.hidden))
-      disclosure.setAttribute("aria-label", details.hidden ? "Xem chi tiết lỗi" : "Ẩn chi tiết lỗi")
+      disclosure.setAttribute("aria-label", details.hidden ? "Xem chi tiết" : "Ẩn chi tiết")
       disclosure.replaceChildren(icon(details.hidden ? "down" : "up"))
     })
-    const copy = control("Sao chép lỗi đầy đủ", "copy")
+    const copy = control("Sao chép chi tiết", "copy")
     let copying = false
     let resetCopy: ReturnType<typeof setTimeout> | undefined
     copy.addEventListener("click", () => {
@@ -108,39 +105,47 @@ export function createExtensionNotifications(
       copying = true
       copy.disabled = true
       void copyRaw(raw).then(() => {
-        if (!card.isConnected) return
+        if (!card.isConnected) return undefined
         copy.replaceChildren(icon("check"))
         copy.title = "Đã sao chép"
-        copy.setAttribute("aria-label", "Đã sao chép lỗi")
         resetCopy = setTimeout(() => {
           if (!card.isConnected) return
           copy.replaceChildren(icon("copy"))
-          copy.title = "Sao chép lỗi đầy đủ"
-          copy.setAttribute("aria-label", "Sao chép lỗi đầy đủ")
+          copy.title = "Sao chép chi tiết"
         }, 2000)
       }, () => {
         if (!card.isConnected) return
-        let status = body.querySelector<HTMLElement>(".extension-notification__copy-status")
-        if (!status) {
-          status = element("span", "extension-notification__copy-status")
-          status.setAttribute("role", "status")
-          body.append(status)
+        let state = body.querySelector<HTMLElement>(".extension-notification__copy-status")
+        if (!state) {
+          state = element("span", "extension-notification__copy-status")
+          state.setAttribute("role", "status")
+          body.append(state)
         }
-        status.textContent = "Không thể sao chép lỗi"
+        state.textContent = "Không thể sao chép"
       }).finally(() => { copying = false; copy.disabled = false })
     })
-    const close = control("Đóng thông báo lỗi", "close")
+    const close = control("Đóng thông báo", "close")
     close.addEventListener("click", () => {
       if (resetCopy !== undefined) clearTimeout(resetCopy)
       clear(id)
     })
     card.append(iconSlot, body, disclosure, copy, close)
     stack.append(card)
-    notices.push({ id, error: issue, element: card, timer: setTimeout(() => {
+    const notice: Notice = { id, raw, element: card }
+    if (!persistent && status !== "error") notice.timer = setTimeout(() => {
       if (resetCopy !== undefined) clearTimeout(resetCopy)
       clear(id)
-    }, 10_000) })
+    }, 10_000)
+    notices.push(notice)
     if (notices.length > 5) clear(notices[0]!.id)
+    return id
   }
-  return { show, clear, dispose: () => { clear(); stack.remove() } }
+  const show = (cause: unknown) => {
+    const issue = isError(cause) ? cause : normalizeError(cause, "extension_store")
+    const raw = JSON.stringify(issue, null, 2)
+    let detail = issue
+    while (detail.causes.length) detail = detail.causes[0]!
+    present(detail.message, raw, "error")
+  }
+  return { show, showStatus: present, clear, dispose: () => { clear(); stack.remove() } }
 }

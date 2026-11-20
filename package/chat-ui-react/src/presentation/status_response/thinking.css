@@ -1,0 +1,49 @@
+/* Thinking expands as text, without a panel, border or bubble background. */
+.hh-chat-container .chat-thinking {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+.hh-chat-container .chat-thinking__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  color: #a1a1aa;
+  background: transparent;
+  font: 500 var(--chat-font-size)/1.5 var(--hh-interface-font);
+  letter-spacing: .005em;
+  text-align: left;
+  cursor: pointer;
+}
+.hh-chat-container .chat-thinking__title { color: #a1a1aa; }
+/* Hover must override the sweep's transparent text fill while running.
+ * Do not remove its animation: moving away resumes the existing phase. */
+.hh-chat-container .chat-thinking .chat-thinking__summary:is(:hover, :focus-visible) .chat-thinking__title {
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+}
+.hh-chat-container .chat-thinking .chat-thinking__summary:is(:hover, :focus-visible) .chat-thinking__chevron {
+  color: #fff;
+}
+.hh-chat-container .chat-thinking__chevron {
+  flex: none;
+  color: #999;
+  transition: transform 120ms ease;
+}
+.hh-chat-container .chat-thinking__chevron.is-open { transform: rotate(90deg); }
+.hh-chat-container .chat-thinking__content {
+  max-width: 100%;
+  margin-top: 4px;
+  color: #71717a;
+  font: var(--chat-font-size)/1.6 var(--hh-interface-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hh-chat-container .chat-thinking__token-fade {
+  animation: ft-fadeIn 400ms ease-out both;
+}
+/* Running and finishing title sweep is shared with tool headings in tools/styles.css. */

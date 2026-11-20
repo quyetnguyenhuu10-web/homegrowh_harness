@@ -11,7 +11,7 @@ terminal_session_executable = { path = "D:/homegrowh_harness/executable/homegrow
 terminal_history_file = { path = "D:/homegrowh_harness/terminal_history/ConsoleHost_history.txt" }
 node_executable = { path = "D:/homegrowh_harness/executable/node/node.exe" }
 edit_file_executable = { path = "D:/homegrowh_harness/executable/homegrowth_harness.exe", arguments = ["--", "edit_file"] }
-tool_host = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/_runtime/tool_host.js" }
+tool_host = { path = "D:/homegrowh_harness/executable/tool_runtime_tools/src/_runtime/tool_host_operation.public.js" }
 tool_runtime_tools = { path = "D:/homegrowh_harness/executable/tool_runtime_tools" }
 
 [runtime.native_tools]

@@ -100,9 +100,9 @@ namespace account_sandbox::detail
             for (const char ch : value)
                 if ((ch < '0' || ch > '9') && ch != '-' && ch != 'S')
                     return false;
-            std::wstring wide(value.begin(), value.end());
+            std::wstring sid_literal(value.begin(), value.end());
             PSID sid = nullptr;
-            if (!ConvertStringSidToSidW(wide.c_str(), &sid)) return false;
+            if (!ConvertStringSidToSidW(sid_literal.c_str(), &sid)) return false;
             local released{sid};
             return IsValidSid(sid) != FALSE;
         }

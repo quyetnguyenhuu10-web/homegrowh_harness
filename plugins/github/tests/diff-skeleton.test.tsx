@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { FileDiffView } from "../src/diff/diff.public.js"
+import { FileDiffView } from "../src/review.public.js"
 import type { ExplorerClient } from "../src/explorer/types.js"
 
 test("selecting a file renders the startup-style skeleton on first paint", () => {

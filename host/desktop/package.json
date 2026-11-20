@@ -17,11 +17,16 @@
     "test:clipboard": "node scripts/smoke.mjs --clipboard",
     "test:e2e": "node scripts/e2e.mjs",
     "test:terminal": "node scripts/e2e.mjs --terminal",
-    "test:mcp": "node scripts/mcp-smoke.mjs"
+    "test:mcp": "node scripts/mcp-smoke.mjs",
+    "test:overview": "node test/overview-panel.browser.cjs --dom-only && node test/git-overview.browser.cjs && bun test test/overview-catalog.test.ts",
+    "test:overview:chromium": "node test/overview-panel.browser.cjs"
   },
   "dependencies": {
+    "@hh/desktop-protocol": "file:../../package/desktop_protocol",
     "@hh/error-contract": "file:../../package/error_contract",
+    "@hh/plugin": "file:../../package/plugin",
     "cbor-x": "^1.6.6",
+    "lucide": "^1.65.0",
     "smol-toml": "^1.9.0"
   },
   "devDependencies": {
@@ -31,6 +36,7 @@
     "@types/react-dom": "^19.3.0",
     "electron": "^40.0.0",
     "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
     "typescript": "^7.0.2"
   }
 }

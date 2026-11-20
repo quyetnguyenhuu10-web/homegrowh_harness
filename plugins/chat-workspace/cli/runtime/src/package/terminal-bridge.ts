@@ -1,16 +1,13 @@
 import { readFile } from "node:fs/promises"
+import { parse } from "smol-toml"
 import { dirname, resolve } from "node:path"
 import { Decoder, Encoder } from "cbor-x"
-import type { HHError } from "../../../../../../package/error_contract/error.mjs"
-import { HubChannel, type HubMessage } from "./hub-channel.js"
-import {
-  is_hh_error, isMissingTerminalRuntime, normalizeTerminalError, terminalBridgeError,
-} from "./terminal-errors.js"
+import type { hostError } from "../error.shared_leaf.js"
 import type {
   MutableTerminalDisplayBuffer, TerminalInfo, TerminalRequestBuffer,
 } from "./ui-contract.js"
-import { createHostTerminalRequestBuffer } from "./host-ui-buffers.js"
-import { installedExecutable } from "../lib/runtime-install.js"
+import { installedExecutable } from "../lib/runtime-install.shared_leaf.js"
+import { isJsonObject } from "../lib/json-object.shared_leaf.js"
 
 export type TerminalBridge = {
   requestBuffer: TerminalRequestBuffer
@@ -18,10 +15,58 @@ export type TerminalBridge = {
   stop(): void
   shutdown(): Promise<void>
 }
+type HHError = ReturnType<typeof hostError>
+type NormalizeError = (cause: unknown, context: {
+  source: string; operation: string; data?: unknown[]
+}) => HHError
 
 type Packet = Record<string, unknown>
+/** The native channel implementation belongs to Host composition. Terminal
+ * streaming needs only the protocol operations below, not its constructor or
+ * ownership policy. The concrete Message Hub object satisfies this port. */
+type TerminalHubMessage = {
+  kind: "data" | "receipt"
+  message_id: string
+  address: string
+  status: string
+  payload: Uint8Array
+}
+type TerminalHubConnection = {
+  register(address: string): Promise<string>
+  send(address: string, payload: Uint8Array, replyAddress?: string): Promise<unknown>
+  receive(handle: string): Promise<TerminalHubMessage>
+  close(): void
+}
 const object = (value: unknown): value is Packet =>
   typeof value === "object" && value !== null && !Array.isArray(value)
+
+// The Terminal bridge owns its error boundaries; keep the native causal tree
+// intact and identify the absent resident only from its concrete OS failure.
+export function terminalBridgeError(
+  operation: string, type: string, message: string,
+  data: unknown[] = [], causes: HHError[] = [],
+): HHError {
+  return { source: "terminal_bridge", operation, type, message, data, causes }
+}
+
+export function normalizeTerminalError(cause: unknown, operation: string, endpoint: string,
+  normalizeError: NormalizeError): HHError {
+  return normalizeError(cause, {
+    source: "terminal_bridge", operation, data: [{ endpoint }],
+  })
+}
+
+export function isMissingTerminalRuntime(error: HHError): boolean {
+  const visit = (entry: HHError): boolean => (
+    entry.data.some(item => {
+      if (!isJsonObject(item)) return false
+      if (item.syscall === "connect" && item.code === "ENOENT") return true
+      if (item.code === 2 && entry.type === "system_error") return true
+      return false
+    }) || entry.causes.some(visit)
+  )
+  return visit(error)
+}
 
 const delay = (ms: number) => new Promise<void>(complete => setTimeout(complete, ms))
 const cborEncoder = new Encoder({ useRecords: false, structuredClone: false, pack: false })
@@ -42,7 +87,7 @@ const binaryPath = async (runtimePath: string): Promise<string> => {
       return installedExecutable("homegrowth_harness.exe")
     throw error
   }
-  const parsed: unknown = Bun.TOML.parse(text)
+  const parsed: unknown = parse(text)
   const executable = object(parsed) && object(parsed.runtime)
     ? parsed.runtime.session_runtime_executable : undefined
   if (!object(executable) || typeof executable.path !== "string") throw terminalBridgeError(
@@ -50,7 +95,7 @@ const binaryPath = async (runtimePath: string): Promise<string> => {
     [{ runtimePath }])
   return resolve(dirname(runtimePath), executable.path)
 }
-const checkDelivery = (packet: HubMessage, operation: string): boolean => {
+const checkDelivery = (packet: TerminalHubMessage, operation: string): boolean => {
   if (packet.kind !== "receipt") return false
   if (packet.status === "accepted" || packet.status === "delivered") return true
   throw terminalBridgeError(operation, "dependency_error", "Message Hub delivery not confirmed",
@@ -62,7 +107,7 @@ const checkDelivery = (packet: HubMessage, operation: string): boolean => {
  * validated in native code; the Host only forwards this operational limit.
  */
 async function configuredTimeoutMs(runtimePath: string): Promise<number> {
-  const parsed: unknown = Bun.TOML.parse(await readFile(runtimePath, "utf8"))
+  const parsed: unknown = parse(await readFile(runtimePath, "utf8"))
   const runtime = object(parsed) ? parsed.runtime : undefined
   const value = object(runtime) ? runtime.tool_result_timeout_ms : undefined
   if (typeof value !== "number" || !Number.isInteger(value)
@@ -77,6 +122,9 @@ async function configuredTimeoutMs(runtimePath: string): Promise<number> {
 
 /** Host-only Message Hub bridge. No Session API, Send buffer, UI output history or DB. */
 export function createTerminalBridge(options: {
+  isError(value: unknown): value is HHError
+  normalizeError: NormalizeError
+  connectHub(endpoint: string, executable: string): Promise<TerminalHubConnection>
   ownerId: string
   workspace: string
   runtimePath: string
@@ -94,7 +142,7 @@ export function createTerminalBridge(options: {
   const endpoint = terminalEndpoint(options.ownerId)
   const commandAddress = `terminal.${options.ownerId}.commands`
   let alive = false
-  let streaming: HubChannel | null = null
+  let streaming: TerminalHubConnection | null = null
   let selected: string | null = null
   let commandQueue: Promise<void> = Promise.resolve()
   // Native input is never sent before the live output address has acknowledged
@@ -130,7 +178,7 @@ export function createTerminalBridge(options: {
 
   const sendPlan = async (plan: Packet): Promise<unknown> => {
     try {
-      const connection = await HubChannel.connect(endpoint, await binaryPath(options.runtimePath))
+      const connection = await options.connectHub(endpoint, await binaryPath(options.runtimePath))
       try {
         const replyAddress = `terminal.${options.ownerId}.reply.${crypto.randomUUID()}`
         const handle = await connection.register(replyAddress)
@@ -157,7 +205,7 @@ export function createTerminalBridge(options: {
               actual_request_id: object(reply) ? reply.request_id : null }])
         }
         if (!reply.ok) {
-          if (is_hh_error(reply.error)) throw reply.error
+          if (options.isError(reply.error)) throw reply.error
           throw terminalBridgeError("receive_command", "protocol_error",
             "Terminal runtime returned an invalid HHError", [{ endpoint, operation: plan.operation }])
         }
@@ -166,7 +214,7 @@ export function createTerminalBridge(options: {
         connection.close()
       }
     } catch (cause) {
-      throw normalizeTerminalError(cause, "terminal_command", endpoint)
+      throw normalizeTerminalError(cause, "terminal_command", endpoint, options.normalizeError)
     }
   }
 
@@ -199,7 +247,7 @@ export function createTerminalBridge(options: {
   }
 
   // One ordered queue for native raw input, independent of ChatContainer Send.
-  const requests = createHostTerminalRequestBuffer(request => {
+  const requests: TerminalRequestBuffer = { push(request) {
     if (request.type === "attach") { selected = request.terminalId; return }
     if (request.type === "detach") {
       if (selected === request.terminalId) selected = null
@@ -219,14 +267,14 @@ export function createTerminalBridge(options: {
       if (!alive || !metadata.has(request.terminalId)) return undefined
       await sendPlan(operation)
       return undefined
-    }).catch(cause => report(normalizeTerminalError(cause, "terminal_input", endpoint)))
-  })
+    }).catch(cause => report(normalizeTerminalError(cause, "terminal_input", endpoint, options.normalizeError)))
+  } }
 
   const streamLoop = async (): Promise<void> => {
     for (;;) {
       if (!alive) break
       try {
-        const connection = await HubChannel.connect(endpoint, await binaryPath(options.runtimePath))
+        const connection = await options.connectHub(endpoint, await binaryPath(options.runtimePath))
         streaming = connection
         const unique = crypto.randomUUID()
         const streamAddress = `terminal.${options.ownerId}.stream.${unique}`
@@ -245,7 +293,7 @@ export function createTerminalBridge(options: {
           if (!object(acknowledgement) || acknowledgement.ok !== true
             || acknowledgement.request_id !== requestId) {
             const error = object(acknowledgement) ? acknowledgement.error : null
-            if (is_hh_error(error)) throw error
+            if (options.isError(error)) throw error
             throw terminalBridgeError("terminal_subscribe", "protocol_error",
               "Invalid terminal subscription acknowledgement", [{ endpoint }])
           }
@@ -281,7 +329,7 @@ export function createTerminalBridge(options: {
           }
         }
       } catch (cause) {
-        const error = normalizeTerminalError(cause, "terminal_stream", endpoint)
+        const error = normalizeTerminalError(cause, "terminal_stream", endpoint, options.normalizeError)
         if (alive && runtimeSeen && !isMissingTerminalRuntime(error)) report(error)
       } finally {
         streaming?.close()
@@ -296,7 +344,7 @@ export function createTerminalBridge(options: {
       if (!alive) break
       try { await refresh() }
       catch (cause) {
-        const error = normalizeTerminalError(cause, "terminal_list", endpoint)
+        const error = normalizeTerminalError(cause, "terminal_list", endpoint, options.normalizeError)
         if (isMissingTerminalRuntime(error)) {
           // No daemon yet, or it was explicitly shut down. Clear any optional
           // native stream observer's stale metadata.
@@ -345,7 +393,7 @@ export function createTerminalBridge(options: {
           throw terminalBridgeError("terminal_shutdown", "protocol_error",
             "Terminal runtime did not confirm cleanup", [{ endpoint }])
       } catch (cause) {
-        const error = normalizeTerminalError(cause, "terminal_shutdown", endpoint)
+        const error = normalizeTerminalError(cause, "terminal_shutdown", endpoint, options.normalizeError)
         // TerminalRun may never have been called; no daemon and no log
         // directory to tear down is a successful no-op.
         if (!isMissingTerminalRuntime(error)) throw error

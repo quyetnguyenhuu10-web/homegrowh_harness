@@ -7,12 +7,12 @@
 
 namespace terminal
 {
-    std::uint32_t launch_service(const service_launch& request)
+    std::uint32_t launch_service(const service_launch& launch_config)
     {
         try
         {
-            const auto paths = detail::resolve_trusted_service_paths(request);
-            return detail::launch_trusted_process(request, paths.executable, paths.workspace);
+            const auto paths = detail::resolve_trusted_service_paths(launch_config);
+            return detail::launch_trusted_process(launch_config, paths.executable, paths.workspace);
         }
         catch (const std::exception& error)
         {

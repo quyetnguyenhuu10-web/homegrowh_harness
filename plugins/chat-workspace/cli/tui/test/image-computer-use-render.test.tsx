@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
-import { renderTool } from "../src/tool_renderer.js"
+import { renderTool } from "../src/chat_container/container.public.js"
 
 test("View Image tool renders local and remote sources and errors as ordinary TUI rows", async () => {
   const ui = await testRender(() => (

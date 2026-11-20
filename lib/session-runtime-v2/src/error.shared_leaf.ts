@@ -1,13 +1,9 @@
-export type HHError = {
-    source: string;
-    operation: string;
-    type: string;
-    message: string;
-    data: unknown[];
-    causes: HHError[];
-};
+// @shared-leaf-reason: Error envelope construction and native-cause preservation must be identical across independent command, event and runtime leaves; this code owns no session policy.
+// @shared-leaf-alternatives: Keeping this logic private to one leaf would force other independent error boundaries to depend on that leaf or duplicate causal-schema logic; Public sequencing cannot normalize errors at their origin.
+import type { HHError, Result } from "./error.contract.js";
+export type { HHError } from "./error.contract.js";
 
-export type Result<T> = { value: T; error: null } | { value: null; error: HHError };
+export type { Result } from "./error.contract.js";
 
 export function success<T>(value: T): Result<T> {
     return { value, error: null };

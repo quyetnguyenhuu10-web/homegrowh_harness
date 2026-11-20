@@ -1,4 +1,4 @@
-import { createLibraryRegistry } from "../../../package/chat-workspace/src/library_registry.public.js"
+import { createLibraryRegistry } from "../../../backend/src/runtime.public.js"
 
 /** Chat Workspace composes direct library handles in-process.
  * No Plugin Service, Loader, manifest, serialized RPC peer or extra process.

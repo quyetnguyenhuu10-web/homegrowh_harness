@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test"
 import { createDesktopTransport } from "../../../package/chat-workspace/src/ui/transport.js"
+import { error, object } from "@hh/desktop-protocol"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+const testTransportProtocol = { error, object, isError: is_hh_error, normalizeError: normalize_error }
 import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.js"
 import type { ImageAttachment } from "../../../package/chat-workspace/src/protocol.public.js"
 
@@ -29,6 +32,10 @@ class FakeXHR {
   setRequestHeader(_name: string, _value: string) {}
   send(_file: File) {}
   respond(value: ImageAttachment) { this.responseText = JSON.stringify({ value, error: null }); this.onload() }
+  respondError(failure: unknown) {
+    this.responseText = JSON.stringify({ value: null, error: failure })
+    this.onload()
+  }
 }
 class FakeImage {
   src = ""
@@ -40,7 +47,7 @@ const tick = async () => { await Promise.resolve(); await Promise.resolve() }
 
 test("100% uploaded and Host metadata are not ready until the exact bubble URL decodes", async () => {
   await withUploadBrowser(async (requests, previews) => {
-    const bridge = createDesktopTransport("http://127.0.0.1:44004/session/")
+    const bridge = createDesktopTransport("http://127.0.0.1:44004/session/", testTransportProtocol)
     const progress: number[] = []
     let ready = false
     const task = bridge.uploadImage!("owner / a", new File(["png"], "one.png"), loaded => progress.push(loaded))
@@ -63,7 +70,7 @@ test("100% uploaded and Host metadata are not ready until the exact bubble URL d
 
 test("ten-image Send publishes a complete bubble only after every display decode, retaining order", async () => {
   await withUploadBrowser(async (requests, previews) => {
-    const bridge = createDesktopTransport("http://127.0.0.1:44004/session/")
+    const bridge = createDesktopTransport("http://127.0.0.1:44004/session/", testTransportProtocol)
     const ui = createDesktopUiState(), view = ui.open("owner", "view")
     const expected = Array.from({ length: 10 }, (_, i) => image(String(i)))
     const tasks = expected.map((_, i) => bridge.uploadImage!("owner", new File(["png"], `${i}.png`), () => {}))
@@ -82,7 +89,7 @@ test("ten-image Send publishes a complete bubble only after every display decode
 
 test("display decode failure rejects readiness with a structured error, never a successful attachment", async () => {
   await withUploadBrowser(async (requests, previews) => {
-    const bridge = createDesktopTransport("http://127.0.0.1:44004/session/")
+    const bridge = createDesktopTransport("http://127.0.0.1:44004/session/", testTransportProtocol)
     const result = bridge.uploadImage!("owner", new File(["bad"], "bad.png"), () => {}).then(
       () => null, cause => cause)
     requests[0].respond(image("a"))
@@ -90,7 +97,27 @@ test("display decode failure rejects readiness with a structured error, never a 
     previews[0].fail(new Error("Image cannot be decoded"))
     expect(await result).toMatchObject({ source: "desktop", operation: "image_preview", type: "protocol_error",
       message: expect.stringContaining("Không thể tải đầy đủ ảnh"),
-      data: [{ url: bridge.imageUrl!("owner", image("a").id), reason: "Error: Image cannot be decoded" }], causes: [] })
+      data: [{ url: bridge.imageUrl!("owner", image("a").id) }],
+      causes: [{ source: "desktop", operation: "image_decode", message: "Image cannot be decoded" }] })
+  })
+})
+
+test("image upload rejects with the unchanged Host error envelope and its causes", async () => {
+  await withUploadBrowser(async (requests, previews) => {
+    const upstream = {
+      source: "account_sandbox", operation: "write", type: "permission_denied",
+      message: "Access to the path is denied", data: [{ path: "C:\\outside" }], causes: [],
+    }
+    const host = {
+      source: "desktop", operation: "image_upload", type: "dependency_error",
+      message: "Host image upload failed", data: [], causes: [upstream],
+    }
+    const result = createDesktopTransport("http://127.0.0.1:44004/session/", testTransportProtocol)
+      .uploadImage!("owner", new File(["image"], "image.png"), () => {})
+      .then(() => null, cause => cause)
+    requests[0]!.respondError(host)
+    expect(await result).toEqual(host)
+    expect(previews).toHaveLength(0)
   })
 })
 

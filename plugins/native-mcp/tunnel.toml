@@ -1,0 +1,11 @@
+# This configuration ONLY starts the standalone native MCP on the existing
+# ChatGPT Web OpenAI Tunnel. It is NOT configs/mcp.toml (the Desktop app registry).
+# The ID is explicit; the API key is resolved through lib/secrets using the
+# credential signature below. Never put a plaintext API key in this TOML.
+[tunnel]
+tunnel_id = "tunnel_6ad6bb59c4dc8191b298f0effac00a6d"
+credential_signature = "hh/chatgpt_web"
+source_alias = "homegrowh-harness-web"
+alias = "homegrowh-native-mcp"
+server_config = "config.toml"
+credential_helper = "native-mcp-tunnel-secret.exe"

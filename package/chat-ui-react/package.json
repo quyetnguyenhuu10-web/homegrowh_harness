@@ -1,0 +1,135 @@
+{
+  "name": "@hh/chat-ui-react",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/presentation/index.js",
+  "types": "./dist/presentation/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/presentation/index.d.ts",
+      "import": "./dist/presentation/index.js"
+    },
+    "./types": {
+      "types": "./dist/presentation/chat_container/types.public.d.ts",
+      "import": "./dist/presentation/chat_container/types.public.js"
+    },
+    "./composer": {
+      "import": "./dist/presentation/chat_container/composer.public.js"
+    },
+    "./container": {
+      "import": "./dist/presentation/chat_container/container.public.js"
+    },
+    "./header": {
+      "import": "./dist/presentation/chat_container/header.public.js"
+    },
+    "./lazy": {
+      "import": "./dist/presentation/chat_container/lazy.public.js"
+    },
+    "./skeleton": {
+      "import": "./dist/presentation/chat_container/skeleton.public.js"
+    },
+    "./skeleton.html": "./dist/desktop-skeleton.html",
+    "./navigation": {
+      "import": "./dist/presentation/navigation/navigation.public.js"
+    },
+    "./navigation/state": {
+      "types": "./dist/presentation/navigation/state.public.d.ts",
+      "import": "./dist/presentation/navigation/state.public.js"
+    },
+    "./navigation/activity": {
+      "types": "./dist/presentation/navigation/activity.public.d.ts",
+      "import": "./dist/presentation/navigation/activity.public.js"
+    },
+    "./navigation/layout": {
+      "import": "./dist/presentation/navigation/navigation.public.js"
+    },
+    "./mcp": {
+      "import": "./dist/presentation/panel_mcp/workspace.public.js"
+    },
+    "./personalization": {
+      "import": "./dist/presentation/personalization/workspace.public.js"
+    },
+    "./appearance": {
+      "types": "./dist/presentation/personalization/appearance.public.d.ts",
+      "import": "./dist/presentation/personalization/appearance.public.js"
+    },
+    "./locale": {
+      "types": "./dist/i18n/locale.public.d.ts",
+      "import": "./dist/i18n/locale.public.js"
+    },
+    "./menu-data": {
+      "types": "./dist/presentation/chat_container/menu_data.public.d.ts",
+      "import": "./dist/presentation/chat_container/menu_data.public.js"
+    },
+    "./permissions": {
+      "types": "./dist/presentation/chat_container/permission_options.public.d.ts",
+      "import": "./dist/presentation/chat_container/permission_options.public.js"
+    },
+    "./loading": {
+      "import": "./dist/presentation/chat_container/loading_region.public.js"
+    },
+    "./typography": {
+      "types": "./dist/presentation/inline_typography.public.d.ts",
+      "import": "./dist/presentation/inline_typography.public.js"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./error-banner": {
+      "import": "./dist/presentation/error_banner/banner.public.js"
+    },
+    "./skeleton.css": "./dist/presentation/chat_container/skeleton.css",
+    "./home-rail.css": "./dist/presentation/navigation/home_rail.css",
+    "./tool-types": {
+      "types": "./dist/presentation/tool_renderer.types.d.ts",
+      "import": "./dist/presentation/tool_renderer.types.js"
+    },
+    "./chat.css": "./dist/presentation/chat_container/styles.css",
+    "./selection-port": {
+      "types": "./dist/presentation/chat_container/selection_port.d.ts",
+      "import": "./dist/presentation/chat_container/selection_port.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": true,
+  "scripts": {
+    "build": "npm run check:source && node scripts/build-styles.mjs && node scripts/build.mjs",
+    "build:styles": "node scripts/build-styles.mjs",
+    "typecheck": "npm run check:source && tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "check:source": "node scripts/check-source.mjs"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "dependencies": {
+    "@pierre/diffs": "1.2.12",
+    "@streamdown/cjk": "^1.0.4",
+    "@streamdown/code": "^2.0.0",
+    "@streamdown/math": "^1.0.3",
+    "@streamdown/mermaid": "^1.0.3",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "flowtoken": "1.0.40",
+    "markdown-it": "^15.0.3",
+    "markdown-it-ins": "^4.0.0",
+    "markdown-it-task-lists": "^2.1.1",
+    "recharts": "^3.10.1",
+    "streamdown": "^2.7.0",
+    "katex": "0.16.47"
+  },
+  "devDependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "@tailwindcss/cli": "^4.1.13",
+    "@types/markdown-it": "^14.2.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2",
+    "@babel/parser": "^7.29.9",
+    "tailwindcss": "^4.1.13"
+  }
+}

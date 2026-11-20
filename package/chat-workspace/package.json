@@ -4,27 +4,45 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./libraries": "./src/library_registry.public.ts",
+    "./libraries": "./src/runtime.public.ts",
     "./server": "./src/server.public.ts"
   },
   "scripts": {
-    "test": "bun test ./tests"
+    "check:source": "node scripts/check-source.ts",
+    "typecheck": "npm run check:source && tsc --noEmit -p tsconfig.json",
+    "test": "npm run check:source && bun test --preload ../../plugins/chat-workspace/test/react-peers.ts ./tests",
+    "test:tool-status-contract": "tsc --noEmit -p tsconfig.tool-status-contract.json && bun test tests/tool-status-ui-contract.test.ts"
   },
   "dependencies": {
+    "@hh/chat-workspace-backend": "file:../../backend",
+    "@hh/chat-client": "file:../chat-client",
+    "@hh/chat-presentation-core": "file:../chat-presentation-core",
+    "@hh/chat-ui-react": "file:../chat-ui-react",
+    "@hh/composer-selection-core": "file:../composer-selection-core",
+    "@hh/conversation-list": "file:./lib/conversation_list",
+    "@hh/conversation-store": "file:../../lib/conversation-store",
+    "@hh/conversation-history-pager": "file:../conversation-history-pager",
+    "@hh/conversation-timeline": "file:../conversation-timeline",
+    "@hh/desktop-event-dispatcher": "file:./internal/event_dispatcher",
     "@hh/desktop-protocol": "file:../desktop_protocol",
+    "@hh/desktop-session": "file:./internal/session",
     "@hh/error-contract": "file:../error_contract",
-    "@pierre/diffs": "1.2.12",
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/xterm": "^6.0.0",
-    "flowtoken": "1.0.40",
-    "markdown-it": "^15.0.3",
-    "markdown-it-ins": "^4.0.0",
-    "markdown-it-task-lists": "^2.1.1",
+    "@hh/file-change-ledger": "file:../file-change-ledger",
+    "@hh/file-explorer-icons": "file:../file-explorer-icons",
+    "@hh/mcp-workspace": "file:../../lib/mcp-workspace",
+    "@hh/message-hub": "file:../../lib/message_hub",
+    "@hh/native-file-lock": "file:../native-file-lock",
+    "@hh/parse-token": "file:../../lib/parse-token",
+    "@hh/session-runtime-v2": "file:../../lib/session-runtime-v2",
+    "@hh/tool-status": "file:../../lib/tool-status",
+    "cbor-x": "^1.6.6",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
-    "@types/markdown-it": "^14.2.0",
+    "@types/bun": "^1.4.2",
+    "@types/node": "^26.6.3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2"

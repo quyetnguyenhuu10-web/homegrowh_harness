@@ -1,8 +1,12 @@
+import { error as catalogError, object as catalogObject } from "@hh/desktop-protocol"
+const testCatalogProtocol = { error: catalogError, object: catalogObject }
 import { test, expect } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { startExtensionAgentControl } from "../src/extension_agent_control.owner.js"
 import { createExtensionCatalog } from "../src/extension_catalog.owner.js"
+import { error, object } from "@hh/desktop-protocol"
+import { normalize_error } from "@hh/error-contract"
 
 const root = resolve(import.meta.dir, "../../..")
 const fixture = [
@@ -23,12 +27,12 @@ test("published generated extension survives Host restart and does not alter shi
   const shipped = resolve(root, "configs/extension.toml")
   const unchanged = await readFile(shipped, "utf8")
   try {
-    const catalog = await createExtensionCatalog(shipped, profile)
+    const catalog = await createExtensionCatalog(shipped, profile, testCatalogProtocol)
     expect(catalog.previewPublication("agent-demo", fixture).processEntry).toBe("dist/plugin.cjs")
     await catalog.publish("agent-demo", fixture)
     expect((await catalog.list()).find(item => item.id === "agent-demo")?.installed).toBe(false)
     await catalog.install("agent-demo")
-    const restarted = await createExtensionCatalog(shipped, profile)
+    const restarted = await createExtensionCatalog(shipped, profile, testCatalogProtocol)
     expect((await restarted.list()).find(item => item.id === "agent-demo"))
       .toMatchObject({ installed: true, logicMode: "process", processEntry: "dist/plugin.cjs" })
     await expect(restarted.publish("github", fixture.replaceAll("agent-demo", "github")))
@@ -46,6 +50,9 @@ test("Host endpoint rejects unauthenticated and invalid requests, then returns c
   const service = await startExtensionAgentControl(async command => {
     received.push(command)
     return { value: { received: command.method, extensionId: "agent-demo" }, error: null }
+  }, {
+    error, object,
+    normalizeError: (cause, operation) => normalize_error(cause, { source: "desktop", operation }),
   })
   const post = async (payload: unknown, token = service.secret) => {
     const response = await fetch(service.url, { method: "POST", headers: {

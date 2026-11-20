@@ -1,0 +1,36 @@
+[server]
+name = "homegrowh-native-mcp"
+workspace = "D:\\homegrowh_harness"
+timeout_ms = 30000
+transport = "stdio"
+native_runner = "D:\\homegrowh_harness\\plugins\\native-mcp\\native-mcp-runner.exe"
+computer_executable = "D:\\homegrowh_harness\\plugins\\native-mcp\\native-mcp-computer.exe"
+node = "D:\\homegrowh_harness\\executable\\node\\node.exe"
+tool_host = "D:\\homegrowh_harness\\executable\\tool_runtime_tools\\src\\_runtime\\tool_host_operation.public.js"
+
+[permissions]
+mode = "workspace_rw_ask"
+read_only = false
+network_access = "internet_client"
+host_loopback = false
+read_execute_roots = [ "C:/", "D:/" ]
+
+[mcpServers.4b466436-e01a-45a1-b532-0633772d317d]
+type = "stdio"
+command = "C:\\Users\\HP\\AppData\\Local\\Programs\\codebase-memory-mcp\\codebase-memory-mcp.exe"
+args = []
+name = "code base memory"
+description = ""
+protocol_version = "2025-11-25"
+timeout_ms = 30000
+connected = true
+
+[mcpServers.cb44a402-873b-4022-b80e-ef2147adc3f5]
+type = "stdio"
+command = "C:\\Users\\HP\\.local\\bin\\uvx.exe"
+args = [ "git+https://github.com/googlecolab/colab-mcp" ]
+name = "Google Colab"
+description = ""
+protocol_version = "2025-11-25"
+timeout_ms = 30000
+connected = true

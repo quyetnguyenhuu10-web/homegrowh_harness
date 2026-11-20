@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
     "jsx": "react-jsx", "strict": true, "noEmit": true, "skipLibCheck": true,
-    "types": ["bun", "node"]
+    "types": ["node"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx",
     "../../plugins/chat-workspace/src/assets.d.ts",

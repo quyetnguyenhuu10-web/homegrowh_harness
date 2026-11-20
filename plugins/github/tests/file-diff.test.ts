@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { processPatch } from "@pierre/diffs"
 import { exec } from "dugite"
-import { openRepository } from "../src/repository/directory.public.js"
+import { openRepository } from "../src/panel/plugin.public.js"
 
 async function git(root: string, args: string[]): Promise<void> {
   const result = await exec(args, root)

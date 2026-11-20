@@ -2,10 +2,10 @@
 
 ## Scope and ownership
 
-`package/chat-workspace/src/presentation/chat_container/scroll_controller.ts`
-owns presentation scroll intent. Backend paging, request/response IDs, the
-120-row page / 240-row mounted-window policy, persistence and HTTP/SSE transport
-are unchanged. This change does not move domain state or orchestration into UI.
+`package/chat-ui-react/src/presentation/chat_container/scroll_controller.ts`
+owns presentation scroll intent. Backend paging retains the 120-row page /
+240-row mounted-window policy. History page results are now returned as
+correlated HTTP responses; unrelated Session/stream events still use SSE.
 
 ## Source research
 
@@ -57,7 +57,8 @@ upstream licenses continue to apply to their respective source code.
 Ordinary wheel/scroll and non-page streaming keep using cached geometry; this
 change does not add row layout reads to those hot paths. Native CSS anchoring
 remains disabled (`overflow-anchor: none`) to avoid a second correction owner.
-The existing boundary latch and pending-page ACK lifecycle remain in place.
+The boundary latch and receipt/commit lifecycle are owned by one correlated
+page transaction; only a matching DOM commit releases its backend request.
 
 ## Regression coverage
 
@@ -82,3 +83,135 @@ For the demo paging suite, first build with
 `node host/desktop/test/scroll-paging-gesture.browser.cjs`.
 Browser execution failures are not evidence that DOM/lifecycle assertions pass;
 report them separately without disabling sandbox enforcement.
+
+## Renderer bottom following and reliable boundary paging (November 6, 2026)
+
+The React ChatContainer no longer invokes a separate scroll-to-bottom callback
+on Send. The controller checks actual DOM position before commit, preserves
+the old visible row ID and viewport offset, and restores it after prepend/trim
+and ResizeObserver changes. A new conversation follows its live tail only
+until real reader input takes over.
+
+A page is requested only on genuine physical edge entry, measured from the
+current DOM (within 2 CSS pixels for Chromium fractional rounding), or on
+an explicit wheel/key/scrollbar input already at that edge. No near-edge
+prefetch or stale delta heuristic is involved. Native scroll correction
+events do not create false page requests. Nested Markdown/tool panes scroll
+independently until they reach their own edge; terminal scrollback stays
+independent.
+
+Each request is an auditable transaction:
+
+1. **requested**: send requestId, direction, originating gesture and mounted
+   boundary ID.
+2. **delayed**: after 12 seconds without a receipt, display a slow-response
+   state but do not silently retry or release an in-flight backend cursor.
+3. **received**: the HTTP response carries the actual batch mutation.
+   Verify its request ID, direction and active view before applying it once.
+   There is no separate SSE page-completion event.
+4. **committed**: React restores the visible row offset and only then releases
+   the request lock; successful empty pages also commit.
+5. **rejected**: display an error and a working retry action. Stale responses
+   cannot modify the next conversation.
+
+The transcript region exposes data-page-phase, data-page-request-id,
+data-page-direction, data-page-origin and data-page-boundary. Structured
+[chat-page] console logs expose the same transitions. The loading surface
+is absolutely positioned outside the scrolling content and never shifts
+the transcript geometry.
+
+## Free scrolling with single-flight page requests
+
+Loading or committing a history page never blocks wheel, keyboard, touch or
+scrollbar input. The reader may reverse direction immediately; native scroll
+movement is not rolled back to a request-time scrollTop.
+
+page_wheel_gate.ts only deduplicates page requests from the same gesture.
+The 260 ms quiet-gesture check never delays scrolling or releases an active
+transaction. Entering the page interior ends the previous boundary gesture;
+continuous wheel traversal can request the next page at either physical end.
+A matching receipt enters setup, not success: after descendant layout effects,
+a layout frame refreshes every mounted row, viewport bounds and the retained
+anchor before publishing committed. Cleanup cancels pending setup work.
+
+Capture the latest visible row and offset immediately before DOM mutation,
+not at dispatch, and restore it on prepend/trim. Reader movement clears the
+old anchor and invalidates deferred correction. Late geometry changes keep
+the new resting anchor. Initial history readiness also respects reader input.
+
+The gate does not automatically request another page after completion.
+The reader must deliberately scroll again.
+
+## Input ownership and grouped-history restoration
+
+The transcript's native wheel listener owns movement and its direction together.
+React ToolGroup handlers may stop delegated bubbling; that must not suppress
+outer input intent after the native listener has already moved the viewport.
+Only wheel/key/pointer direction authorizes a page request. Anchor correction,
+resize and scrollend are bookkeeping, never new pagination intent.
+
+An advanced boundary accepts continued input immediately after setup. The
+quiet-gesture guard applies only to empty/unchanged receipts, not to each new
+window in a continuous history traversal.
+
+Before mutation, capture visible tool-row IDs and offsets inside bounded tool
+groups as well as the outer transcript anchor. A group can remount when its
+first row changes. Restore its retained tool through the addressed
+`hh-tool-group-restore` DOM event; that group's follower owns both scrollTop
+and follow state. No global listener or backend state is involved. Both loading
+indicators overlay content: they never add/remove artificial scroll height.
+
+## Scrollbar-only history input
+
+The browser still paints the existing thin scrollbar. A transparent sibling
+hit surface over its gutter captures the thumb pointer so Chromium cannot keep
+an obsolete absolute drag origin after a page/anchor correction. Relative
+pointer deltas use the current measured range; wheel over this surface routes
+to the same native wheel owner. The surface is inactive when content fits.
+A drag begins its own reader intent and never needs a wheel event to unpin or
+clear an older page anchor. Capture, cancel/lost capture and unmount cleanup
+belong to `scrollbar_input.ts`. Keyboard scrolling remains on the focusable
+native viewport, and track clicks retain page-up/page-down movement.
+
+`npm --prefix plugins/chat-workspace run test:history-scrollbar` sends real
+Chromium mouse press/move/release on the scrollbar hit area, with no wheel or
+programmatic scrollTop in the driver. It traverses 4,000 rows both ways,
+releasing before a response or holding/continuing across it at 0/300 ms delay.
+It checks visible row order, wrong-direction requests, actual endpoints and
+idle release/scrollend, and saves a separate report for every invocation.
+
+## Focused verification
+
+- plugins/chat-workspace/test/page-anchor.test.ts: stable row-offset recovery
+  across prepend/trim, resizing and removed primary anchors.
+- plugins/chat-workspace/test/page-transaction.test.ts: one in-flight request,
+  stale receipt isolation, DOM-commit acknowledgement and rejection.
+- plugins/chat-workspace/test/paging-rpc-transaction.test.ts: correlated HTTP
+  page results without a separate SSE event; safe view switching.
+- plugins/chat-workspace/test/page-wheel-gate.test.ts: deterministic burst
+  boundary, never unlocking a running RPC through silence or stale input.
+- plugins/chat-workspace/test/stream_scroll/edge_paging.tsx: actual Electron
+  physical edge and fractional 0.2px scrolling, nested panes, status/retry,
+  plus reverse wheel/scrollbar input while loading, repeated keys, immediate
+  post-commit and native scrolling, latest-anchor recovery and late resize.
+- plugins/chat-workspace/test/stream_scroll/page_setup.tsx: stale scroll-range
+  regression, setup-before-success, wheel/reflow continuity and traversal to
+  the first and last rows of 240-row mixed pages in both paging directions.
+- plugins/chat-workspace/test/stream_scroll/history_traversal.tsx and
+  history_traversal.browser.cjs: production indexed pager, real Chromium wheel,
+  4,000-row round trips through mixed content, long tool runs and tool-only
+  history, with 0/300/800 ms simulated transport delay. Assert monotonic window
+  AND visible row order, no opposite requests, and actually visible endpoints.
+  Run: `npm --prefix plugins/chat-workspace run test:history-traversal`.
+  Each run writes its full report under a separate `.verify-audit` directory.
+
+Run the fail-fast check after relevant changes:
+
+```powershell
+npm run verify:scroll-paging
+```
+
+This includes typechecks, focused unit tests, renderer/backend builds,
+real Electron fixtures and delayed-history traversal. The broader Markdown
+suite is separate. Built JS is under plugins/chat-workspace/dist; this
+gate does not replace the installed native EXE on drive C:.

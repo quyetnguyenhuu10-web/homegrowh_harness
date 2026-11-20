@@ -70,3 +70,24 @@ image formatting.
 - Failures use the six-field HHError with their original causes preserved.
 - Image memory is released after use; persistence is owned by the existing
   tool_result database row rather than a workspace asset lifecycle.
+
+## Model-produced images and next-turn history
+
+The current Chat Workspace image-generation path is distinct from the original
+`view_image` tool described above. The selected `model_protocol` JSON DSL
+normalizes native provider image outputs into `output_images`; a TypeScript
+projector reads the Chat Workspace JSON event selectors, verifies Base64 and
+stores the bytes in a private, content-addressed conversation asset. A durable
+`chat_workspace/generated_image` event carries metadata, not Base64.
+
+The database projection DSL maps that event to a canonical assistant history
+row whose `content` contains an `input_image` with an `hhasset:` reference.
+An image-only model response counts as an answer. On the next Request, Session
+materializes the asset into a data URL and the endpoint history DSL converts
+the assistant image into the selected protocol shape. For a model without image
+capability, this projected assistant image is omitted; the original DB record
+is unchanged. Complete native Responses output items take precedence and are
+replayed without duplicating the model-produced asset.
+
+This history rule does not imply that every endpoint accepts assistant-origin
+image input. Provider compatibility still requires a live request test.

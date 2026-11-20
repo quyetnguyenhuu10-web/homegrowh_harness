@@ -16,7 +16,7 @@ function fakeHub() {
     },
     async receive(handle) {
       assert.equal(handle, "handle")
-      while (!frames.length && !closed) await new Promise(resolve => { wake = resolve })
+      while (!frames.length) { if (closed) break; await new Promise(resolve => { wake = resolve }) }
       if (closed) throw Error("Hub closed")
       return frames.shift()
     },

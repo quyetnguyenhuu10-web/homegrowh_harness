@@ -1,0 +1,29 @@
+{
+  "name": "@hh/parse-token",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Provider-neutral JSON DSL for streamed text deltas",
+  "type": "module",
+  "main": "./dist/parse_token.public.js",
+  "types": "./dist/parse_token.public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/parse_token.public.d.ts",
+      "import": "./dist/parse_token.public.js"
+    },
+    "./token.json": "./dist/token.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "verify:lean": "lean --run TokenDelta.lean",
+    "verify": "npm run test && npm run verify:lean"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

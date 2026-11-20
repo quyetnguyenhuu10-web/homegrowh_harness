@@ -4,8 +4,9 @@ import { existsSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { createDatabaseApi } from "../src/lib/database-api.js"
-import { HubChannel } from "../src/package/hub-channel.js"
+import { createDatabaseApi } from "../src/package/host_chat.public.js"
+import { normalize_error } from "@hh/error-contract"
+import { HubChannel } from "@hh/message-hub/channel"
 
 const executable = resolve(import.meta.dir, "../../../../../executable/homegrowth_harness.exe")
 
@@ -17,7 +18,7 @@ test.skipIf(process.platform !== "win32" || !existsSync(executable))(
     const directory = await mkdtemp(join(tmpdir(), "hh-db-hub-"))
     let database: Awaited<ReturnType<typeof createDatabaseApi>> | undefined
     try {
-      database = await createDatabaseApi(hub)
+      database = await createDatabaseApi(hub, normalize_error, HubChannel.own)
       const timestamp = BigInt(Date.now())
       const event = {
         kind: "event" as const, sequence: timestamp, timestamp_ms: timestamp,

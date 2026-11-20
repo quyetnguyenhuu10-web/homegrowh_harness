@@ -1,4 +1,5 @@
-export type ActiveRepository = { conversationId: string; repositoryPath: string }
+import type { ActiveRepository } from "./active_repository_buffer.owner.contract.js";
+export type { ActiveRepository } from "./active_repository_buffer.owner.contract.js";
 type Listener = (value: ActiveRepository) => void
 
 /** Host-owned, event-driven snapshot. Subscribers supply their own buffer handler. */

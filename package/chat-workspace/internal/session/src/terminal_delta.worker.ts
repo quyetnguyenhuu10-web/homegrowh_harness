@@ -5,7 +5,6 @@ if (!parentPort) throw new Error("Terminal delta worker must run in a worker thr
 type Frame = {
   conversationId: string
   terminalId: string
-  commandId: number
   kind: "output" | "completed"
   bytesBase64: string
 }

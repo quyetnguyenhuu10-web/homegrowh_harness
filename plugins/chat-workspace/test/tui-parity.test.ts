@@ -1,18 +1,18 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { renderTool } from "../../../package/chat-workspace/src/presentation/tool_renderer.public.js"
+import { renderTool } from "../../../package/chat-ui-react/src/presentation/chat_container/container.public.js"
 import { toolFixtures } from "../demo/tool-fixtures.js"
-import { validateComposerItems } from "../../../package/chat-workspace/src/presentation/chat_container/composer_state.js"
-import { createChatContextUsageBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
+import { validateComposerItems } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createChatContextUsageBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
 
 const root = resolve(import.meta.dir, "../cli/tui/src")
-const tuiDispatcher = readFileSync(resolve(root, "tool_renderer.public.tsx"), "utf8")
+const tuiDispatcher = readFileSync(resolve(root, "chat_container/container.public.tsx"), "utf8")
 const tuiTypes = readFileSync(resolve(root, "tool_renderer.types.ts"), "utf8")
 
 test("UI's supported tool names retain their equivalent TUI dispatch cases", () => {
   const tuiNames = new Set([...tuiDispatcher.matchAll(/^    case "([^"]+)":/gm)].map((match) => match[1]))
-  const uiDispatcher = readFileSync(resolve(import.meta.dir, "../../../package/chat-workspace/src/presentation/tool_renderer.public.tsx"), "utf8")
+  const uiDispatcher = readFileSync(resolve(import.meta.dir, "../../../package/chat-ui-react/src/presentation/chat_container/container.public.tsx"), "utf8")
   const uiNames = [...uiDispatcher.matchAll(/^    case "([^"]+)":/gm)].map((match) => match[1])
   expect(uiNames.length).toBeGreaterThan(15)
   for (const name of uiNames) {

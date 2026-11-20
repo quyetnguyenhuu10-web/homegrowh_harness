@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createTokenStreamHeight, createTokenStreamHeightBatch } from "../../../package/chat-workspace/src/presentation/chat_container/token_stream_height.js"
+import { createTokenStreamHeight, createTokenStreamHeightBatch } from "../../../package/chat-ui-react/src/presentation/chat_container/token_stream_height.js"
 
 test("only token frames raise the floor of their own row", () => {
   let measured = 140

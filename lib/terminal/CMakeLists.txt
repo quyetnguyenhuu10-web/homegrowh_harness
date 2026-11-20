@@ -5,12 +5,18 @@ endif()
 # Pure Terminal capability: no Session, Host, tool_runtime or sandbox linkage.
 add_library(terminal
     include/terminal
-    src/terminal_pty.h
     src/terminal_identity.h
     src/terminal_identity.cpp
     src/output_buffer.shared_leaf.h
     src/output_buffer.shared_leaf.cpp
     src/client.public.cpp
+    src/channel.public.cpp
+    src/native_channel.h
+    src/native_channel.cpp
+    src/channel_frame.h
+    src/channel_frame.cpp
+    src/terminal_pty.h
+    src/terminal_pty.cpp
     src/output_store.public.cpp
 )
 add_library(terminal::terminal ALIAS terminal)
@@ -20,21 +26,13 @@ target_link_libraries(terminal PUBLIC nlohmann_json::nlohmann_json)
 
 if(WIN32)
     target_sources(terminal PRIVATE
-        src/windows/channel.public.cpp
-        src/windows/channel_frame.cpp
         src/windows/service.public.cpp
         src/windows/service_paths.cpp
         src/windows/service_process.cpp
         src/windows/service_ready.cpp
-        src/windows/terminal_pty.cpp
     )
     target_link_libraries(terminal PRIVATE Advapi32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(terminal PRIVATE
-        src/linux/channel.public.cpp
-        src/linux/channel_frame.cpp
-        src/linux/terminal_pty.cpp
-    )
     target_link_libraries(terminal PRIVATE util)
 else()
     message(FATAL_ERROR "Terminal supports Windows and Linux only")
@@ -60,6 +58,12 @@ if(HH_BUILD_TESTS)
     target_link_libraries(terminal_session_probe PRIVATE terminal)
     add_executable(terminal_pty_fixture tests/pty_fixture.cpp)
     target_compile_features(terminal_pty_fixture PRIVATE cxx_std_20)
+    add_executable(terminal_pty_native_test tests/pty_native_test.cpp)
+    target_include_directories(terminal_pty_native_test PRIVATE src)
+    target_link_libraries(terminal_pty_native_test PRIVATE terminal)
+    add_test(NAME terminal_pty_native
+        COMMAND terminal_pty_native_test $<TARGET_FILE:terminal_pty_fixture>)
+    set_tests_properties(terminal_pty_native PROPERTIES TIMEOUT 30)
     add_executable(terminal_api_test tests/terminal_api_test.cpp)
     target_link_libraries(terminal_api_test PRIVATE terminal)
     add_test(NAME terminal_api COMMAND terminal_api_test)
@@ -67,6 +71,11 @@ if(HH_BUILD_TESTS)
     target_include_directories(terminal_channel_frame_test PRIVATE src)
     target_link_libraries(terminal_channel_frame_test PRIVATE terminal)
     add_test(NAME terminal_channel_frame COMMAND terminal_channel_frame_test)
+    add_executable(terminal_channel_bridge_test tests/channel_bridge_test.cpp)
+    target_include_directories(terminal_channel_bridge_test PRIVATE src)
+    target_link_libraries(terminal_channel_bridge_test PRIVATE terminal)
+    add_test(NAME terminal_channel_bridge COMMAND terminal_channel_bridge_test)
+    set_tests_properties(terminal_channel_bridge PROPERTIES TIMEOUT 20)
     add_executable(terminal_output_test tests/output_test.cpp)
     target_include_directories(terminal_output_test PRIVATE src)
     target_link_libraries(terminal_output_test PRIVATE terminal)

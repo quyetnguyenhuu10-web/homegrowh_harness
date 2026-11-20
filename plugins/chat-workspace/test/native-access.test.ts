@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises"
 import { resolve, join } from "node:path"
-import { acquireAccess, saveAccess, saveHostLoopback } from "../../../package/chat-workspace/src/backend/access.js"
-import { isFileLockContention, lockFile } from "../../../package/chat-workspace/src/backend/file_lock.js"
+import { acquireAccess, saveAccess, saveHostLoopback } from "../../../backend/src/backend/catalog.js"
+import { isFileLockContention, lockFile } from "../../../backend/src/backend/catalog.js"
 
 test("native repo.json lease holds the OS lock through Session and restores the committed selection", async () => {
   const root = resolve(import.meta.dir, "../../.."), audit = join(root, ".verify-audit")

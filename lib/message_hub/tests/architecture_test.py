@@ -15,7 +15,9 @@ for platform in ("windows", "linux"):
         source = SRC / platform / (name + ".cpp")
         assert source.is_file(), source
         text = source.read_text(encoding="utf-8")
-        assert re.search(r'#include\s+"\.\./' + name + r'\.h"', text), source
+        header = source.with_suffix(".h")
+        assert header.is_file(), header
+        assert re.search(r'#include\s+"' + name + r'\.h"', text), source
 
 owned = [file for file in SRC.rglob("*.cpp") if ".public." not in file.name
          and ".support_public." not in file.name and ".shared_leaf." not in file.name]

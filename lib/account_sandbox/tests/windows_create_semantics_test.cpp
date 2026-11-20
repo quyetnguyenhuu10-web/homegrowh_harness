@@ -1,4 +1,4 @@
-#include "windows/policy/create_semantics.h"
+#include "policy/filesystem_policy.shared_leaf.h"
 
 #include <Windows.h>
 #include <iostream>

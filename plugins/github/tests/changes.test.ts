@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile, unlink, rename } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { exec } from "dugite"
-import { openRepository } from "../src/repository/directory.public.js"
+import { openRepository } from "../src/panel/plugin.public.js"
 
 async function git(path: string, args: string[]) {
   const result = await exec(args, path)
@@ -96,6 +96,49 @@ test("Review scopes return tracked Git changes, selected refs and deleted files"
     if (added.kind === "diff") expect(added.patch).toContain("+one")
     await expect(repository.changes("branch", "not-a-ref")).rejects.toThrow("not an available Git ref")
     await expect(repository.readChangeDiff(join(root, "..", "private.txt"), "unstaged")).rejects.toThrow()
+  } finally {
+    repository?.close()
+    await rm(root, { recursive: true, force: true })
+  }
+}, 30000)
+
+test("Branch selector diffs the selected ref tip, not the shared merge-base", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hh-github-selected-branch-"))
+  let repository: Awaited<ReturnType<typeof openRepository>> | undefined
+  try {
+    await git(root, ["init", "-b", "main"])
+    await writeFile(join(root, "shared.txt"), "base\n")
+    await git(root, ["add", "."])
+    const commit = async (message: string) =>
+      git(root, ["-c", "user.name=Test", "-c", "user.email=t@invalid.example", "commit", "-m", message])
+    await commit("base")
+    await git(root, ["checkout", "-b", "alternate"])
+    await writeFile(join(root, "shared.txt"), "alternate\nextra line\n")
+    await git(root, ["add", "."])
+    await commit("alternate change")
+    await git(root, ["checkout", "main"])
+    await git(root, ["checkout", "-b", "feature"])
+    await writeFile(join(root, "shared.txt"), "feature\n")
+    await git(root, ["add", "."])
+    await commit("feature change")
+    repository = await openRepository(root)
+    const main = await repository.changes("branch", "main")
+    const alternate = await repository.changes("branch", "alternate")
+    expect(main).toMatchObject({ branch: "feature", base: "main", additions: 1, deletions: 1 })
+    expect(alternate).toMatchObject({ branch: "feature", base: "alternate", additions: 1, deletions: 2 })
+    expect(main.files).toHaveLength(1)
+    expect(alternate.files).toHaveLength(1)
+    const patch = await repository.readChangeDiff(join(root, "shared.txt"), "branch", "alternate")
+    expect(patch.kind).toBe("diff")
+    if (patch.kind === "diff") {
+      expect(patch.patch).toContain("-alternate")
+      expect(patch.patch).toContain("+feature")
+    }
+    // A real checkout is also reflected without reopening the repository.
+    await git(root, ["checkout", "main"])
+    expect((await repository.comparisonRefs()).branch).toBe("main")
+    const againstAlternate = await repository.changes("branch", "alternate")
+    expect(againstAlternate).toMatchObject({ branch: "main", additions: 1, deletions: 2 })
   } finally {
     repository?.close()
     await rm(root, { recursive: true, force: true })

@@ -1,11 +1,9 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, win32 } from "node:path";
+import type { ShellCommand } from "./command.contract.js";
 
-export interface ShellCommand {
-  name: "pwsh" | "powershell" | "cmd" | "bash" | "sh";
-  executable: string;
-  args: string[];
-}
+
+export type { ShellCommand } from "./command.contract.js";
 
 export const SHELL_CHOICES = ["auto", "pwsh", "powershell", "cmd", "bash", "sh"] as const;
 export type ShellChoice = (typeof SHELL_CHOICES)[number];

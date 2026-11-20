@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import { createChatContainer } from "../src/chat_container/index.js"
-import { createChatRenderBuffer, createChatActivityBuffer, createChatContextUsageBuffer } from "../src/chat_container/buffers.js"
+import { createChatRenderBuffer, createChatActivityBuffer, createChatContextUsageBuffer } from "../src/chat_container/buffers.public.js"
 
 test("actual runtime composition paints chat across the full viewport without a terminal panel", async () => {
   const buffer = createChatRenderBuffer([{ id: "item", type: "reply", content: "PTY_RENDER_SUCCESS" }])

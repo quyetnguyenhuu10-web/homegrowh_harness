@@ -1,0 +1,182 @@
+/* Extension-local overlay. It is deliberately pointer-transparent outside
+ * the draggable pill, leaving account, navigation and native chat untouched. */
+.hh-vendor-pill-surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  isolation: isolate;
+  color-scheme: dark;
+}
+.hh-vendor-pill {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 46px;
+  padding: 3px;
+  gap: 3px;
+  box-sizing: border-box;
+  border: 1px solid #515151;
+  border-radius: 999px;
+  color: #d9d9d9;
+  background: rgba(34,34,34,.97);
+  box-shadow: 0 5px 20px #0009, 0 1px 4px #0006;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hh-vendor-pill[data-expanded="false"] {
+  width: 46px;
+  height: 46px;
+  padding: 3px;
+  border-radius: 50%;
+}
+.hh-vendor-pill button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #bdbdbd;
+  cursor: pointer;
+  font: inherit;
+  position: relative;
+  touch-action: none;
+}
+.hh-vendor-pill button:hover,
+.hh-vendor-pill button:focus-visible {
+  color: #fff;
+  background: #ffffff1a;
+}
+.hh-vendor-pill button:focus-visible {
+  outline: 1px solid #a7a7a7;
+  outline-offset: -2px;
+}
+.hh-vendor-pill__brand {
+  color: #e5e5e5 !important;
+}
+.hh-vendor-pill__vector {
+  display: block;
+  width: 21px;
+  height: 21px;
+  flex: none;
+  pointer-events: none;
+}
+.hh-vendor-pill__vector > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.hh-vendor-pill__brand .hh-vendor-pill__vector {
+  width: 23px;
+  height: 23px;
+}
+.hh-vendor-pill__brand .hh-vendor-account-indicator > .hh-vendor-pill__vector {
+  width: 17px;
+  height: 17px;
+}
+.hh-vendor-pill__tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.hh-vendor-pill__tab-entry { position: relative; width: 38px; height: 38px; }
+.hh-vendor-pill__tabs [role="tab"][aria-selected="true"] {
+  color: #fff;
+  background: #ffffff22;
+}
+.hh-vendor-pill button[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  z-index: 10;
+  top: 50%;
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
+  padding: 6px 9px;
+  border: 1px solid #535353;
+  border-radius: 6px;
+  color: #eee;
+  background: #272727;
+  box-shadow: 0 3px 12px #0009;
+  font: 12px/1.35 system-ui,sans-serif;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.hh-vendor-pill[data-tooltip-side="right"] button[data-tooltip]::after {
+  right: auto;
+  left: calc(100% + 10px);
+}
+.hh-vendor-pill button[data-tooltip]:is(:hover,:focus-visible)::after {
+  opacity: 1;
+}
+
+.hh-vendor-account-indicator {
+  position: relative; display: grid; place-items: center;
+  width: 32px; height: 32px; isolation: isolate;
+}
+.hh-vendor-account-indicator > .hh-vendor-pill__vector { width: 17px; height: 17px; }
+.hh-vendor-account-indicator__dots { transform-box: view-box; transform-origin: 50% 50%; animation: hh-account-rotate 6s linear infinite; }
+.hh-vendor-account-indicator__dots,
+.hh-vendor-account-indicator__ring { position: absolute; inset: 0; width: 32px; height: 32px; overflow: visible; pointer-events: none; }
+.hh-vendor-account-indicator__dots circle {
+  fill: currentColor; transform-origin: center;
+  animation: hh-account-dot 1.02s ease-in-out infinite;
+}
+@keyframes hh-account-rotate { from {transform:rotate(360deg)} to {transform:rotate(0deg)} }
+@keyframes hh-account-dot { 0%,100% {opacity:.25;r:1px} 45% {opacity:1;r:1.8px} }
+.hh-vendor-account-indicator__avatar {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 20px; height: 20px;
+  border-radius: 50%; background:#45515c; color:#fff; font:600 11px/1 system-ui,sans-serif;
+}
+.hh-vendor-account-indicator__track,
+.hh-vendor-account-indicator__progress {
+  fill:none; stroke-width:2.5; stroke-linecap:round;
+}
+.hh-vendor-account-indicator__track { stroke:#505050; opacity:.85 }
+.hh-vendor-account-indicator__progress--first { stroke:#dedede }
+.hh-vendor-account-indicator__progress--second { stroke:#b8b8b8 }
+/* Antigravity uses one base color for both quota periods; hover still lights each period independently. */
+.hh-vendor-pill[data-vendor="antigravity"] .hh-vendor-account-indicator__progress--first,
+.hh-vendor-pill[data-vendor="antigravity"] .hh-vendor-account-indicator__progress--second { stroke:#dedede }
+.hh-vendor-account-indicator:has(.hh-vendor-account-indicator__hit--first:hover) .hh-vendor-account-indicator__progress--first,
+.hh-vendor-account-indicator:has(.hh-vendor-account-indicator__hit--full:hover) .hh-vendor-account-indicator__progress--first { stroke:#fff; filter:drop-shadow(0 0 2px #fff7) }
+.hh-vendor-account-indicator:has(.hh-vendor-account-indicator__hit--second:hover) .hh-vendor-account-indicator__progress--second { stroke:#fff; filter:drop-shadow(0 0 2px #fff7) }
+.hh-vendor-account-indicator__hit { position:absolute; inset:0; cursor:pointer }
+.hh-vendor-account-indicator__hit--first { bottom:auto; height:50% }
+.hh-vendor-account-indicator__hit--second { top:50%; height:50% }
+.hh-vendor-account-indicator__hit::after {
+  content:attr(data-quota-tooltip); position:absolute; z-index:50; left:calc(100% + 13px);
+  top:50%; transform:translateY(-50%); padding:6px 9px;
+  border:1px solid #535353; border-radius:6px; white-space:nowrap;
+  color:#eee; background:#272727; box-shadow:0 3px 12px #0009;
+  font:12px/1.35 system-ui,sans-serif; opacity:0; pointer-events:none;
+  transition:opacity 120ms ease;
+}
+.hh-vendor-pill[data-tooltip-side="left"] .hh-vendor-account-indicator__hit::after {
+  left:auto; right:calc(100% + 13px);
+}
+.hh-vendor-account-indicator__hit:hover::after { opacity:1 }
+@media(prefers-reduced-motion:reduce) {
+  .hh-vendor-account-indicator__dots circle { animation:none; opacity:.8 }
+  .hh-vendor-account-indicator__hit::after { transition:none }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .hh-vendor-pill button[data-tooltip]::after { transition: none; }
+}

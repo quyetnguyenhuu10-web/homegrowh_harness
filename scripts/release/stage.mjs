@@ -4,17 +4,21 @@ import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename,
   writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { audit, sourceRoot, releasePaths, appPackages } from "./audit.mjs";
+import { rcedit } from "rcedit";
+import { audit, sourceRoot, appPackages, releaseExtensionConfig } from "./audit.mjs";
 import { trimModules } from "./trim-modules.mjs";
 import { publishOverlay } from "./publish-overlay.mjs";
+import { bundleVcRuntime } from "./bundle-vc-runtime.mjs";
+import { pruneBrowserChunks } from "./prune-browser-chunks.mjs";
+import { verifyNativeSessionRuntime } from "./native-protocol-smoke.mjs";
 
 const forbiddenNames = new Set([
   ".git", ".github", ".account_sandbox", ".hh_stress", ".verify-audit",
   ".env", ".npmrc", ".cache", ".bun", ".vite", ".next", "test", "tests",
   "__tests__", "__pycache__", "coverage", "fixtures", "proofs", "demo",
-  "docs", "build", "build-ci", "build-lint", "dist-test", "Debug", ".vs",
+  "docs", "build", "build-ci", "build-lint", "dist-test", "Debug", ".vs", "node-compile-cache",
 ]);
-const forbiddenExtensions = /\.(?:pem|pfx|p12|key|log|sqlite|sqlite3|db|db-journal|dmp|map|tsbuildinfo)$/i;
+const forbiddenExtensions = /\.(?:pem|pfx|p12|key|log|sqlite|sqlite3|db|db-journal|dmp|map|pdb|tsbuildinfo)$/i;
 // Never remove ordinary runtime modules named credential.js, token.ts, or
 // auth.js: their names describe code, not user secrets. Only refuse concrete
 // credential payload formats and files with secret-like extensions.
@@ -24,11 +28,42 @@ const safeInside = (dir, entry) => {
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 };
 
-function include(name, group, fullPath) {
-  if (forbiddenNames.has(name)) return false;
-  // This is a checked-in SSE parsing RULES document, not an access token.
-  const permittedRules = fullPath && relative(sourceRoot, fullPath)
-    .replaceAll("\\", "/") === "package/chat-workspace/lib/parse_token/src/token.json";
+const tokenRulesAssets = new Set([
+  "lib/parse-token/dist/token.json",
+  "package/chat-workspace/node_modules/@hh/parse-token/dist/token.json",
+  "plugins/chat-workspace/node_modules/@hh/parse-token/dist/token.json",
+]);
+export function include(name, group, fullPath) {
+  // dugite's published CommonJS entry is build/lib/index.js, so pruning its
+  // build/ directory leaves Git's managed worker unable to import the
+  // package. Allow only this declared production module's compiled output;
+  // application build trees remain excluded as before.
+  const moduleBuild = group === "modules" && name === "build" && fullPath
+    && relative(sourceRoot, fullPath).replaceAll("\\", "/") === "plugins/github/node_modules/dugite/build";
+  if ((forbiddenNames.has(name) && !moduleBuild)
+    || /\.(?:spec|test)\.(?:d\.)?[cm]?[jt]sx?$/i.test(name)) return false;
+  // Dist trees can contain large local browser diagnostics/screenshots. They
+  // are never release assets; module-internal .pnpm layouts remain supported.
+  if (group === "app" && (name.startsWith(".") || name === "computer-observation.png")) return false;
+  if (group === "app" && fullPath) {
+    const rel = relative(sourceRoot, fullPath).replaceAll("\\", "/");
+    // The installed application uses Electron Node. Legacy standalone TUI and
+    // development-only scripts require a separate toolchain and must not be
+    // mistaken for production extension-deploy inputs.
+    if (rel === "plugins/chat-workspace/cli" ||
+        rel === "plugins/chat-workspace/bunfig.toml" ||
+        ["plugins/chat-workspace/scripts/build.ts",
+          "plugins/chat-workspace/scripts/build-desktop.ts"].includes(rel) ||
+        rel.startsWith("plugins/chat-workspace/scripts/dev-") ||
+        rel === "plugins/chat-workspace/scripts/dev.ts")
+      return false;
+    const prefix = "plugins/chat-workspace/dist/";
+    if (rel.startsWith(prefix) && !["backend", "desktop", "plugin.mjs"].includes(rel.slice(prefix.length).split("/")[0]))
+      return false;
+  }
+  // Only the built SDK rules and its two declared packed consumer copies are
+  // assets, never arbitrary token.json files or the former source-tree path.
+  const permittedRules = fullPath && tokenRulesAssets.has(relative(sourceRoot, fullPath).replaceAll("\\", "/"));
   if ((forbiddenBasenames.test(name) && !permittedRules) || forbiddenExtensions.test(name)) return false;
   if (name.startsWith(".verify") || name.startsWith(".normal-write-")) return false;
   if (group === "app" && (name === "node_modules" || name === "package-lock.json")) return false;
@@ -66,7 +101,9 @@ async function checksum(file) {
   return hash.digest("hex");
 }
 
-export async function stage({ plan = false, name = "win-x64-portable" } = {}) {
+export async function stage({ plan = false, name = "win-x64-portable", version = "0.1.0" } = {}) {
+  if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version))
+    throw new Error("Invalid release version");
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name))
     throw new Error("Stage name must be a simple lowercase directory name");
   const destination = resolve(sourceRoot, "release-dist", name);
@@ -81,17 +118,18 @@ export async function stage({ plan = false, name = "win-x64-portable" } = {}) {
   if (process.platform !== "win32") throw new Error("Windows portable stage must run on Windows");
   const validation = audit();
   if (!validation.ok) throw new Error(`Cannot stage incomplete build:\n${validation.errors.join("\n")}`);
-  const bun = releasePaths.bun || (await import("node:child_process"))
-    .execFileSync("where.exe", ["bun.exe"], { encoding: "utf8", windowsHide: true }).trim().split(/\r?\n/)[0];
-  if (!(await lstat(bun)).isFile()) throw new Error(`Bun runtime not found: ${bun}`);
   if (plan) return { plan: true, destination, nativeBin: validation.nativeBin,
-    electron: validation.electronDir, bun, packages: appPackages };
+    electron: validation.electronDir, packages: appPackages };
   // Never replace a previous stage: it may be under test or relied on by the
   // developer. The caller must explicitly remove the older release directory.
   try { await lstat(destination); throw new Error(`Release already exists: ${destination}`); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   try { await lstat(scratch); throw new Error(`Previous incomplete stage exists: ${scratch}`); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
+  // A stale homegrowth_harness.exe can pass file audits and Electron startup
+  // while its Session role still emits protocol 3 (Host requires 5).
+  // Fail BEFORE copying gigabytes or publishing an unusable installer.
+  await verifyNativeSessionRuntime(join(validation.nativeBin, "homegrowth_harness.exe"));
   await mkdir(scratch, { recursive: true });
   try {
     const runtime = resolve(scratch, "resources", "runtime");
@@ -99,20 +137,44 @@ export async function stage({ plan = false, name = "win-x64-portable" } = {}) {
     await copyTree(validation.electronDir, scratch, sourceRoot, "electron", copied);
     const electron = join(scratch, "electron.exe");
     await rename(electron, join(scratch, "Homegrowh Harness.exe"));
+    // Renaming Electron.exe does not replace its PE icon. Windows Explorer,
+    // taskbar and the Start menu use the embedded group-icon resource.
+    await rcedit(join(scratch, "Homegrowh Harness.exe"), {
+      icon: resolve(sourceRoot, "host/desktop/homegrowth_harness.ico"),
+      "version-string": { ProductName: "Homegrowh Harness", FileDescription: "Homegrowh Harness" },
+    });
     await copyTree(validation.nativeBin, join(runtime, "bin"),
       await realpath(validation.nativeBin), "runtime", copied);
+    await verifyNativeSessionRuntime(join(runtime, "bin", "homegrowth_harness.exe"));
+    // Production builds are compiled into Debug/ to avoid linking over a live
+    // runtime. Package the newly verified Job Owner instead of an older
+    // installed executable.
+    const verifiedOwner = resolve(sourceRoot, "Debug/job_owner.exe");
+    if (!(await lstat(verifiedOwner).catch(() => null))?.isFile())
+      throw new Error("Build Debug/job_owner.exe before staging; refusing stale Job Owner");
+    await copyFile(verifiedOwner, join(runtime, "bin", "job_owner.exe"));
+    await copyFile(verifiedOwner, join(runtime, "bin", "job_owner_host.exe"));
     const overlay = await publishOverlay(scratch);
+    const vcRuntime = await bundleVcRuntime(scratch);
     await mkdir(join(runtime, "configs"), { recursive: true });
     const installedConfig = resolve(validation.nativeBin, "../configs/runtimev2.toml");
     await copyFile(installedConfig, join(runtime, "configs", "runtimev2.toml"));
-    await copyFile(bun, join(runtime, "bin", "bun.exe"));
     for (const relativeSource of [
       "COMPACTION.md", "configs/model_protocol.json", "configs/tool_results.json",
+      "configs/providers.toml",
       "configs/extension.toml", "host/desktop/homegrowth_harness.ico",
+      // ExtensionDeploy is available inside installed releases too. Ship the
+      // same source and packaging contracts the agent is instructed to read.
+      "skill/add_plugin/SKILL.md", "docs/ENGINEERING_RULES.md",
+      "docs/ERROR_SCHEMA.md", "AGENTS.md", "CONTRACT.md",
     ]) await copyAllowed(relativeSource);
+    await writeFile(join(app, "configs", "extension.toml"), releaseExtensionConfig);
     for (const pkg of appPackages) await copyAllowed(pkg);
     await copyAllowed("host/desktop/dist");
-    // Runtime JS/Bun imports resolve dependencies from the package-local
+    // The Desktop-owned managed plugin child composes canonical ErrorPort
+    // functions with the reusable plugin runtime's actual IPC implementation.
+    await copyAllowed("host/desktop/runtime");
+    // Runtime JS/Electron Node imports resolve dependencies from the package-local
     // node_modules directories. Copy these only into staging, never mutate the
     // source package or run npm install during a release stage.
     for (const pkg of [...appPackages, "host/desktop"]) {
@@ -123,6 +185,22 @@ export async function stage({ plan = false, name = "win-x64-portable" } = {}) {
       await copyTree(sourceModules, target, sourceRoot, "modules", copied);
     }
     await copyAllowed("node_modules", "node_modules", "modules");
+    // Agent-generated extensions can compile TypeScript on an offline user
+    // machine. esbuild is deliberately distributed as an app-owned compiler,
+    // not an implicit Host development dependency (or a Bun replacement
+    // fetched from npm at deploy time).
+    for (const moduleName of ["esbuild", "@esbuild/win32-x64"]) {
+      await copyTree(resolve(sourceRoot, "host/desktop/node_modules", moduleName),
+        resolve(app, "node_modules", moduleName), sourceRoot, "modules", copied);
+    }
+    // cbor-x is installed under the Desktop package in this workspace, but
+    // the portable runtime module closure also resolves it from the app root.
+    // Materialize the same installed version in the isolated stage only.
+    // This is a packaging alias, not an npm install or a source-tree change.
+    if (!(await lstat(resolve(app, "node_modules/cbor-x/package.json")).catch(() => null))) {
+      await copyTree(resolve(sourceRoot, "host/desktop/node_modules/cbor-x"),
+        resolve(app, "node_modules/cbor-x"), sourceRoot, "modules", copied);
+    }
     // Current workspace package manifests declare two file: dependencies whose
     // developer node_modules have no materialized link. Supply portable
     // module aliases in the stage, without changing any core package sources.
@@ -133,15 +211,22 @@ export async function stage({ plan = false, name = "win-x64-portable" } = {}) {
       await copyTree(resolve(sourceRoot, source),
         resolve(app, "node_modules", "@hh", moduleName), sourceRoot, "modules", copied);
     }
+    // Public asset resolution from runtime.mjs must work in a portable install.
+    // Ship the parser artifact, not its source, proofs or dev node_modules.
+    await copyAllowed("lib/parse-token/package.json", "node_modules/@hh/parse-token/package.json", "modules");
+    await copyAllowed("lib/parse-token/dist", "node_modules/@hh/parse-token/dist", "modules");
+    await copyAllowed("lib/tool-status/package.json", "node_modules/@hh/tool-status/package.json", "modules");
+    await copyAllowed("lib/tool-status/dist", "node_modules/@hh/tool-status/dist", "modules");
     await copyAllowed("package/chat-workspace/src/prompt");
     await writeFile(join(app, "configs", "conversation.toml"),
-      '[storage]\nconversation_db_directory = "unused-in-release; bootstrap overrides this"\n');
+      '[storage]\nconversation_db_directory = ""\n');
     await writeFile(join(app, "configs", "mcp.toml"), "# No personal MCP servers distributed.\n");
     await writeFile(join(app, "configs", "settings.toml"), "# User model settings are seeded under LOCALAPPDATA.\n");
     await copyFile(fileURLToPath(new URL("./bootstrap.cjs", import.meta.url)), join(app, "bootstrap.cjs"));
     await copyFile(fileURLToPath(new URL("./first-run.cjs", import.meta.url)), join(app, "first-run.cjs"));
+    await copyFile(fileURLToPath(new URL("./install-config.cjs", import.meta.url)), join(app, "install-config.cjs"));
     await writeFile(join(app, "package.json"), JSON.stringify({
-      name: "homegrowh-harness", version: "0.1.0", private: true,
+      name: "homegrowh-harness", version, private: true,
       main: "bootstrap.cjs", description: "Homegrowh Harness Windows portable distribution",
     }, null, 2) + "\n");
     // Assert absolute local paths and explicit credentials have not entered
@@ -152,15 +237,16 @@ export async function stage({ plan = false, name = "win-x64-portable" } = {}) {
         throw new Error(`Personal development configuration leaked into ${key}`);
     }
     const manifest = {
-      distribution: "portable-preview", platform: "win32-x64", appVersion: "0.1.0",
+      distribution: "portable-preview", platform: "win32-x64", appVersion: version,
+      channel: "internal-unsigned", vcRuntime,
       payloadFiles: copied.files, payloadBytes: copied.bytes,
       bundles: Object.fromEntries(Object.entries(copied.byGroup).map(([k,v]) => [k, v])),
       criticalSha256: Object.fromEntries(await Promise.all([
         ["Homegrowh Harness.exe", join(scratch, "Homegrowh Harness.exe")],
         ["native", join(runtime, "bin", "homegrowth_harness.exe")],
         ["node", join(runtime, "bin", "node", "node.exe")],
-        ["bun", join(runtime, "bin", "bun.exe")],
         ["desktop", join(app, "host", "desktop", "dist", "main.cjs")],
+        ["jobOwner", join(runtime, "bin", "job_owner.exe")],
         ["overlay", overlay.exe],
       ].map(async ([artifactName, file]) => [artifactName, await checksum(file)]))),
     };
@@ -169,7 +255,8 @@ export async function stage({ plan = false, name = "win-x64-portable" } = {}) {
     // Prune only the copied stage. The original checkout and every original
     // package/node_modules directory remain intact and writable for dev work.
     const trimmed = await trimModules({ appRoot: join(destination, "resources", "app") });
-    const updated = { ...manifest, initialPayloadBytes: manifest.payloadBytes,
+    const browserChunks = await pruneBrowserChunks(join(destination, "resources/app/plugins/chat-workspace/dist/desktop"));
+    const updated = { ...manifest, initialPayloadBytes: manifest.payloadBytes, browserChunks,
       trimmedModuleLocations: trimmed.removableModuleLocations,
       payloadBytes: await treeSize(destination),
       filesBeforeTrim: manifest.payloadFiles };
@@ -197,7 +284,8 @@ async function treeSize(root) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const flag = process.argv.indexOf("--name");
   stage({ plan: process.argv.includes("--plan"),
-    name: flag < 0 ? undefined : process.argv[flag + 1] })
+    name: flag < 0 ? undefined : process.argv[flag + 1],
+    version: process.argv.includes("--version") ? process.argv[process.argv.indexOf("--version") + 1] : undefined })
     .then(result => console.log(JSON.stringify(result, null, 2)))
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

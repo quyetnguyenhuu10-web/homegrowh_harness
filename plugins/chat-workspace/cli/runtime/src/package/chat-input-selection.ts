@@ -1,7 +1,7 @@
 import type { ChatInput } from "./ui-contract.js"
-import type { ModelOption } from "../lib/model-api.js"
-import type { AccessOption } from "../lib/access-api.js"
-import { hostError } from "../error.js"
+import type { ModelOption } from "../lib/model-api.contract.js";
+import type { AccessOption } from "../lib/access-api.contract.js";
+import { hostError } from "../error.shared_leaf.js"
 
 export function selectedModel(models: readonly ModelOption[], input: ChatInput): ModelOption {
   const modelId = input.items.model_id

@@ -1,8 +1,15 @@
 import { expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
-import { createDisplayProjection } from "../src/backend/display_projection.js"
+import { createDisplayProjectionOwner } from "../../../backend/src/backend/display_projection.js"
+import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
+import { toolRowId } from "@hh/desktop-event-dispatcher"
+import { error, object, isRenderItem } from "@hh/desktop-protocol"
 
-const document = JSON.parse(await readFile(new URL("../lib/tool_status/tool_status.json", import.meta.url), "utf8"))
+const { createDisplayProjection } = createDisplayProjectionOwner({
+  createToolStatusParser, parseRetryEvent, toolRowId, error, object, isRenderItem,
+})
+
+const document = JSON.parse(await readFile(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
 const commands = [
   { index: 0, command: "echo first", terminalId: "term-test", commandId: 3, status: "running", logPath: "3.log" },
   { index: 1, command: "echo second", terminalId: "term-test", commandId: 4, status: "running", logPath: "4.log" },
@@ -110,6 +117,38 @@ test("historical batch projects start failures without inventing command identit
   if (onlyFailed.row.type === "tool") expect(onlyFailed.row.payload.streams).toEqual([])
 })
 
+test("exit code 2 is still a completed TerminalRun in historical projection", async () => {
+  const projection = createDisplayProjection("conversation", document, {
+    tool: async () => null, row: async () => null,
+    terminal: async () => ({ ansiBase64: btoa("pytest collection error"), completed: true }),
+  })
+  const invoked = structuredClone(snapshot)
+  invoked.data.tool_call.function.name = "TerminalRun"
+  invoked.data.tool_call.function.arguments = JSON.stringify({
+    commands: ["python -m pytest tests/model/test_kda_cycle.py"],
+  })
+  const returned = structuredClone(result)
+  returned.data.result.content = JSON.stringify({ results: [{
+    ok: true, error: null, value: { batch: true, action: "run", terminalId: "term-test",
+      commands: [{
+        index: 0, terminalId: "term-test", commandId: 3,
+        command: "python -m pytest tests/model/test_kda_cycle.py",
+        status: "exited", running: false, exitCode: 2, error: null,
+        stdout: "collected 0 items / 1 error",
+      }] },
+  }] })
+  await projection.event(invoked)
+  await projection.event(returned)
+  const [entry] = projection.changes().rows
+  expect(entry.row.type).toBe("tool")
+  if (entry.row.type !== "tool") return
+  expect(entry.row.lifecycle?.status).toBe("completed")
+  expect(entry.row.payload).toMatchObject({
+    success: true, result: { commands: [{ status: "completed", exitCode: 2, error: null }] },
+  })
+  expect(entry.row.payload.streams?.[0]?.completed).toBe(true)
+})
+
 test("TerminalRun rejection preserves the original native error without creating terminal streams", async () => {
   const originalError = {
     source: "sessions_v2", operation: "terminal_run", type: "permission_denied",
@@ -179,22 +218,55 @@ test("TerminalRun batches restore independent command histories for both created
   }
 })
 
+test("production TerminalRun restores two distinct terminal IDs with commandId=1", async () => {
+  const invoked = structuredClone(snapshot)
+  invoked.data.tool_call.function.name = "TerminalRun"
+  invoked.data.tool_call.function.arguments = JSON.stringify({ commands: ["echo first", "echo second"] })
+  const native = [
+    { index: 0, command: "echo first", terminalId: "term-first", commandId: 1, status: "running",
+      logPath: "db/terminal_logs/term-first/000001.log" },
+    { index: 1, command: "echo second", terminalId: "term-second", commandId: 1, status: "running",
+      logPath: "db/terminal_logs/term-second/000001.log" },
+  ]
+  const returned = structuredClone(result)
+  returned.data.result.content = JSON.stringify({ results: [{ ok: true, error: null,
+    value: { batch: true, action: "run", commands: native } }] })
+  const completed = new Set(["term-first"])
+  const projection = createDisplayProjection("conversation", document, {
+    tool: async () => null, row: async () => null,
+    terminal: async (terminalId, commandId) => {
+      expect(commandId).toBe(1)
+      return { ansiBase64: btoa(terminalId), completed: completed.has(terminalId) }
+    },
+  })
+  await projection.event(invoked)
+  await projection.event(returned)
+  let [entry] = projection.changes().rows
+  if (entry.row.type !== "tool") throw Error("Tool row missing")
+  expect(entry.row.payload.nativeCommands?.map(command => command.terminalId))
+    .toEqual(["term-first", "term-second"])
+  expect(entry.row.payload.streams?.map(stream => stream.completed)).toEqual([true, false])
+  expect(entry.row.lifecycle?.status).toBe("running")
+  completed.add("term-second")
+  await projection.terminal({ terminal_id: "term-second", command_id: 1, revision: "done-second" })
+  ;[entry] = projection.changes().rows
+  expect(entry.row.type === "tool" && entry.row.lifecycle?.status).toBe("completed")
+  if (entry.row.type === "tool")
+    expect(entry.row.payload.streams?.map(stream => stream.ansiBase64))
+      .toEqual([btoa("term-first"), btoa("term-second")])
+})
+
 test("TerminalInput projects an ordinary receipt without subscribing to native output", async () => {
-  const inputDocument = structuredClone(document)
-  inputDocument.tools.TerminalInput = {
-    renderer: "TerminalInput", lifecycle: "ordinary", extends: "terminal",
-    fields: { action: { literal: "input" } },
-  }
   const invoked = structuredClone(snapshot)
   invoked.data.tool_call.function.name = "TerminalInput"
   invoked.data.tool_call.function.arguments = JSON.stringify({
-    terminalId: "term-existing", commandId: 9, text: "continue\n",
+    terminalId: "term-existing", text: "continue\n",
   })
   const returned = structuredClone(result)
   returned.data.result.content = JSON.stringify({ results: [{ ok: true, error: null,
-    value: { action: "input", terminalId: "term-existing", commandId: 9,
+    value: { action: "input", terminalId: "term-existing",
       status: "queued", queuedBytes: 9 } }] })
-  const projection = createDisplayProjection("conversation", inputDocument, {
+  const projection = createDisplayProjection("conversation", document, {
     tool: async () => null, row: async () => null,
     terminal: async () => { throw Error("TerminalInput must not read a PTY history") },
   })

@@ -1,0 +1,7 @@
+# Real camera captures and serial logs are diagnostics, not plugin sources.
+captures/
+.live_panel_check.png
+.live_camera_crop.png
+scripts/__pycache__/
+tests/__pycache__/
+scripts/.preview-deps/

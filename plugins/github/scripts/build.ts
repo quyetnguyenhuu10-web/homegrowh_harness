@@ -2,17 +2,29 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, resolve } from "node:path"
 import { build } from "esbuild"
 
-const root = resolve(import.meta.dir, "..")
+const root = resolve(import.meta.dirname, "..")
 const outdir = resolve(root, "dist")
 await mkdir(outdir, { recursive: true })
 const packageJson: { main: string } = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"))
+// The browser executable composes independently owned Public capabilities.
+// The literal dynamic import stays in the real esbuild graph, so review/diff
+// remains a lazy chunk rather than being bundled into first paint.
+const panelEntry = (name: string) => ({
+  contents: `import { startGitPanel } from "./panel/panel_view.public.tsx";
+const loadChanges = () => import("./review.public.tsx").then(module => module.GitHubChanges);
+void startGitPanel(loadChanges);
+`,
+  resolveDir: resolve(root, "src"),
+  sourcefile: `${name}.tsx`,
+  loader: "tsx" as const,
+})
 
 // @pierre/diffs relies on a side-effect import to register its custom element
 // and adopt the bundled stylesheet inside Shadow DOM. Bun.build prunes that
 // import, leaving a visible but entirely unstyled diff. esbuild preserves the
 // package-declared side effect and bundles its local CSS without network access.
 const renderer = await build({
-  entryPoints: { main: resolve(root, "demo/main.tsx"), panel: resolve(root, "src/panel/main.tsx") },
+  entryPoints: { main: resolve(root, "demo/main.tsx") },
   outdir,
   bundle: true,
   platform: "browser",
@@ -21,17 +33,27 @@ const renderer = await build({
   metafile: true,
   entryNames: "[name]",
 })
+const panelRenderer = await build({
+  stdin: panelEntry("panel"),
+  outdir,
+  bundle: true,
+  platform: "browser",
+  format: "esm",
+  target: "chrome130",
+  metafile: true,
+  entryNames: "panel",
+})
 // One tiny synchronous adapter paints the shell. The heavy React/Pierre code
 // is loaded after the browser has painted the skeleton (Git owns both assets).
 const embeddedBoot = await build({
-  entryPoints: [resolve(root, "src/panel/embedded.ts")],
+  entryPoints: [resolve(root, "src/panel/embedded.public.ts")],
   outdir, entryNames: "embedded", bundle: true, platform: "browser",
   format: "iife", target: "chrome130", metafile: true, minify: true,
 })
 if (!Object.keys(embeddedBoot.metafile.outputs).some(path => path.endsWith("embedded.css")))
   throw Error("Lightweight Git skeleton stylesheet was not built")
 const embeddedRuntime = await build({
-  entryPoints: [resolve(root, "src/panel/embedded.runtime.tsx")],
+  stdin: panelEntry("embedded.runtime"),
   outdir, entryNames: "embedded.runtime", bundle: true, platform: "browser",
   format: "esm", splitting: true, chunkNames: "git-chunks/[name]-[hash]",
   target: "chrome130", metafile: true, minify: true,
@@ -75,7 +97,7 @@ panelHtml = panelHtml.replace("./main.tsx", "./panel.js").replace("GitHub · UI 
 if (css) {
   // Each renderer receives its own stylesheet; shared CSS is already bundled
   // by esbuild's entry-specific dependency graph.
-  const panelCss = Object.keys(renderer.metafile.outputs).find(output =>
+  const panelCss = Object.keys(panelRenderer.metafile.outputs).find(output =>
     output.endsWith("panel.css")) ?? css
   panelHtml = panelHtml.replace("</head>", `  <link rel="stylesheet" href="./${basename(panelCss)}">\n</head>`)
 }

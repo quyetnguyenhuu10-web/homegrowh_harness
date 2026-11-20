@@ -1,13 +1,10 @@
-import type { HHError } from "./error.shared_leaf.js"
-import type { McpCreate, McpServer, McpCatalog } from "./mcp.types.js"
+import type { HHError } from "./error.contract.js";
+import type { McpCreate, McpServer, McpCatalog } from "./mcp.types.contract.js";
 
-export type { McpCreate, McpServer, McpCatalog }
+export type { McpCreate, McpServer, McpCatalog };
 export type McpRoute = { endpoint: string; address: string }
-export type McpSandbox = { workspace: string; read_execute_roots: string[];
-  network: "none" | "internet_client"; deny_write_paths?: string[] }
 export type McpManagerOptions = {
   path: string; endpoint: string; executable: string; hubExecutable?: string; arguments?: string[];
-  sandbox?: McpSandbox;
   onCatalog(servers: McpServer[], revision: number): void;
   onError(error: HHError): void;
 }
@@ -19,7 +16,7 @@ export type McpPeerOptions = Omit<McpManagerOptions, "path" | "onCatalog"> & {
 }
 export type McpPeer = {
   route: McpRoute;
-  request(method: string, input?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+  request(method: string, input?: Record<string, unknown>): Promise<unknown>;
   close(): Promise<void>;
 }
 export type McpDependencies = { startPeer?(input: McpPeerOptions): Promise<McpPeer> }

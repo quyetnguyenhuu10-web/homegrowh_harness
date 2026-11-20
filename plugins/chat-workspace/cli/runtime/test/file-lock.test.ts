@@ -2,7 +2,14 @@ import { expect, test } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { lockFile, isFileLockContention } from "../src/lib/file-lock-api.js"
+import { createNativeFileLockClient, isFileLockContention } from "@hh/native-file-lock"
+import { installedExecutable } from "../src/lib/runtime-install.shared_leaf.js"
+
+const lockClient = createNativeFileLockClient({
+  executable: installedExecutable(`homegrowth_harness${process.platform === "win32" ? ".exe" : ""}`),
+  args: ["--", "file_lock"], source: "cli_file_lock",
+})
+const lockFile = (path: string) => lockClient.open(path)
 
 test("native lock excludes other holders, restores and releases", async () => {
   const dir = await mkdtemp(join(tmpdir(), "hh-native-lock-"))

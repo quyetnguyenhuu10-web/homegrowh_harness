@@ -12,20 +12,20 @@
  * Clipping the Host outlet reveals it without reflowing Git/diff/chat on every
  * animation frame. The rail moves independently of the content. */
 .extension-content {
-  --hh-content-rail-x:-50px; --hh-content-hide-x:0px;
-  position:absolute; top:0; bottom:0; right:0;
+  --hh-content-rail-x:0px; --hh-content-hide-x:0px;
+  position:absolute; top:52px; bottom:0; right:0;
   width:var(--hh-right-panel-content-width,430px); min-width:0; min-height:0; overflow:hidden;
   transform:translateX(calc(var(--hh-content-rail-x) + var(--hh-content-hide-x)));
   transition:transform var(--hh-panel-motion) var(--hh-panel-ease),opacity 180ms ease,visibility 0s linear;
 }
 #hh-host-panel[data-rail-visible="false"] .extension-content { --hh-content-rail-x:0px; }
-.extension-content > :is(.extension-catalog, .host-contributed-view) {
+.extension-content > :is(.extension-catalog, .extension-home, .host-contributed-view) {
   position: absolute; inset: 0; width: 100%; height: 100%;
 }
 /* An author-level display:flex on the catalog overrides the UA [hidden]
  * stylesheet. Make hidden a hard visibility boundary: a closed/switching
  * extension must never show an intermediate frame of the install store. */
-.extension-content > :is(.extension-catalog, .host-contributed-view)[hidden] {
+.extension-content > :is(.extension-catalog, .extension-home, .host-contributed-view)[hidden] {
   display: none !important;
 }
 .host-contributed-view {
@@ -70,13 +70,13 @@
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-#hh-host-panel[data-panel-phase="closed"] .extension-content {
+#hh-host-panel[data-shell-open="false"] .extension-content {
   --hh-content-hide-x:8px; opacity:0; visibility:hidden; pointer-events:none;
   transition:transform var(--hh-panel-motion) var(--hh-panel-ease),opacity 150ms ease,
     visibility 0s linear var(--hh-panel-motion);
 }
 #hh-host-panel .extension-rail {
-  position:absolute; top:0; right:0; bottom:0; min-width:0; width:50px;
+  display:none !important; position:absolute; top:0; right:0; bottom:0; min-width:0; width:0;
   overflow:hidden; box-sizing:border-box;
   transition:transform var(--hh-panel-motion) var(--hh-panel-ease),
     opacity 180ms ease,visibility 0s linear;
@@ -89,7 +89,7 @@
 @media (prefers-reduced-motion:reduce) {
   .extension-content,#hh-host-panel .extension-rail,
   #hh-host-panel[data-rail-visible="false"] .extension-rail,
-  #hh-host-panel[data-panel-phase="closed"] .extension-content,
+  #hh-host-panel[data-shell-open="false"] .extension-content,
   .extension-loading__body,.extension-loading__line,
   #hh-extension-catalog:not([hidden]) { animation:none; }
 }

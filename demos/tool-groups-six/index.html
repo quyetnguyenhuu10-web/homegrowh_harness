@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Tool Groups / 6 UI Experiments — Homegrowh Harness</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Đi tới sáu panel</a>
+  <header class="masthead">
+    <div class="masthead-top">
+      <div class="brand"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>homegrowh<span class="brand-sub"> / UI lab</span></span></div>
+      <div class="head-meta"><span class="live-mark"></span> Interactive prototype <span class="meta-divider">/</span> 6 directions, 1 trace</div>
+    </div>
+    <div class="intro">
+      <div>
+        <h1>Cùng một nhóm tool.<br><em>Sáu cách trải nghiệm.</em></h1>
+        <p>So sánh cách hiển thị, điều hướng và đọc kết quả tool call. Mọi panel dùng chung một luồng mô phỏng, dựa trên các skill thiết kế UI trong repo.</p>
+      </div>
+      <div class="intro-side">
+        <span>DESIGN STUDY / 2026</span>
+        <strong>06<span>/06</span></strong>
+        <small>Không gọi tool thật hoặc sửa file dự án.</small>
+      </div>
+    </div>
+    <div class="playback-bar" aria-label="Điều khiển mô phỏng">
+      <div class="playback-main">
+        <button id="play" class="control-primary" type="button">▶ Chạy mô phỏng</button>
+        <button id="next" class="control-icon" type="button" aria-label="Chạy bước tiếp theo" title="Bước tiếp (→)">⏭</button>
+        <button id="reset" class="control-icon" type="button" aria-label="Đặt lại mô phỏng" title="Đặt lại (Home)">↺</button>
+        <label class="speed-label" for="speed">Tốc độ
+          <select id="speed" aria-label="Tốc độ mô phỏng"><option value="1500">1×</option><option value="750">2×</option><option value="375">4×</option></select>
+        </label>
+      </div>
+      <div class="timeline-control">
+        <label for="scrub">Timeline <span id="frame-label">00 / 16</span></label>
+        <input id="scrub" type="range" min="0" max="16" value="0" step="1" aria-label="Đi tới bước mô phỏng">
+        <span id="runtime-state" role="status" aria-live="polite">Sẵn sàng</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="section-heading"><div><h2>Six explorations</h2><p>Nhấn một tool để xem chi tiết. Dùng bộ điều khiển trên cùng để so sánh cùng thời điểm.</p></div><div class="hint">Space: chạy / dừng &nbsp; · &nbsp; →: bước kế</div></div>
+    <div id="panels" class="six-grid" aria-label="Sáu phiên bản giao diện nhóm tool"></div>
+    <footer class="page-footer"><span>DESIGN REFERENCES</span><p><strong>Skill đã dùng:</strong> <code>design-taste-frontend</code> (sáu app directions), <code>frontend-design</code>, <code>codex-panel-ui</code>, <code>web-design-guidelines</code>. Đây là bản thử nghiệm giao diện độc lập; mọi tool call và output chỉ là dữ liệu giả lập.</p><span class="footer-mark">HH / EXPERIMENTS</span></footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

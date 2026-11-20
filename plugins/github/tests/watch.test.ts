@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, rm, rename, rmdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { exec } from "dugite"
 import { watchRepository } from "../src/repository/watch.js"
 
 async function until(check: () => boolean): Promise<void> {
@@ -50,6 +51,30 @@ test("recursive watcher reports the affected directory for create, rename and de
     await writeFile(join(nested, "after-close.txt"), "not watched")
     await Bun.sleep(180)
     expect(directories).toEqual([])
+  } finally {
+    watcher?.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("checking out a different branch invalidates Git HEAD metadata", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hh-github-branch-watch-"))
+  let watcher: ReturnType<typeof watchRepository> | undefined
+  const git = async (args: string[]) => {
+    const result = await exec(args, root)
+    if (result.exitCode !== 0) throw Error(result.stderr)
+  }
+  try {
+    await git(["init", "-b", "main"])
+    await writeFile(join(root, "tracked.txt"), "base\n")
+    await git(["add", "."])
+    await git(["-c", "user.name=Test", "-c", "user.email=test@invalid.local", "commit", "-m", "base"])
+    await git(["checkout", "-b", "feature"])
+    const events: Array<string | null> = []
+    watcher = watchRepository(root, directory => events.push(directory), cause => { throw cause }, join(root, ".git"))
+    await git(["checkout", "main"])
+    await until(() => events.includes(null))
+    expect(events).toContain(null)
   } finally {
     watcher?.close()
     await rm(root, { recursive: true, force: true })

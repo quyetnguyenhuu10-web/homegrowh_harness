@@ -1,5 +1,12 @@
-import type { HHError } from "@hh/error-contract"
-import type { RuntimeState } from "./runtime_state.js"
+/** Wire error shape only: normalization and identity stay with the caller's
+ * canonical error owner, supplied to Session as a required capability. */
+export type HHError = {
+  source: string; operation: string; type: string; message: string
+  data: unknown[]; causes: HHError[]
+}
+export type NormalizeSessionError = (cause: unknown, context: {
+  source: string; operation: string; data?: unknown[]
+}) => HHError
 
 /** Exact UI ChatInput, enriched by Desktop's trusted conversation owner. */
 export type SessionSend = {
@@ -35,6 +42,14 @@ export type SessionEvent = {
  */
 export type SessionEventBuffer = { push(...events: SessionEvent[]): number }
 
+/** The last native close receipt, without another model-side estimate. */
+export type PreviousContextCheckpoint = {
+  used: number
+  config: Record<string, unknown>
+  historyMessageCount: number
+  historyFingerprint: string
+}
+
 /** Exactly the Plugin Service resolve/invoke Result/handle protocol. */
 export type PluginResult<T> =
   | { value: T; error: null }
@@ -66,6 +81,12 @@ export type ExtensionDeployRequest = {
   turnId: bigint; toolIndex: bigint; toolCallId: string
   extensionId: string; install: boolean; signal: AbortSignal
 }
+export type TerminalUnsandboxedRequest = {
+  requestId: string; conversationId: string; sendId: string
+  turnId: bigint; toolIndex: bigint; toolCallId: string
+  commands: readonly string[]; childIndex?: number; childId?: string
+  signal: AbortSignal
+}
 export type ExtensionControlRequest =
   | { method: "list"; conversationId: string }
   | { method: "deploy"; conversationId: string; extensionId: string; install: boolean }
@@ -77,6 +98,8 @@ export type SessionInterventionReceipt = {
 export type SessionControl = {
   conversationId: string
   cancel(onAllocated?: (commandId: bigint) => void): Promise<void>
+  pause(): Promise<void>
+  resume(): Promise<void>
   /** Native ingress acknowledges mailbox receipt only. Provider inclusion is
    * confirmed separately by on_user_message_request_accepted. */
   enqueueUserMessage(inputId: string, content: string): Promise<SessionInterventionReceipt>
@@ -84,15 +107,33 @@ export type SessionControl = {
 
 export type SessionOptions = {
   registry: PluginRegistry
+  /** The real canonical HHError normalizer comes from the composing Host. */
+  normalize_error: NormalizeSessionError
+  previous_context_checkpoint?: PreviousContextCheckpoint
+  /** Consecutive retry budget for a Request that fails before response/tool work.
+   * Each failed retry may trigger the next attempt; success ends the cycle. */
+  max_request_retries?: number
+  /** Backoff display hint before the native command. `attempt` is the upcoming
+   * attempt, NOT the count of retries started by the native EventPort. */
+  on_retry_waiting?: (info: { attempt: number; maximum: number;
+    waitMs: number; failedTurnId: number | bigint; originTurnId: number | bigint }) => void
+  /** Host-only interrupt for initialization *before* native Session
+   * registration. Once native owns the Session, only SessionControl.cancel
+   * may stop it (with its real command identity). */
+  preflight_cancel_signal?: AbortSignal
+  /** Only a correlated native boundary event confirms pause/resume, not its command ACK. */
+  on_pause_state?: (state: "paused" | "running") => void
+  /** Host-owned canonical history snapshot from RAM. When present, no DB
+   * history read or previous Session commit is needed to start this Send. */
+  history_bootstrap?: { messages: readonly unknown[] }
   /** The current user message is derived by Chat Workspace from the exact
    * backend ChatInput request, never reconstructed by querying SQLite. */
   session_current: { provider?: string; model_id?: string; messages: unknown[] }
-  /** Backend lifetime store shared by per-Send facades, seeded from durable
-   * tool results on cold conversation restore, then updated from live results.
-   * Caller clears on conversation deletion/Host shutdown. */
-  runtime_states?: Map<string, RuntimeState>
   /** One Send's Host-authorized, volatile model definition, never written to disk. */
   model_override?: Record<string, unknown>
+  /** Persist the isolated final native config before runtime registration.
+   * A rejected receipt aborts Send before any provider request is started. */
+  on_session_config?: (config: Record<string, unknown>) => Promise<void>
   /** One Desktop-owned Message Hub inbox shared by all conversations. */
   terminal_delta?: { endpoint: string; address: string }
   /** Trusted Host-owned MCP service, shared across conversations. */
@@ -104,12 +145,19 @@ export type SessionOptions = {
   access_options: readonly AccessSelection[]
   /** Selected by trusted Host for this Send; never inferred from model text. */
   filesystem_mode?: FilesystemMode
+  /** Conversation-specific read-only directories captured for this Send. */
+  read_only_folders?: readonly string[]
   /** Host-confirmed independent localhost grant; denied for old conversations. */
   host_loopback?: boolean
   /** Explicit consent for a ready RequestWorkspaceAccess model tool. */
   request_workspace_access?: (request: WorkspaceAccessRequest) => Promise<boolean>
   /** Explicit consent for a ready ExtensionDeploy; cannot be given by model arguments. */
   request_extension_deploy?: (request: ExtensionDeployRequest) => Promise<boolean>
+  /** Explicit consent for each ready TerminalRun with sandbox:false. */
+  request_terminal_unsandboxed?: (request: TerminalUnsandboxedRequest) => Promise<boolean>
+  /** Trusted Chat Workspace text delivery; ID is derived from the real ready tool call. */
+  send_message?: (request: { id: string; conversationId: string; text: string }) => Promise<unknown>
+  list_conversations?: () => Promise<unknown>
   /** Trusted backend-to-Electron Host control buffer; never invoke renderer directly. */
   extension_control?: (request: ExtensionControlRequest, signal: AbortSignal) => Promise<unknown>
   /** Called by the ordered native reader before forwarding the first provider

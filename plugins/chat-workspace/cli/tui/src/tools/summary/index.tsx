@@ -1,2 +1,2 @@
-/** Compatibility facade for the render_summary leaf. */
-export * from "./render_summary.js"
+/** Public TUI rendering facade for summaries. */
+export { summaryTool } from "../../chat_container/container.public.js"

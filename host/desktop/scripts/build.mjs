@@ -25,6 +25,7 @@ const npmBuild = cwd => new Promise((done, fail) => {
 // descriptor is a plugin; native Session/PTY workers retain real IPC.
 // The managed worker imports @hh/plugin/dist; rebuild its loader and manifest
 // schema before launching any extension (including standalone process mode).
+await npmBuild(`${root}/../../package/error_contract`)
 await npmBuild(`${root}/../../package/plugin`)
 await npmBuild(`${root}/../../lib/session-runtime-v2`)
 await npmBuild(`${root}/../../lib/conversation-store`)
@@ -48,8 +49,6 @@ for (const relativePath of [
   await copyFile(resolve(toolPackage, relativePath), resolve(deployedToolWorker, relativePath))
 }
 await copyFile(resolve(toolPackage, "package.json"), resolve(deployedToolWorker, "package.json"))
-// MCP is now a library, composed directly through its public API.
-await npmBuild(`${root}/../../lib/mcp-workspace`)
 const extensionConfig = parse(await readFile(resolve(root, "../../configs/extension.toml"), "utf8"))
 if (extensionConfig.version !== 1 || !Array.isArray(extensionConfig.extension))
   throw Error("Invalid configs/extension.toml")
@@ -64,15 +63,33 @@ for (const item of extensionConfig.extension) {
     && /^[a-z][a-z0-9_-]*$/.test(item.directory) ? item.directory : item.id
   await npmBuild(resolve(root, "../../plugins", packageDirectory))
 }
-for (const owner of ["lib/parse_token", "lib/tool_status", "lib/conversation_list", "internal/session", "internal/event_dispatcher"]) {
+for (const owner of ["lib/conversation_list", "internal/session", "internal/event_dispatcher"]) {
   await npmBuild(`${root}/../../package/chat-workspace/${owner}`)
 }
 await mkdir(`${root}/dist`, { recursive: true })
-await build({ entryPoints: [`${root}/src/main.ts`, `${root}/src/preload.ts`],
+// Bundle the actual Public owners as Electron's entrypoints. The retired
+// main/preload forwarding shims added source-role dependencies without owning
+// any startup or preload authority. Keep Electron's installed output names.
+await build({ entryPoints: { main: `${root}/src/desktop_host.public.ts`,
+  preload: `${root}/src/desktop_preload.public.ts`,
+  desktop_update_overlay_preload: `${root}/src/desktop_update_overlay_preload.public.ts`,
+  chat_surface_preload: `${root}/src/chat_surface_preload.public.ts` },
   bundle: true, platform: "node", format: "cjs", outdir: `${root}/dist`,
-  outExtension: { ".js": ".cjs" }, external: ["electron"], loader: { ".css": "text" }, sourcemap: true })
-const renderer = spawnSync("bun", ["scripts/build-desktop.ts"], {
+  outExtension: { ".js": ".cjs" }, external: ["electron"],
+  loader: { ".css": "text" }, sourcemap: true })
+// The Chat Workspace browser resolver loads the workspace's built SDK, not
+// its npm file: install. Rebuild from source before bundling the renderer so
+// restored scroll/controller contracts cannot mix with stale generated JS.
+await npmBuild(resolve(root, "../../package/chat-ui-react"))
+const renderer = spawnSync(process.execPath, ["scripts/build-desktop.mjs"], {
   cwd: `${root}/../../plugins/chat-workspace`, stdio: "inherit", windowsHide: true,
 })
 if (renderer.error) throw renderer.error
 if (renderer.status !== 0) process.exit(renderer.status ?? 1)
+// Build the Electron-owned Node backend too; compiling only renderer assets
+// must never leave an old TypeScript runtime entry in the descriptor.
+const backend = spawnSync(process.execPath, ["scripts/build-backend.mjs"], {
+  cwd: `${root}/../../plugins/chat-workspace`, stdio: "inherit", windowsHide: true,
+})
+if (backend.error) throw backend.error
+if (backend.status !== 0) process.exit(backend.status ?? 1)

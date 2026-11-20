@@ -4,7 +4,7 @@ import { testRender } from "@opentui/solid"
 import { RGBA, createTextAttributes } from "@opentui/core"
 import { expect, test } from "bun:test"
 
-import { renderTool } from "../src/tool_renderer.js"
+import { renderTool } from "../src/chat_container/container.public.js"
 import { createChatContainer, createChatRenderBuffer } from "../src/index.js"
 import { parseAnsiOutput } from "../src/tools/shell/ansi.js"
 import { contrastRatio, softenAnsiStyle } from "../src/tools/shell/palette.js"

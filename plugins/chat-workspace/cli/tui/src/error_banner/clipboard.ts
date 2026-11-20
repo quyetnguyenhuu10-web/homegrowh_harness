@@ -3,6 +3,7 @@
  * Keep raw data off process arguments and shell command text: it is sent
  * exclusively over stdin to the Windows clipboard command.
  */
+import { spawn } from "node:child_process"
 const WINDOWS_COPY_COMMAND = [
   "powershell.exe",
   "-NoProfile",
@@ -16,19 +17,15 @@ export async function copyWindowsClipboard(raw: string): Promise<boolean> {
   if (process.platform !== "win32") return false
 
   try {
-    const process = Bun.spawn([...WINDOWS_COPY_COMMAND], {
-      stdin: "pipe",
-      stdout: "ignore",
-      stderr: "ignore",
-      windowsHide: true,
+    return await new Promise<boolean>(done => {
+      const child = spawn(WINDOWS_COPY_COMMAND[0], [...WINDOWS_COPY_COMMAND.slice(1)], {
+        stdio: ["pipe", "ignore", "ignore"], windowsHide: true,
+      })
+      child.once("error", () => done(false))
+      child.once("close", code => done(code === 0))
+      child.stdin?.once("error", () => done(false))
+      child.stdin?.end(raw, "utf8")
     })
-    if (process.stdin === null || typeof process.stdin === "number") {
-      await process.exited
-      return false
-    }
-    await process.stdin.write(new TextEncoder().encode(raw))
-    await process.stdin.end()
-    return (await process.exited) === 0
   } catch {
     return false
   }

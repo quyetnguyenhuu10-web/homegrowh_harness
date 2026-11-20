@@ -1,0 +1,99 @@
+/* One native-app-tone canvas, with a small search control directly on its surface. */
+.hh-graph {
+  color: #ededed;
+  background: #171717 !important;
+  color-scheme: dark;
+  font: 13px/1.45 system-ui, sans-serif;
+}
+.hh-graph[hidden] { display: none !important; }
+.hh-graph__viewport {
+  position: relative; flex: 1; min-height: 0; min-width: 0;
+  overflow: hidden; cursor: grab; touch-action: none;
+  background-color: #171717;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, .1) .8px, transparent 1px);
+  background-size: 20px 20px;
+  outline-offset: -3px;
+}
+.hh-graph__viewport:active { cursor: grabbing; }
+.hh-graph .hh-graph__search {
+  position: absolute; z-index: 2; top: 12px; left: 12px;
+  box-sizing: border-box; pointer-events: auto; cursor: text;
+  width: min(calc(100% - 24px), 245px); height: 32px; padding: 6px 11px;
+  background: #2b2b2b; color: #f4f4f4; border: 1px solid #484848;
+  border-radius: 8px; outline: none; font: 12px system-ui, sans-serif;
+  transition: border-color .13s ease, box-shadow .13s ease;
+}
+.hh-graph .hh-graph__search::placeholder { color: #858585; }
+.hh-graph .hh-graph__search:is(:hover, :focus) {
+  border-color: #477ade;
+  box-shadow: 0 0 0 1px #477ade55;
+}
+.hh-graph__status {
+  position: absolute; z-index: 3; bottom: 12px; left: 12px; right: 12px;
+  box-sizing: border-box; max-width: 460px; max-height: 110px;
+  overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  padding: 8px 10px; border: 1px solid #404040; border-radius: 7px;
+  background: #242424; color: #bbb; font-size: 11px;
+}
+.hh-graph__status:empty { display: none; }
+.hh-graph__status[role="alert"] { color: #ffb2b2; }
+.hh-graph__world {
+  position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px;
+  transform-origin: 0 0; will-change: transform;
+  pointer-events: none;
+}
+.hh-graph__edges {
+  position: absolute; left: 0; top: 0;
+  width: 16000px; height: 16000px; overflow: visible;
+  pointer-events: none;
+}
+.hh-graph__edge {
+  stroke: #686868; stroke-width: 1.7; stroke-linecap: round;
+  fill: none; vector-effect: non-scaling-stroke;
+}
+.hh-graph__edge--new { stroke: #aaa; stroke-width: 2; }
+.hh-graph__nodes { position: absolute; inset: 0; pointer-events: none; }
+.hh-graph .hh-graph__node {
+  box-sizing: border-box; position: absolute;
+  display: flex; align-items: center; gap: 9px;
+  margin: 0; padding: 8px 10px; height: 52px;
+  border: 1px solid #454545; border-radius: 10px;
+  color: #eee; background: #222;
+  font: 13px/1.4 system-ui, sans-serif; text-align: left;
+  box-shadow: 0 4px 12px #0003;
+  cursor: grab; touch-action: none; user-select: none; pointer-events: auto;
+}
+.hh-graph .hh-graph__node:active { cursor: grabbing; }
+.hh-graph .hh-graph__node:hover, .hh-graph .hh-graph__node:focus-visible {
+  border-color: #929292; background: #303030;
+}
+.hh-graph .hh-graph__node--repo { width: 208px; background: #292929; border-color: #555; }
+.hh-graph .hh-graph__node--chat { width: 204px; height: 46px; }
+.hh-graph .hh-graph__node--chat[aria-busy="true"] {
+  opacity: .64; cursor: progress;
+}
+.hh-graph .hh-graph__node[aria-current="true"] { border-color: #a8a8a8; }
+.hh-graph .hh-graph__node--new {
+  border-color: #aaa; background: #343434;
+}
+.hh-graph__node-icon, .hh-graph__chat-icon {
+  display: grid; place-items: center; flex: none;
+  width: 28px; height: 28px; border-radius: 7px;
+  background: #383838; color: #dedede;
+}
+.hh-graph__chat-icon { width: 23px; height: 23px; background: none; }
+.hh-graph__node-icon svg, .hh-graph__chat-icon svg { display: block; flex: none; }
+.hh-graph__node-text {
+  display: flex; flex-direction: column; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hh-graph__node-text strong { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.hh-graph__empty {
+  position: absolute; top: 85px; left: 18px; width: 280px;
+  color: #aaa; font-size: 12px;
+}
+@media (max-width: 460px) {
+  .hh-graph .hh-graph__search {
+    top: 8px; left: 8px; width: min(calc(100% - 16px), 245px);
+  }
+}

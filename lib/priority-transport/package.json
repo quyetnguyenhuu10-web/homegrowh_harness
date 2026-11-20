@@ -1,0 +1,22 @@
+{
+  "name": "@hh/priority-transport",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure TypeScript priority transport admission and causal FIFO scheduler",
+  "main": "./dist/transport.public.js",
+  "types": "./dist/transport.public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/transport.public.d.ts",
+      "import": "./dist/transport.public.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "stress": "npm run build && node --test tests/stress.test.mjs"
+  },
+  "files": ["dist"]
+}

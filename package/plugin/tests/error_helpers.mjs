@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { is_hh_error } from "@hh/plugin";
+import { is_hh_error } from "../../error_contract/error.mjs";
 
 export function assertHHError(error) {
     assert.ok(is_hh_error(error));

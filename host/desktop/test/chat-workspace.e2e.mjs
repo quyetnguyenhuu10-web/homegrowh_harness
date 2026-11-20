@@ -85,9 +85,9 @@ async function browser(target) {
 }
 let chat
 try {
-  const pages = await until(list, list => list.some(page => page.url.includes("/index.html") &&
-    page.url.startsWith("http://127.0.0.1:")), "Chat Workspace renderer")
-  const page = pages.find(page => page.url.includes("/index.html") && page.url.startsWith("http://127.0.0.1:"))
+  const pages = await until(list, availablePages => availablePages.some(candidate => candidate.url.includes("/index.html") &&
+    candidate.url.startsWith("http://127.0.0.1:")), "Chat Workspace renderer")
+  const page = pages.find(candidate => candidate.url.includes("/index.html") && candidate.url.startsWith("http://127.0.0.1:"))
   chat = await browser(page)
   const state = await until(() => chat.evaluate(`JSON.stringify({
     header: !!document.querySelector(".chat-header"),
@@ -143,15 +143,20 @@ try {
     'return {header,title:{fill:getComputedStyle(title.querySelector("path[fill=currentColor]")).fill,' +
       'outline:getComputedStyle(title).stroke}}' +
     '})())').then(JSON.parse)
-  const assertPanelIconColors = (colors, phase) => {
-    if (colors.header.length !== 2 || [...colors.header, colors.title].some(icon => {
-      const match = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(icon.fill)
-      return icon.fill !== icon.outline || !match || match.slice(1).some(channel => Number(channel) > 190)
-    })) throw Error("Panel icons must use the same muted fill/stroke on " + phase +
-      ": " + JSON.stringify(colors))
+  const assertPanelIconColors = (colors, phase, leftOpen) => {
+    const muted = icon => {
+      const match = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(icon.outline)
+      return match !== null && match.slice(1).every(channel => Number(channel) <= 190)
+    }
+    if (colors.header.length !== 2 || colors.header.some(icon =>
+      icon.fill !== icon.outline || !muted(icon)) || !muted(colors.title) ||
+      (leftOpen ? colors.title.fill !== colors.title.outline :
+        colors.title.fill !== "none"))
+      throw Error("Left segment must be hollow when closed, outline-grey when open on " + phase +
+        ": " + JSON.stringify(colors))
   }
-  assertPanelIconColors(await panelIconColors(), "startup")
-  const navigationToggle = '.hh-titlebar-navigation-toggle'
+  assertPanelIconColors(await panelIconColors(), "startup", true)
+
   const navigationLayout = () => chat.evaluate('JSON.stringify((() => {' +
     'const shell=document.querySelector(".hh-chat-layout");' +
     'const navigation=document.querySelector(".left-panel-host");' +
@@ -182,6 +187,7 @@ try {
   if (collapsed.chatWidth <= expanded.chatWidth || collapsed.conversationId !== expanded.conversationId ||
     collapsed.pressed !== "false" || collapsed.label !== "Hiện thanh điều hướng hội thoại")
     throw Error("Hiding navigation lost conversation or did not expand chat: " + JSON.stringify(collapsed))
+  assertPanelIconColors(await panelIconColors(), "closed", false)
   await chat.evaluate('document.querySelector(".hh-titlebar-navigation-toggle").click();true')
   const restoredNavigation = await until(navigationLayout,
     value => value.open === "true" && value.visible !== "hidden" &&
@@ -191,6 +197,7 @@ try {
     Math.abs(restoredNavigation.chatWidth - expanded.chatWidth) > 1 ||
     restoredNavigation.label !== "Ẩn thanh điều hướng hội thoại")
     throw Error("Showing navigation failed to restore previous layout: " + JSON.stringify(restoredNavigation))
+  assertPanelIconColors(await panelIconColors(), "reopened", true)
   if(!await chat.evaluate('window.__workspaceChat===document.querySelector(".hh-chat-container")'))
     throw Error("Navigation toggle remounted the chat container")
   await chat.evaluate('document.querySelector(".hh-navigation-split").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));true')
@@ -486,7 +493,7 @@ try {
   const info = JSON.parse(embedded)
   if (!info.frame || !info.views || !info.origin?.startsWith("http://127.0.0.1:") ||
     !info.mounted) throw Error("GitHub did not register embedded Host views: " + embedded)
-  if ((await list()).some(page => page.url.endsWith("/panel.html")))
+  if ((await list()).some(candidate => candidate.url.endsWith("/panel.html")))
     throw Error("GitHub still creates a separate WebContentsView")
   console.log("HOST_GITHUB_EMBEDDED_MOUNT_PASS", info)
   await chat.evaluate('document.querySelector("#hh-extension-rail button[aria-label=Extensions]").click();true')

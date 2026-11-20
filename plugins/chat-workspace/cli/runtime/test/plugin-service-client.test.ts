@@ -2,6 +2,27 @@ import { expect, test } from "bun:test"
 import { deserialize, serialize } from "node:v8"
 import type { HubChannel } from "../../../../../lib/message_hub/ts/hub-channel.js"
 import { createRemotePluginRegistry } from "../src/lib/plugin-hub-client.js"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+import { SERVICE_REQUEST_ADDRESS, SERVICE_READY_ADDRESS } from "../../../../../package/plugin/src/protocol.public.js"
+import type { PluginServiceRequest, PluginServiceResult } from "../src/lib/plugin-hub-client.contract.js"
+import type { ServiceRequest, ServiceResult } from "../../../../../package/plugin/src/protocol.contract.js"
+
+// Both sides of the process boundary must accept precisely the same wire
+// requests and results, even though they never import each other's runtime.
+const assertWireCompatibility = (_client: PluginServiceRequest, _server: ServiceRequest,
+  _clientResult: PluginServiceResult<unknown>, _serverResult: ServiceResult<unknown>) => {
+  const a: ServiceRequest = _client
+  const b: PluginServiceRequest = _server
+  const c: ServiceResult<unknown> = _clientResult
+  const d: PluginServiceResult<unknown> = _serverResult
+  void [a, b, c, d]
+}
+void assertWireCompatibility
+
+const pluginClientPorts = {
+  isError: is_hh_error, normalizeError: normalize_error,
+  requestAddress: SERVICE_REQUEST_ADDRESS, readyAddress: SERVICE_READY_ADDRESS,
+}
 
 type Packet = { kind: "data" | "receipt"; address: string; message_id: string; status: string; payload: Uint8Array }
 type Request = {
@@ -65,7 +86,7 @@ function createMockService() {
 
 test("Plugin Service client resolves capability, binds generation and invokes by instance identity", async () => {
   const mock = createMockService()
-  const registry = await createRemotePluginRegistry(mock.hub)
+  const registry = await createRemotePluginRegistry(mock.hub, pluginClientPorts)
   try {
     const resolved = await registry.resolve("session.model")
     expect(resolved.error).toBeNull()
@@ -87,7 +108,7 @@ test("Plugin Service client resolves capability, binds generation and invokes by
 
 test("Plugin Service preserves nested errors and unknown-capability failures", async () => {
   const mock = createMockService()
-  const registry = await createRemotePluginRegistry(mock.hub)
+  const registry = await createRemotePluginRegistry(mock.hub, pluginClientPorts)
   try {
     const missing = await registry.resolve("unknown")
     expect(missing.error).toMatchObject({ source: "plugin_service", operation: "resolve" })

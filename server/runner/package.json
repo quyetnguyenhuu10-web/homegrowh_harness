@@ -1,0 +1,20 @@
+{
+  "name": "@hh/server-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Runnable Node CLI entry composition for the local Harness server",
+  "main": "./dist/main.public.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hh/harness-gateway": "file:../../package/harness-gateway",
+    "@hh/server": "file:.."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "typescript": "^7.0.2"
+  }
+}

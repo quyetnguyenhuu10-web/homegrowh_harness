@@ -1,11 +1,18 @@
+import { selectionCore } from '../../../../package/chat-workspace/src/ui/presentation.public.js'
 import { startTransition, useEffect, useMemo } from "react"
 import { createRoot } from "react-dom/client"
 import { flushSync } from "react-dom"
-import { ChatContainer } from "../../../../package/chat-workspace/src/presentation/chat_container/container.public.js"
-import { ChatComposer } from "../../../../package/chat-workspace/src/presentation/chat_container/composer.public.js"
-import { createChatActivityBuffer, createChatRenderBuffer, createChatContextUsageBuffer } from "../../../../package/chat-workspace/src/presentation/chat_container/buffers.js"
-import type { ChatComposerItem } from "../../../../package/chat-workspace/src/presentation/chat_container/types.js"
+import { ChatContainer } from "../support/composed_chat_container.js"
+import { ChatComposer } from "../../../../package/chat-ui-react/src/presentation/chat_container/composer.public.js"
+import { createChatActivityBuffer, createChatRenderBuffer, createChatContextUsageBuffer } from "../../../../package/chat-workspace/src/ui/presentation.public.js"
+import type { ChatComposerItem } from "../../../../package/chat-ui-react/src/presentation/chat_container/types.js"
 import { scrollFixtures } from "../../demo/scroll-fixtures.js"
+import { verifyScrollBeforePaint } from "./prepaint.js"
+import { verifyOpeningBottom, verifySplitResizeBottom } from "./opening.js"
+import { verifyEdgePaging, verifyNestedBoundaryPaging, verifyFractionalEdgePaging, verifyPageTransactionPhases, verifyPageScrollContinuity } from "./edge_paging.js"
+import { verifyPageSetup, verifyRichPageEdges } from "./page_setup.js"
+import { verifySendAnchor } from "./send_anchor.js"
+import { verifyToolGroupViewportFrames } from "./tool_group_frames.js"
 
 declare global {
   interface Window {
@@ -13,6 +20,18 @@ declare global {
     scrollFixture: { run: (manual: boolean) => Promise<{ frames: number; ticks: number; maxGap: number; p95Gap: number; snapshots: number }>;
       beginInput: (streaming: boolean) => Promise<{ x: number; y: number }>;
       endInput: () => Promise<{ frames: number; maxGap: number; p95Gap: number; travel: number; snapshots: number }>;
+      verifyRichPageEdges: typeof verifyRichPageEdges
+      verifyPageSetup: typeof verifyPageSetup
+      verifyBeforePaint: typeof verifyScrollBeforePaint
+      verifyOpeningBottom: typeof verifyOpeningBottom
+      verifySplitResizeBottom: typeof verifySplitResizeBottom
+      verifyEdgePaging: typeof verifyEdgePaging
+      verifyNestedBoundaryPaging: typeof verifyNestedBoundaryPaging
+      verifyFractionalEdgePaging: typeof verifyFractionalEdgePaging
+      verifyPageTransactionPhases: typeof verifyPageTransactionPhases
+      verifyPageScrollContinuity: typeof verifyPageScrollContinuity
+      verifySendAnchor: typeof verifySendAnchor
+      verifyToolGroupViewportFrames: typeof verifyToolGroupViewportFrames
       verify: () => Promise<{ paging: boolean; collapseAboveAnchor: boolean; markdownBlocks: boolean; emptyUsage: boolean; equalTotalResize: boolean; delayedPageCommit: boolean; cleanup: boolean; normalUserFlow: boolean }>; ready: boolean }
   }
 }
@@ -33,14 +52,14 @@ function Fixture() {
       { id: "live-reply", type: "reply", content: "Beginning the reply.\n\n", tokenStream: { ownerId: "reply", frame: 0 } },
     ])
     let stopInput: (() => { frames: number; maxGap: number; p95Gap: number; travel: number; snapshots: number }) | undefined
-    window.scrollFixture = { ready: true, async beginInput(streaming) {
-      const startedAtMs = Date.now()
+    window.scrollFixture = { ready: true, verifyPageSetup, verifyRichPageEdges, verifyBeforePaint: verifyScrollBeforePaint, verifyOpeningBottom, verifySplitResizeBottom, verifyEdgePaging, verifyNestedBoundaryPaging, verifyFractionalEdgePaging, verifyPageTransactionPhases, verifyPageScrollContinuity, verifySendAnchor, verifyToolGroupViewportFrames, async beginInput(streaming) {
+      const inputStartedAtMs = Date.now()
       let content = "Short conversation reply.\n\n".repeat(24)
       buffer.batch([{ type: "clear" }, { type: "append", items: [
         ...scrollFixtures.slice(-8),
         { id: "input-user", type: "user", content: "Scroll this short conversation normally." },
         { id: "input-thinking", type: "thinking", content: "Small amount of reasoning.",
-          lifecycle: { status: streaming ? "running" : "completed", startedAtMs, finishedAtMs: startedAtMs } },
+          lifecycle: { status: streaming ? "running" : "completed", startedAtMs: inputStartedAtMs, finishedAtMs: inputStartedAtMs } },
         { id: "input-reply", type: "reply", content,
           ...(streaming ? { tokenStream: { ownerId: "input", frame: 0 } } : {}) },
       ] }])
@@ -180,24 +199,24 @@ function Fixture() {
       if (!anchor) throw Error("Missing test anchor")
       const y = anchor.getBoundingClientRect().top
       const dock = document.querySelector<HTMLElement>(".chat-composer-dock")
-       const status = document.querySelector<HTMLElement>(".activity-row")
        const textarea = document.querySelector<HTMLTextAreaElement>(".chat-composer__input")
-       if (!dock || !status || !textarea || scroller.contains(dock) || !inner.contains(status) || dock.contains(status))
-         throw Error("Activity must scroll with the transcript, not sit on the composer")
+       if (!dock || !textarea || scroller.contains(dock)
+         || document.querySelector(".activity-row"))
+         throw Error("Obsolete activity row reappeared or the composer lost isolation")
        const height = scroller.clientHeight, scrollTop = scroller.scrollTop
-       const statusHeight = status.getBoundingClientRect().height, totalHeight = scroller.scrollHeight
+       const totalHeight = scroller.scrollHeight
        for (const label of ["Đang gọi mô hình", "Đang dùng công cụ ".repeat(50), "", "Đang gọi mô hình", ""]) {
          activity.set(label); await paint()
          if (scroller.clientHeight !== height || scroller.scrollHeight !== totalHeight
-           || scroller.scrollTop !== scrollTop || status.getBoundingClientRect().height !== statusHeight
+           || scroller.scrollTop !== scrollTop || document.querySelector(".activity-row")
            || Math.abs(anchor.getBoundingClientRect().top - y) > 1)
-           throw Error("Activity label changed transcript geometry")
+           throw Error("Removed activity labels changed transcript geometry or reappeared")
        }
-       const statusTop = status.getBoundingClientRect().top
+       const anchorTop = anchor.getBoundingClientRect().top
         scroller.scrollTop = scrollTop + 32
         scroller.dispatchEvent(new Event("scroll", { bubbles: true })); await paint()
-        if (Math.abs(status.getBoundingClientRect().top - statusTop + 32) > 1)
-          throw Error("Activity is fixed instead of following transcript scrolling")
+        if (Math.abs(anchor.getBoundingClientRect().top - anchorTop + 32) > 1)
+          throw Error("Transcript content became fixed instead of scrolling")
         scroller.scrollTop = scrollTop
         scroller.dispatchEvent(new Event("scroll", { bubbles: true })); await paint()
         const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set
@@ -212,7 +231,7 @@ function Fixture() {
            || Math.abs(anchor.getBoundingClientRect().top - y) > 1)
            throw Error("Composer growth/shrink moved the chat viewport/anchor")
        }
-       console.log("Composer/status overlay geometry: PASS")
+       console.log("Composer/transcript geometry without duplicate status: PASS")
        const original = buffer.snapshot()
       const older = scrollFixtures.slice(-256, -236)
       buffer.batch([{ type: "prepend", items: older }, { type: "trim_end", count: 20 }], "older", { requestId: 1, hasMore: true })
@@ -263,10 +282,10 @@ function Fixture() {
       const content = "Stable **prefix**.\n\nTail"
       buffer.push({ id: "live-reply", type: "reply", content, tokenStream: { ownerId: "reply", frame: 2000 } })
       await paint()
-      const prefix = document.querySelector('[data-row-id="live-reply"] strong')
+      const prefix = document.querySelector('[data-row-id="live-reply"] [data-streamdown="strong"]')
       buffer.push({ id: "live-reply", type: "reply", content: content + " grows.", tokenStream: { ownerId: "reply", frame: 2001 } })
       await paint()
-      if (!prefix || prefix !== document.querySelector('[data-row-id="live-reply"] strong')) throw Error("Unchanged Markdown block remounted")
+      if (!prefix || prefix !== document.querySelector('[data-row-id="live-reply"] [data-streamdown="strong"]')) throw Error("Unchanged Markdown block remounted")
       buffer.push({ id: "live-reply", type: "reply", content: "[Docs][ref]\n\nTail", tokenStream: { ownerId: "reply", frame: 2002 } })
       await paint()
       buffer.push({ id: "live-reply", type: "reply", content: "[Docs][ref]\n\nTail\n\n[ref]: https://example.org/", tokenStream: { ownerId: "reply", frame: 2003 } })
@@ -275,7 +294,7 @@ function Fixture() {
       const fallback = document.createElement("div")
       fallback.hidden = true; document.body.append(fallback)
       const isolated = createRoot(fallback)
-      isolated.render(<ChatComposer composerItems={[]} inputBuffer={inputBuffer} pinToBottom={() => {}}/>)
+      isolated.render(<ChatComposer selectionCore={selectionCore} composerItems={[]} inputBuffer={inputBuffer} pinToBottom={() => {}}/>)
       await paint()
       const emptyUsage = !!fallback.querySelector("textarea")
       isolated.unmount(); fallback.remove()
@@ -301,7 +320,7 @@ function Fixture() {
       cleanupNode.hidden = true; document.body.append(cleanupNode)
       const cleanupBuffer = createChatRenderBuffer([{ id: "cleanup", type: "reply", content: "Original" }])
       const cleanupRoot = createRoot(cleanupNode)
-      cleanupRoot.render(<ChatContainer renderBuffer={cleanupBuffer} inputBuffer={inputBuffer}/>)
+      cleanupRoot.render(<ChatContainer selectionCore={selectionCore} renderBuffer={cleanupBuffer} inputBuffer={inputBuffer}/>)
       await paint()
       if (window.scrollObserverCount() <= observedBefore) throw Error("Cleanup fixture did not attach its layout observer")
       let staleReads = 0
@@ -315,7 +334,7 @@ function Fixture() {
     } }
     return () => { stopInput?.(); window.scrollFixture.ready = false }
   }, [buffer, activity])
-  return <ChatContainer activityBuffer={activity} renderBuffer={buffer} inputBuffer={inputBuffer} composerItems={composerItems} scrollMode="tui" streamAnimation="flowtoken-fade"/>
+  return <ChatContainer selectionCore={selectionCore} activityBuffer={activity} renderBuffer={buffer} inputBuffer={inputBuffer} composerItems={composerItems} scrollMode="tui" streamAnimation="flowtoken-fade"/>
 }
 
 const root = document.getElementById("root")

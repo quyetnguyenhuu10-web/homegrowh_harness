@@ -1,4 +1,4 @@
-#include "../error.h"
+#include "../include/homegrowth_error.h"
 
 #include <nlohmann/json.hpp>
 #include <stdexcept>

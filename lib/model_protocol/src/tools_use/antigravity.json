@@ -1,0 +1,29 @@
+{
+  "responses": {
+    "completed": {
+      "items": ["output"],
+      "where": {
+        "path": ["type"],
+        "equals": "function_call"
+      },
+      "id": ["call_id"],
+      "name": ["name"],
+      "arguments": ["arguments"]
+    },
+    "stream": {
+      "mode": "completed_item",
+      "event": {
+        "path": ["type"],
+        "equals": "response.output_item.done"
+      },
+      "item": ["item"],
+      "where": {
+        "path": ["type"],
+        "equals": "function_call"
+      },
+      "id": ["call_id"],
+      "name": ["name"],
+      "arguments": ["arguments"]
+    }
+  }
+}

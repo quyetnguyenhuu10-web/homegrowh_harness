@@ -69,6 +69,7 @@ namespace sessions_v2
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -97,6 +98,23 @@ namespace sessions_v2
     namespace detail
     {
         struct SessionData;
+    }
+
+    // Explicit per-Session provider capability. Native production leaves this
+    // null and uses its canonical Request; offline tests supply a deterministic
+    // provider without overriding global symbols or sharing mutable state.
+    struct CompactionResult;
+    struct CompactionResponse;
+    namespace detail {
+        class RequestDispatch;
+        using RequestRunner = CompactionResult (*)(
+            const std::string&, sessions_v2::TransportProvider, const std::string&,
+            const std::string&, std::string_view, std::string_view, const nlohmann::json&,
+            const nlohmann::json&, bool, const nlohmann::json&, sessions_v2::EventSink,
+            sessions_v2::EventSink, CompactionResponse*,
+            const std::function<void(const nlohmann::json&)>&, const nlohmann::json&,
+            const nlohmann::json&, const std::filesystem::path&, bool,
+            std::string_view, bool, RequestDispatch*);
     }
 
     class RequestStage;
@@ -135,13 +153,23 @@ namespace sessions_v2
         nlohmann::json request_protocol = nlohmann::json::object();
         std::uint64_t context_limit = 0;
         std::uint64_t compact_threshold = 0;
+        // Optional trusted continuity checkpoint from the previous completed
+        // Session. Host must validate that model, fixed context, tool schemas
+        // and replay history are unchanged before supplying this exact usage.
+        std::optional<std::uint64_t> previous_request_context_usage;
+        // A SHA-256 fingerprint of the previous Session's *model-facing*
+        // close.history, not DB/raw tool results. Both fields are required.
+        std::optional<std::uint64_t> previous_history_message_count;
+        std::string previous_history_fingerprint;
         // Tool execution wait only: -1 = wait until result/close, >0 = milliseconds.
         // An elapsed tool deadline becomes a tool error result, not Session failure.
         int tool_result_timeout_ms = -1;
         // Overall Session deadline: -1 disables the watchdog.
         int session_timeout_ms = -1;
         std::string compaction_prompt;
-        // Fixed model-facing context; excluded from stored transcript and compaction.
+        // True/default renders a transcript; false uses the ordinary native context.
+        bool transcript = true;
+        // Fixed model-facing context; excluded from stored history and rendered transcript.
         std::string context_prompt;
         std::filesystem::path workspace_path;
         std::filesystem::path runtime_path;
@@ -150,6 +178,8 @@ namespace sessions_v2
         // Host-selected filesystem mode for this Send: the sandbox kernel
         // policy, not renderer checks, enforces workspace write denial.
         bool workspace_read_only = false;
+        // Additional host-selected PSEC directory rules.
+        std::vector<account_sandbox::filesystem_permission> filesystem_permissions;
         // SESSION_V2_TERMINAL_NOTE(2026-10-12): A trusted host-provided
         // conversation identity. Equal nonempty IDs may reuse the native
         // TerminalRegistry within one long-lived runtime process. The ID is
@@ -164,12 +194,14 @@ namespace sessions_v2
         std::string mcp_endpoint;
         std::string mcp_address;
         std::stop_token close_token;
+        detail::RequestRunner request_runner = nullptr; // trusted in-process test/Host port
     };
 
     struct SessionResult
     {
         nlohmann::json history;
         sessions_v2::RequestUsage usage = {{"state", "unavailable"}};
+        std::string history_fingerprint;
     };
 
     class Session final
@@ -193,19 +225,26 @@ namespace sessions_v2
 
         friend Session register_session(SessionConfig&& config);
         friend bool cancel_session(Session& session) noexcept;
+        friend bool pause_session(Session& session, std::uint64_t control_id);
+        friend bool resume_session(Session& session, std::uint64_t control_id);
         friend std::uint64_t finalize_cancelled_tool_results(Session& session);
         friend SessionResult close_session(Session&& session);
-        friend void set_runtime_context(Session& session, std::string context);
-        friend nlohmann::json runtime_terminals(Session& session);
         friend RequestStage declare_request(Session& session);
         friend std::uint64_t start_request(Session& session, RequestStage&& stage);
+        friend std::uint64_t retry_request(Session& session, std::uint64_t failed_turn_id,
+            std::uint64_t origin_turn_id,
+            std::uint32_t attempt, std::uint32_t maximum);
         friend StreamingRequestStatus request_status(Session& session);
         friend StreamingRequestStatus wait_request(Session& session);
         friend void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+        friend void approve_tools(Session& session, std::uint64_t turn_id,
+            const std::vector<std::uint64_t>& tool_indices);
         friend void submit_external_tool_result(Session& session, std::uint64_t turn_id,
             std::uint64_t tool_index, const std::string& tool_call_id,
             const std::string& tool_name, nlohmann::json result);
         friend void grant_sandbox_write(Session& session, const std::filesystem::path& path);
+        friend void grant_terminal_unsandboxed(Session&, std::uint64_t, std::uint64_t,
+            const std::vector<std::uint64_t>&);
         friend void complete_request(Session& session, std::uint64_t turn_id);
         friend nlohmann::json enqueue_user_message(Session& session,
             const std::string& input_id, const std::string& content);
@@ -247,11 +286,21 @@ namespace sessions_v2
         friend std::uint64_t start_request(Session& session, RequestStage&& stage);
     };
 
+    // Allocates a fresh OS-random logical loop_id per registration. It remains
+    // stable through this Session's provider Requests, tools, compaction and
+    // queued user input. Emitted lifecycle data.loop_id matches HTTP
+    // X-HH-Loop-Id; RequestStage turn_id remains a separate per-Request token.
+    // No implicit loop checkpoint restoration from conversation history.
     Session register_session(SessionConfig&& config);
     // Request cancellation without joining provider/tool threads or closing
     // Session. Safe to call repeatedly. Returns true only for the first request.
     // close_session remains the separate, potentially blocking cleanup API.
     bool cancel_session(Session& session) noexcept;
+    // Thread-safe non-cancelling dispatch controls. Caller keeps Session alive.
+    // pause closes admission immediately; session_paused is emitted only at wait.
+    // No timeout is applied to the wait. Returns false for an unchanged control.
+    bool pause_session(Session& session, std::uint64_t control_id = 0);
+    bool resume_session(Session& session, std::uint64_t control_id = 0);
     // After requesting cancel and stopping active execution, synthesize only
     // results missing from known provider tool IDs via ToolCallHandler.
     // Emits the standard sessions_v2 tool_call/tool_result events; the
@@ -259,11 +308,6 @@ namespace sessions_v2
     std::uint64_t finalize_cancelled_tool_results(Session& session);
     SessionResult close_session(Session&& session);
 
-    // Trusted caller replaces per-Request context only before declare_request.
-    // Value is copied into the provider turn; never stored/compacted as history.
-    void set_runtime_context(Session& session, std::string context);
-    // Read authoritative conversation-owned RAM without starting a terminal daemon.
-    nlohmann::json runtime_terminals(Session& session);
     RequestStage declare_request(Session& session);
 
     struct StreamingRequestStatus
@@ -273,16 +317,26 @@ namespace sessions_v2
         std::uint64_t tools_seen = 0;
         std::uint64_t tools_completed = 0;
         std::optional<nlohmann::json> next_tool;
+        nlohmann::json ready_tools = nlohmann::json::array();
         std::uint64_t context_usage = 0;
         std::uint64_t context_limit = 0;
         bool checkpoint_exact = false;
     };
 
     std::uint64_t start_request(Session& session, RequestStage&& stage);
+    // Retry only a failed Request with no confirmed provider response or tool work.
+    // Caller controls policy and delay; the native Session owns the exact input replay.
+    std::uint64_t retry_request(Session& session, std::uint64_t failed_turn_id,
+        std::uint64_t origin_turn_id,
+        std::uint32_t attempt, std::uint32_t maximum);
     StreamingRequestStatus request_status(Session& session);
     // Blocks until the next tool is ready, the model finishes, or the request fails.
     StreamingRequestStatus wait_request(Session& session);
     void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_index);
+    // One native batch for independent provider calls; all results are committed
+    // before the caller can complete this provider Request.
+    void approve_tools(Session& session, std::uint64_t turn_id,
+        const std::vector<std::uint64_t>& tool_indices);
     // Host hands off the result of the exact ready extension tool call before
     // approve_tool. One handoff is accepted per call; no external tool runs in ToolWorker.
     // result is {value: JSON|null, error: HHError|null} with exactly one non-null branch.
@@ -293,6 +347,11 @@ namespace sessions_v2
     // sandbox process launches. This is independent of model tool/index/turn,
     // has no UI, and never changes the PSEC policy of an existing process.
     void grant_sandbox_write(Session& session, const std::filesystem::path& path);
+    // Trusted Host may grant exactly one ready TerminalRun, or all requested
+    // sandbox:false children within one ready Execute. Never accepts a model
+    // supplied claim of approval, and never survives the tool's execution.
+    void grant_terminal_unsandboxed(Session&, std::uint64_t turn_id,
+        std::uint64_t tool_index, const std::vector<std::uint64_t>& child_indices);
     void complete_request(Session& session, std::uint64_t turn_id);
 
     // Non-cancelling, thread-safe Session input. This message is never inserted

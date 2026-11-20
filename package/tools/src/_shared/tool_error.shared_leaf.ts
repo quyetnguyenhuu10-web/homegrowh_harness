@@ -1,12 +1,11 @@
 /** Canonical cross-process error representation. Never stringify a native cause. */
-export interface HHError {
-  source: string;
-  operation: string;
-  type: string;
-  message: string;
-  data: unknown[];
-  causes: HHError[];
-}
+
+// @shared-leaf-reason: Error observation and recursive HHError preservation are shared cross-process primitives for independent tool operations.
+// @shared-leaf-alternatives: Each Public entry cannot observe errors that originate inside isolated child processes; private implementations would duplicate the canonical six-field error serialization.
+import type { HHError } from "./tool_error.contract.js";
+import type { TypeScriptToolHostResponse } from "./tool_host_contract.js";
+import type { OpenAIToolResultMessage } from "./tool_types.js";
+export type { HHError } from "./tool_error.contract.js";
 
 export function isHHError(value: unknown): value is HHError {
   if (!value || typeof value !== "object") return false;
@@ -67,4 +66,48 @@ export function failedToolEnvelope(
   error: HHError,
 ): { version: 1; tool: string; call_id: string; ok: false; results: []; error: HHError } {
   return { version: 1, tool, call_id: callId, ok: false, results: [], error };
+}
+
+/** Canonical child-result gate for the same six-field HHError boundary.
+ * This deliberately shares the existing isHHError implementation: the parent
+ * process adapter and consumers of the original decoder path must apply one
+ * exact protocol validator, including image blocks and call correlation. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  if (!Array.isArray(value)) return false;
+  const items: unknown[] = value;
+  return items.every((item: unknown) => typeof item === "string");
+}
+
+function isToolContent(value: unknown): value is OpenAIToolResultMessage["content"] {
+  if (typeof value === "string") return true;
+  if (!Array.isArray(value)) return false;
+  const parts: unknown[] = value;
+  return parts.length > 0 && parts.every((part: unknown) => {
+    if (!isRecord(part)) return false;
+    if (part.type === "input_text") return typeof part.text === "string";
+    return part.type === "input_image" && typeof part.image_url === "string"
+      && part.image_url.startsWith("data:image/");
+  });
+}
+
+export function decodeToolHostResponse(stdout: string, callId: string): TypeScriptToolHostResponse {
+  const parsed: unknown = JSON.parse(stdout);
+  if (!isRecord(parsed)) throw new Error("Invalid tool host response");
+  if (parsed.ok === false) {
+    if (!isHHError(parsed.error)) throw new Error("Tool host failure must contain HHError");
+    return { ok: false, error: parsed.error };
+  }
+  if (parsed.ok !== true || !isRecord(parsed.result) || !isStringArray(parsed.readFiles)) {
+    throw new Error("Invalid tool host success response");
+  }
+  const { result, readFiles } = parsed;
+  if (result.role !== "tool" || result.tool_call_id !== callId || !isToolContent(result.content)) {
+    throw new Error("Tool host result correlation mismatch");
+  }
+  return { ok: true, result: { role: "tool", tool_call_id: callId, content: result.content },
+    readFiles };
 }

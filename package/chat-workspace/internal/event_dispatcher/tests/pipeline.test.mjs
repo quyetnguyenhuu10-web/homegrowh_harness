@@ -7,7 +7,7 @@ import { createToolEventDispatcher, createSessionEventQueue } from "../dist/disp
 import { createTerminalDeltaInbox } from "../../session/dist/terminal_delta.public.js"
 import { createConversationStore } from "../../../../../lib/conversation-store/dist/index.js"
 
-const document = JSON.parse(await readFile(new URL("../../../lib/tool_status/tool_status.json", import.meta.url), "utf8"))
+const document = JSON.parse(await readFile(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
 const store = createConversationStore()
 async function readAllEvents(directory, file) {
   const reply = await store.invoke("read_all", { directory, file })
@@ -41,7 +41,7 @@ function buffer() {
 function fakeHub() {
   const frames = []; let wake; let closed = false
   return { endpoint: "test-hub", async register() { return "inbox" },
-    async receive() { while (!frames.length && !closed) await new Promise(resolve => { wake = resolve }); if (closed) throw Error("closed"); return frames.shift() },
+    async receive() { while (!frames.length) { if (closed) break; await new Promise(resolve => { wake = resolve }) } if (closed) throw Error("closed"); return frames.shift() },
     send(frame) { frames.push({ kind: "data", payload: Buffer.from(JSON.stringify(frame)) }); wake?.(); wake = null },
     close() { closed = true; wake?.() } }
 }
@@ -136,6 +136,7 @@ test("cyclic native event payload commits and ACKs without suspending its conver
     detail.self = detail
     const queue = f.dispatcher.sessionBuffer("a", "run-cyclic")
     queue.push(raw(1, "command_finished", { command: "request_status", detail }))
+    f.dispatcher.sessionFinished("a", "run-cyclic")
     await f.dispatcher.flush("a")
     assert.equal(queue.readBatch().events.length, 0, "durable delivery must ACK the circular event")
     const events = await readAllEvents(join(f.root, "a"), "conversation.db")
@@ -154,13 +155,13 @@ test("MCP EventPort origin creates a live renderer row and restores its JSON res
     const start = snapshot(1, "mcp_a1b2c3d4_search", { query: "issue" }, 1, "mcp-call")
     start.data.origin = origin
     q.push(start)
-    await f.dispatcher.flush("a")
     assert.deepEqual(f.buffers.a.snapshot().map(row => ({
       name: row.name, mcpName: row.payload.mcpName, status: row.lifecycle.status,
     })), [{ name: "mcp", mcpName: "GitHub MCP", status: "running" }])
     const end = result(2, { issues: [{ id: 12 }] }, true, "mcp-call")
     end.data.origin = origin
     q.push(end)
+    f.dispatcher.sessionFinished("a", "run-mcp")
     await f.dispatcher.flush("a")
     const live = f.dispatcher.rows("a")
     assert.equal(live.length, 1)
@@ -184,14 +185,15 @@ test("native resource queries are run-scoped, UI-independent snapshots for owner
     f.select("b")
     const queue = f.dispatcher.sessionBuffer("a", "current-send")
     queue.push(snapshot(1, "TerminalRun", { command: "echo test" }))
-    queue.push(result(2, { terminalId: "term-owned", commandId: 1 }))
+    queue.push(result(2, { terminalId: "term-owned" }))
+    f.dispatcher.sessionFinished("a", "current-send")
     await f.dispatcher.flush("a")
-    assert.deepEqual(f.dispatcher.nativeCommands("a", "current-send"), [{ conversationId: "a", terminalId: "term-owned", commandId: 1 }])
+    assert.deepEqual(f.dispatcher.nativeCommands("a", "current-send"), [{ conversationId: "a", terminalId: "term-owned" }])
     assert.deepEqual(f.dispatcher.nativeCommands("a", "other-send"), [])
     assert.deepEqual(f.dispatcher.nativeCommands("b", "current-send"), [])
     const snapshotValue = f.dispatcher.nativeCommands("a", "current-send")
-    snapshotValue[0].commandId = 55
-    assert.equal(f.dispatcher.nativeCommands("a", "current-send")[0].commandId, 1)
+    snapshotValue[0].terminalId = "term-tampered"
+    assert.equal(f.dispatcher.nativeCommands("a", "current-send")[0].terminalId, "term-owned")
     assert.equal(f.buffers.a.snapshot().length, 0)
   } finally { await f.close() }
 })
@@ -204,17 +206,19 @@ test("both image tool sources survive live delivery and a fresh dispatcher resto
     let sequence = 1
     for (const [name, args, value] of [
       ["ComputerScreenshotWindow", { window: "1" }, { mime: "image/png", width: 1, height: 1 }],
-      ["view_image", { path: "a.png" }, { kind: "image_asset", asset_id: "sha256:a", mime_type: "image/png", size_bytes: 68 }],
+      ["view_image", { images: [{ path: "a.png" }] }, { images: [{ index: 0, path: "a.png", mime_type: "image/png", width: 1, height: 1 }] }],
     ]) {
       queue.push(snapshot(sequence++, name, args, 1, name))
       const event = result(sequence++, value, true, name)
       event.data.result.content = [{ type: "input_text", text: event.data.result.content }, { type: "input_image", image_url: src }]
       queue.push(event)
     }
+    f.dispatcher.sessionFinished("a", "images")
     await f.dispatcher.flush("a")
     const live = f.dispatcher.rows("a")
     assert.equal(live[0].payload.image.src, src)
-    assert.equal(live[1].payload.src, src)
+    assert.deepEqual(live[1].payload.requestedImages, [{ path: "a.png" }])
+    assert.equal(live[1].payload.images[0].src, src)
     const stored = await readAllEvents(join(f.root, "a"), "conversation.db")
     assert.equal(stored.filter(event => event.type === "tool_result").length, 2)
     assert.equal(stored.find(event => event.type === "tool_result").data.result.content[1].image_url, src)
@@ -234,6 +238,7 @@ test("all native Session control events preserve bigint command/sequence identit
     q.push({ ...raw(0, "command_finished", { command_id: 18446744073709551615n }),
       kind: "command_finished", source: "session_runtime", sequence: 18446744073709551615n,
       command_id: 18446744073709551615n })
+    f.dispatcher.sessionFinished("a", "run-uint64")
     await f.dispatcher.flush("a")
     const events = await readAllEvents(join(f.root, "a"), "conversation.db")
     assert.equal(events[0].sequence, 18446744073709551615n)
@@ -245,10 +250,12 @@ test("full ordinary lifecycle persists independently of selected conversation an
   const f = await fixture()
   try {
     const q = f.dispatcher.sessionBuffer("a", "run-1")
-    q.push(snapshot(1)); await f.dispatcher.flush("a")
+    q.push(snapshot(1))
     assert.equal(f.buffers.a.snapshot()[0].lifecycle.status, "running")
     f.select("b")
-    q.push(result(2)); await f.dispatcher.flush("a")
+    q.push(result(2))
+    f.dispatcher.sessionFinished("a", "run-1")
+    await f.dispatcher.flush("a")
     assert.equal(f.buffers.a.snapshot()[0].lifecycle.status, "running", "hidden conversation gets no visual update")
     assert.equal((await readAllEvents(join(f.root, "a"), "conversation.db")).length, 2)
     f.select("a"); f.dispatcher.refresh("a")
@@ -267,11 +274,11 @@ test("Web Search successful hits finish the original row and survive DB restorat
     const webResult = { action: "search", query: "API docs", engine: "bing", engines: ["bing"], results: hits }
     const q = f.dispatcher.sessionBuffer("a", "web-search")
     q.push(snapshot(1, "web", { action: "search", query: "API docs" }))
-    await f.dispatcher.flush("a")
     assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "running")
     const response = result(2, webResult)
     // This is the real Tool Runtime envelope; the search hits must not be parsed as it.
     q.push(response)
+    f.dispatcher.sessionFinished("a", "web-search")
     await f.dispatcher.flush("a")
     const [finished] = f.dispatcher.rows("a")
     assert.equal(finished.lifecycle.status, "completed")
@@ -291,6 +298,7 @@ test("processing failure after read retains the batch and original six-field cau
   try {
     const q = f.dispatcher.sessionBuffer("a", "run-1")
     q.push(snapshot(1)); f.failDb()
+    f.dispatcher.sessionFinished("a", "run-1")
     await assert.rejects(f.dispatcher.flush("a"), error => error === nativeError)
     assert.equal(q.readBatch().events.length, 1)
     await f.dispatcher.flush("a")
@@ -311,12 +319,13 @@ test("live tools continue when SQLite fails; receipts remain pending and recover
     // The model/tool pipeline reports live state without treating it as a DB commit.
     assert.equal(f.buffers.a.snapshot().length, 1)
     assert.equal(f.buffers.a.snapshot()[0].lifecycle.status, "running")
-    await assert.rejects(f.dispatcher.flush("a"), error => error === nativeError)
     q.push(result(2))
     assert.equal(f.buffers.a.snapshot()[0].lifecycle.status, "completed")
+    f.dispatcher.sessionFinished("a", "run-live")
+    await assert.rejects(f.dispatcher.flush("a"), error => error === nativeError)
     assert.equal(q.pending(), 2)
     assert.deepEqual(await readAllEvents(join(f.root, "a"), "conversation.db"), [])
-    assert.deepEqual(states.at(-1), { owner: "a", pending: 1, failure: nativeError })
+    assert.deepEqual(states.at(-1), { owner: "a", pending: 2, failure: nativeError })
     await f.dispatcher.flush("a")
     assert.equal(q.pending(), 0)
     assert.equal((await readAllEvents(join(f.root, "a"), "conversation.db")).length, 2)
@@ -327,17 +336,19 @@ test("live tools continue when SQLite fails; receipts remain pending and recover
   } finally { await f.close() }
 })
 
-test("silent SQLite hang produces a visible timeout while live tools keep updating, then clears after commit", async () => {
+test("SQLite commit hang is invisible to native Session/renderer and never emits a live backlog timeout", async () => {
   const root = await mkdtemp(join(tmpdir(), "hh-stalled-db-"))
   let release
   const gate = new Promise(done => { release = done })
   const states = []
   const rows = buffer()
+  let entered
+  const commitEntered = new Promise(done => { entered = done })
   const dispatcher = createToolEventDispatcher({
     document, liveProjection: true, persistenceStallMs: 25, autoDispatch: false,
     locateConversation: owner => ({ directory: join(root, owner), file: "conversation.db" }),
     database: { async invoke(name, input) {
-      if (name === "append_delivery") await gate
+      if (name === "commit_session_delivery") { entered(); await gate }
       return store.invoke(name, input)
     } },
     ui: { bufferFor: () => rows, onToolReady: (_owner, row) => rows.append(row) },
@@ -346,11 +357,20 @@ test("silent SQLite hang produces a visible timeout while live tools keep updati
   try {
     const queue = dispatcher.sessionBuffer("a", "run-hung")
     queue.push(snapshot(1), result(2))
-    const delivery = dispatcher.flush("a")
     assert.equal(rows.snapshot()[0].lifecycle.status, "completed")
+    dispatcher.sessionFinished("a", "run-hung")
+    const delivery = dispatcher.flush("a")
+    // If journaling/staging fails before commit is entered, preserve that
+    // original rejection instead of waiting forever for a signal that cannot
+    // be emitted. Do not set a synthetic deadline or terminate the test host.
+    const first = await Promise.race([
+      commitEntered.then(() => ({ kind: "entered" })),
+      delivery.then(() => ({ kind: "completed" }), cause => ({ kind: "failed", cause })),
+    ])
+    if (first.kind === "failed") throw first.cause
+    assert.equal(first.kind, "entered", "Delivery finished before entering the blocked commit")
     await new Promise(done => setTimeout(done, 60))
-    assert.equal(states[0]?.failure?.type, "timeout")
-    assert.equal(states[0]?.pending, 2)
+    assert.equal(states.length, 0, "DB latency is not an error on the live Session")
     assert.equal(queue.pending(), 2, "a transport timeout is NOT a DB ACK")
     release()
     await delivery
@@ -373,7 +393,7 @@ test("automatic DB rejection after native events are queued leaves completed RAM
     states.push({ owner, pending, failure })
     if (failure) failed()
   }, database: { async invoke(name, input) {
-    if (name === "append_delivery" && failOnce) {
+    if (name === "commit_session_delivery" && failOnce) {
       failOnce = false
       return { value: null, error: nativeError }
     }
@@ -384,6 +404,7 @@ test("automatic DB rejection after native events are queued leaves completed RAM
     q.push(snapshot(1), result(2))
     assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "completed",
       "native tool result projects before SQLite attempts to commit")
+    f.dispatcher.sessionFinished("a", "run-failing-db")
     await failedSignal
     assert.equal(q.pending(), 2, "failed DB receipt must not be acknowledged")
     assert.equal(f.errors[0], nativeError, "the original six-field DB error is retained")
@@ -396,23 +417,27 @@ test("automatic DB rejection after native events are queued leaves completed RAM
   } finally { await f.close() }
 })
 
-test("a never-resolving SQLite append cannot stop native terminal completion, grow the pending queue, or hang dispose", async () => {
+test("a never-resolving end-of-Session commit cannot block the next Session's RAM or native terminal completion", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hh-stuck-db-"))
   const rows = buffer(), failures = []
   const acks = []
   let appendCalled
   const begun = new Promise(resolve => { appendCalled = resolve })
   const blocked = new Promise(() => {})
   const dispatcher = createToolEventDispatcher({ document, maxPendingDeliveries: 4,
-    locateConversation: () => ({ directory: "unused", file: "conversation.db" }),
-    database: { invoke(name) { if (name === "append_delivery") appendCalled(); return blocked } },
+    locateConversation: () => ({ directory: root, file: "conversation.db" }),
+    database: { invoke(name, input) {
+      if (name === "commit_session_delivery") { appendCalled(); return blocked }
+      return store.invoke(name, input)
+    } },
     ui: { bufferFor: () => rows, onToolReady: (_owner, row) => rows.append(row) },
     onPersistence: (_owner, _pending, issue) => { if (issue) failures.push(issue) },
   })
   try {
     const q = dispatcher.sessionBuffer("a", "run-forever")
-    q.push(snapshot(1, "TerminalRun", { command: "echo hello" }))
+    q.push(snapshot(1, "TerminalRun", { command: "echo hello" }), result(2, { terminal_id: "term-a", command_id: 1 }))
+    dispatcher.sessionFinished("a", "run-forever")
     await begun
-    q.push(result(2, { terminal_id: "term-a", command_id: 1 }))
     assert.equal(dispatcher.rows("a")[0].lifecycle.status, "running")
     await dispatcher.dispatchTerminal("a", {
       async readBatch() { return { streamId: "stream-a", after: 0, through: 2, frames: [
@@ -426,25 +451,28 @@ test("a never-resolving SQLite append cannot stop native terminal completion, gr
     assert.deepEqual(acks, [1, 2], "terminal acknowledgements are independent of the blocked DB")
     assert.equal(rows.snapshot()[0].lifecycle.status, "completed")
     assert.equal(dispatcher.rows("a")[0].payload.stream.ansiBase64, b64("done"))
+    const next = dispatcher.sessionBuffer("a", "run-next")
     for (let sequence = 3; sequence < 100; sequence++)
-      q.push(raw(sequence, "command_finished", { command: "request_status", command_id: sequence }))
-    assert.equal(q.pending(), 2, "Session queue stays bounded under a permanently stalled DB")
-    assert.equal(failures.filter(issue => issue.type === "resource_exhausted").length, 1)
-    assert.deepEqual(failures.find(issue => issue.type === "resource_exhausted").data,
-      [{ conversationId: "a", maxPendingDeliveries: 4, pending: 4 }])
+      next.push(raw(sequence, "command_finished", { command: "request_status", command_id: sequence }))
+    assert.equal(q.pending(), 2, "blocked commit retains original Session inputs")
+    assert.equal(next.pending(), 97, "the following Session stays in RAM without a DB backlog cap")
+    assert.equal(failures.filter(issue => issue.type === "resource_exhausted").length, 0)
     assert.equal(rows.snapshot()[0].lifecycle.status, "completed")
-    q.push(snapshot(101, "read", { filePath: "after-overflow.ts" }, 1, "after-overflow"),
+    next.push(snapshot(101, "read", { filePath: "after-overflow.ts" }, 1, "after-overflow"),
       result(102, { output: "still running" }, true, "after-overflow"))
     assert.equal(dispatcher.rows("a").length, 2)
     assert.equal(rows.snapshot().at(-1).lifecycle.status, "completed",
       "a full DB queue must not kill the next native tool lifecycle")
-    assert.equal(q.pending(), 2)
+    assert.equal(next.pending(), 99)
     const closed = await Promise.race([
       dispatcher.dispose().then(() => true),
       new Promise(resolve => setTimeout(() => resolve(false), 150)),
     ])
     assert.equal(closed, true, "a hung SQLite invoke cannot hold dispatcher shutdown")
-  } finally { await dispatcher.dispose() }
+  } finally {
+    await dispatcher.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test("UI failure cannot prevent DB persistence or processed acknowledgement", async () => {
@@ -452,7 +480,9 @@ test("UI failure cannot prevent DB persistence or processed acknowledgement", as
   try {
     f.failUi(true)
     const q = f.dispatcher.sessionBuffer("a", "run-1")
-    q.push(snapshot(1), result(2)); await f.dispatcher.flush("a")
+    q.push(snapshot(1), result(2))
+    f.dispatcher.sessionFinished("a", "run-1")
+    await f.dispatcher.flush("a")
     assert.equal(q.readBatch().events.length, 0)
     assert.equal((await readAllEvents(join(f.root, "a"), "conversation.db")).length, 2)
     assert.equal(f.errors.length, 2)
@@ -467,8 +497,8 @@ for (const early of [true, false]) test(`real workers + SQLite: PTY ${early ? "b
   try {
     await inbox.start()
     const q = f.dispatcher.sessionBuffer("a", "run-1")
-    q.push(snapshot(1, "TerminalRun", { command: "echo emoji" })); await f.dispatcher.flush("a")
-    if (!early) { q.push(result(2, { terminal_id: "term-a", command_id: 1 })); await f.dispatcher.flush("a") }
+    q.push(snapshot(1, "TerminalRun", { command: "echo emoji" }))
+    if (!early) q.push(result(2, { terminal_id: "term-a", command_id: 1 }))
     const emoji = Buffer.from("\x1b[31m😀\x1b[0m\n")
     for (const bytes of [emoji.subarray(0, 7), emoji.subarray(7)]) hub.send({ conversationId: "a", terminalId: "term-a", commandId: 1, kind: "output", bytesBase64: bytes.toString("base64") })
     await waitFrames(inbox, "a", 2)
@@ -480,11 +510,13 @@ for (const early of [true, false]) test(`real workers + SQLite: PTY ${early ? "b
     await f.dispatcher.dispatchTerminal("a", inbox)
     if (early) {
       assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "running")
-      q.push(result(2, { terminal_id: "term-a", command_id: 1 })); await f.dispatcher.flush("a")
+      q.push(result(2, { terminal_id: "term-a", command_id: 1 }))
     }
     assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "completed")
     assert.equal(f.dispatcher.rows("a")[0].payload.stream.ansiBase64, emoji.toString("base64"))
     assert.equal((await inbox.readBatch("a")).frames.length, 0)
+    f.dispatcher.sessionFinished("a", "run-1")
+    await f.dispatcher.flush("a")
     const events = await readAllEvents(join(f.root, "a"), "conversation.db")
     assert.equal(events.length, 2)
     assert.equal(events[1].data.result.content.includes("ansiBase64"), false)
@@ -509,34 +541,35 @@ for (const { toolName, reuse } of [
     await inbox.start()
     const q = f.dispatcher.sessionBuffer("a", "batch-run")
     const entries = [
-      { index: 0, terminalId: "term-a", commandId: 10, command: "echo first", status: "running", logPath: "first.log" },
-      { index: 1, terminalId: "term-a", commandId: 11, command: "echo second", status: "running", logPath: "second.log" },
+      { index: 0, terminalId: "term-first", command: "echo first", status: "running", logPath: "first.log" },
+      { index: 1, terminalId: "term-second", command: "echo second", status: "running", logPath: "second.log" },
     ]
     q.push(snapshot(1, toolName, { commands: ["echo first", "echo second"],
       ...(reuse ? { terminalId: "term-a" } : {}) }, 1, "batch-call"),
       result(2, { terminalId: "term-a", action: toolName === "TerminalRun" ? "run" : "write",
         batch: true, commands: entries }, true, "batch-call"))
-    await f.dispatcher.flush("a")
-    assert.deepEqual(f.dispatcher.nativeCommands("a", "batch-run").map(entry => entry.commandId), [10, 11])
-    hub.send({ conversationId: "a", terminalId: "term-a", commandId: 11, kind: "output", bytesBase64: b64("SECOND") })
-    hub.send({ conversationId: "a", terminalId: "term-a", commandId: 10, kind: "output", bytesBase64: b64("FIRST") })
+    assert.deepEqual(f.dispatcher.nativeCommands("a", "batch-run").map(entry => entry.terminalId), ["term-first", "term-second"])
+    hub.send({ conversationId: "a", terminalId: "term-second", kind: "output", bytesBase64: b64("SECOND") })
+    hub.send({ conversationId: "a", terminalId: "term-first", kind: "output", bytesBase64: b64("FIRST") })
     await waitFrames(inbox, "a", 2)
     await f.dispatcher.dispatchTerminal("a", inbox)
     let row = f.dispatcher.rows("a")[0]
     assert.equal(row.lifecycle.status, "running")
     assert.deepEqual(row.payload.streams.map(item => item.ansiBase64), [b64("FIRST"), b64("SECOND")])
-    hub.send({ conversationId: "a", terminalId: "term-a", commandId: 11, kind: "completed", bytesBase64: "" })
+    hub.send({ conversationId: "a", terminalId: "term-second", kind: "completed", bytesBase64: "" })
     await waitFrames(inbox, "a", 1)
     await f.dispatcher.dispatchTerminal("a", inbox)
     row = f.dispatcher.rows("a")[0]
     assert.equal(row.lifecycle.status, "running", "finishing one command cannot finish the parent row")
     assert.deepEqual(row.payload.streams.map(item => item.completed), [false, true])
-    hub.send({ conversationId: "a", terminalId: "term-a", commandId: 10, kind: "completed", bytesBase64: "" })
+    hub.send({ conversationId: "a", terminalId: "term-first", kind: "completed", bytesBase64: "" })
     await waitFrames(inbox, "a", 1)
     await f.dispatcher.dispatchTerminal("a", inbox)
     row = f.dispatcher.rows("a")[0]
     assert.equal(row.lifecycle.status, "completed")
     assert.deepEqual(row.payload.streams.map(item => item.completed), [true, true])
+    f.dispatcher.sessionFinished("a", "batch-run")
+    await f.dispatcher.flush("a")
     const restored = await fixture({ locateConversation: owner => ({ directory: join(f.root, owner), file: "conversation.db" }) })
     try {
       const [historical] = await restored.dispatcher.restore("a")
@@ -551,22 +584,21 @@ for (const toolName of ["TerminalRun", "TerminalWrite"]) test(`${toolName} mixed
   try {
     await inbox.start()
     const q = f.dispatcher.sessionBuffer("a", "run-partial-batch")
-    const failed = { index: 0, command: "missing.exe", terminalId: "term-a", status: "failed",
+    const failed = { index: 0, command: "missing.exe", terminalId: "term-failed", status: "failed",
       error: nativeError }
-    const started = { index: 1, command: "echo success", terminalId: "term-a",
-      commandId: 22, status: "running", logPath: "22.log" }
+    const started = { index: 1, command: "echo success", terminalId: "term-started",
+      status: "running", logPath: "started.log" }
     q.push(snapshot(1, toolName, { commands: ["missing.exe", "echo success"],
       ...(toolName === "TerminalWrite" ? { terminalId: "term-a" } : {}) }, 1, "partial"),
       result(2, { terminalId: "term-a", batch: true, commands: [failed, started] }, true, "partial"))
-    await f.dispatcher.flush("a")
     assert.deepEqual(f.dispatcher.nativeCommands("a", "run-partial-batch"), [
-      { conversationId: "a", terminalId: "term-a", commandId: 22 },
+      { conversationId: "a", terminalId: "term-started" },
     ])
     let [row] = f.dispatcher.rows("a")
     assert.equal(row.lifecycle.status, "running")
     assert.equal(row.payload.result.commands[0].status, "failed")
     assert.deepEqual(row.payload.streams.map(item => item.index), [1])
-    hub.send({ conversationId: "a", terminalId: "term-a", commandId: 22,
+    hub.send({ conversationId: "a", terminalId: "term-started",
       kind: "completed", bytesBase64: "" })
     await waitFrames(inbox, "a", 1)
     await f.dispatcher.dispatchTerminal("a", inbox)
@@ -575,6 +607,8 @@ for (const toolName of ["TerminalRun", "TerminalWrite"]) test(`${toolName} mixed
     assert.equal(row.payload.result.commands[0].status, "failed")
     assert.equal(row.payload.result.commands[0].error.message, nativeError.message)
     assert.deepEqual(row.payload.streams.map(item => [item.index, item.completed]), [[1, true]])
+    f.dispatcher.sessionFinished("a", "run-partial-batch")
+    await f.dispatcher.flush("a")
     const restored = await fixture({ locateConversation: owner => ({ directory: join(f.root, owner), file: "conversation.db" }) })
     try {
       const [historical] = await restored.dispatcher.restore("a")
@@ -591,8 +625,11 @@ for (const toolName of ["TerminalRun", "TerminalWrite"]) test(`${toolName} all-f
     q.push(snapshot(1, toolName, { commands: ["not-found"],
       ...(toolName === "TerminalWrite" ? { terminalId: "term-a" } : {}) }, 1, "failed-batch"),
       result(2, { terminalId: "term-a", batch: true, commands: [
-        { index: 0, command: "not-found", status: "failed", error: nativeError },
+        // Even a failed TerminalRun launch receives a generated terminalId
+        // from TerminalRegistry::run; no process exists behind that identity.
+        { index: 0, command: "not-found", terminalId: "term-failed", status: "failed", error: nativeError },
       ] }, true, "failed-batch"))
+    f.dispatcher.sessionFinished("a", "run-no-start")
     await f.dispatcher.flush("a")
     const [row] = f.dispatcher.rows("a")
     assert.equal(row.lifecycle.status, "completed")
@@ -606,13 +643,13 @@ test("lost final ACK retries without duplicate bytes, while another command fini
   try {
     await inbox.start()
     const q = f.dispatcher.sessionBuffer("a", "run-1")
-    q.push(snapshot(1, "TerminalRun", { command: "test" }), result(2, { terminal_id: "term-a", command_id: 1 })); await f.dispatcher.flush("a")
-    hub.send({ conversationId: "a", terminalId: "term-a", commandId: 1, kind: "output", bytesBase64: b64("one") })
-    hub.send({ conversationId: "a", terminalId: "term-a", commandId: 2, kind: "completed", bytesBase64: "" })
+    q.push(snapshot(1, "TerminalRun", { command: "test" }), result(2, { terminal_id: "term-a" }))
+    hub.send({ conversationId: "a", terminalId: "term-a", kind: "output", bytesBase64: b64("one") })
+    hub.send({ conversationId: "a", terminalId: "term-other", kind: "completed", bytesBase64: "" })
     await waitFrames(inbox, "a", 2)
     await f.dispatcher.dispatchTerminal("a", inbox)
     assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "running")
-    hub.send({ conversationId: "a", terminalId: "term-a", commandId: 1, kind: "completed", bytesBase64: "" })
+    hub.send({ conversationId: "a", terminalId: "term-a", kind: "completed", bytesBase64: "" })
     await waitFrames(inbox, "a", 1)
     let first = true
     const faulty = { readBatch: id => inbox.readBatch(id), async ack(id, cursor) {
@@ -627,6 +664,7 @@ test("lost final ACK retries without duplicate bytes, while another command fini
     assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "completed")
     assert.equal(f.dispatcher.rows("a")[0].payload.stream.ansiBase64, b64("one"),
       "retrying an ACK must not double-append terminal bytes")
+    f.dispatcher.sessionFinished("a", "run-1")
     await f.dispatcher.flush("a")
     assert.equal((await readTerminalStream(join(f.root, "a"), "conversation.db", "term-a", 1)).ansiBase64, b64("one"))
   } finally { await inbox.close(); await f.close() }
@@ -638,13 +676,16 @@ test("same call IDs across turns, runs and conversations retain separate row own
     for (const owner of ["a", "b"]) {
       const q = f.dispatcher.sessionBuffer(owner, "run-1")
       q.push(snapshot(1), result(2), snapshot(3, "read", { filePath: "other.ts" }, 2), result(2), result(4))
+      f.dispatcher.sessionFinished(owner, "run-1")
       await f.dispatcher.flush(owner)
       assert.equal(f.dispatcher.rows(owner).length, 2)
       assert.ok(f.dispatcher.rows(owner).every(row => row.lifecycle.status === "completed"))
       assert.equal((await readAllEvents(join(f.root, owner), "conversation.db")).length, 4)
     }
     const nextRun = f.dispatcher.sessionBuffer("a", "run-2")
-    nextRun.push(snapshot(1), result(2)); await f.dispatcher.flush("a")
+    nextRun.push(snapshot(1), result(2))
+    f.dispatcher.sessionFinished("a", "run-2")
+    await f.dispatcher.flush("a")
     assert.equal(new Set([...f.dispatcher.rows("a"), ...f.dispatcher.rows("b")].map(row => row.id)).size, 5)
   } finally { await f.close() }
 })
@@ -653,7 +694,9 @@ test("failed command creation has its own terminal state and preserves the nativ
   const f = await fixture()
   try {
     const q = f.dispatcher.sessionBuffer("a", "run-1")
-    q.push(snapshot(1, "TerminalRun", { command: "missing.exe" }), result(2, null, false)); await f.dispatcher.flush("a")
+    q.push(snapshot(1, "TerminalRun", { command: "missing.exe" }), result(2, null, false))
+    f.dispatcher.sessionFinished("a", "run-1")
+    await f.dispatcher.flush("a")
     const row = f.dispatcher.rows("a")[0]
     assert.equal(row.lifecycle.status, "completed")
     assert.equal(row.payload.success, false)
@@ -669,6 +712,7 @@ test("nonvisual LoadTool calls persist without fabricating a renderer or blockin
     const q = f.dispatcher.sessionBuffer("a", "run-1")
     q.push(snapshot(1, "LoadTool", { group: "files" }, 1, "load"), result(2, { loaded: true }, true, "load"),
       snapshot(3), result(4))
+    f.dispatcher.sessionFinished("a", "run-1")
     await f.dispatcher.flush("a")
     assert.equal(f.dispatcher.rows("a").length, 1)
     assert.equal(f.dispatcher.rows("a")[0].name, "read")
@@ -681,7 +725,7 @@ test("a processed cursor recovers completion when the final ACK reply is lost", 
   try {
     await inbox.start()
     const q = f.dispatcher.sessionBuffer("a", "run-1")
-    q.push(snapshot(1, "TerminalRun", { command: "test" }), result(2, { terminal_id: "term-a", command_id: 1 })); await f.dispatcher.flush("a")
+    q.push(snapshot(1, "TerminalRun", { command: "test" }), result(2, { terminal_id: "term-a", command_id: 1 }))
     hub.send({ conversationId: "a", terminalId: "term-a", commandId: 1, kind: "completed", bytesBase64: "" })
     await waitFrames(inbox, "a", 1)
     const lostReply = { readBatch: owner => inbox.readBatch(owner), async ack(owner, cursor) {
@@ -694,6 +738,8 @@ test("a processed cursor recovers completion when the final ACK reply is lost", 
     assert.equal((await inbox.peek("a")).length, 0)
     await f.dispatcher.dispatchTerminal("a", inbox)
     assert.equal(f.dispatcher.rows("a")[0].lifecycle.status, "completed")
+    f.dispatcher.sessionFinished("a", "run-1")
+    await f.dispatcher.flush("a")
   } finally { await inbox.close(); await f.close() }
 })
 
@@ -706,13 +752,14 @@ test("shared inbox wakeups dispatch automatically and a finish updates both Run 
     const q = f.dispatcher.sessionBuffer("a", "run-1")
     q.push(snapshot(1, "TerminalRun", { command: "test" }, 1, "run-call"), result(2, { terminal_id: "term-a", command_id: 1 }, true, "run-call"),
       snapshot(3, "TerminalWrite", { terminal_id: "term-a", text: "x" }, 1, "write-call"), result(4, { terminal_id: "term-a", command_id: 1 }, true, "write-call"))
-    await f.dispatcher.flush("a")
     hub.send({ conversationId: "a", terminalId: "term-a", commandId: 1, kind: "output", bytesBase64: b64("wake") })
     hub.send({ conversationId: "a", terminalId: "term-a", commandId: 1, kind: "completed", bytesBase64: "" })
     for (let attempt = 0; attempt < 100 && !f.dispatcher.rows("a").every(r => r.lifecycle.status === "completed"); attempt++)
       await new Promise(resolve => setTimeout(resolve, 5))
     assert.ok(f.dispatcher.rows("a").every(r => r.lifecycle.status === "completed"))
     assert.ok(f.dispatcher.rows("a").every(r => r.payload.stream.ansiBase64 === b64("wake")))
+    f.dispatcher.sessionFinished("a", "run-1")
+    await f.dispatcher.flush("a")
   } finally { stop(); await inbox.close(); await f.close() }
 })
 
@@ -729,7 +776,7 @@ test("active RAM finishes two terminal commands despite a blocked SQLite writer;
     locateConversation: owner => ({ directory: join(root, owner), file: "conversation.db" }),
     database: { async invoke(name, input) {
       if (name === "read_terminal_stream") liveReads++
-      if (name === "append_terminal_delta" && input.directory === join(root, "a") && blockA)
+      if (name === "commit_session_delivery" && input.directory === join(root, "a") && blockA)
         await blocked
       return store.invoke(name, input)
     } },
@@ -747,6 +794,7 @@ test("active RAM finishes two terminal commands despite a blocked SQLite writer;
         result(2, { terminal_id: `term-${owner}`, command_id: 1 }))
       assert.equal(ui[owner].snapshot()[0].lifecycle.status, "running")
     }
+    dispatcher.sessionFinished("a", "run-a")
     // A's persistence starts but never returns. Session B has a separate
     // worker-owned buffer and must not inherit A's DB wait.
     for (const owner of ["a", "b"]) {
@@ -770,6 +818,7 @@ test("active RAM finishes two terminal commands despite a blocked SQLite writer;
     assert.equal(liveReads, 0, "live terminal state must not consult the database")
     blockA = false
     release()
+    dispatcher.sessionFinished("b", "run-b")
     await dispatcher.flush("a")
     await dispatcher.flush("b")
     for (const owner of ["a", "b"])

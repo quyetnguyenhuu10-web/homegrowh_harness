@@ -1,2 +1,3 @@
-// Compatibility import surface for callers that imported the legacy module path.
-export { setCredential } from "./credential.public.js";
+import {failure, makeError, normalizeError, success, isHHError} from "./error.shared_leaf.js";
+import {createCredentialRuntime} from "./credential_runtime.shared_leaf.js";
+export const setCredential = createCredentialRuntime({failure, makeError, normalizeError, success, isHHError}).setCredential;

@@ -1,6 +1,6 @@
 #include "main.h"
-#include "../runtime_argv.h"
-#include "../error.h"
+#include "../include/homegrowth_runtime_argv.h"
+#include "../include/homegrowth_error.h"
 
 // Reuse the original Session V1 loop implementation only when explicitly
 // selected. The standalone sessions_loop executable is unchanged.

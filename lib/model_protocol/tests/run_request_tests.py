@@ -36,7 +36,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             status = 200
             payload = (
                 b"data: "
-                + json.dumps({"echo": body}, separators=(",", ":")).encode()
+                + json.dumps({"echo": body, "headers": {k.lower(): v for k, v in self.headers.items()}}, separators=(",", ":")).encode()
                 + b"\n\ndata: [DONE]\n\n"
             )
         self.send_response(status)

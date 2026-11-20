@@ -1,4 +1,4 @@
-import type { ChatPageRequest, ChatRenderItem, MutableChatRenderBuffer } from "../../../package/chat-workspace/src/presentation/chat_container/types.js"
+import type { ChatPageRequest, ChatRenderItem, MutableChatRenderBuffer } from "@hh/chat-ui-react/types"
 
 // Host CLI equivalent: page using the retained row identities, apply prepend /
 // trim_end or append / trim_start, serialize requests, and restore latest by

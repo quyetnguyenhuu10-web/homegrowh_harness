@@ -2,11 +2,11 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises"
 import { join, resolve, basename } from "node:path"
 import { createConversationStore } from "../../../lib/conversation-store/dist/index.js"
-import { createDesktopHost } from "../../../package/chat-workspace/src/backend/host.public.js"
-import { readConfig } from "../../../package/chat-workspace/src/backend/config.js"
+import { createDesktopHost } from "../../../backend/src/backend/host.public.js"
+import { readConfig } from "../../../backend/src/backend/config.js"
 import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.js"
 import type { PluginHandle, PluginRegistry, SessionEvent } from "../../../package/chat-workspace/internal/session/dist/session.public.js"
-import type { Bootstrap, HostEvent } from "../src/protocol.js"
+import type { Bootstrap, HostEvent } from "@hh/desktop-protocol"
 
 const root = resolve(import.meta.dir, "../../..")
 const success = (value: unknown) => ({ value, error: null })
@@ -14,7 +14,7 @@ const waitFor = async (condition: () => boolean) => {
   for (let i = 0; i < 300; i++) { if (condition()) return; await new Promise<void>(done => setTimeout(done, 10)) }
   throw Error("pipeline condition timed out")
 }
-test("Send -> real file lock -> public Session -> token UI while DB is blocked -> snapshot -> history", async () => {
+test("Send -> real file lock -> live token UI -> native EOF -> DB batch blocked -> history", async () => {
   const audit = join(root, ".verify-audit"); await mkdir(audit, { recursive: true })
   const temporary = await mkdtemp(join(audit, "desktop-send-")), workspace = join(temporary, "repo")
   await mkdir(workspace)
@@ -24,8 +24,7 @@ test("Send -> real file lock -> public Session -> token UI while DB is blocked -
   const dbGate = new Promise<void>(done => { releaseDatabase = done })
   const database: PluginHandle = { async invoke(name, input) {
     if (name === "read_all") fullHistoryReads++
-    if (name === "append_delivery" && typeof input.event === "object" && input.event !== null
-      && "type" in input.event && input.event.type === "data") { blocked = true; await dbGate }
+    if (name === "commit_session_delivery") { blocked = true; await dbGate }
     const result = await store.invoke(name, input)
     return result
   } }
@@ -64,6 +63,7 @@ test("Send -> real file lock -> public Session -> token UI while DB is blocked -
       emit("provider", "data", { phase: "request", delta_sequence: 0,
         raw: JSON.stringify({ type: "response.output_text.delta", delta: "live before DB", output_index: 0 }) })
     }
+    if (name === "complete_request") emit("sessions_v2", "session_finished", { turn_id: 1n })
     const status = { turn_id: 1n, model_finished: finished, tools_seen: 0n, tools_completed: 0n, next_tool: null }
     emit("session_runtime", "command_finished", { command: name, command_id: input.command_id })
     return success({ command_id: input.command_id, state: name === "complete_request" ? "finished" : "completed",
@@ -89,7 +89,7 @@ test("Send -> real file lock -> public Session -> token UI while DB is blocked -
     await host.request({ method: "send", input: { type: "send", id: "send-live", text: "hello", conversationId: owner,
       items: { model_id: "m", access: "internet_client" } } })
     expect(messages.filter(event => event.type === "status").map(event => event.text)[0]).toBe("Đang gọi mô hình")
-    await waitFor(() => blocked && current.buffer.snapshot().some(row => row.type === "reply"))
+    await waitFor(() => current.buffer.snapshot().some(row => row.type === "reply"))
     const live = current.buffer.snapshot().find(row => row.type === "reply")
     expect(lockObserved).toBe(true)
     expect(ui.activity.isRunning(owner)).toBe(true)
@@ -97,8 +97,16 @@ test("Send -> real file lock -> public Session -> token UI while DB is blocked -
       sendId: "send-live", prompt: "hello",
     })
     expect(ui.activity.running(owner)?.startedAtMs).toBeGreaterThan(0)
-    expect(current.buffer.snapshot()[0]).toBe(userRow)
+    // The optimistic row remains local until native request_start. Its
+    // authoritative echo replaces it with the same identity, never a duplicate.
+    expect(current.buffer.snapshot()[0]).toMatchObject({
+      id: userRow?.id, inputId: "send-live", content: "hello",
+    })
+    expect(current.buffer.snapshot().filter(row => row.type === "user")).toHaveLength(1)
     expect(live).toMatchObject({ content: "live before DB" })
+    // Session events stay RAM-only until native EOF; the batch writer must
+    // never block streaming or the renderer.
+    expect(blocked).toBe(false)
     expect(messages.filter(event => event.type === "context_usage")).toEqual([
       { type: "context_usage", conversationId: owner, usage: { used: 130, limit: 10000 } },
       { type: "context_usage", conversationId: owner, usage: { used: 250, limit: 10000 } },
@@ -134,6 +142,7 @@ test("Send -> real file lock -> public Session -> token UI while DB is blocked -
     // The pending raw event and terminal queues remain owned by the dispatcher.
     await waitFor(() => messages.some(event => event.type === "activity" && event.activity.status === "completed"))
     await waitFor(() => messages.some(event => event.type === "status" && event.text === ""))
+    await waitFor(() => blocked)
     expect(blocked).toBe(true)
     releaseDatabase()
     expect(messages.filter(event => event.type === "status").at(-1)).toMatchObject({ text: "" })

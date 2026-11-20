@@ -1,2 +1,2 @@
-/** Compatibility facade for the render_write leaf. */
-export * from "./render_write.js"
+/** Public TUI rendering facade for file writes. */
+export { write } from "../../chat_container/container.public.js"

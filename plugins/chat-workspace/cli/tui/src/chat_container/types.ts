@@ -1,5 +1,6 @@
-import type { RenderToolName, RenderToolPayloadMap } from "../tool_renderer.js"
-import type { BannerStatus, ErrorBannerApi } from "../error_banner/index.js"
+import type { RenderToolName, RenderToolPayloadMap } from "../tool_renderer.types.js"
+import type { ModelMenuItem } from "../menu_model/model-menu.contract.js"
+import type { BannerStatus, ErrorBannerApi } from "../error_banner/store.contract.js";
 
 type ChatRenderBase = {
   id?: string
@@ -62,6 +63,7 @@ export type ChatPageResponse = {
   hasMore: boolean
   hasOlder?: boolean
   hasNewer?: boolean
+  rejected?: boolean
 }
 
 export type ChatRenderBufferMutation =
@@ -71,6 +73,14 @@ export type ChatRenderBufferMutation =
     }
   | {
       type: "prepend"
+      items: readonly ChatRenderItem[]
+    }
+  | {
+      /** The shared presentation core may replace a contiguous window in one
+       * batch. TUI re-reads its authoritative snapshot and keeps its anchor. */
+      type: "splice"
+      index: number
+      deleteCount: number
       items: readonly ChatRenderItem[]
     }
   | {
@@ -173,7 +183,7 @@ export type ChatComposerModelItem = {
   kind: "model"
   id: string
   label: string
-  models: readonly import("../menu_model/search.js").ModelMenuItem[]
+  models: readonly ModelMenuItem[]
   selectedIndex?: number
   dependsOn?: never
 }
