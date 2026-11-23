@@ -1,12 +1,12 @@
 import { mkdir } from "node:fs/promises"
-import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
+import { build } from "esbuild"
 
 const root = fileURLToPath(new URL("../../../..", import.meta.url))
 const pkg = resolve(root, "backend/internal/session_persistence")
-const require = createRequire(resolve(root, "host/desktop/package.json"))
-const { build } = require("esbuild")
+// This package is owned by Root. Node resolves esbuild from the enclosing
+// backend/node_modules; no Desktop/Host checkout or toolchain is required.
 await mkdir(resolve(pkg, "dist"), { recursive: true })
 await build({
   entryPoints: [resolve(pkg, "src/dispatcher.public.ts")],
