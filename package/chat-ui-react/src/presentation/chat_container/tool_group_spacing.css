@@ -542,6 +542,25 @@
   position: relative;
   padding: 9px 0 0 22px;
 }
+/* At the first status of a continuous run, the previous AI reply already
+ * owns the 12px boundary. Do not stack the run's 9px top inset and the
+ * label's 9px top inset on that boundary: reply → status would otherwise
+ * measure 31px of visible space while tool → reply measures only 13px.
+ * Internal statuses/legacy transitions retain their normal insets. */
+.hh-chat-container .execute-status-tool-run > .execute-reason-run:first-child {
+  padding-top: 0;
+}
+.hh-chat-container .execute-status-tool-run > .execute-reason-run:first-child > .execute-reason-branch:first-child .execute-reason-label {
+  padding-top: 0;
+}
+/* Move the first Goal and its rail by the exact same 9+9px reduction.
+ * Subsequent Goals keep their original position and inter-status rhythm. */
+.hh-chat-container .execute-status-tool-run > .execute-reason-run:first-child > .execute-reason-branch:first-child .execute-reason-marker {
+  top: 2.2375px;
+}
+.hh-chat-container .execute-status-tool-run > .execute-reason-run:first-child::before {
+  top: 27.4875px;
+}
 .hh-chat-container .execute-reason-run::before {
   content: "";
   position: absolute;

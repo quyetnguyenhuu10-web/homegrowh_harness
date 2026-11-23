@@ -117,6 +117,11 @@ Model → Execute({ statusMessage, calls })  // lời gọi mới
   kể cả tool legacy xen giữa, có khoảng cách ngoài bằng 0; status cuối không có
   margin thừa. Giữa các status khác nhau giữ khoảng cách 13px để phân biệt hoạt
   động. Các quy tắc User→AI (8px) và AI→User (36px) vẫn áp dụng ở cấp ngoài.
+- Với chuỗi **Reply → Execute → Execute → Reply**, ngoài 12px của hàng Reply,
+  status đầu **không cộng thêm** 9px padding của run và 9px padding của label.
+  Goal đầu và rail được dời cùng 18px, không lệch hàng. Regression test dùng
+  Chromium đo **chữ reply → chữ status đầu = chữ tool cuối → chữ reply sau**
+  (13px với font hiện tại), không chỉ so hai thuộc tính CSS `padding-bottom`.
 - Wrapper ngoài giữ `data-row-id` của đầu run để scroll/pagination đo đúng toàn
   bộ chiều cao run; nhiều Execute cùng status, nhiều status khác nhau và các
   tool legacy liên tiếp đều không tạo thêm ranh giới tool-to-AI. Run tách bởi

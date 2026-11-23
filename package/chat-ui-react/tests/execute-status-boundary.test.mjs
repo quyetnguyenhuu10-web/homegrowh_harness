@@ -20,10 +20,11 @@ function renderStatusBoundaries() {
     'const msg=(type,id,content)=>({type,id,content})',
     'const render=(rows)=>renderToStaticMarkup(createElement(ChatContainer,{selectionCore:{},composerComponent:()=>null,renderBuffer:{snapshot:()=>rows,subscribe:()=>()=>{}},inputBuffer:{push(){}},showHeader:false}))',
     'const mixed=render([msg("user","first-user","First user"),msg("thinking","thinking","Thinking"),parent("a","Checking files"),child("a",1),parent("b","Checking files"),child("b",2),parent("c","Running tests"),child("c",3),child("old",4),msg("reply","reply","First reply"),parent("d","Checking other files"),child("d",5),msg("user","next-user","Next user")])',
+    'const symmetric=render([msg("reply","before","Reply before"),parent("sa","Checking files"),child("sa",1),parent("sb","Running tests"),child("sb",2),msg("reply","after","Reply after")])',
     'const first=render([msg("user","first-user","First user"),parent("first","Inspecting"),child("first",0),msg("reply","first-reply","Reply")])',
     'const orphan=render([msg("thinking","orphan-thinking","Thinking"),parent("orphan","Rejected"),msg("reply","orphan-reply","Reply")])',
     'const legacy=render([msg("thinking","legacy-thinking","Thinking"),child("historic",0),msg("reply","legacy-reply","Reply")])',
-    'console.log(JSON.stringify({mixed,first,orphan,legacy}))',
+    'console.log(JSON.stringify({mixed,symmetric,first,orphan,legacy}))',
     'process.exit(0)',
   ].join("\n")
   const result = spawnSync("bun", ["-e", program], {
@@ -69,6 +70,10 @@ test("status run alone owns the tool-to-AI boundary and nested scrollers are com
   assert.match(css, /\.execute-reason-branch\s*\{[^}]*margin-bottom:\s*0;/s)
   assert.match(css, /\.execute-reason-branch:not\(:last-child\)\s*\{\s*margin-bottom:\s*13px;/,
     "Distinct statuses retain intentional section separation with zero trailing margin")
+  assert.match(css, /\.execute-status-tool-run > \.execute-reason-run:first-child\s*\{[^}]*padding-top:\s*0;/s,
+    "The first Execute status must not add an extra top inset over the previous reply")
+  assert.match(css, /\.execute-status-tool-run > \.execute-reason-run:first-child > \.execute-reason-branch:first-child \.execute-reason-label\s*\{[^}]*padding-top:\s*0;/s,
+    "Only the first status label loses its redundant top inset")
   assert.match(css, /\.transcript-row--thinking:has\(\+ \.transcript-row--tool\)/)
   assert.match(css, /\.transcript-row--reply:has\(\+ \.transcript-row--tool\)/)
   assert.match(bubble, /\.transcript-row--user-bubble-group:has\(\+ \.transcript-row--ai-bubble-group\)/)
@@ -88,7 +93,8 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
     .map(name => `<link rel="stylesheet" href="${new URL("../dist/presentation/chat_container/" + name, import.meta.url).href}">`)
     .join("")
   const fixture = join(dir, "transcript.html")
-  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${renderStatusBoundaries().mixed}</body></html>`)
+  const html = renderStatusBoundaries()
+  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${html.mixed}<section id="symmetry">${html.symmetric}</section></body></html>`)
   const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-gpu",
     "--disable-extensions", "--remote-debugging-port=0", "--allow-file-access-from-files",
     `--user-data-dir=${dir}`, pathToFileURL(fixture).href], { stdio: "ignore", windowsHide: true })
@@ -131,8 +137,9 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
     for (let i = 0; i < 40 && await evaluate("document.readyState") !== "complete"; i++)
       await sleep(100)
     const values = JSON.parse(await evaluate(`JSON.stringify((()=>{
-      const all = selector => [...document.querySelectorAll(selector)]
-      const one = selector => document.querySelector(selector)
+      const root = document.body.firstElementChild
+      const all = selector => [...root.querySelectorAll(selector)]
+      const one = selector => root.querySelector(selector)
       const bottom = element => getComputedStyle(element).paddingBottom
       const status = all('.execute-reason-branch')
       return {
@@ -146,6 +153,30 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
         outerCount: all('.execute-status-tool-run').length
       }
     })())`))
+    const visual = JSON.parse(await evaluate(`JSON.stringify((()=>{
+      const root=document.getElementById('symmetry'),get=s=>root.querySelector(s)
+      const before=get('[data-row-id="before"] .message.assistant')
+      const after=get('[data-row-id="after"] .message.assistant')
+      const run=get('.execute-status-tool-run')
+      const label=get('.execute-reason-label')
+      const heading=[...root.querySelectorAll('.tool-header')].at(-1)
+      const textRect=element=>{const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);let last;while(walker.nextNode()){if(walker.currentNode.textContent.trim())last=walker.currentNode};if(!last)return element.getBoundingClientRect();const range=document.createRange();range.selectNodeContents(last);return range.getBoundingClientRect()}
+      const b=before.getBoundingClientRect(),a=after.getBoundingClientRect(),l=label.getBoundingClientRect(),h=heading.getBoundingClientRect(),lt=textRect(label),ht=textRect(heading)
+      const marker=get('.execute-reason-marker').getBoundingClientRect()
+      const runBefore=get('.execute-reason-run')
+      return {replyBottom:b.bottom,runTop:run.getBoundingClientRect().top,runBottom:run.getBoundingClientRect().bottom,statusTop:l.top,statusTextTop:lt.top,lastToolBottom:h.bottom,lastToolTextBottom:ht.bottom,afterTop:a.top,topBoxGap:l.top-b.bottom,topTextGap:lt.top-b.bottom,bottomBoxGap:a.top-h.bottom,bottomTextGap:a.top-ht.bottom,firstRunPadding:getComputedStyle(runBefore).paddingTop,firstLabelPadding:getComputedStyle(label).paddingTop,markerGap:marker.top-lt.top,railTop:getComputedStyle(runBefore,'::before').top}
+    })())`))
+    assert.equal(visual.firstRunPadding, "0px")
+    assert.equal(visual.firstLabelPadding, "0px")
+    assert.equal(visual.topBoxGap, visual.bottomBoxGap,
+      "Reply → first status box and last tool → reply must have equal physical spacing")
+    assert.ok(Math.abs(visual.topTextGap - visual.bottomTextGap) <= 1,
+      `Visible text must be symmetric (top ${visual.topTextGap}px, bottom ${visual.bottomTextGap}px)`)
+    assert.equal(visual.topTextGap, 13,
+      "The real reply → first status text gap must match the established 13px last-tool → reply gap")
+    assert.ok(Math.abs(visual.markerGap) <= 4,
+      `Goal marker must stay aligned with the first status label (offset ${visual.markerGap}px)`)
+    assert.equal(visual.railTop, "27.4875px")
     assert.deepEqual(values, {
       userToAi: "8px", thinkingToTools: "12px", toolToReply: "12px",
       replyToTools: "12px", toolToUser: "36px",
