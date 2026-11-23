@@ -63,7 +63,8 @@ async function command(args, root, env) {
     const child = spawn("cmake", args, { cwd: root, env, stdio: "inherit", windowsHide: true })
     child.once("error", cause => fail(Error("CMake not available. Install CMake and a Windows C++ compiler: " + cause.message)))
     child.once("exit", (code, signal) => code === 0 ? done()
-      : fail(Error(`CMake failed with ${code ?? signal}; check MSVC/Windows SDK installation`)))
+      : fail(Error(`CMake ${args[0] === "--build" ? "build" : "configure"} failed with ${code ?? signal}; `
+        + "inspect the first CMake/MSBuild error above (compiler, dependency or asset staging)")))
   })
 }
 

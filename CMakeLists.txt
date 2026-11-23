@@ -59,6 +59,18 @@ if(WIN32)
     message(STATUS "Homegrowh runtime config: ${HH_PRODUCTION_CONFIG_DIR}/runtimev2.toml")
 endif()
 
+# Bibata's GPL3 cursor theme is intentionally not tracked in Git. Fetch only
+# the pinned official release's required assets before either executable's
+# POST_BUILD stage tries to copy the directory into its runtime tree.
+if(WIN32)
+    find_program(HH_CURSOR_POWERSHELL NAMES powershell.exe pwsh.exe REQUIRED)
+    add_custom_target(hh_cursor_theme_assets
+        COMMAND "${HH_CURSOR_POWERSHELL}" -NoProfile -NonInteractive
+            -ExecutionPolicy Bypass -File "${CMAKE_SOURCE_DIR}/scripts/ensure-cursor-assets.ps1"
+        COMMENT "Prepare Bibata cursor assets for the native runtime"
+        VERBATIM)
+endif()
+
 # Every standalone C++ executable (including test fixtures and builds of a
 # single target) belongs in the repository-root Debug/ directory. Never let
 # a legacy target overwrite or populate the installed production bin directory.
@@ -341,6 +353,7 @@ if(WIN32)
         $<TARGET_OBJECTS:homegrowth_session_tool_executor_v2_entry>
         $<TARGET_OBJECTS:homegrowth_message_hub_server_entry>
         $<TARGET_OBJECTS:homegrowth_message_hub_client_entry>)
+    add_dependencies(homegrowth_harness_cli hh_cursor_theme_assets)
     target_include_directories(homegrowth_harness_cli PRIVATE
         src
         lib/account_sandbox/src)

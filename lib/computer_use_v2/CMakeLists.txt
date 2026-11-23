@@ -72,6 +72,7 @@ if(COMPUTER_USE_V2_BUILD_TESTS)
     add_executable(computer_use_v2_screenshot_test tests/screenshot_window_test.cpp)
     target_link_libraries(computer_use_v2_screenshot_test PRIVATE computer_use_v2::computer_use_v2 User32 Gdi32)
     add_executable(computer_use_v2_cursor_test tests/cursor_shape_test.cpp)
+    add_dependencies(computer_use_v2_cursor_test hh_cursor_theme_assets)
     target_link_libraries(computer_use_v2_cursor_test PRIVATE computer_use_v2::computer_use_v2 User32)
     add_custom_command(TARGET computer_use_v2_cursor_test POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory
