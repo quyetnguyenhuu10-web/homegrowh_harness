@@ -65,11 +65,11 @@ function ChildTool({ item }: { item: ToolItem }) {
   </div>
 }
 
-function ReasonBranch({ group }: { group: ReasonGroup }) {
+function ReasonBranch({ group, animated }: { group: ReasonGroup; animated: boolean }) {
   const [expanded, setExpanded] = useState(true)
   return <section className="reason-demo__branch" data-reason-id={group.parent.callId}
     data-parent-count={group.parentRows.length}>
-    <span className="reason-demo__goal-marker" aria-hidden="true"><GoalIcon/></span>
+    <span className="reason-demo__goal-marker" aria-hidden="true"><GoalIcon animated={animated}/></span>
     <button type="button" className="reason-demo__reason"
       aria-expanded={expanded} aria-controls={`reason-children-${group.parent.callId}`}
       onClick={() => setExpanded(current => !current)}>
@@ -84,6 +84,7 @@ function ReasonBranch({ group }: { group: ReasonGroup }) {
 
 function Demo() {
   const stream = useToolStreamDemo()
+  const [flagMotion, setFlagMotion] = useState(true)
   const rows: ChatRenderItem[] = stream.visibleBatches.flatMap(batch => [batch.parent, ...batch.children])
   const reasonGroups = (groupExecuteReasonRows(rows) ?? []).filter(
     (segment): segment is ReasonGroup => segment.kind === "reason")
@@ -91,14 +92,41 @@ function Demo() {
   return <main className="reason-demo">
     <div className="reason-demo__content">
       <div className="reason-demo__meta">
-        <span>Execute · SDK demo</span>
-        <span>LOCAL STREAM SIMULATION</span>
+        <span>Goal · Flag motion prototype</span>
+        <span>DEMO ONLY · LOCALHOST</span>
+      </div>
+      <section className="reason-demo__motion-lab" aria-labelledby="flag-lab-title">
+        <div className="reason-demo__lab-heading">
+          <div>
+            <h1 id="flag-lab-title">Lá cờ bay nhẹ trong gió</h1>
+            <p>Cột cờ và vòng tròn đứng yên. Chỉ vải cờ lượn rất nhẹ, chu kỳ 2,6 giây.</p>
+          </div>
+          <label className="reason-demo__motion-switch">
+            <input type="checkbox" checked={flagMotion} onChange={event => setFlagMotion(event.target.checked)}/>
+            <span className="reason-demo__motion-track" aria-hidden="true"/>
+            <span>Chuyển động</span>
+          </label>
+        </div>
+        <div className="reason-demo__icon-comparison">
+          <div className="reason-demo__icon-example" data-preview="static">
+            <GoalIcon size={52}/>
+            <span>Nguyên bản · tĩnh</span>
+          </div>
+          <div className="reason-demo__icon-example" data-preview="wind">
+            <GoalIcon size={52} animated={flagMotion}/>
+            <span>{flagMotion ? "Gió nhẹ · 2,6 giây" : "Đã tạm dừng"}</span>
+          </div>
+        </div>
+      </section>
+      <div className="reason-demo__section-label">
+        <span>Ngữ cảnh thật · icon 18px</span>
+        <span>Các Goal lệch pha nhẹ để tránh đồng loạt</span>
       </div>
       <section className="hh-chat-container reason-demo__sdk-scope">
         <div className="tool-group reason-demo__group" data-demo="execute-reason-tree">
           <div className="reason-demo__reasons">
             {reasonGroups.map(group =>
-              <ReasonBranch key={group.parent.callId} group={group}/>)}
+              <ReasonBranch key={group.parent.callId} group={group} animated={flagMotion}/>)}
           </div>
         </div>
       </section>

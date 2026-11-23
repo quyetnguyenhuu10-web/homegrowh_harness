@@ -35,6 +35,17 @@ bounding box: the flag tip and bottom target stroke occupy viewBox
 y=1..23 after accounting for stroke width. This is demo-only code in
 `goal-icon.tsx` and `styles.css`; native SDK tool icons are unchanged.
 
+## Flag-in-the-wind motion preview (demo only)
+
+The comparison panel shows the original **static** Goal next to a **softly
+animated** Goal. The cloth's SVG path curves gently over **2.6 seconds**;
+the mast, circular target and 18px bounding box never move. Adjacent status
+markers are slightly out of phase to avoid synchronous fluttering. Use the
+**Chuyển động** switch to pause/resume the motion in both the preview and
+the real-size status tree. `prefers-reduced-motion: reduce` disables the
+animation regardless of the switch. The CSS is local to the demo bundle and
+does **not** modify the production ChatContainer or installed Native binary.
+
 Fixture data only: no terminal subprocesses, authorization requests, backend,
 model calls or writes occur by opening the page. The purpose and allowed scope
 of production presentation are documented in

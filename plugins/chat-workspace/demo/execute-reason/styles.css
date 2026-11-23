@@ -6,6 +6,46 @@ body { background: #191919; color: #e2e2e2; }
 .reason-demo__content { width: min(100% - 36px, 720px); margin: 0 auto; padding: 92px 0; }
 .reason-demo__meta { display: flex; justify-content: space-between; gap: 14px; align-items: center; margin-bottom: 28px; color: #8f8f8f; font-size: 12px; }
 .reason-demo__meta span:last-child { color: #6f6f6f; font-size: 10px; letter-spacing: .06em; }
+/* Standalone preview controls: no Chat/SDK production selectors are changed. */
+.reason-demo__motion-lab { margin: 0 0 34px; padding: 22px 24px; border: 1px solid #33363c; border-radius: 14px; background: #1f2125; }
+.reason-demo__lab-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.reason-demo__lab-heading h1 { margin: 0 0 8px; font: 600 18px/1.45 var(--hh-interface-font, sans-serif); letter-spacing: -.015em; }
+.reason-demo__lab-heading p { margin: 0; max-width: 420px; color: #989ba3; font: 400 12px/1.65 var(--hh-interface-font, sans-serif); }
+.reason-demo__motion-switch { display: inline-flex; align-items: center; gap: 10px; flex: none; color: #cdd0d6; cursor: pointer; font: 500 12px/1.5 var(--hh-interface-font, sans-serif); white-space: nowrap; }
+.reason-demo__motion-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.reason-demo__motion-track { position: relative; box-sizing: border-box; width: 35px; height: 21px; border: 1px solid #5a5f69; border-radius: 99px; background: #41454f; transition: background 160ms ease, border-color 160ms ease; }
+.reason-demo__motion-track::before { content: ""; position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; border-radius: 50%; background: #e4e5e9; transition: transform 160ms ease; }
+.reason-demo__motion-switch input:checked + .reason-demo__motion-track { background: #404d66; border-color: #718cb5; }
+.reason-demo__motion-switch input:checked + .reason-demo__motion-track::before { transform: translateX(14px); }
+.reason-demo__motion-switch input:focus-visible + .reason-demo__motion-track { outline: 2px solid #a9c6f3; outline-offset: 3px; }
+.reason-demo__icon-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.reason-demo__icon-example { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 18px; min-height: 135px; border: 1px solid #353940; border-radius: 10px; background: #191b1f; color: #adb3bc; }
+.reason-demo__icon-example[data-preview="wind"] { color: #e1a6aa; background: #231e22; border-color: #483138; }
+.reason-demo__icon-example > span { color: #8e939c; font: 500 11px/1.4 var(--hh-interface-font, sans-serif); }
+.reason-demo__icon-example[data-preview="wind"] > span { color: #c9a0a5; }
+.reason-demo__section-label { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 13px; color: #898e96; font: 500 11px/1.5 var(--hh-interface-font, sans-serif); }
+.reason-demo__section-label span:last-child { color: #666a72; }
+
+/* The pole and Goal's two rings are unchanged. Only cloth Bézier control
+ * points bend: no transform/scale/rotation on the 18px icon, marker or rail.
+ * The same number of path commands allows smooth Chromium d interpolation. */
+.goal-flag--animated .goal-flag__fabric {
+  animation: goal-flag-soft-wind 2.6s ease-in-out infinite;
+}
+@keyframes goal-flag-soft-wind {
+  0%, 100% { d: path("M12 2 C14.6 3.1 17.3 4.7 20 6 C17.3 7.3 14.6 8.9 12 10"); }
+  28% { d: path("M12 2 C15.4 2.0 17.7 5.3 19.3 6.35 C17.8 7.0 15.1 10.0 12 10"); }
+  55% { d: path("M12 2 C13.9 4.0 17.1 3.6 20.5 5.75 C17.4 8.5 13.9 8.0 12 10"); }
+  78% { d: path("M12 2 C15.2 2.5 17.8 4.0 20.0 5.9 C17.3 7.9 15.3 9.5 12 10"); }
+}
+/* Adjacent statuses do not all flap on the exact same frame. */
+.reason-demo__branch:nth-child(2n) .goal-flag__fabric { animation-delay: -.65s; }
+.reason-demo__branch:nth-child(3n) .goal-flag__fabric { animation-delay: -1.3s; }
+@media (prefers-reduced-motion: reduce) {
+  .goal-flag--animated .goal-flag__fabric { animation: none !important; }
+  .reason-demo__motion-track,
+  .reason-demo__motion-track::before { transition: none; }
+}
 .hh-chat-container.reason-demo__sdk-scope { --tool-header-text-size: 14.5px; display: block; min-height: auto; flex: none; }
 .reason-demo__group { background: none; }
 .reason-demo__reasons { position: relative; padding: 9px 0 0 22px; }
@@ -60,4 +100,8 @@ body { background: #191919; color: #e2e2e2; }
 @media (max-width: 640px) {
   .reason-demo__content { width: min(100% - 22px, 720px); padding: 38px 0; }
   .reason-demo__meta { margin-bottom: 16px; }
+  .reason-demo__motion-lab { padding: 18px; }
+  .reason-demo__lab-heading { flex-wrap: wrap; }
+  .reason-demo__section-label span:last-child { display: none; }
+  .reason-demo__icon-example { min-height: 116px; }
 }

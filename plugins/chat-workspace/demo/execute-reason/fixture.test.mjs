@@ -41,7 +41,8 @@ test("Lucide Goal interrupts the rail 8px beyond the painted stroke, not the SVG
   assert.match(css, /\.reason-demo__children \{ margin: 0; padding: 1px 0 3px; border: 0; \}/,
     "No extra gap between reason and children")
   assert.match(css, /left: -23px/, "An 18px Goal is centered on the main rail")
-  assert.match(icon, /width=\{18\} height=\{18\}/, "Goal matches the 18px SDK tool icon size")
+  assert.match(icon, /animated = false, size = 18/, "Goal defaults to the original 18px SDK icon size")
+  assert.match(icon, /width=\{size\} height=\{size\}/, "Goal supports a larger comparison preview")
   assert.match(css, /\.hh-chat-container\.reason-demo__sdk-scope \{ --tool-header-text-size: 14\.5px;/,
     "SDK statistics and tool headers use 14.5px within the demo")
   assert.match(css, /\.reason-demo__reason-text \{[^}]*font-size: 14\.5px;/,
@@ -49,6 +50,28 @@ test("Lucide Goal interrupts the rail 8px beyond the painted stroke, not the SVG
   assert.match(css, /top: 11\.2375px;/, "Goal stays centered with the resized reason text")
   assert.match(demo, /<span className="reason-demo__goal-marker"/)
   assert.doesNotMatch(demo, /name="compass"/)
+})
+
+test("Goal wind animation deforms only the flag cloth, with static fallback and reduced-motion support", () => {
+  const icon = readFileSync(new URL("./goal-icon.tsx", import.meta.url), "utf8")
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8")
+  const demo = readFileSync(new URL("./main.tsx", import.meta.url), "utf8")
+  assert.match(icon, /className="goal-flag__pole" d="M12 13V2"/,
+    "The pole must stay fixed while only the cloth changes shape")
+  assert.match(icon, /className="goal-flag__fabric"/)
+  assert.match(icon, /M12 13V2l8 4-8 4/, "The official static Lucide Goal stays available")
+  assert.match(icon, /M20\.561 10\.222a9 9 0 1 1-12\.55-5\.29/,
+    "Target rings must never rotate or deform")
+  assert.match(css, /\.goal-flag--animated \.goal-flag__fabric\s*\{[^}]*animation: goal-flag-soft-wind 2\.6s ease-in-out infinite;/s)
+  assert.match(css, /@keyframes goal-flag-soft-wind/)
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*animation: none !important;/s)
+  assert.match(css, /\.reason-demo__branch:nth-child\(2n\) \.goal-flag__fabric\s*\{ animation-delay: -\.65s; \}/,
+    "Multiple Goal markers should not wave in lockstep")
+  assert.match(demo, /const \[flagMotion, setFlagMotion\] = useState\(true\)/)
+  assert.match(demo, /checked=\{flagMotion\} onChange=\{event => setFlagMotion\(event\.target\.checked\)\}/)
+  assert.match(demo, /<ReasonBranch key=\{group\.parent\.callId\} group=\{group\} animated=\{flagMotion\}\/>/)
+  assert.doesNotMatch(css, /\.execute-reason-marker/,
+    "A demo must not change the production Goal presentation CSS")
 })
 
 test("stream simulation schedules every tool in order and preserves the final headline", () => {
