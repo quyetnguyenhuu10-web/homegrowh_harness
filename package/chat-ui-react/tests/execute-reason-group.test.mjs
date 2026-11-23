@@ -54,6 +54,31 @@ test("mixed direct/legacy tools retain their own order and never inherit a nearb
   assert.deepEqual(result[1].children, [direct, legacy])
 })
 
+test("fresh Execute parent and child rows do not create a legacy statistics segment", () => {
+  const a = parent("call-one", "Đọc cấu trúc thư mục")
+  const b = parent("call-two", "Đọc cấu trúc thư mục")
+  const first = child("call-one", "0", "read")
+  const second = child("call-two", "0", "grep")
+  const grouped = groupExecuteReasonRows([a, first, b, second])
+  assert.ok(grouped)
+  assert.equal(grouped.length, 1, "Two Execute calls with equal reason must show one Goal/header")
+  assert.equal(grouped[0].kind, "reason")
+  assert.deepEqual(grouped[0].children, [first, second],
+    "Both tool calls must render under that reason, never a legacy statistics header")
+})
+
+test("failed Execute parents with no child never produce empty Goal headers", () => {
+  const failed = parent("failed-execute", "Kiểm tra repository")
+  const legacy = child("old-execute", "0", "read")
+  assert.deepEqual(groupExecuteReasonRows([failed]), [],
+    "A parent rejected before native execution must not show an orphan reason")
+  const mixed = groupExecuteReasonRows([failed, legacy])
+  assert.equal(mixed?.length, 1)
+  assert.equal(mixed[0].kind, "legacy")
+  assert.deepEqual(mixed[0].children, [legacy],
+    "Old/unreasoned tools retain their original statistics path")
+})
+
 test("per-reason group owns its own scroller without a second statistics header", () => {
   const scroll = readFileSync(new URL("../src/presentation/chat_container/tool_group_scroll.tsx", import.meta.url), "utf8")
   const ui = readFileSync(new URL("../src/presentation/chat_container/container.public.tsx", import.meta.url), "utf8")

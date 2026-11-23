@@ -22,6 +22,8 @@ json load(const char* file)
 }
 json call(std::string name, json args)
 {
+    if (name == "Execute" && args.is_object() && !args.contains("reason"))
+        args["reason"] = "Kiểm tra định tuyến Execute";
     return {{"id", "provider-call"},
             {"type", "function"},
             {"function", {{"name", std::move(name)}, {"arguments", args.dump()}}}};
@@ -75,6 +77,25 @@ int main()
                     routed->at(0).call.at("function").at("arguments").dump().find("src/a.cpp") !=
                         std::string::npos,
                 "Execute lost ordered child identity or original nested data");
+        const auto missing_reason = wrapper;
+        auto without_reason = json::parse(missing_reason.at("function").at("arguments").get<std::string>());
+        without_reason.erase("reason");
+        require(!sessions_v2::detail::resolve_execute(
+                    {{"id", "provider-call"}, {"function", {{"name", "Execute"}, {"arguments", without_reason.dump()}}}},
+                    groups, json::object(), why), "New Execute without reason was accepted");
+        for (const std::string& bad : {std::string{}, std::string{"  \n"}, std::string(501, 'x')})
+        {
+            auto invalid_reason = json::parse(wrapper.at("function").at("arguments").get<std::string>());
+            invalid_reason["reason"] = bad;
+            require(!sessions_v2::detail::resolve_execute(
+                        {{"id", "provider-call"}, {"function", {{"name", "Execute"}, {"arguments", invalid_reason.dump()}}}},
+                        groups, json::object(), why), "Invalid Execute reason was accepted");
+        }
+        auto extra_arg = json::parse(wrapper.at("function").at("arguments").get<std::string>());
+        extra_arg["untrusted"] = true;
+        require(!sessions_v2::detail::resolve_execute(
+                    {{"id", "provider-call"}, {"function", {{"name", "Execute"}, {"arguments", extra_arg.dump()}}}},
+                    groups, json::object(), why), "Execute with an extra top-level argument was accepted");
         const auto invalid = call(
             "Execute", {{"calls", json::array({{{"id", "x"}, {"tool", "read"}, {"data", json::object()}},
                                                {{"id", "x"}, {"tool", "read"}, {"data", json::object()}}})}});

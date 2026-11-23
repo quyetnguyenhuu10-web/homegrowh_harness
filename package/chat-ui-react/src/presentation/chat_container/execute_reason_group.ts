@@ -74,5 +74,9 @@ export function groupExecuteReasonRows(rows: readonly ChatRenderItem[]): Execute
       else output.push({ kind: "legacy", children: [row] })
     }
   }
-  return output
+  // An Execute rejected by Native before its first child is not a tool group.
+  // Do not leave an orphan Goal/header/rail in historical transcripts. Live
+  // reason groups appear as soon as their first native child is projected,
+  // exactly as in the fixture-driven streaming demo.
+  return output.filter(segment => segment.kind !== "reason" || segment.children.length > 0)
 }

@@ -22,7 +22,7 @@ json call(const json& calls)
 {
     return {{"id", "provider-identity"},
             {"type", "function"},
-            {"function", {{"name", "Execute"}, {"arguments", json{{"calls", calls}}.dump()}}}};
+            {"function", {{"name", "Execute"}, {"arguments", json{{"reason", "Kiểm tra định tuyến tool"}, {"calls", calls}}.dump()}}}};
 }
 json item(const char* id, const char* tool, json data)
 {

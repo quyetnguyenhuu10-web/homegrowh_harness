@@ -150,8 +150,24 @@ test("Chat Workspace delivers original native dispatcher JSON unchanged, preserv
       { id: "list", tool: "ExtensionList", data: {} },
       { id: "open", tool: "ExtensionOpen", data: { extensionId: "example" } },
     ]
+    // Required Execute reason is presentation metadata only. It must not
+    // cause a native launch or change any child ID, arguments or permissions.
+    for (const args of [
+      { calls: [{ id: "bad", tool: "Read", data: {} }] },
+      { reason: "  ", calls: [{ id: "bad", tool: "Read", data: {} }] },
+      { reason: "reason", calls: [{ id: "bad", tool: "Read", data: {} }], extra: true },
+    ]) {
+      const invalidCall = { id: "invalid-reason", type: "function",
+        function: { name: "Execute", arguments: JSON.stringify(args) } }
+      const rejected = await dispatcher.run({ id: "reject-" + JSON.stringify(args),
+        conversationId: "conversation-1", sendId: "send-1",
+        turnId: "4", toolIndex: "0", toolCall: invalidCall,
+        trustedUnsandboxed: false, approvedChildren: [], approvedWritePaths: [] })
+      expect(rejected?.tool_call).toEqual(invalidCall)
+      expect(JSON.stringify(rejected?.result_message.content)).toContain("requires nonempty reason")
+    }
     const batchCall = { id: "extension-batch", type: "function",
-      function: { name: "Execute", arguments: JSON.stringify({ calls: items }) } }
+      function: { name: "Execute", arguments: JSON.stringify({ reason: "Kiểm tra batch Extension", calls: items }) } }
     const batchValue = { results: [
       { id: "list", value: hostValue, error: null },
       { id: "open", value: { opened: true }, error: null },
@@ -259,7 +275,7 @@ test("Execute preserves original native child JSON, six-field errors, EventPort 
       { id: "picture", tool: "view_image", data: { images: [{ path: "image.png" }] } },
     ]
     const provider = { id: "provider-execute-original", type: "function", function: {
-      name: "Execute", arguments: JSON.stringify({ calls: items }),
+      name: "Execute", arguments: JSON.stringify({ reason: "Kiểm tra kết quả native theo từng child", calls: items }),
     } }
     const reply = await dispatcher.run({ id: "job", conversationId: "c1", sendId: "s1",
       turnId: "8", toolIndex: "2", toolCall: provider, trustedUnsandboxed: false,
@@ -346,7 +362,7 @@ test("Execute preserves original native child JSON, six-field errors, EventPort 
     // ExtensionList child is published through the same existing batch
     // EventPort and native timeout envelope rather than a new status schema.
     const hostCall = { id: "provider-host-batch", type: "function", function: {
-      name: "Execute", arguments: JSON.stringify({ calls: [
+      name: "Execute", arguments: JSON.stringify({ reason: "Kiểm tra child Extension thất bại", calls: [
         { id: "extension-failed", tool: "ExtensionList", data: {} },
       ] }),
     } }

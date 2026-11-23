@@ -55,6 +55,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
     if (step == 0)
     {
         const json calls = {
+            {"reason", "Kiểm tra batch với các công cụ Native"},
             {"calls",
              json::array({{{"id", "repo"}, {"tool", "SessionPermissions"}, {"data", json::object()}},
                           {{"id", "child-a"},

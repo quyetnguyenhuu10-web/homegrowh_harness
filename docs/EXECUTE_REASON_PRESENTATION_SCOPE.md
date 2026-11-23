@@ -19,7 +19,8 @@ Ví dụ lời gọi:
 
 - `reason` thuộc **parent Execute**; không thuộc `calls[].data`.
 - Các lời gọi `Execute` **mới bắt buộc** phải có `reason` hợp lệ, dài tối đa
-  500 ký tự. Schema và native MCP validator từ chối lời gọi mới thiếu `reason`.
+  500 ký tự. Schema, Native Session V2 và Chat Workspace dispatcher đều
+  kiểm tra `reason`; chỉ giữ `calls[]` làm tham số gửi đến tool con.
 - Lịch sử DB được tạo **trước khi có `reason`** vẫn đọc được: parent legacy
   không sinh metadata; các tool con đi theo renderer và `ToolGroupScroll` cũ.
 - Nội dung hiển thị phải giữ đúng ý nghĩa text do model cung cấp; escape như
@@ -31,6 +32,10 @@ Ví dụ lời gọi:
    **required** cùng `calls`; `plugins/native-mcp/src/server.public.ts`
    yêu cầu `reason` trước khi dispatch tool mới. Nó không truyền xuống các
    tool con và không làm thay đổi quyền/cơ chế dispatch.
+   `package/sessions_v2/src/tool/execute_batch.cpp` và
+   `package/chat-workspace/src/backend/tool_dispatch.public.ts` **cũng phải**
+   validate cùng dạng `{reason,calls}`. Thiếu sự đồng bộ này sẽ khiến
+   Native trả `Execute requires exactly calls:array` và không sinh child.
 2. `package/chat-workspace/internal/session/src/session.public.ts` đọc
    `routedArgs.calls` để xử lý Execute, quyền và các tuyến đặc biệt. Đường này
    **giữ nguyên**; không chuyển sang dùng `reason` để ra quyết định.
@@ -60,13 +65,16 @@ Ví dụ lời gọi:
 | `lib/tool-status/src/tool_status.contract.ts` (nếu cần) | Cập nhật kiểu cho payload/snapshot trình bày, không đổi identity hoặc quyền thực thi. |
 | `package/chat-ui-react/src/presentation/tool_renderer.types.ts`, `package/chat-ui-react/src/presentation/chat_container/container.public.tsx`, `execute_reason_group.ts`, `tool_group_scroll.tsx` và CSS presentation | Hiển thị `reason` như header của **nhóm tool con**. Nhiều parent cùng `reason` được gộp một header, mỗi parent ID vẫn gắn đúng các child của mình. Mỗi reason có `ToolGroupScroll` riêng, không hiển thị thống kê toàn cục cho đường mới. |
 | Kiểm thử đúng owner của Tool Status và SDK renderer | Kiểm tra cả snapshot trực tiếp, lịch sử phục hồi, lời gọi cũ không có `reason`, và bảo toàn child rows. |
+| `package/sessions_v2/src/tool/execute_batch.cpp`, `package/chat-workspace/src/backend/tool_dispatch.public.ts` | Đồng bộ validator **đầu vào parent Execute mới** với schema; tuyệt đối không đưa reason vào `calls[].data`, không thay đổi quyền hoặc cơ chế chạy child. |
 
-**Không thay đổi:** `Session V2`, `Tool Executor`, `event_dispatcher`,
+**Không thay đổi:** `Tool Executor`, `event_dispatcher`,
 `display_projection`, Message Hub,
 storage/schema database, provider protocol, permission/approval, định tuyến
 tool, trình tự gọi tool, cơ chế kết quả, hoặc tái cấu trúc Chat Workspace.
-Ngoại lệ do yêu cầu mới: **schema và validator của Execute** được đổi sang
-required `reason` cho lời gọi mới. Không thêm event, tool call, hoặc row thay
+Ngoại lệ do yêu cầu mới: **schema và validator của Execute**, bao gồm
+validator C++ trong Session V2, được đổi sang required `reason` cho lời gọi
+mới. Thay đổi C++ **cần build Native và cập nhật binary được chạy thực tế**;
+build SDK/UI đơn thuần không đủ. Không thêm event, tool call, hoặc row thay
 thế child.
 
 Lời gọi `Execute` vẫn chỉ thực thi `calls[]`. `reason` là metadata độc lập:
@@ -94,6 +102,9 @@ Model → Execute({ reason, calls })  // lời gọi mới
   assistant reply hay ranh giới phân trang, tránh chuyển tool sang ngữ cảnh khác.
 - `ToolGroupScroll` chỉ áp dụng **trên child của từng reason**. Nhóm tool
   legacy/direct không có reason tương ứng giữ nguyên đường ToolGroupScroll cũ.
+- Parent bị Native từ chối **trước khi có child** không phải một tool group:
+  không hiển thị header/Goal/đường dọc rỗng. Khi stream nhận child đầu tiên,
+  header của nhóm mới được hiển thị. Đây cũng là hành vi trong demo.
 - Child tool vẫn là các row độc lập theo identity và thứ tự cũ, với toàn bộ
   kết quả/ảnh/PTY/lỗi và hành vi click như trước.
 - Không thêm một tool `Execute` thực thi phụ, không lấy text từ
