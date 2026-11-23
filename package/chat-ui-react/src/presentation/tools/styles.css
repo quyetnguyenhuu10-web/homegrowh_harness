@@ -180,7 +180,9 @@
   white-space: nowrap;
   color: var(--tool-heading-color);
   font-size: inherit;
-  font-weight: 400;
+  /* Match the containing tool header (400 for legacy, 500 in Execute
+   * status groups) rather than forcing line metadata to remain regular. */
+  font-weight: var(--tool-header-font-weight, inherit);
 }
 /* A read row does not turn its whole heading white: only the filename
  * itself changes on hover, which also exposes its full-path title tooltip. */
