@@ -9,6 +9,7 @@
 | Public-slice ID / capability | |
 | Source revision (commit + dirty snapshot nếu có) | |
 | Public declaration + implementation entry | |
+| **Source read map** (đường dẫn, symbol/line-range, revision/hash, mục đích và nơi dừng) | |
 | Caller thực sự dùng API này (bằng chứng call site) | |
 | Operations trong scope | |
 | Ngoài scope / Public khác không đọc xuyên | |
@@ -74,15 +75,15 @@
 - [ ] Các bản FAIL, bản cũ và trace vẫn truy vết được; thay đổi có diff và rollback.
 - [ ] Thay đổi thuần đường dẫn đã chạy integrity check; thay đổi semantic đã đánh stale/superseded và yêu cầu kiểm thử mới đúng gate.
 
-## 0C. Knowledge Verification Package và cổng độc lập
+## 0C. Knowledge + Repository Read Map và cổng độc lập
 
 | Thành phần | Giá trị/bằng chứng |
 | --- | --- |
 | Knowledge Author / Gatekeeper / Test Requester A (ID, nhiệm vụ, quyền) | |
 | Biên bản tri thức version + SHA-256/commit được khóa trước giao việc | |
-| Public interfaces, contracts, Leaf/dependency được phép cung cấp B | |
-| Các file/hội thoại/memory/source implementation **bị chặn** đối với B | |
-| Reproducer B (fresh agent ID, session, chứng cứ context sạch) | |
+| **Điểm đọc source trong repo**: Public implementation gốc, caller, contract, Leaf/Shared Leaf; path + symbol/line range + revision/hash + owner + điểm dừng | |
+| File B được **đọc** so với file B được **sửa**; không mặc định cấm đọc source gốc | |
+| Reproducer B (agent ID, phiên, nhánh và các điểm source thực tế đã tham khảo) | |
 | Verifier C của **đợt kiểm hiện tại** (ID mới, quyền oracle và giữ held-out) | |
 | Test Request do A phát hành (round ID, revision/hash, phạm vi, tiêu chí PASS/FAIL/BLOCKED) | |
 | Held-out suite version/hash, nơi lưu kín, người sở hữu | |
@@ -90,17 +91,18 @@
 | Cách chạy lại; logs, commands, revisions, fixture và trace artifacts | |
 | Nếu fail: biên bản revision mới, **agent D mới + verifier E mới**, quyền truy cập và round ID mới | |
 
-**Phân biệt điều cần chứng minh:** A kiểm chứng *đúng với nguồn*, **xuất biên bản và yêu cầu kiểm thử**; B/D kiểm chứng *tri thức chuyển giao đủ để tái tạo*; C/E độc lập kiểm chứng *kết quả thay thế thực thi*. A chỉ cấp gate từ artifacts của verifier mới và có thể tái kiểm. Agent cũ có history/context về Public, dù mở session mới, **không đủ điều kiện là fresh**. **Mỗi lần biên bản FAIL/BLOCKED được sửa phải có reproducer mới; mỗi đợt kiểm, kể cả rerun cùng revision, phải có verifier mới.**
+**Phân biệt điều cần chứng minh:** A kiểm chứng *đúng với nguồn* và viết **biên bản + điểm đọc repo + Test Request**; B/D dùng **tài liệu + repo có chỉ dẫn** để tái tạo, không phải code từ số 0; C/E độc lập kiểm chứng *kết quả thay thế thực thi* bằng held-out/contract đã khóa. A chỉ cấp gate từ artifacts của verifier; **B được đọc source cũ, không phải là lỗi phân quyền**. Trong lượt kiểm chính thức dùng verifier mới không tham gia code B; ghi nguồn/phiên đã tham khảo, không kết luận thiếu độc lập chỉ từ việc cùng đọc một repo.
 
 **Kiểm tra rẻ trước khi khởi tạo fresh agent (chỉ đánh PASS khi đã kiểm tra):**
 
 - [ ] Từng invariant/claim gắn source reference hoặc baseline test và revision.
 - [ ] Các state, transition critical, error, cancel, cleanup, concurrency và recovery được test hoặc có blocker.
 - [ ] Biên bản đọc độc lập không cần lời giải thích ngoài văn bản/ngữ cảnh A.
+- [ ] Biên bản chỉ rõ **file/symbol/line-range** cần đọc trong repo, revision/hash, vì sao đọc và dừng tại boundary nào; ghi bổ sung nếu phát hiện dependency còn thiếu.
 - [ ] Test criteria được khóa trước và không phụ thuộc bản B; held-out fixture chưa bị lộ.
 - [ ] A đã phát hành Test Request theo round với pass/fail criteria, fixture/test hash và artifacts bắt buộc trước khi verifier bắt đầu.
-- [ ] Reproducer của phiên bản biên bản mới và verifier của **mỗi đợt** đều là agent mới; không dùng lại session/hội thoại/summary cũ.
-- [ ] Enforced access isolation: không mount source Public gốc, private tests hoặc memory A cho B.
+- [ ] Có agent triển khai trong worktree riêng; verifier của **mỗi đợt đánh giá chính thức** độc lập với implementer và giữ hidden held-out chưa lộ.
+- [ ] Quyền đọc source gốc là hợp lệ; **quyền sửa chỉ nằm trong worktree B**, hidden held-outs/fixtures của verifier không được dùng để viết code.
 - [ ] Có đường chạy oracle/caller thật, fixture riêng và artifacts tái lập.
 
 ## 1. Đồ thị phụ thuộc riêng Public-slice
@@ -282,6 +284,6 @@
 | R01 | | | | | | NOT RUN | |
 | R02 | | | | | | NOT RUN | |
 
-**Tuyên bố nghiệm thu:** Nếu chưa bảo đảm context isolation hoặc chưa có artifacts độc lập, cổng G3 là `BLOCKED`, không được tự chứng nhận. Public này chỉ được ghi `VERIFIED-REPLACEABLE` khi G0–G5 theo scope PASS **cả positive KEEP parity và negative architecture checks**; toàn migration chỉ được ghi `COMPLETE` khi G6 và Ownership Cleanup PASS. **Legacy sai ownership còn sống không được nhận COMPLETE.** Nêu rõ giới hạn của test: không tuyên bố chứng minh tuyệt đối mọi lịch chạy.
+**Tuyên bố nghiệm thu:** Nếu chưa có verifier độc lập, hidden tests nguyên vẹn hoặc artifacts có thể tái chạy, G3 là `BLOCKED`; **không yêu cầu chứng minh ACL từ chối quyền đọc source gốc**. Public này chỉ được ghi `VERIFIED-REPLACEABLE` khi G0–G5 theo scope PASS **cả positive KEEP parity, build/typecheck và negative architecture checks**; toàn migration chỉ được ghi `COMPLETE` khi G6 và Ownership Cleanup PASS. **Legacy sai ownership còn sống không được nhận COMPLETE.** Nêu rõ giới hạn của test: không tuyên bố chứng minh tuyệt đối mọi lịch chạy.
 
 **Chỉ cấp nghiệm thu hiện hành** khi status record là `CURRENT-VERIFIED` cho đúng knowledge/source/test scope, integrity audit không còn finding critical và lịch sử các gate vẫn có evidence. Nếu status `STALE/CONFLICT/MISSING-EVIDENCE`, không kế thừa PASS cũ để thay thế việc kiểm chứng.

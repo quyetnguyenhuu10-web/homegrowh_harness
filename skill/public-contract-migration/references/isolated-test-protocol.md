@@ -1,24 +1,24 @@
 # Isolated Test Branch Protocol — Public replacement
 
-Tài liệu này đi kèm [SKILL.md](../SKILL.md). Mục đích: dùng test branch/worktree **thực sự** để kiểm tra giả thuyết hiểu vòng đời của một Public, **chứng minh biên bản tri thức có thể chuyển giao cho agent khác trong ngữ cảnh sạch**, rồi đối chiếu kết quả ngôn ngữ đích.
+Tài liệu này đi kèm [SKILL.md](../SKILL.md). Mục đích: dùng test branch/worktree **thực sự** để kiểm tra agent tái tạo được Public từ **biên bản + những điểm đọc source/repository mà tài liệu dẫn tới**; sau đó verifier độc lập đối chiếu cùng-ngôn-ngữ và ngôn-ngữ-đích. **Không yêu cầu cấm đọc implementation gốc.**
 
-## 0. Tách agent, ngữ cảnh và quyền trước khi chạy
+## 0. Tách trách nhiệm viết/kiểm, điểm đọc repo và quyền sửa trước khi chạy
 
 | Vai trò | Không gian truy cập | Chứng cứ phải lưu |
 | --- | --- | --- |
 | **A — Knowledge Author/Gatekeeper/Test Requester** | Source/contract gốc, baseline và biên bản | Source revision, knowledge package revision/hash, **test request revision/hash theo từng đợt**, checklist coverage/unknown và tiêu chí nghiệm thu đã công bố |
-| **B — Fresh Reproducer** | **Chỉ** biên bản đã khóa, public interfaces, Leaf/dependency được phép và test công khai | Agent/session ID mới, manifest các file/nguồn được cấp, knowledge hash thực nhận, branch và diff Public tự tái tạo |
+| **B — Reproducer** | Biên bản khóa + **source_read_map** dẫn tới implementation gốc, caller/contract/Leaf trong repo ở revision xác định; test công khai | Agent ID, danh sách điểm source đã tham khảo, source/knowledge hash, branch và diff replacement |
 | **C — Independent Verifier** | Oracle gốc, test runner đầy đủ, held-out tests riêng, output của B để kiểm thử | Verifier ID, test suite revision/hash, lệnh chạy, fixture, exit status, traces và first divergence |
 
-**Không tự đổi vai và không tái sử dụng agent:** không dùng A để viết B; không dùng B làm verifier của chính B. B phải là agent chưa có prior history/memory/summary/scratchpad về Public; mở phiên mới của cùng agent chưa bảo đảm ngữ cảnh mới. **Mỗi lần biên bản FAIL/BLOCKED rồi được cập nhật = một knowledge revision mới + một reproducer agent mới** (D, rồi agent mới tiếp theo), không gọi lại B. **Mỗi lần A yêu cầu kiểm thử = một verifier agent mới** (C, rồi E, rồi agent mới tiếp theo), kể cả khi chỉ rerun cùng biên bản sau sửa code/môi trường. Không gọi lại verifier đã có context/trace/held-out của các đợt trước. **Có thể tái chạy cùng chương trình test harness đã khóa; không được tái sử dụng verifier agent**.
+**Không tự đổi vai:** A không vừa viết B vừa xác nhận; B không tự làm verifier cuối của chính B. Reproducer được tham khảo source/knowledge/history của repo, nhưng không được tiếp cận hidden held-out chưa công bố trước thời điểm khóa; **C độc lập với người viết B** và không tự chỉnh expected để cứu bản triển khai. Dùng **reproducer mới nếu tri thức phải sửa sau FAIL**, và verifier agent mới mỗi đợt đánh giá chính thức; có thể tái chạy harness đã khóa. Khi sửa knowledge, phát hành revision/hash mới và cập nhật source_read_map trước lần triển khai kế tiếp; không phải tạo môi trường cấm đọc source.
 
-**Cưỡng chế cách ly:** B chỉ được mount/cấp Public **interface** và những dependency được cho phép. Implementation Public gốc, branch đối chứng private, held-out tests, lịch sử/memory của A và các lời giải cũ **phải nằm ngoài quyền truy cập**, không chỉ yêu cầu B “đừng đọc”. Nếu hạ tầng không thể cô lập quyền hoặc ngữ cảnh: ghi `G3=BLOCKED`, tuyệt đối không tuyên bố đã chứng minh khả năng chuyển giao.
+**Quyền đọc so với quyền sửa:** B **được đọc source Public gốc**, documentation và dependency/caller cần thiết ở revision khóa. A phải ghi những chỗ cần đọc và boundary dừng; B chỉ **sửa** implementation trong worktree riêng. Giữ kín held-out/fixture/expected của C và cách ly DB/port/process mutable của các run. Thiếu ACL chặn đọc source gốc **không phải** G3 blocker. Không đánh đồng việc xem source với đường runtime proxy/delegate về bản gốc: đường runtime đó vẫn bị cấm.
 
-**Khóa trước khi phát lệnh:** A cố định biên bản + file manifest + hash, **viết và phát hành Test Request có round ID** (Public-slice, baseline, test cần chạy, fixture/test hash, tiêu chí PASS/FAIL/BLOCKED, exit code/trace/first divergence yêu cầu). Verifier mới của đợt xác minh test suite/held-out fixtures + hash trước khi chạy. B không thấy held-out fixtures. Không bổ sung chỉ dẫn riêng lấy từ trí nhớ A khi B đã bắt đầu; mọi hiểu biết cần thêm phải được cập nhật trong phiên bản biên bản mới rồi thử với một agent sạch mới.
+**Khóa trước khi phát lệnh:** A cố định biên bản + file manifest + **source_read_map** + hash source và **viết Test Request có round ID** (Public-slice, baseline, test cần chạy, fixture/test hash, tiêu chí PASS/FAIL/BLOCKED, exit code/trace/first divergence yêu cầu). Verifier mới xác minh held-out fixtures + hash trước khi xem implementation B. B không thấy hidden held-out fixtures khi viết code. Mọi chỉ dẫn có tính chất contract phát sinh phải được ghi vào tài liệu/version mới, không chỉ truyền bằng lời.
 
 **Preflight bắt buộc:** trước khi cấp Knowledge Package cho B, A phải audit `public_id/slice_id`, knowledge hash và record status theo [Knowledge Reconciliation & Recovery](knowledge-reconciliation-recovery.md). **Không** chọn bản mới nhất theo thời gian hoặc dựa vào registry chưa được đối chiếu. Nếu có `CONFLICT/STALE/MISSING-EVIDENCE` liên quan đến hợp đồng critical, dừng `BLOCKED` và phục hồi trước. Không dùng test branch để xóa hoặc “làm sạch” history gốc.
 
-**DAG preflight:** dùng [DAG-driven verification](dag-driven-verification.md) để xác định chính xác Source Dependency **reachable closure** của Public cần tái tạo. Gói B nhận chỉ gồm Knowledge Package, public interfaces và dependency/Leaf được phép của closure ấy; **không** nhận full source graph implementation hoặc source Public gốc. Verifier mới dùng manifest để kiểm các boundary/shared-runtime tests liên quan. Khi test lại do source thay đổi, A phải xuất reverse impact set và lý do chọn/exclude test, không tự chuyển PASS của slice khác sang revision mới.
+**DAG preflight:** dùng [DAG-driven verification](dag-driven-verification.md) để xác định Source Dependency **reachable closure** của Public cần tái tạo. Từ đó lập `source_read_map` gồm **path + symbol/line range + hash/revision + owner + lý do + điểm dừng**, **cho phép đọc cả implementation Public gốc**. Việc đọc thêm source khi phát hiện dependency chưa được map phải được ghi bổ sung và phân loại owner; không mặc định port cả repo. Verifier dùng manifest để kiểm boundary/shared-runtime tests; source đổi thì xuất reverse impact set thay vì chuyển PASS mù quáng.
 
 **Ownership cleanup preflight:** dùng [Ownership Cleanup & Negative Architecture Verification](ownership-cleanup-verification.md) để khóa `KEEP/TRANSFER/REMOVE/TRANSITION/UNKNOWN`, contract/consumer/owner chính thức và `forbidden_edges`. B **chỉ tái tạo `KEEP`**, không được nhận legacy orchestration, exports hay tests `TRANSFER/REMOVE` như mục tiêu parity. Verifier mới nhận hai suite riêng: **positive differential tests cho KEEP** và **negative architecture tests cho forbidden behavior**; consumer migration tests được chạy với owner mới, không giữ route/RPC legacy trong B để làm suite cũ xanh.
 
@@ -51,6 +51,8 @@ Tạo các nhánh nếu cần, ví dụ `test/<slug>-baseline`, `test/<slug>-sam
 
 ## 2. An toàn trước khi tạo test branch
 
+**Owner của các thao tác dưới đây là A/Gatekeeper (agent điều phối), không phải B/C.** A phải **tự chạy** các bước kiểm tra Git → tạo branch → checkout worktree → xác minh → bàn giao; không spawn agent mới với yêu cầu “tạo branch rồi tự checkout”. Chỉ khi workspace đã chuẩn bị/kiểm tra xong, A mới giao Public reproduction cho B hoặc test cho C.
+
 1. Chạy `git status --short --branch`, `git rev-parse HEAD`, `git worktree list` trên repo gốc. Xác nhận baseline thực (commit + trường hợp có nguồn chưa commit). **Không tự stash/commit/reset hay xóa file** của người khác.
 2. Chọn thư mục worktree riêng, **không** nằm trong thư mục build/output của app đang chạy, đặt tên khác nhau cho baseline/B/C.
 3. Thí dụ **chỉ khi refs/đường dẫn chưa tồn tại và đã kiểm tra an toàn**:
@@ -63,6 +65,9 @@ Tạo các nhánh nếu cần, ví dụ `test/<slug>-baseline`, `test/<slug>-sam
 
    Đây là mẫu minh họa; **không chạy nguyên lệnh** nếu có refs/path trùng, quyền truy cập chưa có, hoặc baseline tồn tại trong uncommitted changes chưa được đưa sang test bằng phương án được phép.
 4. Nếu nguồn chưa commit quan trọng, ghi lại provenance và chuyển bản sao vào test workspace theo cách không ghi đè nguồn; không lén chốt revision không chứa những thay đổi đang chạy.
+5. **Xác minh checkout trước khi giao:** `git -C <worktree> branch --show-current`, `git -C <worktree> rev-parse HEAD`, `git -C <worktree> status --short --branch` và `git worktree list`; ghi lại path tuyệt đối, branch, commit, snapshot/knowledge hash, file allowlist và các thay đổi sẵn có. Không nhầm **tạo nhánh** với **checkout thực sự** vào thư mục mà agent sẽ làm việc.
+6. **Bàn giao bằng địa chỉ cụ thể:** A gửi cho B/C path worktree, branch, commit base, **file/symbol/line-range của source được phép và khuyến nghị đọc**, phạm vi file được sửa, phép thử cần chạy, phần không được port và người giữ oracle. **B không sửa Git topology; C không sửa implementation.** Nếu thiếu branch/path/checkout hoặc gặp xung đột, A xử lý trước khi giao.
+7. **Dùng chung Git history của source được phép:** worktree trên repository nguồn là hợp lệ khi mục tiêu là tái tạo từ tài liệu + repo. Git commit gốc và source gốc **không cần loại khỏi object database**. Chỉ tách write worktree, test fixtures và test runner độc lập; kiểm tra replacement không proxy/delegate sang file gốc lúc chạy. Một branch sạch không chứng minh parity nhưng **thiếu deny-read ACL không làm fail G3**.
 
 ## 3. Điều kiện chạy A/B/C phải so sánh được
 
@@ -76,14 +81,14 @@ Tạo các nhánh nếu cần, ví dụ `test/<slug>-baseline`, `test/<slug>-sam
 
 ## 4. Thử thay Public cùng ngôn ngữ — gate không được lách
 
-- Công việc triển khai phải do **agent B mới** thực hiện dựa trên **Knowledge Package**; A là người nghiên cứu, viết biên bản và gatekeeper, **không** tự thực hiện B rồi lấy làm chứng minh biên bản của mình.
+- Công việc triển khai do agent B thực hiện dựa trên **Knowledge Package + source_read_map + repo gốc**; A là người nghiên cứu, viết biên bản và gatekeeper, **không** tự thực hiện B rồi lấy làm chứng minh biên bản của mình.
 - Chỉ thay **Public `KEEP` mục tiêu** và Support thuộc nó nếu cần chứng minh; giữ caller, other Public, wire contracts và external service **còn hợp lệ** nguyên dạng. Consumer migration từ legacy phải được khai báo/kiểm riêng, không sửa ngầm để giả vờ substitution.
-- **Không** gọi lại bản Public gốc, không bọc proxy/forward, không copy nguyên body của Public gốc như “bản tái tạo”. Có thể gọi các Leaf nguyên trạng từ bản đồ, nhưng phải kê khai: kết quả chỉ chứng minh orchestration của Public, **không** tự chứng minh implementation Leaf.
+- **Được đọc và tham khảo toàn bộ source trong scope đã chỉ** để giữ đúng behavior; **không** gọi lại bản Public gốc ở runtime, không bọc proxy/forward, không mang theo nguyên khối legacy sai ownership để làm “bản tái tạo”. Có thể gọi các Leaf nguyên trạng từ bản đồ nhưng phải kê khai: kết quả chỉ chứng minh orchestration của Public, **không** tự chứng minh implementation Leaf.
 - Ghi lại diff trước/sau substitution. Nếu phải sửa caller hoặc public contract `KEEP` để chạy, đánh dấu `FAIL/BLOCKED` cho phép thử thay thế; **consumer migration `TRANSFER` chỉ hợp lệ khi là bước riêng có owner + test/trace**, không lén coi đó là parity.
 - So baseline trace `KEEP` vs same-language trace `KEEP`, kể cả trước/sau error paths, released resources, sự kiện cuối. Chạy negative tests xác nhận legacy exports/routes/RPC/grants/fallback/sidecars không còn trong B và consumer đã chuyển. Phát hiện divergence đầu tiên, phân loại *model thiếu* / *test thiếu* / *code B lỗi*; sửa bản đồ, test, B và chạy lại **toàn bộ test hợp lệ**.
 - Phải có run ít nhất một lần trên **held-out/negative/fault** scenario, không chỉ happy path đã dùng để triển khai.
 - **A phát hành Test Request trước mỗi lần kiểm; C của đợt đó phải là verifier mới** chạy và xuất artifacts. A kiểm tra command, exit code, revision, fixture, trace, coverage và nguyên nhân first divergence, không nhận PASS từ thông báo của verifier/reproducer.
-- Nếu test fail, phân biệt: *tri thức thiếu/sai*, *agent B hiểu sai mặc dù biên bản đủ*, *implementation B lỗi*, *oracle/test/môi trường lỗi*. Nếu phải cập nhật biên bản, tạo hash/revision mới và dùng **reproducer D mới + verifier E mới**; không lặp gọi B/C vì đã học từ phản hồi và test fail. Nếu chỉ rerun cùng biên bản, **verifier vẫn phải mới**. Không sửa baseline expectations hoặc tiết lộ held-out fixtures để đạt PASS.
+- Nếu test fail, phân biệt: *tài liệu/điểm đọc thiếu/sai*, *B diễn giải source chưa đúng*, *implementation B lỗi*, *oracle/test/môi trường lỗi*. Nếu cập nhật biên bản, tạo hash/revision mới, sửa điểm đọc nếu cần và yêu cầu verifier mới cho đợt nghiệm thu mới. Không sửa baseline expectations hoặc tiết lộ private held-outs để đạt PASS.
 
 ## 5. Thử thay target và tích hợp
 
@@ -106,7 +111,8 @@ Tạo các nhánh nếu cần, ví dụ `test/<slug>-baseline`, `test/<slug>-sam
   impact-manifest.md          # changed edges/nodes, reverse impact, scope tests
   registry-reference.md       # stable Public ID, trạng thái từ provenance, không phải oracle
   test-requests/              # round ID, yêu cầu test do A xuất, hash và tiêu chí
-  agent-isolation.md          # agent/session IDs, quyền thực cấp, context sạch
+  agent-isolation.md          # agent/session IDs, quyền sửa và tách held-out; không cần deny-read source
+  source-read-map.md          # điểm đọc file/symbol/line-range, revision/hash, owner, lý do, điểm dừng
   topology.md
   fixtures/                   # chỉ test data, không secret
   test-matrix.md
@@ -123,4 +129,4 @@ Tạo các nhánh nếu cần, ví dụ `test/<slug>-baseline`, `test/<slug>-sam
   final-gates.md             # G0–G6 & limitations
 ```
 
-**Không cần nhất thiết tạo đủ file nếu dự án lưu các thông tin này ở nơi khác**, nhưng hồ sơ phải truy vết được knowledge package/hash, **Test Request từng đợt do A xuất**, danh tính **fresh reproducer mỗi revision sửa sau fail** và **fresh verifier mỗi đợt kiểm**, phân quyền agent, revision, fixture, kết quả và lý do PASS/FAIL/BLOCKED. Khi registry mất/hỏng, phải tái dựng từ manifests/Git/test artifacts; bằng chứng mất thì `BLOCKED`, không tự suy diễn. Tất cả phép so sánh phải tái chạy được. Một bài PASS trong cùng ngữ cảnh tác nhân **không** thay thế được Knowledge Transfer Validation.
+**Không cần nhất thiết tạo đủ file nếu dự án lưu các thông tin này ở nơi khác**, nhưng hồ sơ phải truy vết được knowledge package/hash, **source_read_map và source revision/hash**, **Test Request từng đợt do A xuất**, danh tính **reproducer mới sau revision sửa fail** và **verifier độc lập mới mỗi đợt kiểm**, quyền sửa/worktree, fixture, kết quả và lý do PASS/FAIL/BLOCKED. Khi registry mất/hỏng, phải tái dựng từ manifests/Git/test artifacts; bằng chứng mất thì `BLOCKED`, không tự suy diễn. Tất cả phép so sánh phải tái chạy được. Tự test trên B **không** thay thế kiểm chứng độc lập của C; việc B đã đọc source gốc không làm mất giá trị của C.
