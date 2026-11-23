@@ -1,5 +1,10 @@
 # Tool status JSON DSL — version 1
 
+**Đã triển khai:** [Execute `reason` — phạm vi Tool Status và SDK renderer](../../docs/EXECUTE_REASON_PRESENTATION_SCOPE.md).
+Execute mới bắt buộc có top-level `reason`; lời gọi lịch sử thiếu reason
+tiếp tục theo UI cũ. Metadata chỉ phục vụ trình bày; `calls[]`, Session,
+Dispatcher và Tool Executor giữ nguyên.
+
 **Location:** `lib/tool-status`, package `@hh/tool-status`. This standalone
 SDK has no runtime, peer or local `file:` dependencies. Applications consume its
 public ESM/types and `@hh/tool-status/tool_status.json` resource, not its source.
@@ -136,8 +141,9 @@ temp directory when needed. No test silently skips this boundary.
 
 Renderer compatibility is application-owned: the Chat Workspace command
 `npm --prefix package/chat-workspace run test:tool-status-contract` checks the
-49 renderer names against the installed **public** UI type and all 48 native
-DSL tool names. UI-owned `cancel` and `summary` cannot fabricate native calls;
+53 renderer names against the installed **public** UI type and all 52 native
+DSL tool names (including UI-only Execute metadata). UI-owned `cancel`,
+`retry` and `summary` cannot fabricate native calls;
 several historical terminal aliases share a renderer. The SDK neither reads
 React source nor owns React, storage, scheduling, ACK delivery or process
 lifecycle. These tests do not prove durability or Message Hub delivery.

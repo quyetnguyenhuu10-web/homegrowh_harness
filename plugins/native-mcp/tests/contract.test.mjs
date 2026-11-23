@@ -71,12 +71,37 @@ test("only ToolCatalog and Execute are published, and extension is never loaded"
   const broker = new Broker(config);
   const reply = await broker.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   assert.deepEqual(reply.result.tools.map(x => x.name), ["ToolCatalog", "Execute"]);
+  const executeSchema = reply.result.tools.find(x => x.name === "Execute").inputSchema;
+  assert.deepEqual(executeSchema.required, ["reason", "calls"], "new Execute calls require reason");
+  assert.deepEqual(executeSchema.properties.reason, {
+    type: "string", minLength: 1, maxLength: 500, pattern: "\\S",
+    description: "Why the Execute batch is called. Informational only; not an authorization and not passed to child tools.",
+  });
   assert.deepEqual(Object.keys(broker.groups).sort(), ["computer_use", "standard"]);
   assert.equal(broker.native.has("ExtensionDeploy"), false);
   assert.ok(broker.groups.standard.some(x => x.function.name === "view_image"));
   assert.deepEqual(broker.catalog({ action: "list_mcp" }), { servers: [] });
   assert.throws(() => broker.catalog({ action: "native", group: "extension" }), /Unknown native group/);
   broker.close();
+});
+
+test("Execute accepts top-level reason without passing it to children; invalid reasons and unknown top-level fields fail", async () => {
+  const broker = new Broker(config);
+  const calls = [{ id: "missing", tool: "not_a_registered_tool", data: {} }];
+  try {
+    const withReason = await broker.execute({ reason: "Inspect available tools before selecting the next action", calls });
+    assert.equal(withReason.structuredContent.results.length, 1);
+    assert.equal(withReason.structuredContent.results[0].id, "missing");
+    assert.match(withReason.structuredContent.results[0].error.message, /Unknown or disconnected MCP tool/);
+    assert.equal("reason" in withReason.structuredContent.results[0], false);
+    await assert.rejects(() => broker.execute({ calls }), /nonempty reason/);
+    await assert.rejects(() => broker.execute({ reason: "   ", calls }), /nonempty reason/);
+    await assert.rejects(() => broker.execute({ reason: "", calls }), /nonempty reason/);
+    await assert.rejects(() => broker.execute({ reason: "x".repeat(501), calls }), /nonempty reason/);
+    await assert.rejects(() => broker.execute({ reason: "x\0y", calls }), /nonempty reason/);
+    await assert.rejects(() => broker.execute({ reason: 123, calls }), /nonempty reason/);
+    await assert.rejects(() => broker.execute({ reason: "Read", calls, extra: true }), /nonempty reason/);
+  } finally { await broker.close(); }
 });
 
 test("permission state uses TOML, denied grants do not change permissions", async () => {
@@ -99,7 +124,7 @@ test("standalone MCP refuses sandbox:false before launching any terminal", async
     throw new Error("Sandbox bypass must not spawn");
   } });
   try {
-    const denied = await broker.execute({ calls: [{ id: "unsafe", tool: "TerminalRun",
+    const denied = await broker.execute({ reason: "Verify sandbox rejection before launching a terminal", calls: [{ id: "unsafe", tool: "TerminalRun",
       data: { commands: ["echo UNAUTHORIZED"], shell: "cmd", pty: false, sandbox: false } }] });
     assert.equal(denied.structuredContent.results[0].ok, false);
     assert.match(denied.structuredContent.results[0].error.message, /interactive Desktop Session approval/);
@@ -133,8 +158,10 @@ test("native view_image is routed to the sandbox and image output is emitted as 
       child.emit("close", 0);
     });
   });
-  const broker = new Broker(config, { spawnFn: fake });
-  const response = await broker.execute({ calls: [{ id: "img", tool: "view_image",
+  // The fake spawn owns the entire native protocol: use an existing binary
+  // path only to satisfy the launcher preflight in isolated test worktrees.
+  const broker = new Broker({ ...config, nativeRunner: config.node }, { spawnFn: fake });
+  const response = await broker.execute({ reason: "Read the requested image within the sandbox", calls: [{ id: "img", tool: "view_image",
     data: { images: [{ path: join(config.workspace, "image.png") }] } }] });
   assert.equal(intercepted[0].kind, "run");
   assert.equal(intercepted[0].workspace, config.workspace);
@@ -203,13 +230,13 @@ test("MCP peer catalog maps original tool names to namespaced aliases", async ()
   const peer = { id: "example", type: "stdio", connected: true, command: config.node,
     args: ["fixture"], cwd: config.workspace, env: {}, timeoutMs: 30000,
     name: "Example", protocolVersion: "2025-11-25" };
-  const broker = new Broker({ ...config, downstream: new Map([["example", peer]]) },
+  const broker = new Broker({ ...config, nativeRunner: config.node, downstream: new Map([["example", peer]]) },
     { spawnFn: fake });
   try {
     assert.deepEqual((await broker.start()).map(x => x.connected), [true]);
     const catalog = broker.catalog({ action: "mcp", servers: ["example"] });
     assert.equal(catalog.servers[0].definitions[0].name, "mcp__example__echo");
-    const result = await broker.execute({ calls: [
+    const result = await broker.execute({ reason: "Verify the namespaced MCP echo call", calls: [
       { id: "1", tool: "mcp__example__echo", data: { text: "routed" } },
     ] });
     const parsed = result.structuredContent;

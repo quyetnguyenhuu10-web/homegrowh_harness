@@ -369,8 +369,9 @@ function ToolGroupCount({ count }: { count: number }) {
 }
 
 /** One mounted run owns its scroll position, derived statistics and edge fades. */
-export function ToolGroupScroll({ rowId, items, children, sweepActive = true }: {
-  rowId: string; items: readonly ChatRenderItem[]; children: ReactNode; sweepActive?: boolean
+export function ToolGroupScroll({ rowId, items, children, sweepActive = true, showStatistics = true }: {
+  rowId: string; items: readonly ChatRenderItem[]; children: ReactNode;
+  sweepActive?: boolean; showStatistics?: boolean
 }) {
   useLocale() // Switch labels without remounting the group.
   const statistics = summarizeToolRun(items)
@@ -458,7 +459,7 @@ export function ToolGroupScroll({ rowId, items, children, sweepActive = true }: 
     follower.current?.resized()
   })
   return <div className="transcript-row transcript-row--tool transcript-row--ai-bubble-group tool-group" data-row-id={rowId}>
-    <button type="button" className="tool-group__statistics" data-running={sweepActive}
+    {showStatistics && <button type="button" className="tool-group__statistics" data-running={sweepActive}
       aria-expanded={expanded}
       title={statistics.tools.map(tool => `${tool.count} ${toolStatisticLabel(tool.name, tool.count)}`).join(", ")}
       aria-controls={regionId} onClick={() => {
@@ -474,7 +475,7 @@ export function ToolGroupScroll({ rowId, items, children, sweepActive = true }: 
         </span>)}
       </span>
       <Icon name="chevron" size={14} className="tool-group__chevron"/>
-    </button>
+    </button>}
     <div className="tool-group__viewport-shell">
     <div id={regionId} hidden={!expanded} className="tool-group__scroll" ref={viewport} tabIndex={0}
       role="region" aria-label={translate("toolGroup.region")} onScroll={event => {

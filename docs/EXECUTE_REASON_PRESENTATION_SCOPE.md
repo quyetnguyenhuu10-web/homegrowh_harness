@@ -1,0 +1,131 @@
+# Execute `reason`: hợp đồng UI, gom nhóm và tương thích lịch sử
+
+## Mục tiêu
+
+Hiển thị **lý do gọi tool** mà model gửi trong tham số `reason` ở **top-level**
+của `Execute`. Đây chỉ là thông tin trình bày; không phải tool mới, chỉ thị
+thực thi, lý do của từng child, hay một quyền được cấp.
+
+Ví dụ lời gọi:
+
+```json
+{
+  "reason": "Đọc cấu trúc hiện tại để xác định đúng chỗ sửa",
+  "calls": [
+    { "id": "inspect", "tool": "read", "data": { "reads": [{ "filePath": "package.json" }] } }
+  ]
+}
+```
+
+- `reason` thuộc **parent Execute**; không thuộc `calls[].data`.
+- Các lời gọi `Execute` **mới bắt buộc** phải có `reason` hợp lệ, dài tối đa
+  500 ký tự. Schema và native MCP validator từ chối lời gọi mới thiếu `reason`.
+- Lịch sử DB được tạo **trước khi có `reason`** vẫn đọc được: parent legacy
+  không sinh metadata; các tool con đi theo renderer và `ToolGroupScroll` cũ.
+- Nội dung hiển thị phải giữ đúng ý nghĩa text do model cung cấp; escape như
+  text không tin cậy. Không diễn giải thành kết quả hay trạng thái thành công.
+
+## Lý do và căn cứ từ code
+
+1. `package/tools/src/tool_definitions.json` công bố top-level `reason`
+   **required** cùng `calls`; `plugins/native-mcp/src/server.public.ts`
+   yêu cầu `reason` trước khi dispatch tool mới. Nó không truyền xuống các
+   tool con và không làm thay đổi quyền/cơ chế dispatch.
+2. `package/chat-workspace/internal/session/src/session.public.ts` đọc
+   `routedArgs.calls` để xử lý Execute, quyền và các tuyến đặc biệt. Đường này
+   **giữ nguyên**; không chuyển sang dùng `reason` để ra quyết định.
+3. EventPort có `tool_snapshot.data.tool_call.function.arguments` của
+   parent `Execute` (chuỗi JSON hoặc object), vì vậy nguồn để lấy
+   `reason` **đã có trong sự kiện hiện hữu**. Các child đã có
+   `tool_batch_snapshot` / `tool_batch_result` độc lập và
+   `batch_parent_call_id`.
+4. `lib/tool-status/src/tool_status.public.ts` nhận parent `tool_snapshot`
+   có `reason` hợp lệ và ánh xạ thành `execute_reason` payload trong
+   `lib/tool-status/tool_status.json`. Parent `tool_result` vẫn được bỏ qua
+   để không render lại aggregate, `modelText`, hoặc trạng thái thành công giả.
+5. `package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.ts`
+   và `package/chat-workspace/src/backend/display_projection.public.ts`
+   đang sử dụng kết quả `parser.parse()`/`parser.project()` để tạo row,
+   kể cả phát trực tiếp và phục hồi lịch sử. Vì vậy chỉ được mở rộng hợp đồng
+   projection hiện có; **không viết một pipeline khác trong Chat**.
+6. `package/chat-ui-react/src/presentation/chat_container/container.public.tsx`
+   có `renderTool()` và `RenderToolRow()`; SDK nhận payload đã được
+   project, không đọc trực tiếp provider/tool call.
+
+## Phạm vi triển khai
+
+| Chủ sở hữu / nơi sửa | Công việc |
+| --- | --- |
+| `lib/tool-status/tool_status.json` và `lib/tool-status/src/tool_status.public.ts` | Nhận diện **parent** `Execute` từ sự kiện chuẩn; trích xuất và validate `arguments.reason`; ánh xạ thành payload **chỉ hiển thị**. Không làm thay đổi cách parse/project các child. |
+| `lib/tool-status/src/tool_status.contract.ts` (nếu cần) | Cập nhật kiểu cho payload/snapshot trình bày, không đổi identity hoặc quyền thực thi. |
+| `package/chat-ui-react/src/presentation/tool_renderer.types.ts`, `package/chat-ui-react/src/presentation/chat_container/container.public.tsx`, `execute_reason_group.ts`, `tool_group_scroll.tsx` và CSS presentation | Hiển thị `reason` như header của **nhóm tool con**. Nhiều parent cùng `reason` được gộp một header, mỗi parent ID vẫn gắn đúng các child của mình. Mỗi reason có `ToolGroupScroll` riêng, không hiển thị thống kê toàn cục cho đường mới. |
+| Kiểm thử đúng owner của Tool Status và SDK renderer | Kiểm tra cả snapshot trực tiếp, lịch sử phục hồi, lời gọi cũ không có `reason`, và bảo toàn child rows. |
+
+**Không thay đổi:** `Session V2`, `Tool Executor`, `event_dispatcher`,
+`display_projection`, Message Hub,
+storage/schema database, provider protocol, permission/approval, định tuyến
+tool, trình tự gọi tool, cơ chế kết quả, hoặc tái cấu trúc Chat Workspace.
+Ngoại lệ do yêu cầu mới: **schema và validator của Execute** được đổi sang
+required `reason` cho lời gọi mới. Không thêm event, tool call, hoặc row thay
+thế child.
+
+Lời gọi `Execute` vẫn chỉ thực thi `calls[]`. `reason` là metadata độc lập:
+
+```text
+Model → Execute({ reason, calls })  // lời gọi mới
+                │             │
+                │             └─ Chat Session V2 → calls[] → Tool Executor
+                │                                     └─ tool_batch_* → child renderer cũ
+                └─ parent tool_snapshot (đã có sẵn)
+                      └─ Tool Status projection → SDK group by reason
+                              └─ ToolGroupScroll riêng cho child mỗi reason
+```
+
+## Quy tắc trình bày và vòng đời
+
+- `reason` được trích từ parent snapshot (không suy đoán từ child). UI chỉ
+  gắn child khi `callId` của nó chứa **đúng parent call ID** qua
+  `<parent-id>/child/<child-id>`; không lấy reason của tool gần nhất.
+- Trong một **run tool liên tiếp**, các parent có chuỗi `reason` giống nhau
+  sau khi trim khoảng trắng đầu/cuối cùng chia sẻ **một header**. Child mới
+  được nối vào chính nhóm đó, kể cả khi được gửi trong Execute mới. Không
+  sinh Goal/đường dọc/header thứ hai cho reason trùng. Khác reason có nhóm riêng.
+- Nhóm theo reason chỉ tồn tại bên trong một run; không gộp xuyên qua user/
+  assistant reply hay ranh giới phân trang, tránh chuyển tool sang ngữ cảnh khác.
+- `ToolGroupScroll` chỉ áp dụng **trên child của từng reason**. Nhóm tool
+  legacy/direct không có reason tương ứng giữ nguyên đường ToolGroupScroll cũ.
+- Child tool vẫn là các row độc lập theo identity và thứ tự cũ, với toàn bộ
+  kết quả/ảnh/PTY/lỗi và hành vi click như trước.
+- Không thêm một tool `Execute` thực thi phụ, không lấy text từ
+  `modelText`, nội dung trả về của child hay câu trả lời cuối.
+- Parent `tool_result` vẫn bị bỏ qua; metadata parent không được hiển thị
+  dưới dạng một tool đang chạy, không có sweep/timer thành công giả.
+  Vòng đời/animation thực thuộc mỗi child, theo contract cũ.
+- Với `reason` vắng mặt, mọi hành vi và giao diện giữ nguyên như trước.
+  Một lỗi **chỉ thuộc projection UI** không được làm mất các child đã được
+  Session chấp nhận; tuy nhiên lời gọi `Execute` có arguments sai schema
+  vẫn phải bị validator hiện có từ chối (không tự vượt qua fail-closed).
+
+## Tiêu chí nghiệm thu
+
+1. Parent `Execute` có `reason` hợp lệ: header lý do xuất hiện một lần
+   cho từng reason khác nhau; các child `tool_batch_*` vẫn ở renderer gốc.
+2. Parent không có `reason`: không có hàng mới và không regress UI cũ.
+3. Parent `tool_result` không tạo aggregate/bubble `Execute` thứ hai,
+   không in `modelText` vào UI, không làm sai trạng thái.
+4. Kiểm tra replay/history và event lặp, cùng reason khác parent: một header,
+   tất cả child chính xác theo call ID, không trùng child/đường kẻ.
+5. Kiểm tra text đặc biệt/HTML: hiển thị dạng text an toàn; không có lệnh,
+   permission, request mới phát sinh từ UI.
+6. Kiểm tra regression: native child counts, status, tool order,
+   `calls[].data` và hành vi thực thi giữ nguyên.
+7. `parser.hasTool("Execute") === true` chỉ chứng minh có mapping metadata;
+   `parser.parse(parent snapshot)` với reason vắng/không hợp lệ vẫn là `null`.
+   Parent không trở thành một tool thực thi mới. Schema mới thì fail-closed.
+
+## Ranh giới triển khai
+
+Phần nhóm lý do được triển khai ở Tool Status + SDK render. Việc đổi schema
+và validator được người dùng ủy quyền riêng cho lời gọi mới; tuyệt đối không
+chạy lại validator đó khi phát lại DB cũ. Không thêm logic mới vào Session,
+dispatcher, storage hay các cơ chế thực thi/phân quyền.

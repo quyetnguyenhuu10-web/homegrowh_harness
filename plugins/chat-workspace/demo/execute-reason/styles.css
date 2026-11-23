@@ -1,0 +1,63 @@
+/* Demo-only layout around the production SDK tool rows. No SDK tool styling is overridden. */
+:root { color-scheme: dark; }
+html, body, #root { min-height: 100%; }
+body { background: #191919; color: #e2e2e2; }
+.reason-demo { min-height: 100vh; background: #191919; }
+.reason-demo__content { width: min(100% - 36px, 720px); margin: 0 auto; padding: 92px 0; }
+.reason-demo__meta { display: flex; justify-content: space-between; gap: 14px; align-items: center; margin-bottom: 28px; color: #8f8f8f; font-size: 12px; }
+.reason-demo__meta span:last-child { color: #6f6f6f; font-size: 10px; letter-spacing: .06em; }
+.hh-chat-container.reason-demo__sdk-scope { --tool-header-text-size: 14.5px; display: block; min-height: auto; flex: none; }
+.reason-demo__group { background: none; }
+.reason-demo__reasons { position: relative; padding: 9px 0 0 22px; }
+/* No orphan rail above the first Goal now that the statistics header is gone.
+   Start 8px below its actual bottom stroke: 9px section padding + 11.2375px
+   marker offset + 18px * 23/24 painted bottom + 8px clearance. */
+.reason-demo__reasons::before { content: ""; position: absolute; inset: 45.4875px auto 8px 8px; width: 1px; background: #393939; }
+.reason-demo__reasons:empty::before { display: none; }
+.reason-demo__branch { position: relative; margin: 0 0 13px; }
+.reason-demo__reason { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 0; padding-inline-start: var(--tool-header-inline-inset, 2px); background: transparent; border: 0; text-align: left; color: #a3a3a3; font-weight: 500; cursor: pointer; }
+/* Goal sits ON the main rail, not in the reason's text row. The rail's
+   center is at 8px from .reasons, i.e. -14px from this branch; an 18px
+   icon therefore begins at -23px. Center it on the first 14.5px/1.55
+   reason text line (9px top padding, 22.475px line box).
+
+   The icon's *actual painted* y bounds are SVG viewBox y=1..23,
+   after accounting for stroke-width 2, not y=0..24 (the SVG box).
+   Erase that segment plus 8px above and below the painted contour.
+   The rail therefore stops/starts 8px clear of the actual icon stroke. */
+.reason-demo__goal-marker {
+  --goal-size: 18px;
+  position: absolute;
+  z-index: 1;
+  left: -23px;
+  top: 11.2375px;
+  display: block;
+  width: var(--goal-size);
+  height: var(--goal-size);
+  color: #b4b4b4;
+  pointer-events: none;
+}
+.reason-demo__goal-marker::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 1px);
+  width: 2px;
+  top: calc(var(--goal-size) * 0.0416666667 - 8px);
+  height: calc(var(--goal-size) * 0.9166666667 + 16px);
+  background: var(--md-conversation-bg, #191919);
+}
+.reason-demo__goal-marker svg { position: relative; display: block; width: 100%; height: 100%; }
+.reason-demo__reason:hover, .reason-demo__reason:focus-visible { color: #b7b7b7; }
+.reason-demo__reason-text { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.55; }
+.reason-demo__children { margin: 0; padding: 1px 0 3px; border: 0; }
+.hh-chat-container .reason-demo__children .tool-row { --tool-heading-color: #888888; --tool-header-font-weight: 500; }
+.reason-demo__child { position: relative; padding: 0; }
+.reason-demo__footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 23px; flex-wrap: wrap; }
+.reason-demo__footnote { margin: 0; font-size: 11px; color: #777; line-height: 1.65; }
+.reason-demo__replay { flex: none; border: 1px solid #393939; border-radius: 7px; padding: 6px 10px; background: transparent; color: #999; font: 500 12px/1.4 var(--hh-interface-font); cursor: pointer; }
+.reason-demo__replay:hover, .reason-demo__replay:focus-visible { border-color: #666; color: #ccc; }
+.reason-demo__reason:focus-visible { outline: 1px solid #929292; outline-offset: 2px; }
+@media (max-width: 640px) {
+  .reason-demo__content { width: min(100% - 22px, 720px); padding: 38px 0; }
+  .reason-demo__meta { margin-bottom: 16px; }
+}

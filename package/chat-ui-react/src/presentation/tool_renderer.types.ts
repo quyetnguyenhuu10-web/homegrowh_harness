@@ -165,6 +165,8 @@ type RendererPayloadMap = {
   summary: SummaryPayload
 }
 export type RenderToolPayloadMap = RendererPayloadMap & Record<ComputerActionToolName, ComputerUsePayload> & {
+  /** Parent Execute presentation metadata only; never a native tool child. */
+  execute_reason: { reason: string }
   ComputerRegisterSession: ComputerSessionPayload
   ComputerCancelSession: ComputerSessionPayload
   ComputerScanWindows: ComputerScanWindowsPayload

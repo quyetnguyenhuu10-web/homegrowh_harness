@@ -1,0 +1,117 @@
+import { createRoot } from "react-dom/client"
+import { useEffect, useState } from "react"
+import type { ChatRenderItem } from "@hh/chat-ui-react/types"
+import { RenderToolRow, groupExecuteReasonRows } from "@hh/chat-ui-react/container"
+import "@hh/chat-ui-react/chat.css"
+import "./styles.css"
+import { batches } from "./fixture.js"
+import { displayedBatches } from "./tool-rows.js"
+import { GoalIcon } from "./goal-icon.js"
+import { scheduleToolStream } from "./stream-simulation.js"
+
+type ToolItem = Extract<ChatRenderItem, { type: "tool" }>
+type DisplayBatch = (typeof displayedBatches)[number]
+type ReasonGroup = Extract<NonNullable<ReturnType<typeof groupExecuteReasonRows>>[number], { kind: "reason" }>
+const timeline = scheduleToolStream(batches)
+const toolPositions = new Map(timeline.map((event, index) => [event.callId, index]))
+
+function useToolStreamDemo() {
+  const [playbackId, setPlaybackId] = useState(0)
+  const [startedTools, setStartedTools] = useState(0)
+  const [finishedTools, setFinishedTools] = useState(0)
+
+  useEffect(() => {
+    setStartedTools(0)
+    setFinishedTools(0)
+
+    const timers = timeline.flatMap((event, index) => [
+      window.setTimeout(() => setStartedTools(index + 1), event.startMs),
+      window.setTimeout(() => setFinishedTools(index + 1), event.finishMs),
+    ])
+
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer)
+    }
+  }, [playbackId])
+
+  const visibleBatches: DisplayBatch[] = displayedBatches.flatMap(batch => {
+    const children = batch.children.filter(item => {
+      const position = toolPositions.get(item.callId)
+      return position !== undefined && position < startedTools
+    }).map(item => {
+      const position = toolPositions.get(item.callId)!
+      if (position < finishedTools) return item
+      // A call appears as running before its mocked result is delivered.
+      return {
+        ...item,
+        lifecycle: { ...item.lifecycle, status: "running" as const, finishedAtMs: undefined },
+      } as ToolItem
+    })
+    return children.length ? [{ ...batch, children }] : []
+  })
+
+  return {
+    visibleBatches,
+    replay: () => setPlaybackId(id => id + 1),
+  }
+}
+
+function ChildTool({ item }: { item: ToolItem }) {
+  // Match ChatContainer > ChatRow > RenderToolRow. Calling renderTool()
+  // directly, as the previous demo did, bypasses the production row behavior.
+  return <div className="transcript-row transcript-row--tool transcript-row--ai-bubble-group reason-demo__child"
+    data-tool-id={item.callId} data-tool-name={item.name} data-tool-status={item.lifecycle?.status}>
+    <RenderToolRow item={item} renderWorkspaceAccess={() => null}/>
+  </div>
+}
+
+function ReasonBranch({ group }: { group: ReasonGroup }) {
+  const [expanded, setExpanded] = useState(true)
+  return <section className="reason-demo__branch" data-reason-id={group.parent.callId}
+    data-parent-count={group.parentRows.length}>
+    <span className="reason-demo__goal-marker" aria-hidden="true"><GoalIcon/></span>
+    <button type="button" className="reason-demo__reason"
+      aria-expanded={expanded} aria-controls={`reason-children-${group.parent.callId}`}
+      onClick={() => setExpanded(current => !current)}>
+      <span className="reason-demo__reason-text">{group.reason}</span>
+    </button>
+    <div id={`reason-children-${group.parent.callId}`} className="reason-demo__children tool-group__content"
+      hidden={!expanded}>
+      {group.children.map(item => <ChildTool key={item.callId} item={item}/>)}
+    </div>
+  </section>
+}
+
+function Demo() {
+  const stream = useToolStreamDemo()
+  const rows: ChatRenderItem[] = stream.visibleBatches.flatMap(batch => [batch.parent, ...batch.children])
+  const reasonGroups = (groupExecuteReasonRows(rows) ?? []).filter(
+    (segment): segment is ReasonGroup => segment.kind === "reason")
+
+  return <main className="reason-demo">
+    <div className="reason-demo__content">
+      <div className="reason-demo__meta">
+        <span>Execute · SDK demo</span>
+        <span>LOCAL STREAM SIMULATION</span>
+      </div>
+      <section className="hh-chat-container reason-demo__sdk-scope">
+        <div className="tool-group reason-demo__group" data-demo="execute-reason-tree">
+          <div className="reason-demo__reasons">
+            {reasonGroups.map(group =>
+              <ReasonBranch key={group.parent.callId} group={group}/>)}
+          </div>
+        </div>
+      </section>
+      <div className="reason-demo__footer">
+        <p className="reason-demo__footnote">Mô phỏng stream: tool qua Tool Status và RenderToolRow của SDK. Không gọi tool thật.</p>
+        <button type="button" className="reason-demo__replay" onClick={stream.replay}>
+          Phát lại stream
+        </button>
+      </div>
+    </div>
+  </main>
+}
+
+const root = document.getElementById("root")
+if (!root) throw Error("Missing #root for Execute reason demo")
+createRoot(root).render(<Demo/>)

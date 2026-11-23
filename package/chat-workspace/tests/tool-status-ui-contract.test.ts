@@ -64,6 +64,7 @@ const renderers = {
   TerminalRun: true,
   TerminalWrite: true,
   cancel: true,
+  execute_reason: true,
   edit: true,
   edit_file: true,
   glob: true,
@@ -83,9 +84,9 @@ const renderers = {
 
 test("every declared UI renderer is covered by the installed tool DSL", () => {
   const names = new Set(Object.keys(renderers))
-  assert.equal(names.size, 52, "Unexpected change to the public UI tool contract")
+  assert.equal(names.size, 53, "Unexpected change to the public UI tool contract")
   assert.deepEqual([...rules.uiOwned].sort(), ["cancel", "retry", "summary"])
-  assert.equal(Object.keys(rules.tools).length, 51)
+  assert.equal(Object.keys(rules.tools).length, 52)
   for (const name of names) {
     if (rules.uiOwned.includes(name)) {
       assert.equal(rules.tools[name], undefined,

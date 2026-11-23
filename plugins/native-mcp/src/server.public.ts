@@ -25,8 +25,10 @@ const HOST_TOOLS = [
       group: { type: "string" },
       servers: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string" } },
     } } },
-  { name: "Execute", description: "Dispatch 1 to 64 native or connected MCP tools. Use the exact original tool arguments in each calls[].data. Every call has its own id; MCP tools are namespaced by server.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["calls"], properties: {
+  { name: "Execute", description: "Dispatch 1 to 64 native or connected MCP tools. A required top-level reason explains why this batch is needed and does not grant permissions. Use the exact original tool arguments in each calls[].data. Every call has its own id; MCP tools are namespaced by server.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["reason", "calls"], properties: {
+      reason: { type: "string", minLength: 1, maxLength: 500, pattern: "\\S",
+        description: "Why the Execute batch is called. Informational only; not an authorization and not passed to child tools." },
       calls: { type: "array", minItems: 1, maxItems: 64, items: { type: "object",
         additionalProperties: false, required: ["id", "tool", "data"], properties: {
           id: { type: "string", minLength: 1 }, tool: { type: "string", minLength: 1 },
@@ -615,7 +617,10 @@ export class Broker {
   async execute(args, capabilities) {
     requireCondition(object(args) && Array.isArray(args.calls) &&
       args.calls.length >= 1 && args.calls.length <= 64 &&
-      Object.keys(args).length === 1, "Execute requires calls[1..64]");
+      Object.keys(args).every(key => key === "calls" || key === "reason") &&
+      (typeof args.reason === "string" &&
+        args.reason.trim().length > 0 && args.reason.length <= 500 &&
+        !args.reason.includes("\0")), "Execute requires calls[1..64] and nonempty reason");
     requireCondition(new Set(args.calls.map(x => x?.id)).size === args.calls.length,
       "Duplicate Execute child IDs");
     const results = [];

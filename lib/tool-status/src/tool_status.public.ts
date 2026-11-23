@@ -345,12 +345,23 @@ export function createToolStatusParser(input: unknown) {
     normalize: (content: unknown) => withImage(content, unwrapResult(content, envelopes)),
     parse(event: unknown): ToolSnapshot | ToolResult | null {
       if (!object(event)) fail("Event must be an object")
-      // Execute is a provider/history wrapper, never a display tool. Its
-      // children already have native tool_batch_* events with original data.
-      // Select by canonical identity, not modelText or payload shape.
+      // New Execute snapshots with a validated reason project presentation
+      // metadata only. Legacy snapshots without a usable reason are ignored
+      // so old DB histories keep the original child-only rendering.
+      // Children still use original tool_batch_* projection/identity.
       if (event.source === "sessions_v2" && event.type === "tool_snapshot"
-        && getAt(event, ["data", "tool_call", "function", "name"]) === batch.providerTool)
-        return null
+        && getAt(event, ["data", "tool_call", "function", "name"]) === batch.providerTool) {
+        const raw = getAt(event, ["data", "tool_call", "function", "arguments"])
+        let args: unknown = raw
+        if (typeof raw === "string") {
+          try { args = JSON.parse(raw) as unknown } catch { return null }
+        }
+        if (!object(args) || typeof args.reason !== "string"
+          || !args.reason.trim() || args.reason.length > 500 || args.reason.includes("\0")) return null
+      }
+      // Parent tool_result is the provider aggregate, not another child
+      // result: never decode modelText or synthesize a completed tool row.
+      // The UI metadata row has no spinner/terminal lifecycle.
       if (event.source === "sessions_v2" && event.type === "tool_result"
         && getAt(event, path(batch.parentResultName)) === batch.providerTool)
         return null

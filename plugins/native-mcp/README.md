@@ -6,8 +6,12 @@ Its external MCP `tools/list` publishes exactly two tools:
 
 - `ToolCatalog({action:"list_native"})` / `ToolCatalog({action:"native",group:"standard"|"computer_use"})`
 - `ToolCatalog({action:"list_mcp"})` / `ToolCatalog({action:"mcp",servers:["id"]})`
-- `Execute({calls:[{id,tool,data},...]})` runs the native tool or the selected
+- `Execute({reason:"Why this batch is needed",calls:[{id,tool,data},...]})` runs the native tool or the selected
   downstream MCP tool under a namespaced alias such as `mcp__example__echo`.
+  `reason` is a **required** top-level explanation for new calls (maximum 500
+  characters), not a permission grant and not part of any child's `data`.
+  Persisted older Session DB tool snapshots without reason are still read by
+  the Chat presentation's legacy path; they are not revalidated or reexecuted.
 
 There are no provider turn tokens, model registration, image-modality switches,
 or direct child tools in the public catalog. In particular, **extension tools

@@ -1,6 +1,6 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 
-import type { ReactElement } from "react"
+import type { ReactElement, ReactNode } from "react"
 import { runningSweepPlaybackRate, finishSweepPlaybackRate, remainingSweepMs } from "./sweep_velocity.shared_leaf.js"
 import { RUNNING_SWEEP_MS } from "./sweep_velocity.shared_leaf.js"
 import { measureSweepTextLines, sweepLineKeyframes } from "./sweep_line_path.shared_leaf.js"
@@ -49,6 +49,8 @@ import { mdAiColorSwatchPlugin, mdAiFileLinePlugin } from "./md_ai_decorations.j
 import { attachMdAiHeaderLabels } from "./md_ai_header.js"
 import { ChatTranscriptSkeleton } from "./skeleton.shared_leaf.js"
 import { ToolGroupScroll, expandReadToolRows, groupToolRuns, statisticsSweepStates } from "./tool_group_scroll.js"
+import { groupExecuteReasonRows, type ReasonSegment } from "./execute_reason_group.js"
+export { groupExecuteReasonRows } from "./execute_reason_group.js"
 import { UserBubble } from "./user_bubble.js"
 import { UserMessageActions } from "./user_message_actions.js"
 import { ImageGenerationLoader } from "./aceternity-image-generation-loader.js"
@@ -297,6 +299,34 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
   </div>
 })
 
+/** Execute parent metadata is a presentation header, never a child tool row.
+ * The tool renderer/scroll owner stays attached to the children only. */
+function ExecuteReasonSection({ group, rowId, children }: {
+  group: ReasonSegment; rowId: (item: ChatRenderItem) => string
+  children: ReactNode
+}) {
+  const [expanded, setExpanded] = useState(true)
+  const contentId = useId()
+  return <section className="execute-reason-branch" data-row-id={rowId(group.parent)}
+    data-execute-reason={group.reason} data-execute-parent-count={group.parentRows.length}>
+    <span className="execute-reason-marker" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width={18} height={18} fill="none"
+        stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 13V2l8 4-8 4"/>
+        <path d="M20.561 10.222a9 9 0 1 1-12.55-5.29"/>
+        <path d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/>
+      </svg>
+    </span>
+    <button type="button" className="execute-reason-label" aria-expanded={expanded}
+      aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
+      {group.reason}
+    </button>
+    <div id={contentId} className="execute-reason-children" hidden={!expanded}>
+      {children}
+    </div>
+  </section>
+}
+
 /** An unchanged historical run must not remeasure its nested scroller whenever
  * an unrelated live row or composer status updates. Rows in the render buffer
  * are immutable; only a run containing a replaced row needs another render. */
@@ -322,11 +352,42 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
   if (!first) return null
   const rowId = renderRowId(first)
   const visibleItems = expandReadToolRows(items)
-  const rendered = visibleItems.map(item => <ChatRow key={chatRowReactKey(item, renderRowId(item))}
+  const renderItems = (rows: readonly ChatRenderItem[]) => rows.map(item =>
+    <ChatRow key={chatRowReactKey(item, renderRowId(item))}
     rowId={renderRowId(item)} item={item} captureHeight={captureHeight}
     streamAnimation={streamAnimation} terminalRequestBuffer={terminalRequestBuffer}
     copyText={copyText} imageUrl={imageUrl} onCopyError={onCopyError} onUndoFiles={onUndoFiles}
     onCopySession={onCopySession} onRateSession={onRateSession} sendUserStarts={sendUserStarts}/>)
+  const reasonSegments = groupExecuteReasonRows(visibleItems)
+  if (reasonSegments) {
+    // Separate contiguous reason sections from legacy groups so that a
+    // direct/unreasoned tool never gets an inherited connector above it.
+    const sections: ({ kind: "reasons"; groups: ReasonSegment[] } |
+      Extract<(typeof reasonSegments)[number], { kind: "legacy" }>)[] = []
+    for (const segment of reasonSegments) {
+      if (segment.kind === "legacy") { sections.push(segment); continue }
+      const previous = sections.at(-1)
+      if (previous?.kind === "reasons") previous.groups.push(segment)
+      else sections.push({ kind: "reasons", groups: [segment] })
+    }
+    return <>{sections.map(section => section.kind === "reasons"
+      ? <div className="execute-reason-run" key={renderRowId(section.groups[0].parent)}>
+          {section.groups.map(group => <ExecuteReasonSection key={renderRowId(group.parent)}
+            group={group} rowId={renderRowId}>
+            {group.children.length > 0 && <ToolGroupScroll
+              rowId={renderRowId(group.children[0])} items={group.children}
+              showStatistics={false} sweepActive={false}>
+              {renderItems(group.children)}
+            </ToolGroupScroll>}
+          </ExecuteReasonSection>)}
+        </div>
+      : <ToolGroupScroll rowId={renderRowId(section.children[0])}
+          key={renderRowId(section.children[0])} items={section.children}
+          sweepActive={sweepActive}>
+          {renderItems(section.children)}
+        </ToolGroupScroll>)}</>
+  }
+  const rendered = renderItems(visibleItems)
   return first.type === "tool" && first.name !== "cancel"
     ? <ToolGroupScroll rowId={rowId} items={visibleItems} sweepActive={sweepActive}>
         {rendered}
@@ -728,6 +789,10 @@ export function renderTool<K extends RenderToolName>(toolName: K, payload: Rende
   status?: "running" | "completed",
   copyText?: (text: string) => Promise<void>): ReactElement {
   switch (toolName) {
+    case "execute_reason":
+      // Fallback for out-of-band consumers of renderTool(). The transcript
+      // composition instead owns this reason as a header above its children.
+      return <span className="execute-reason-fallback">{(payload as RenderToolPayloadMap["execute_reason"]).reason}</span>
     case "ListConversations":
       return listConversationsTool(payload as RenderToolPayloadMap["ListConversations"], status)
     case "SendMessage":

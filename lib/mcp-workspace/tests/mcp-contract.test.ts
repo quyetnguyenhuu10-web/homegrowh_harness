@@ -64,8 +64,11 @@ test("bootstrap catalog looks up MCP schemas without activation and Execute acce
   expect(catalog.properties.servers).toMatchObject({ type: "array", minItems: 1, uniqueItems: true,
     items: { type: "string", minLength: 1 } })
   expect(execute.additionalProperties).toBe(false)
-  expect(execute.required).toEqual(["calls"])
+  expect(execute.required).toEqual(["reason", "calls"])
   if (!object(execute.properties)) throw new Error("Missing Execute properties")
+  expect(execute.properties.reason).toMatchObject({
+    type: "string", minLength: 1, maxLength: 500, pattern: "\\S",
+  })
   expect(execute.properties.calls).toMatchObject({ type: "array", minItems: 1, maxItems: 64,
     items: { additionalProperties: false, required: ["id", "tool", "data"],
       properties: { data: { type: "object", additionalProperties: true } } } })
