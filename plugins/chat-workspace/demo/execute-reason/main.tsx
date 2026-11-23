@@ -36,10 +36,10 @@ function useToolStreamDemo() {
 
   const visibleBatches: DisplayBatch[] = displayedBatches.flatMap(batch => {
     const children = batch.children.filter(item => {
-      const position = toolPositions.get(item.callId)
+      const position = item.callId ? toolPositions.get(item.callId) : undefined
       return position !== undefined && position < startedTools
     }).map(item => {
-      const position = toolPositions.get(item.callId)!
+      const position = toolPositions.get(item.callId ?? "")!
       if (position < finishedTools) return item
       // A call appears as running before its mocked result is delivered.
       return {
@@ -61,7 +61,7 @@ function ChildTool({ item }: { item: ToolItem }) {
   // directly, as the previous demo did, bypasses the production row behavior.
   return <div className="transcript-row transcript-row--tool transcript-row--ai-bubble-group reason-demo__child"
     data-tool-id={item.callId} data-tool-name={item.name} data-tool-status={item.lifecycle?.status}>
-    <RenderToolRow item={item} renderWorkspaceAccess={() => null}/>
+    <RenderToolRow item={item} renderWorkspaceAccess={() => <></>}/>
   </div>
 }
 
