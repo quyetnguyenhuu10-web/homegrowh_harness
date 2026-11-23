@@ -1,10 +1,9 @@
 import assert from "node:assert/strict"
-import { createRequire } from "node:module"
+import { build } from "esbuild"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
 
 const root = resolve(import.meta.dirname, "../..")
-const { build } = createRequire(join(root, "host/desktop/package.json"))("esbuild")
 const bundle = await build({
   entryPoints: [join(root, "backend/src/backend/root_tool_execution_bridge.ts")],
   bundle: true, write: false, format: "esm", platform: "node", target: "node24",

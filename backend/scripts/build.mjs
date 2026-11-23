@@ -1,15 +1,13 @@
-import { copyFile, mkdir } from "node:fs/promises"
+import { copyFile, mkdir, rm } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
-import { createRequire } from "node:module"
 import { existsSync, readdirSync, statSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
+import { build } from "esbuild"
 
 const repository = fileURLToPath(new URL("../..", import.meta.url))
 const source = resolve(repository, "backend/src")
 const out = resolve(repository, "backend/dist")
-const require = createRequire(resolve(repository, "host/desktop/package.json"))
-const { build } = require("esbuild")
 
 // The error-contract builder updates a compatibility declaration in place.
 // Running it unconditionally from simultaneous backend builds can hit a
@@ -42,6 +40,14 @@ if (needErrorBuild)
     stdio: "inherit",
   })
 await mkdir(out, { recursive: true })
+// Remove artifacts from the old Workspace-composed backend. These entries
+// are not part of Root's process graph and must not survive an incremental
+// build from a checkout that previously had Chat installed.
+for (const obsolete of ["runtime.mjs", "database_service.worker.mjs",
+  "session_row_ram.worker.js", "catalog.test.mjs"]) {
+  await rm(resolve(out, obsolete), { force: true })
+  await rm(resolve(out, obsolete + ".map"), { force: true })
+}
 const rootPersistence = resolve(repository, "backend/internal/session_persistence")
 await mkdir(resolve(rootPersistence, "dist"), { recursive: true })
 const options = {
@@ -49,17 +55,13 @@ const options = {
   sourcemap: true, logLevel: "warning",
   alias: {
     "@hh/error-contract": resolve(repository, "package/error_contract/error.mjs"),
-    "@hh/desktop-protocol": resolve(repository, "package/desktop_protocol/src/protocol.public.ts"),
     "@hh/conversation-store": resolve(repository, "lib/conversation-store/src/index.ts"),
-    "@hh/conversation-history-pager": resolve(repository, "package/conversation-history-pager/src/index.ts"),
+    "@hh/desktop-session": resolve(repository, "backend/internal/session/src/session.public.ts"),
     "@hh/root-session-persistence": resolve(repository, "backend/internal/session_persistence/src/dispatcher.public.ts"),
-    "@hh/conversation-timeline/timeline": resolve(repository, "package/conversation-timeline/src/timeline.public.ts"),
+    "@hh/session-runtime-v2": resolve(repository, "lib/session-runtime-v2/src/index.ts"),
   },
   nodePaths: [
-    resolve(repository, "host/desktop/node_modules"),
     resolve(repository, "backend/node_modules"),
-    resolve(repository, "package/chat-workspace/node_modules"),
-    resolve(repository, "lib/session-runtime-v2/node_modules"),
   ],
 }
 await build({
@@ -76,10 +78,6 @@ await build({
   outfile: resolve(rootPersistence, "dist/dispatcher.public.mjs"),
 })
 await build({
-  ...options, entryPoints: [resolve(source, "runtime.public.ts")],
-  outfile: resolve(out, "runtime.mjs"),
-})
-await build({
   ...options, entryPoints: [resolve(source, "backend/session_commit_journal.ts")],
   outfile: resolve(out, "session_commit_journal.mjs"),
 })
@@ -87,17 +85,12 @@ await build({
   ...options, entryPoints: [resolve(source, "backend/session_journal_codec.shared_leaf.ts")],
   outfile: resolve(out, "session_journal_codec.mjs"),
 })
+// This worker belongs to Root's Session API. Bundle its authored source here,
+// so a standalone Root build never relies on a Chat-owned dist artifact.
 await build({
-  ...options, entryPoints: [resolve(source, "database_service.worker.public.ts")],
-  outfile: resolve(out, "database_service.worker.mjs"),
+  ...options,
+  entryPoints: [resolve(repository, "backend/internal/session/src/terminal_delta.worker.ts")],
+  outfile: resolve(out, "terminal_delta.worker.js"),
 })
-await build({
-  ...options, entryPoints: [resolve(source, "backend/session_row_ram.worker.public.ts")],
-  outfile: resolve(out, "session_row_ram.worker.js"),
-})
-await copyFile(
-  resolve(repository, "package/chat-workspace/internal/session/dist/terminal_delta.worker.js"),
-  resolve(out, "terminal_delta.worker.js"),
-)
 await copyFile(resolve(repository, "backend/scripts/start.mjs"), resolve(out, "main.mjs"))
-console.log("Canonical Node 24 Chat Workspace backend:", out)
+console.log("Standalone Node 24 Root backend:", out)

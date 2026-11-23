@@ -1,13 +1,22 @@
-import type { ChatInput } from "@hh/desktop-protocol/types"
+import type { ImageAttachment } from "./attachment_store.contract.js"
+
+/** Root's accepted Session request, independent of the Chat composer wire. */
+type SessionInput = {
+  id: string
+  text: string
+  items: { model_id?: unknown }
+  images?: ImageAttachment[]
+  mcpMentions?: { serverId: string; name: string }[]
+}
 
 type ContentPart = { type: "input_text"; text: string } | { type: "input_image"; image_url: string }
 
-/** The current provider input belongs to THIS backend-owned ChatInput request.
+/** The current provider input belongs to THIS backend-owned Session request.
  * Model history is resolved separately by the Session API from the normalized
  * Conversation Store. Never reconstruct either from UI display rows.
  */
-export function sessionCurrentFromInput(input: ChatInput, provider: string,
-  attachReferences: (text: string, references: ChatInput["mcpMentions"]) => string) {
+export function sessionCurrentFromInput(input: SessionInput, provider: string,
+  attachReferences: (text: string, references: SessionInput["mcpMentions"]) => string) {
   if (typeof input.items.model_id !== "string" || !input.items.model_id
     || typeof input.text !== "string" || typeof provider !== "string" || !provider)
     throw { source: "chat_workspace", operation: "session_current_from_input", type: "validation_error",

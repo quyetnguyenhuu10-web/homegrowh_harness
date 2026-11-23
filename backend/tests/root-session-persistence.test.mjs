@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { createSessionPersistenceDispatcher, durableSessionEvent }
   from "../internal/session_persistence/dist/dispatcher.public.mjs"
 import { rootSessionJournal } from "../dist/session_commit_journal.mjs"
-import { createConversationStore } from "../../lib/conversation-store/dist/index.js"
+import { createConversationStore } from "../dist/conversation_store.test.mjs"
 
 const event = (sequence, source = "sessions_v2", type = "request_start", data = {}) =>
   ({ kind: "event", sequence: BigInt(sequence), timestamp_ms: BigInt(sequence + 100),
@@ -20,6 +20,7 @@ async function fixture(t, overrides = {}) {
   const store = createConversationStore()
   const writes = []
   const options = { journal: rootSessionJournal,
+    protocolRegistryPath: join(import.meta.dirname, "../../configs/model_protocol.json"),
     locateConversation: () => ({ directory, file: "conversation.db" }),
     database: { async invoke(name, input) { writes.push(name); return store.invoke(name, input) } },
     autoDispatch: false, ...overrides }

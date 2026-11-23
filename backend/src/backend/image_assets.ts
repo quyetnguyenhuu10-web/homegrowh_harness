@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { createReadStream } from "node:fs"
 import { lstat, readFile, stat } from "node:fs/promises"
-import type { ImageAttachment } from "@hh/desktop-protocol/types"
+import type { ImageAttachment } from "./attachment_store.contract.js"
 
 /** The Host owns the storage resource and supplies the one canonical path
  * validator. Image inspection never opens or composes the attachment writer. */

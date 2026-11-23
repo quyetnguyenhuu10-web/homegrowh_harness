@@ -10,7 +10,7 @@ import { createSessionApi, type SessionControl, type SessionOptions } from "@hh/
 import { invokeSessionRuntime } from "@hh/session-runtime-v2"
 import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
 import { createCatalog, type FlatConversationOwner } from "./backend/catalog.js"
-import type { DesktopConfig } from "./backend/config.contract.js"
+import type { RootConfig as RootConfiguration } from "./backend/config.contract.js"
 import { tokenProfile } from "./backend/config.js"
 import { assetPath, storeAttachmentBytes } from "./backend/attachment_store.js"
 import { checkSendImages, imageUploadPolicy, readImageAsset } from "./backend/image_assets.js"
@@ -46,7 +46,7 @@ type WaitingTool = {
   resolve(packet: unknown): void
 }
 
-type RootConfig = Pick<DesktopConfig, "databaseRoot" | "catalogDbPath" | "runtimePath"
+type RootConfig = Pick<RootConfiguration, "databaseRoot" | "catalogDbPath" | "runtimePath"
   | "protocolPath" | "nativeExecutable">
 
 const fault = (operation: string, type: string, message: string): HHError =>
@@ -226,7 +226,7 @@ export async function openRootBackend(config: RootConfig, listener: RootListener
     const key = JSON.stringify([owner.id, sendId])
     const model = modelFor(input.model)
     const current = sessionCurrentFromInput({
-      type: "send", conversationId: owner.id, id: sendId, text, images,
+      id: sendId, text, images,
       items: { model_id: model.staticConfig.model.id },
     }, model.profile.vendor, value => value)
     const fingerprint = createHash("sha256").update(rootJson(input)).digest("hex")

@@ -3,39 +3,32 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Canonical Chat Workspace Session, SQLite worker and HTTP/SSE backend owner",
+  "description": "Standalone Root capability provider for native Session, SQLite and HTTP/SSE",
   "exports": {
     "./root": "./src/root_backend.public.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "setup": "node scripts/setup.mjs",
+    "setup:start": "node scripts/setup.mjs --start",
     "build": "node scripts/build.mjs",
     "start": "node scripts/start.mjs",
-    "test": "npm run build && node scripts/build-tests.mjs && node ../plugins/chat-workspace/scripts/build-backend.mjs && node --test tests/*.test.mjs dist/catalog.test.mjs ../package/chat-workspace/tests/typescript-workers.test.ts"
+    "test": "npm run build && npm run typecheck && node scripts/build-tests.mjs && node --test tests/root-*.test.mjs",
+    "test:isolation": "node --test tests/root-without-chat-isolation.test.mjs"
   },
   "dependencies": {
-    "@hh/chat-client": "file:../package/chat-client",
-    "@hh/chat-presentation-core": "file:../package/chat-presentation-core",
-    "@hh/conversation-list": "file:../package/chat-workspace/lib/conversation_list",
     "@hh/conversation-store": "file:../lib/conversation-store",
-    "@hh/conversation-history-pager": "file:../package/conversation-history-pager",
-    "@hh/conversation-timeline": "file:../package/conversation-timeline",
     "@hh/root-session-persistence": "file:./internal/session_persistence",
-    "@hh/desktop-protocol": "file:../package/desktop_protocol",
-    "@hh/desktop-session": "file:../package/chat-workspace/internal/session",
+    "@hh/desktop-session": "file:./internal/session",
     "@hh/error-contract": "file:../package/error_contract",
-    "@hh/file-change-ledger": "file:../package/file-change-ledger",
     "@hh/message-hub": "file:../lib/message_hub",
-    "@hh/native-file-lock": "file:../package/native-file-lock",
-    "@hh/parse-token": "file:../lib/parse-token",
     "@hh/session-runtime-v2": "file:../lib/session-runtime-v2",
-    "@hh/sequence-journal": "file:../lib/sequence-journal",
-    "@hh/tool-status": "file:../lib/tool-status",
     "cbor-x": "^1.6.6",
     "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.3",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }
 }

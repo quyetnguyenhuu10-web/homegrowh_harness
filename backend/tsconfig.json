@@ -8,6 +8,14 @@
     "noEmit": true,
     "allowJs": false,
     "forceConsistentCasingInFileNames": true,
+    "paths": {
+      "@hh/conversation-store": ["../lib/conversation-store/src/index.ts"],
+      "@hh/desktop-session": ["./internal/session/src/session.public.ts"],
+      "@hh/desktop-session/types": ["./internal/session/src/session.types.ts"],
+      "@hh/session-runtime-v2": ["./node_modules/@hh/session-runtime-v2/src/index.ts"],
+      "cbor-x": ["./node_modules/cbor-x/index.d.ts"],
+      "smol-toml": ["./node_modules/smol-toml/dist/index.d.ts"]
+    },
     "lib": ["ES2022", "DOM"],
     "types": ["node"]
   },

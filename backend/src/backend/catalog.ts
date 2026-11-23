@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm } from "node:fs/promises"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { DatabaseSync } from "node:sqlite"
-import type { ProtocolError as HHError } from "@hh/desktop-protocol/types"
+import type { HHError } from "@hh/error-contract"
 
 export type FlatConversationOwner = {
   id: string

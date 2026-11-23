@@ -9,7 +9,6 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { parse } from "smol-toml"
 import { openRootBackend } from "../dist/root.mjs"
-import { createRootEndpointClient } from "../../plugins/chat-workspace/scripts/root-endpoint-client.mjs"
 
 const repository = join(import.meta.dirname, "../..")
 const runtimePath = join(repository, "configs/runtimev2.toml")
@@ -61,14 +60,25 @@ test("an independent HTTP client returns a real C++ Session tool result without 
     root = await openRootBackend({ databaseRoot, catalogDbPath: join(databaseRoot, "catalog.sqlite"),
       runtimePath, protocolPath, nativeExecutable: executable },
     { host: "127.0.0.1", port: 0, token })
-    const client = createRootEndpointClient("http://127.0.0.1:" + root.port, token)
-    const conversation = await client.createConversation({ id: "native" })
+    const base = "http://127.0.0.1:" + root.port
+    const headers = { Authorization: "Bearer " + token }
+    const rpc = async (path, input, signal) => {
+      const response = await fetch(base + path, { method: "POST", signal,
+        headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(input) })
+      const result = await response.json()
+      if (result.error !== null) throw result.error
+      assert.equal(response.ok, true, `${path} failed`)
+      return result.value
+    }
+    const conversation = await rpc("/v1/conversations", { id: "native" })
     const signal = AbortSignal.timeout(30000)
-    reader = (await client.events({ signal })).pipeThrough(new TextDecoderStream()).getReader()
+    const events = await fetch(base + "/session-events", { signal, headers })
+    assert.equal(events.status, 200)
+    reader = events.body.pipeThrough(new TextDecoderStream()).getReader()
     const definitions = JSON.parse(await readFile(join(repository, "package/tools/src/tool_groups/standard.json"), "utf8"))
       .filter(definition => definition.function.name === "read")
     const profile = JSON.parse(await readFile(protocolPath, "utf8")).protocols.mock_chat
-    const admission = await client.send({
+    const admission = await rpc("/v1/session/send", {
       request: { conversationId: conversation.id, sendId: "first", text: "Read the fixture." },
       model: { provider: profile.transport_provider,
         profile: { vendor: profile.transport_provider, endpoint: profile.request.endpoint },
@@ -113,21 +123,21 @@ test("an independent HTTP client returns a real C++ Session tool result without 
           Object.assign(packet, { operation: "finished", value: true })
         } else {
           assert.equal(raw.call.function.name, "read")
-          const input = await client.enqueueInput({ conversationId, sendId, inputId: "native-intervention",
+          const input = await rpc("/v1/session/input", { conversationId, sendId, inputId: "native-intervention",
             text: "Native intervention while the tool is pending." }, signal)
           assert.equal(input.input_id, "native-intervention")
           assert.equal(input.status, "queued")
           Object.assign(packet, { operation: "executed", value: { tool_call: raw.call,
             result_message: { role: "tool", tool_call_id: raw.call.id, content: "external result" } } })
           Object.assign(route, { turnId: args.turnId, toolIndex: args.toolIndex, toolCallId: args.toolCallId })
-          await assert.rejects(client.toolResult({ ...route, toolCallId: "other-call" }, signal),
+          await assert.rejects(rpc("/v1/tool/result", { ...route, toolCallId: "other-call" }, signal),
             { operation: "tool_result", type: "validation_error" })
-          await assert.rejects(client.toolResult({ ...route, packet: {
+          await assert.rejects(rpc("/v1/tool/result", { ...route, packet: {
             ...packet, value: { ...packet.value, tool_call: { ...raw.call, id: "forged" } },
           } }, signal), { operation: "tool_result", type: "validation_error" })
         }
-        assert.equal(await client.toolResult(route, signal), true)
-        assert.equal(await client.toolResult(route, signal), true)
+        assert.equal(await rpc("/v1/tool/result", route, signal), true)
+        assert.equal(await rpc("/v1/tool/result", route, signal), true)
       }
     }
     assert.equal(finished.status, "completed", JSON.stringify(finished.error))
@@ -138,7 +148,7 @@ test("an independent HTTP client returns a real C++ Session tool result without 
     assert.equal(included[0].inputId, "native-intervention")
     assert.equal(included[0].sendId, "first")
     assert.equal(seen.filter(event => event.source === "sessions_v2" && event.type === "tool_result").length, 1)
-    const history = await client.readHistory({ conversationId: conversation.id }, signal)
+    const history = await rpc("/v1/conversation/history", { conversationId: conversation.id }, signal)
     assert.equal(history.events.filter(event => event.type === "tool_result").length, 1)
   } finally {
     await reader?.cancel().catch(() => undefined)

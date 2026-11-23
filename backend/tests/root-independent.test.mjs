@@ -6,7 +6,6 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { openRootBackend } from "../dist/root.mjs"
-import { createRootEndpointClient } from "../../plugins/chat-workspace/scripts/root-endpoint-client.mjs"
 
 const repo = fileURLToPath(new URL("../..", import.meta.url))
 const token = randomBytes(32).toString("hex")
@@ -94,24 +93,32 @@ test("Root refuses a remote plaintext listener and a missing API token", async (
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 
-test("the Chat endpoint client makes exactly the requested HTTP calls", async () => {
+test("Root's public HTTP contract works without a Chat endpoint client", async () => {
   const directory = await mkdtemp(join(tmpdir(), "hh-root-endpoint-client-"))
   let root
   try {
     root = await open(directory)
     const requests = []
-    const client = createRootEndpointClient("http://127.0.0.1:" + root.port, token, (url, options) => {
-      requests.push([options.method, url.pathname])
-      return fetch(url, options)
-    })
+    const base = "http://127.0.0.1:" + root.port
+    const call = async (method, path, body) => {
+      requests.push([method, path])
+      return fetch(base + path, { method, headers: { ...auth, ...(body === undefined
+        ? {} : { "Content-Type": "application/json" }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    }
     assert.deepEqual(requests, [])
-    assert.deepEqual(await client.listConversations(), [])
-    const created = await client.createConversation({ id: "endpoint-client" })
-    assert.equal(created.id, "endpoint-client")
-    const stream = await client.events()
-    await stream.cancel()
-    await assert.rejects(client.send({ request: { conversationId: created.id, sendId: "send-1", text: "test" } }),
-      { type: "validation_error", operation: "send" })
+    assert.deepEqual(await (await call("GET", "/v1/conversations")).json(),
+      { value: [], error: null })
+    const created = await (await call("POST", "/v1/conversations", { id: "endpoint-client" })).json()
+    assert.deepEqual(created, { value: { id: "endpoint-client", title: "Cuộc trò chuyện mới" }, error: null })
+    const stream = await call("GET", "/session-events")
+    assert.equal(stream.status, 200)
+    await stream.body.cancel()
+    const rejected = await call("POST", "/v1/session/send", {
+      request: { conversationId: created.value.id, sendId: "send-1", text: "test" },
+    })
+    assert.equal(rejected.status, 400)
+    assert.deepEqual((await rejected.json()).error.type, "validation_error")
     assert.deepEqual(requests, [
       ["GET", "/v1/conversations"],
       ["POST", "/v1/conversations"],

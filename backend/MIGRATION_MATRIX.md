@@ -1,5 +1,11 @@
 # Chat Workspace — root backend migration matrix (2026-11-19)
 
+> Historical record of the former Chat-to-Root migration, **not the current
+> ownership map on `feat/root-independent-sandbox-next`**. Root's legacy Host,
+> Workspace server, projection and unused workers have been removed from the
+> isolation branch. See [ROOT_ISOLATION.md](./ROOT_ISOLATION.md) for current
+> Root-only ownership, setup and verification.
+
 Canonical Session/DB/HTTP/SSE/native implementation now lives under
 backend/src. Only thin compatibility entrypoints remain under the old
 package/chat-workspace location. UI code remains outside backend/.

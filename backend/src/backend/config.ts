@@ -1,19 +1,18 @@
 import { readFile } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { parse } from "smol-toml"
-import type { ProtocolError } from "@hh/desktop-protocol/types"
-import type { DesktopConfig } from "./config.contract.js"
+import type { HHError } from "@hh/error-contract"
+import type { RootConfig } from "./config.contract.js"
 
-export type { DesktopConfig } from "./config.contract.js"
+export type { RootConfig } from "./config.contract.js"
 /** Protocol validators are composed by the owning Public entrypoint. Config
  * never loads another owner's runtime API during filesystem validation. */
 export type ConfigValidation = {
-  error(operation: string, message: string, data?: unknown[]): ProtocolError
+  error(operation: string, message: string, data?: unknown[]): HHError
   object(value: unknown): value is Record<string, unknown>
 }
 type RootConfigInput = { root: string; runtimePath?: string; databaseRoot?: string;
   backendConfigPath?: string; catalogDbPath?: string }
-type RootConfig = Omit<DesktopConfig, "workspace" | "conversationId" | "context">
 
 export async function readRootConfig(input: RootConfigInput, validation: ConfigValidation): Promise<RootConfig> {
   const { error, object } = validation
@@ -44,30 +43,6 @@ export async function readRootConfig(input: RootConfigInput, validation: ConfigV
     protocolPath: resolve(root, "configs/model_protocol.json"), nativeExecutable }
 }
 
-export async function readConfig(input: RootConfigInput & { workspace?: string; conversationId?: string },
-  validation: ConfigValidation): Promise<DesktopConfig> {
-  const config = await readRootConfig(input, validation)
-  const { root } = config
-  const template = await readFile(`${root}/backend/src/prompt/WORKSPACE_ACTIVE.md`, "utf8")
-  const guide = await readFile(`${root}/backend/src/prompt/GUIDE_TOOL.md`, "utf8")
-  // The user's selected repository can be unrelated to the installed app.
-  // Give the agent the actual, Host-owned extension package root rather than
-  // assuming a development checkout or relying on the current working dir.
-  const extensionRoot = resolve(root, "plugins")
-  const extensionSkill = resolve(root, "skill/add_plugin/SKILL.md")
-  const extensionLocation = [
-    "Extension packages belong to the Host application, not the active repository.",
-    `Extension package directory: ${JSON.stringify(extensionRoot)}.`,
-    `Before creating/deploying one, read ${JSON.stringify(extensionSkill)}.`,
-    "RequestWorkspaceAccess is required before writing outside approved Session paths;",
-    "ExtensionDeploy also requires separate explicit Host approval.",
-  ].join(" ")
-  return {
-    ...config,
-    workspace: resolve(input.workspace ?? root), conversationId: input.conversationId ?? "auto",
-    context: workspace => `${template.replaceAll("{{WORKSPACE_PATH}}", JSON.stringify(workspace)).trimEnd()}\n\n${guide.trim()}\n\n${extensionLocation}`,
-  }
-}
 /** Resolve an explicit protocol ID; endpoint URLs never select protocol or vendor. */
 export function tokenProfile(registry: unknown, protocolId: string,
   validation: ConfigValidation): { vendor: string; endpoint: string } {

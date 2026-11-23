@@ -1,11 +1,10 @@
-import type { ProtocolError as HHError } from "@hh/desktop-protocol/types"
+import type { HHError } from "@hh/error-contract"
 import { createHash, randomUUID } from "node:crypto"
 import { createWriteStream } from "node:fs"
 import { mkdir, rename, rm } from "node:fs/promises"
 import { pipeline } from "node:stream/promises"
 import { join } from "node:path"
-import type { AttachmentAsset } from "@hh/desktop-protocol/types"
-import type { AssetUploadPolicy } from "./attachment_store.contract.js";
+import type { AttachmentAsset, AssetUploadPolicy } from "./attachment_store.contract.js";
 
 
 /** Byte storage is attachment-agnostic. Each kind supplies its own MIME
