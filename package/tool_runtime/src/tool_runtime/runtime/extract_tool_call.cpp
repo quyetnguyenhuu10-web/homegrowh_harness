@@ -207,7 +207,7 @@ namespace tool_runtime::detail {
                     if (!id.value->is_null())
                     {
                         if (!id.value->is_string() || id.value->get_ref<const std::string&>().empty()
-                            || (found->id_seen && found->id != *id.value))
+                            || (found->id_seen && found->id != id.value->get_ref<const std::string&>()))
                             return Result<std::vector<json>>::failure(make_error(
                                 "extract_tool_call", "protocol_error", "Conflicting or invalid tool call ID"));
                         found->id = id.value->get<std::string>();
@@ -216,7 +216,7 @@ namespace tool_runtime::detail {
                     if (!name.value->is_null())
                     {
                         if (!name.value->is_string() || name.value->get_ref<const std::string&>().empty()
-                            || (found->name_seen && found->name != *name.value))
+                            || (found->name_seen && found->name != name.value->get_ref<const std::string&>()))
                             return Result<std::vector<json>>::failure(make_error(
                                 "extract_tool_call", "protocol_error", "Conflicting or invalid tool name"));
                         found->name = name.value->get<std::string>();

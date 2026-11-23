@@ -300,7 +300,7 @@ ResponseCheckpoint collect_response_delta(PortSinkContext& context, std::string_
                 const auto& field = schema.at(selector);
                 if (!field.is_object() || !field.contains("path") || !field.at("path").is_array())
                     throw std::invalid_argument("Invalid stream field selector");
-                if (field.contains("type") && payload.value("type", "") != field.at("type"))
+                if (field.contains("type") && nlohmann::json(payload.value("type", "")) != field.at("type"))
                     return false;
                 const nlohmann::json* selected = &payload;
                 for (const auto& step : field.at("path"))
@@ -441,7 +441,7 @@ bool nonempty_stream_field(const nlohmann::json& payload, const nlohmann::json& 
     const auto& field = schema.at(selector);
     if (!field.is_object() || !field.contains("path") || !field.at("path").is_array())
         throw std::invalid_argument("Invalid stream field selector");
-    if (field.contains("type") && payload.value("type", "") != field.at("type"))
+    if (field.contains("type") && nlohmann::json(payload.value("type", "")) != field.at("type"))
         return false;
     const nlohmann::json* selected = &payload;
     for (const auto& step : field.at("path"))

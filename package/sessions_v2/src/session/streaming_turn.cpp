@@ -467,7 +467,7 @@ nlohmann::json StreamingTurn::consume_external_result(std::uint64_t index, const
     auto& entry = queue_.at(index);
     if (!entry.running || !entry.external_result ||
         entry.external_call_id != call.at("id").get<std::string>() ||
-        entry.external_tool_name != call.at("function").at("name"))
+        nlohmann::json(entry.external_tool_name) != call.at("function").at("name"))
         reject("External result cannot be consumed by a different tool call",
                {{"turn_id", id_}, {"tool_index", index}});
     auto result = std::move(*entry.external_result);
@@ -553,7 +553,8 @@ nlohmann::json StreamingTurn::unresolved_calls()
             continue;
         // The tool snapshot already uses the standard canonical shape,
         // including provider-derived ID and schema-normalized arguments.
-        if (entry.snapshot_call.is_object() && entry.snapshot_call.value("id", "") == *id)
+        if (entry.snapshot_call.is_object()
+            && entry.snapshot_call.value("id", "") == id->get_ref<const std::string&>())
             calls.push_back(entry.snapshot_call);
         else
             calls.push_back(
