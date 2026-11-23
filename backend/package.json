@@ -1,5 +1,5 @@
 {
-  "name": "@hh/chat-workspace-backend",
+  "name": "@hh/root-backend",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -19,7 +19,7 @@
   "dependencies": {
     "@hh/conversation-store": "file:../lib/conversation-store",
     "@hh/root-session-persistence": "file:./internal/session_persistence",
-    "@hh/desktop-session": "file:./internal/session",
+    "@hh/root-session": "file:./internal/session",
     "@hh/error-contract": "file:../package/error_contract",
     "@hh/message-hub": "file:../lib/message_hub",
     "@hh/session-runtime-v2": "file:../lib/session-runtime-v2",

@@ -54,20 +54,24 @@ test("SDK build sequence follows local file: dependencies and includes transport
   }
 })
 
-test("Root and Chat retain independent Session install and build owners", () => {
+test("Root and Chat use distinct named Session packages and build owners", () => {
   const rootSession = "backend/internal/session"
   const chatSession = "package/chat-workspace/internal/session"
+  assert.equal(manifest(rootSession).name, "@hh/root-session")
+  assert.equal(manifest(chatSession).name, "@hh/desktop-session")
+  assert.equal(manifest("backend").name, "@hh/root-backend")
   for (const owner of [rootSession, chatSession]) {
-    assert.equal(manifest(owner).name, "@hh/desktop-session")
     assert.ok(installOwners.includes(owner), `${owner}: missing install`)
     assert.ok(sdkBuildOwners.includes(owner), `${owner}: missing build`)
     assert.ok(sdkBuildOwners.indexOf("lib/session-runtime-v2") < sdkBuildOwners.indexOf(owner),
       `${owner}: Session Runtime V2 must be built first`)
   }
-  assert.equal(manifest("backend").dependencies["@hh/desktop-session"],
+  assert.equal(manifest("backend").dependencies["@hh/root-session"],
     "file:./internal/session")
   assert.equal(manifest("package/chat-workspace").dependencies["@hh/desktop-session"],
     "file:./internal/session")
+  assert.equal(Object.hasOwn(manifest("backend").dependencies, "@hh/desktop-session"), false)
+  assert.equal(Object.hasOwn(manifest("package/chat-workspace").dependencies, "@hh/root-session"), false)
   assert.ok(installOwners.indexOf(rootSession) < installOwners.indexOf("backend"))
   assert.ok(installOwners.indexOf(chatSession) < installOwners.indexOf("package/chat-workspace"))
 })
@@ -160,8 +164,9 @@ test("Root and Chat consumers receive their own Session builds", async () => {
   const chatSession = "package/chat-workspace/internal/session"
   await fixture(async root => {
     const signatures = new Map([[rootSession, "root-session"], [chatSession, "chat-session"]])
-    const packaged = owner => resolve(root, owner,
-      "node_modules/@hh/desktop-session/dist/session.public.js")
+    const packaged = owner => resolve(root, owner, "node_modules",
+      owner === "backend" ? "@hh/root-session" : "@hh/desktop-session",
+      "dist/session.public.js")
     for (const owner of ["backend", "package/chat-workspace"]) {
       await mkdir(dirname(packaged(owner)), { recursive: true })
       await writeFile(packaged(owner), "stale-session")
@@ -179,7 +184,7 @@ test("Root and Chat consumers receive their own Session builds", async () => {
     assert.equal(await readFile(packaged("backend"), "utf8"), "root-session")
     assert.equal(await readFile(packaged("package/chat-workspace"), "utf8"), "chat-session")
   }, {
-    backend: { dependencies: { "@hh/desktop-session": "file:./internal/session" } },
+    backend: { dependencies: { "@hh/root-session": "file:./internal/session" } },
     "package/chat-workspace": { dependencies: {
       "@hh/desktop-session": "file:./internal/session",
     } },

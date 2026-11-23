@@ -16,6 +16,9 @@ The old migration matrix is historical only.
   Root's HTTP endpoints, but only the consumer coordinates Chat workflows.
 - `backend/internal/session/` is the genuine Root-owned Session implementation,
   including `terminal_delta.worker.ts` bundled by Root itself.
+- Root's package identities are `@hh/root-backend` and `@hh/root-session`.
+  Chat's separate `@hh/desktop-session` remains Chat-owned. Root does not
+  alias or consume the Chat Session, and their npm lockfile identities differ.
 - The former `@hh/conversation-list` was referenced **only** from the dead
   Chat/Host facade and is not a Root capability. It is not retained in Root.
 - Old backend Host/composer/projection/Workspace-server code and their unused

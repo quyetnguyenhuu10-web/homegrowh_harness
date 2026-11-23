@@ -1,5 +1,11 @@
 # Backend Chat Workspace — di chuyển implementation nguyên vẹn về backend/
 
+> **Tài liệu kế hoạch lịch sử, không phải kiến trúc hiện tại.** Branch
+> `feat/root-independent-sandbox-next` đã tách Root thành capability provider,
+> với tên package `@hh/root-backend` và `@hh/root-session`. Các tên
+> `@hh/chat-workspace-backend` bên dưới chỉ mô tả kế hoạch cũ. Xem
+> [ROOT_ISOLATION.md](./ROOT_ISOLATION.md) để biết contract hiện hành.
+
 > Thực hiện theo [skill](../skill/implention/SKILL.md). Backend đã tồn tại và độc lập với UI; nhiệm vụ là **chuyển toàn bộ cùng hành vi**, không thiết kế hoặc viết lại Session/DB/SSE.
 
 ## Đích kiến trúc bắt buộc

@@ -37,6 +37,27 @@ test("Root package manifest does not depend on independently present Chat owners
   assert.deepEqual(dependents, [], "Root cannot depend on a Chat-owned package")
 })
 
+test("Root and Chat package identities stay separate rather than aliasing Desktop names", () => {
+  const backend = JSON.parse(read("backend/package.json"))
+  const rootSession = JSON.parse(read("backend/internal/session/package.json"))
+  const chatSession = JSON.parse(read("package/chat-workspace/internal/session/package.json"))
+  assert.equal(backend.name, "@hh/root-backend")
+  assert.equal(rootSession.name, "@hh/root-session")
+  assert.equal(chatSession.name, "@hh/desktop-session")
+  assert.equal(backend.dependencies["@hh/root-session"], "file:./internal/session")
+  assert.equal(Object.hasOwn(backend.dependencies, "@hh/desktop-session"), false)
+  assert.equal(Object.hasOwn(backend.dependencies, "@hh/chat-workspace-backend"), false)
+  assert.doesNotMatch(read("backend/src/root_backend.public.ts"), /@hh\/desktop-session/)
+  assert.doesNotMatch(read("backend/scripts/build.mjs"), /@hh\/desktop-session/)
+  assert.doesNotMatch(read("backend/tsconfig.json"), /@hh\/desktop-session/)
+  const lock = JSON.parse(read("backend/package-lock.json"))
+  assert.equal(lock.name, backend.name)
+  assert.equal(lock.packages[""].name, backend.name)
+  assert.equal(lock.packages["internal/session"].name, rootSession.name)
+  assert.ok(Object.hasOwn(lock.packages, "node_modules/@hh/root-session"))
+  assert.equal(Object.hasOwn(lock.packages, "node_modules/@hh/desktop-session"), false)
+})
+
 test("Root's production imports do not rely on Chat-owned packages", () => {
   const offenders = []
   const sources = ["backend/src", "backend/internal"]

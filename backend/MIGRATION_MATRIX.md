@@ -6,6 +6,11 @@
 > isolation branch. See [ROOT_ISOLATION.md](./ROOT_ISOLATION.md) for current
 > Root-only ownership, setup and verification.
 
+> Package names in the historical tables below (including
+> `@hh/chat-workspace-backend`) are superseded. The current Root identities
+> are **`@hh/root-backend`** and **`@hh/root-session`**; Chat alone retains
+> **`@hh/desktop-session`**.
+
 Canonical Session/DB/HTTP/SSE/native implementation now lives under
 backend/src. Only thin compatibility entrypoints remain under the old
 package/chat-workspace location. UI code remains outside backend/.

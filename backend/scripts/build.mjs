@@ -56,7 +56,7 @@ const options = {
   alias: {
     "@hh/error-contract": resolve(repository, "package/error_contract/error.mjs"),
     "@hh/conversation-store": resolve(repository, "lib/conversation-store/src/index.ts"),
-    "@hh/desktop-session": resolve(repository, "backend/internal/session/src/session.public.ts"),
+    "@hh/root-session": resolve(repository, "backend/internal/session/src/session.public.ts"),
     "@hh/root-session-persistence": resolve(repository, "backend/internal/session_persistence/src/dispatcher.public.ts"),
     "@hh/session-runtime-v2": resolve(repository, "lib/session-runtime-v2/src/index.ts"),
   },

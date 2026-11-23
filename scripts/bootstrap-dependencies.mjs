@@ -96,9 +96,9 @@ async function copyBuiltLocalDependencies(root, owner) {
 
 async function stageVisibleDependencies(root, owner) {
   // TypeScript's NodeNext resolver walks up parent node_modules directories.
-  // The Chat Session and Root Session are distinct package owners, although
-  // both publish @hh/desktop-session. Stage their respective local SDK
-  // dependencies without allowing either owner to borrow the other's dist.
+  // The Root Session (@hh/root-session) and Chat Session (@hh/desktop-session)
+  // have separate identities, paths, artifacts and dependency graphs. Stage
+  // each local SDK without allowing either owner to borrow the other's dist.
   let current = resolve(root, owner)
   while (current === root || current.startsWith(root + sep)) {
     if (existsSync(join(current, "package.json")))

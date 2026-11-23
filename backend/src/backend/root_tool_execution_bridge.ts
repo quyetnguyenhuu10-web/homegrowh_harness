@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
 import { HubChannel } from "@hh/message-hub/channel"
-import type { SessionToolExecution } from "@hh/desktop-session/types"
+import type { SessionToolExecution } from "@hh/root-session/types"
 import { createToolDispatchBroker, type DispatchJob, type DispatchRoute,
   type DispatchOutcome, type ToolFailure } from "./tool_dispatch_broker.js"
 
