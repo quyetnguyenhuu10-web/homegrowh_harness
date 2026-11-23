@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { open, mkdir, readdir, readFile, link, unlink } from "node:fs/promises"
 import { deserialize } from "node:v8"
 import { join } from "node:path"
-import { decodeJournal, encodeJournal, isPortableJournal } from "./journal_codec.shared_leaf.js"
+import { decodeJournal, encodeJournal, isPortableJournal } from "./session_journal_codec.shared_leaf.js"
 import type { SessionCommitJournal } from "./session_commit_journal.contract.js";
 
 
@@ -136,4 +136,12 @@ export async function removeSessionJournal(directory: string, runId: string): Pr
     if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ENOENT") return
     throw cause
   }
+}
+
+/** The Root DB owner is the sole source of durable Session receipt I/O.
+ * The presentation package receives no persistence implementation. */
+export const rootSessionJournal = {
+  write: writeSessionJournal,
+  read: readSessionJournals,
+  remove: removeSessionJournal,
 }

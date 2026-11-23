@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises"
 import { createWorkspacePresentationOwner } from "../../../package/chat-workspace/src/backend/presentation.public.ts"
 import { createDisplayProjectionOwner } from "../../../package/chat-workspace/src/backend/display_projection.public.ts"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
-import { toolRowId } from "../../../package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.ts"
+import { toolRowId } from "../../../package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"
 import { error, object, isRenderItem } from "@hh/desktop-protocol"
 
 const display = createDisplayProjectionOwner({

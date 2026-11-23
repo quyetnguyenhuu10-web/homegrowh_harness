@@ -1,16 +1,12 @@
 import { expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
-import { createToolEventDispatcher } from "../../../package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.js"
+import { createToolPresentationDispatcher } from "../../../package/chat-workspace/internal/tool_presentation/src/dispatcher.public.js"
 
 const document: unknown = JSON.parse(await readFile(
   new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
 
 test("terminal_started preserves the active pipe's feedback proof and own running clock before tool_result", () => {
-  const dispatcher = createToolEventDispatcher({
-    document, autoDispatch: false,
-    database: { invoke: async () => ({ value: null, error: null }) },
-    locateConversation: () => ({ directory: "unused", file: "unused.db" }),
-  })
+  const dispatcher = createToolPresentationDispatcher({ document })
   const send = dispatcher.sessionBuffer("conversation", "send-1")
   const now = Date.now()
   const event = (sequence: number, type: string, data: unknown, at = now) => ({

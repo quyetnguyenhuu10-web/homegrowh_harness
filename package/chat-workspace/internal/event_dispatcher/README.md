@@ -1,4 +1,13 @@
-# Desktop tool event pipeline
+# Retired combined dispatcher test fixture
+
+This directory is **not** a supported runtime dependency. Its former package
+name `@hh/desktop-event-dispatcher` has been withdrawn and package exports are
+closed. The preserved legacy tests cover historical combined dispatcher
+behaviors; new production code must depend on Root-owned
+`@hh/root-session-persistence` or Chat-owned
+`@hh/tool-presentation-dispatcher` separately. Do not add new callers here.
+
+The material below documents historical behavior for test comparison only.
 
 Public API: `createToolEventDispatcher(options)` in `src/dispatcher.public.ts`.
 Host owns correlation and delivery; this package does not execute or approve
@@ -54,6 +63,15 @@ PTY may precede the result. Another command's finish cannot complete this one.
 Failed creation without a command has a separate completion transition.
 
 ## Delivery and persistence
+
+**Ownership rule:** Durable Session Commit Journal filesystem I/O, portable
+codec and receipt contract live in `backend/src/backend/` and are supplied by
+the conversation SQLite owner via the explicit `journal` port. The shared
+dispatcher does not implement filesystem journal I/O. Chat Workspace's
+`projectionOnly` dispatcher never receives this port and cannot write a local
+Journal or SQLite Session batch. Root supplies it in both Root Backend entrypoints.
+Root regression and format tests own journal persistence; projector tests verify
+that Chat's checkpoint/recover/close cannot write a receipt.
 
 Queues expose non-destructive batches with a processed cursor. ACK covers only
 successfully persisted/processed records; newer pushes survive. Automatic wakes

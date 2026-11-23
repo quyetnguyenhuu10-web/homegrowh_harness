@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createConversationStore } from "../../lib/conversation-store/dist/index.js"
-import { createToolEventDispatcher } from "../../package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.js"
+import { createSessionEventQueue } from "@hh/root-session-persistence"
+import { createToolPresentationDispatcher } from "../../package/chat-workspace/internal/tool_presentation/src/dispatcher.public.js"
 import { createFirstAiRowClock, firstAiRowDuration } from "../src/backend/first_ai_row.shared_leaf.js"
 
 const ms = 1794700000000
@@ -127,10 +128,8 @@ test("the first native tool row captures its native timestamp without preceding 
     { row_id: start.rowId, row_type: start.rowType },
   )))
   let nativeRows = 0
-  const dispatcher = createToolEventDispatcher({
-    document, autoDispatch: false,
-    database: { invoke: async () => ({ value: null, error: null }) },
-    locateConversation: () => ({ directory: "unused", file: "unused.db" }),
+  const dispatcher = createToolPresentationDispatcher({
+    document,
     ui: {
       bufferFor: () => ({ snapshot: () => [], update: () => undefined }),
       onToolReady: (owner, row) => {
@@ -142,7 +141,8 @@ test("the first native tool row captures its native timestamp without preceding 
       },
     },
   })
-  const queue = dispatcher.sessionBuffer("owner", "send")
+  const queue = createSessionEventQueue()
+  const projection = dispatcher.sessionBuffer("owner", "send")
   const proof = wireEvent("sessions_v2", "model_response_started", 1n, ms - 100,
     { turn_id: 1, proof: "token_or_tool_call" })
   const snapshot = wireEvent("sessions_v2", "tool_snapshot", 2n, ms, {
@@ -151,6 +151,7 @@ test("the first native tool row captures its native timestamp without preceding 
       arguments: JSON.stringify({ paths: ["README.md"] }) } },
   })
   queue.push(proof, snapshot)
+  projection.push(proof, snapshot)
   expect(nativeRows).toBe(1)
   expect(markerEvents).toHaveLength(1)
   expect(markerEvents[0]?.timestamp_ms).toBe(ms)

@@ -1,17 +1,14 @@
 {
-  "name": "@hh/desktop-event-dispatcher",
+  "name": "@hh/retired-event-dispatcher-fixture",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "./dist/dispatcher.public.js",
-  "types": "./dist/dispatcher.public.d.ts",
-  "exports": {
-    ".": "./dist/dispatcher.public.js"
-  },
+  "description": "Retired combined dispatcher regression fixture; no public package exports",
+  "exports": {},
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm --prefix ../../../../lib/conversation-store run build && npm --prefix ../session run build && npm run build && node --test tests/*.test.mjs && bun test tests/real-ui.test.ts"
+    "test": "npm --prefix ../../../../lib/conversation-store run build && npm --prefix ../session run build && npm run build && npm --prefix ../../../../backend run build && node --test tests/*.test.mjs && bun test tests/real-ui.test.ts"
   },
   "dependencies": {
     "@hh/error-contract": "file:../../../error_contract",

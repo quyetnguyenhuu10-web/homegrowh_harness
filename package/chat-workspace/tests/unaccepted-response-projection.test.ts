@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
 import { createDisplayProjectionOwner } from "../src/backend/display_projection.public.js"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
-import { toolRowId } from "../internal/event_dispatcher/src/dispatcher.public.js"
+import { toolRowId } from "../internal/tool_presentation/src/dispatcher.public.js"
 import { error, object, isRenderItem } from "../src/protocol.public.js"
 
 const document = JSON.parse(await readFile(

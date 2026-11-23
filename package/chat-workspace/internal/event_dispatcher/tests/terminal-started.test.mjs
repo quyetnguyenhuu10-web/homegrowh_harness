@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { readFile } from "node:fs/promises"
-import { createToolEventDispatcher } from "../dist/dispatcher.public.js"
+import { createToolEventDispatcher } from "./root-journal-fixture.mjs"
 
 const document = JSON.parse(await readFile(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
 const sessionEvent = (sequence, type, data) => ({

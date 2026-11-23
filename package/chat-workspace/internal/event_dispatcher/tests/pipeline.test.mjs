@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createToolEventDispatcher, createSessionEventQueue } from "../dist/dispatcher.public.js"
+import { createToolEventDispatcher, createSessionEventQueue } from "./root-journal-fixture.mjs"
 import { createTerminalDeltaInbox } from "../../session/dist/terminal_delta.public.js"
 import { createConversationStore } from "../../../../../lib/conversation-store/dist/index.js"
 

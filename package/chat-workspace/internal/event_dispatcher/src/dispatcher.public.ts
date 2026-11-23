@@ -3,8 +3,6 @@ import { normalize_error, type HHError } from "@hh/error-contract"
 import { createToolStatusParser, object, stepLifecycle, uint64 } from "@hh/tool-status"
 import type { LifecycleRow, NativeCommand, ObjectValue, ResultView, ToolSnapshot, ToolResult } from "@hh/tool-status"
 import { createSessionEventQueue as createEventQueue } from "./event_buffer.shared_leaf.js"
-import { readSessionJournals, removeSessionJournal, writeSessionJournal } from "./session_commit_journal.js";
-import type { SessionCommitJournal } from "./session_commit_journal.contract.js";
 /** Public composition retains the zero-argument queue API and a single
  * canonical error conversion; independent queue state has no runtime
  * dependency on the process's error adapter. */
@@ -21,13 +19,36 @@ export type TerminalInbox = {
   ack(conversationId: string, cursor: number): Promise<void>
   subscribe?(listener: (conversationId: string) => void): () => void
 }
+/** Structural receipt contract for a database-owner supplied persistence port.
+ * The Chat package contains no Journal writer/reader or on-disk codec. */
+type SessionCommitJournal = {
+  version: 1
+  owner: string
+  runId: string
+  createdAtMs: number
+  events: unknown[]
+  terminalFrames: { streamId: string; cursor: number; frame: {
+    conversationId: string; terminalId: string; bytesBase64: string; kind: "output" | "completed"
+  } }[]
+}
+/** Persistence is owned by the Host that owns the conversation SQLite DB.
+ * In the split Root/Chat architecture only Root provides this port; Chat's
+ * projection-only dispatcher must never create, replay, or delete receipts. */
+export type SessionJournalPort = {
+  write(directory: string, record: SessionCommitJournal,
+    normalizeError: (cause: unknown, context: { source: string; operation: string; data: unknown[] }) => HHError): Promise<void>
+  read(directory: string, owner: string,
+    onInvalid?: (error: unknown, filename: string) => void): Promise<SessionCommitJournal[]>
+  remove(directory: string, runId: string): Promise<void>
+}
 export type DispatcherOptions = {
   document: unknown
   database: DatabaseHandle
   /** Trusted Host metadata lookup, always called with the event's owner. */
   locateConversation(conversationId: string): { directory: string; file: string }
-  /** Independent Chat spool owner; never stage a local commit journal under
-   * Root's remote conversation DB directory. Defaults to legacy Host path. */
+  /** Root/DB Host's durable filesystem receipt implementation. */
+  journal?: SessionJournalPort
+  /** Root-controlled filesystem location, co-located with the database by default. */
   journalDirectory?(conversationId: string): string
   protocolRegistryPath?: string
   ui?: {
@@ -172,6 +193,10 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     if (typeof directory !== "string" || !directory)
       reject("Missing local Session journal directory")
     return directory
+  }
+  const journalStore = (): SessionJournalPort => {
+    if (!options.journal) reject("Session Journal requires an explicit database-owner port")
+    return options.journal
   }
   const invoke = async (name: string, owner: string, input: ObjectValue = {}) => {
     const result = await options.database.invoke(name, { ...location(owner), ...input })
@@ -514,7 +539,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
       events, terminalFrames: structuredClone(entry.terminalFrames) }
     const directory = journalDirectory(owner)
     if (typeof directory !== "string") return Promise.reject(Error("Missing Session journal directory"))
-    const pending = writeSessionJournal(directory, snapshot, normalize_error).then(() => {
+    const pending = journalStore().write(directory, snapshot, normalize_error).then(() => {
       entry.journal = snapshot
       return snapshot
     }).finally(() => { if (entry.journaling === pending) entry.journaling = undefined })
@@ -552,7 +577,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     if (typeof directory !== "string") reject("Missing Session journal directory")
     // A failed unlink retains a replayable, idempotent receipt. Never discard
     // this journal on an unsuccessful DB transaction.
-    await removeSessionJournal(directory, runId)
+    await journalStore().remove(directory, runId)
     entry.journal = undefined
     queues.delete(key(owner, runId))
     settled(owner)
@@ -577,6 +602,12 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
   const checkpointSession = async (owner: string, runId: string, checkpointOptions: { flush?: boolean } = {}): Promise<void> => {
     const entry = queues.get(key(owner, runId))
     if (!entry) return
+    // Projection retains its native lifecycle but has NO durable persistence
+    // authority, even when Chat receives the same EOF/checkpoint command.
+    if (options.projectionOnly) {
+      sessionFinished(owner, runId, false)
+      return
+    }
     // A retry/flush for a preceding Session must not stage this batch before
     // its caller has published the real handoff/activity boundary.
     if (checkpointOptions.flush === false) entry.flushHeld = true
@@ -599,6 +630,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     sessionFinished(owner, runId)
   }
   const flush = (owner: string): Promise<void> => {
+    if (options.projectionOnly) return Promise.resolve()
     identity(owner)
     const activeEntries = [...queues.values()].filter(e => e.conversationId === owner && !e.sealed
       && e.provenThrough > e.persistedThrough)
@@ -777,6 +809,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     flushActive,
     flush,
     flushSession(owner: string, runId: string): Promise<void> {
+      if (options.projectionOnly) return Promise.resolve()
       identity(owner); identity(runId)
       const entry = queues.get(key(owner, runId))
       if (entry) {
@@ -787,9 +820,10 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
       return flush(owner)
     },
     async recover(owner: string): Promise<void> {
+      if (options.projectionOnly) return
       const directory = journalDirectory(owner)
       if (typeof directory !== "string") reject("Missing Session journal directory")
-      for (const journal of await readSessionJournals(directory, owner, (cause, filename) => {
+      for (const journal of await journalStore().read(directory, owner, (cause, filename) => {
         const identifier = key(owner, filename)
         if (reportedUnreadable.has(identifier)) return
         reportedUnreadable.add(identifier)
@@ -870,9 +904,10 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
       activeFlushTimers.clear()
       // Session EOF checkpoints must outlive Desktop shutdown even if a DB
       // transaction is stuck. Refuse teardown if no durable receipt exists.
-      for (const entry of queues.values())
-        if (entry.sealed && !entry.committed)
-          await checkpointJournal(entry.conversationId, entry)
+      if (!options.projectionOnly)
+        for (const entry of queues.values())
+          if (entry.sealed && !entry.committed)
+            await checkpointJournal(entry.conversationId, entry)
       disposed = true
       // DB and inbox owners may have unresolved Promises. Disconnecting this
       // dispatcher never waits for SQLite; journals survive the shutdown.

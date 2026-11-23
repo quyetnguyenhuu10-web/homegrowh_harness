@@ -22,7 +22,7 @@ async function nodeModule(source: URL): Promise<string> {
 }
 
 test("journal preserves independent write, close, publish, cleanup and directory sync failures", async () => {
-  const moduleUrl = await nodeModule(new URL("../../package/chat-workspace/internal/event_dispatcher/src/session_commit_journal.ts", import.meta.url))
+  const moduleUrl = await nodeModule(new URL("../src/backend/session_commit_journal.ts", import.meta.url))
   const errorUrl = new URL("../../package/error_contract/error.mjs", import.meta.url).href
   const code = `
     import fs from "node:fs/promises";

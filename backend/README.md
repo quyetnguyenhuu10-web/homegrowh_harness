@@ -4,6 +4,22 @@ Root chạy từ cấu hình của chính nó, giữ Native Session và SQLite h
 Chat là một client HTTP độc lập. Chat giữ renderer, repository, model catalog,
 quyền thực thi, MCP, font và Undo trên máy người dùng.
 
+## Session Commit Journal thuộc Root
+
+Root sở hữu `src/backend/session_commit_journal.ts`, codec tại
+`src/backend/session_journal_codec.shared_leaf.ts` và contract
+`src/backend/session_commit_journal.contract.ts`. Root cung cấp port
+`rootSessionJournal` cho `@hh/root-session-persistence` do Root tạo. File receipts được ghi
+trong `<root-conversation-directory>/.pending-session-commits/` và được
+`fsync` rồi publish trước SQLite commit; chỉ xóa sau commit ACK. Root khôi phục
+các receipt còn lại theo thứ tự hoàn tất Session và giữ nguyên file hỏng để
+điều tra, không tự đoán Session đã commit.
+
+Chat chỉ sử dụng `@hh/tool-presentation-dispatcher`, không được cấp
+Journal port hoặc đường dẫn local Journal; mọi checkpoint/flush/recover bên Chat
+không được phép tạo, đọc, xóa receipt hay commit batch. Tên/format file cũ ở
+Root không thay đổi, cho phép khôi phục các receipt đã tồn tại qua nâng cấp.
+
 ## Khởi chạy
 
 Build bằng `npm --prefix backend run build`, sau đó chạy

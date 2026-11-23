@@ -32,10 +32,8 @@ await build({
     "@hh/error-contract": resolve(repository, "package/error_contract/error.mjs"),
     "@hh/desktop-protocol": resolve(repository, "package/desktop_protocol/src/protocol.public.ts"),
     "@hh/chat-client/intervention": resolve(repository, "package/chat-client/src/intervention.public.ts"),
-    // The local Chat spool routing is newer than the installed packed SDK.
-    // Use the original compiled SDK directly; do not fork its event DSL.
-    "@hh/desktop-event-dispatcher": resolve(repository,
-      "package/chat-workspace/internal/event_dispatcher/dist/dispatcher.public.js"),
+    "@hh/tool-presentation-dispatcher": resolve(repository,
+      "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"),
   },
   nodePaths: [
     resolve(repository, "host/desktop/node_modules"),

@@ -9,10 +9,9 @@ import { assetPath, storeAttachmentBytes } from "../src/backend/attachment_store
 import { createSendOutcome } from "../src/backend/send_outcome.js"
 import { createDisplayProjectionOwner } from "../src/backend/display_projection.js"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
-import { toolRowId } from "@hh/desktop-event-dispatcher"
+import { durableSessionEvent, toolRowId } from "@hh/root-session-persistence"
 import { error, object } from "@hh/desktop-protocol"
 import { isRenderItem } from "../../package/desktop_protocol/src/protocol.public.js"
-import { durableSessionEvent } from "../../package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.js"
 import document from "@hh/tool-status/tool_status.json"
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64")

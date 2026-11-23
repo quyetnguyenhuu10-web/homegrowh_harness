@@ -1,4 +1,4 @@
-/** Declaration-only contract extracted from session_commit_journal.ts. Runtime APIs remain in their original owner. */
+/** Root-owned durable Session receipt contract, separate from Chat projection. */
 
 export type SessionCommitJournal = {
   version: 1;

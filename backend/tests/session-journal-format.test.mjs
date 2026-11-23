@@ -4,9 +4,9 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
-import { encodeJournal, decodeJournal } from "../dist/journal_codec.js"
+import { encodeJournal, decodeJournal } from "../dist/session_journal_codec.mjs"
 import { readSessionJournals, writeSessionJournal, journalPath }
-  from "../dist/session_commit_journal.js"
+  from "../dist/session_commit_journal.mjs"
 import { normalize_error } from "@hh/error-contract"
 
 function record(id = "session-one") {
@@ -87,7 +87,7 @@ test("journal written by Bun is readable by Node (and vice versa)", async t => {
   t.after(() => rm(dir, { recursive: true, force: true }))
   const src = record("node-wrote")
   await writeSessionJournal(dir, src, normalize_error)
-  const modulePath = new URL("../dist/session_commit_journal.js", import.meta.url).href
+  const modulePath = new URL("../dist/session_commit_journal.mjs", import.meta.url).href
   const code = `const {readSessionJournals,writeSessionJournal}=await import(${JSON.stringify(modulePath)});
     const {normalize_error}=await import("@hh/error-contract");
     const [directory]=process.argv.slice(1);

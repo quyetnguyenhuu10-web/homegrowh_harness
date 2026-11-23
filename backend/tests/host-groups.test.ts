@@ -7,7 +7,7 @@ import * as legacyModelPolicy from "../../package/chat-workspace/src/backend/leg
 import { createHostHistory } from "../src/backend/host.history.support_public.js"
 import { createDisplayProjectionOwner } from "../src/backend/display_projection.js"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
-import { toolRowId } from "@hh/desktop-event-dispatcher"
+import { toolRowId } from "@hh/root-session-persistence"
 import { createUiState } from "../src/backend/ui_state.js"
 import type { ConversationOwner } from "../../package/chat-workspace/src/backend/legacy_catalog.public.js"
 import type { HostEvent, Model } from "../../package/chat-workspace/src/protocol.public.js"

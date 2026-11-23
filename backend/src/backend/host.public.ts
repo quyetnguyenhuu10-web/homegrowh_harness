@@ -24,8 +24,9 @@ import type { Access, ActiveModelSelection, Model, ExtensionModelRegistration, C
 import { createSessionApi, type PluginHandle, type PluginRegistry,
   type SessionEvent } from "@hh/desktop-session"
 import type { SessionToolExecution, SessionOptions } from "@hh/desktop-session/types"
-import { createToolEventDispatcher, durableSessionEvent, toolRowId,
-  type TerminalInbox, type ToolRow } from "@hh/desktop-event-dispatcher"
+import { createSessionPersistenceDispatcher, durableSessionEvent, toolRowId,
+  type TerminalInbox } from "@hh/root-session-persistence"
+import { rootSessionJournal } from "./session_commit_journal.js"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
 import { error, filesystemModes, isConfirmDraftRequestId, isRenderItem, isTextAppearance, object, type BootstrapWire, type DesktopRequest, type HostEvent } from "@hh/desktop-protocol"
 import type { DesktopConfig } from "./config.contract.js";
@@ -527,37 +528,14 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
     void committed.catch(cause => { report(cause, owner) })
     return committed
   }
-  const toolRow = (owner: string, row: ToolRow, initial = false) => {
-    if (!isRenderItem(row)) throw error("render", "Tool projection is invalid")
-    if (initial && row.type === "tool" && row.id && row.callId && row.sendId
-      && row.lifecycle && row.lifecycle.status === "running"
-      && row.name !== "retry" && row.name !== "cancel"
-      && Number.isSafeInteger(row.lifecycle.startedAtMs))
-      markFirstAiRow(owner, row.sendId, row.id, "tool", row.lifecycle.startedAtMs)
-    // Host may already have inserted the consent placeholder. Native's later
-    // snapshot updates that same identity rather than appending a second row.
-    const alreadyRendered = row.name === "RequestWorkspaceAccess"
-      && idsFor(owner).has(row.id)
-    void render(owner, row, initial && !alreadyRendered)
-  }
   let refreshFinalizedOnPersistence: ((owner: string) => void) | undefined
   const dispatcher = adapters?.presentation && publishSessionEvent
     ? createSessionEventForwarder({ presentation: adapters.presentation,
       publish: publishSessionEvent, report: (cause, owner) => { report(cause, owner) },
       closePresentation: false })
-    : createToolEventDispatcher({ document: toolDocument, database,
+    : createSessionPersistenceDispatcher({ database, journal: rootSessionJournal,
     protocolRegistryPath: config.protocolPath,
     locateConversation: locationFor,
-    ui: {
-      // Background Sessions must keep their tool timeline in RAM even when
-      // another conversation owns the visible Chat viewport.
-      bufferFor: owner => displayed(owner) || sessionRows.isActive(owner) || idsFor(owner).size > 0 ? {
-        snapshot: () => [...idsFor(owner)].map(id => ({ id })),
-        update: (_id, row) => toolRow(owner, row),
-      } : null,
-      onToolReady: (owner, row) => toolRow(owner, row, true),
-    },
-    liveProjection: true,
     onError: (cause, owner) => report(cause, owner),
     onPersistence(owner, pending, failure) {
       if (failure !== null) {

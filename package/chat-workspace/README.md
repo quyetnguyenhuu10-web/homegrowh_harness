@@ -37,8 +37,10 @@ injects the selection port into React; SDKs do not import one another.
 See [migration and build/reinstall commands](../../docs/PRESENTATION_COMPOSER_SDK_INTEGRATION.md).
 The `src/protocol.public.ts` entry owns the process-neutral UI contract,
 and `src/prompt/` owns the Session-facing workspace prompt templates.
-The independent `internal/session` and `internal/event_dispatcher` packages
-retain their build/test contracts under the package owner. The standalone
+The independent `internal/session` and `internal/tool_presentation` packages
+retain their build/test contracts under the package owner. Root owns separate
+Session persistence under `backend/internal/session_persistence`; the former
+shared event-dispatcher package is not a runtime dependency. The standalone
 [`@hh/parse-token`](../../lib/parse-token/README.md) SDK owns the pure text-delta
 interpreter and its public rules asset; this application retains transcript
 accumulation and row identity. The standalone [`@hh/tool-status`](../../lib/tool-status/README.md) SDK owns
@@ -156,7 +158,7 @@ npm --prefix package/chat-workspace test
 bun test plugins/chat-workspace/test
 npm --prefix plugins/chat-workspace run typecheck
 npm --prefix plugins/chat-workspace run typecheck:backend
-npm --prefix package/chat-workspace/internal/event_dispatcher test
+npm --prefix package/chat-workspace/internal/tool_presentation test
 npm --prefix host/desktop run build:js
 npm run verify:quick
 npm run verify:semantic

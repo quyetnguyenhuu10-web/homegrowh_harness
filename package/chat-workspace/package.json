@@ -20,7 +20,7 @@
     "@hh/conversation-store": "file:../../lib/conversation-store",
     "@hh/conversation-history-pager": "file:../conversation-history-pager",
     "@hh/conversation-timeline": "file:../conversation-timeline",
-    "@hh/desktop-event-dispatcher": "file:./internal/event_dispatcher",
+    "@hh/tool-presentation-dispatcher": "file:./internal/tool_presentation",
     "@hh/desktop-protocol": "file:../desktop_protocol",
     "@hh/desktop-session": "file:./internal/session",
     "@hh/error-contract": "file:../error_contract",

@@ -1,0 +1,20 @@
+{
+  "name": "@hh/tool-presentation-dispatcher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/dispatcher.public.js",
+  "types": "./dist/dispatcher.public.d.ts",
+  "exports": {
+    ".": "./dist/dispatcher.public.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@hh/error-contract": "file:../../../error_contract",
+    "@hh/tool-status": "file:../../../../lib/tool-status"
+  }
+}

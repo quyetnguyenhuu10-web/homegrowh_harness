@@ -5,11 +5,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createConversationStore } from "../../lib/conversation-store/dist/index.js"
 import { loadLatestPage, loadPage } from "@hh/conversation-history-pager"
-import { createToolEventDispatcher } from "../../package/chat-workspace/internal/event_dispatcher/dist/dispatcher.public.js"
+import { createSessionPersistenceDispatcher } from "@hh/root-session-persistence"
+import { createToolPresentationDispatcher } from "../../package/chat-workspace/internal/tool_presentation/dist/dispatcher.public.js"
+import { rootSessionJournal } from "../src/backend/session_commit_journal.js"
 import { createHostHistory } from "../src/backend/host.history.support_public.js"
 import { createDisplayProjectionOwner } from "../src/backend/display_projection.js"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
-import { toolRowId } from "@hh/desktop-event-dispatcher"
+import { toolRowId } from "@hh/root-session-persistence"
 import type { ConversationOwner } from "../../package/chat-workspace/src/backend/legacy_catalog.public.js"
 import { error, object, isRenderItem } from "@hh/desktop-protocol"
 const display = createDisplayProjectionOwner({ createToolStatusParser, parseRetryEvent, toolRowId,
@@ -38,8 +40,10 @@ async function fixture() {
   } }
   const owner: ConversationOwner = { id: "owner", directory, databaseFile: location.file,
     repositoryPath: directory, repositoryFile: "repo.json", title: "Images" }
-  const dispatcher = createToolEventDispatcher({ document, database, autoDispatch: false,
-    locateConversation: () => location })
+  const dispatcher = createToolPresentationDispatcher({ document })
+  const persistence = createSessionPersistenceDispatcher({ database, journal: rootSessionJournal,
+    autoDispatch: false, locateConversation: () => location,
+    protocolRegistryPath: process.env.HH_IMAGE_TEST_PROTOCOL })
   const history = () => createHostHistory({ database, toolDocument: document,
     dbRoot: root, repoFor: () => "fixture-repo", loadLatestPage, loadPage,
     payloadTypes: display.displayPayloadTypes(document), locationFor: () => location, display,
@@ -52,28 +56,28 @@ async function fixture() {
     return reply.value as any
   }
   async function deliver(ok = true) {
-    const queue = dispatcher.sessionBuffer(owner.id, "run")
-    queue.push({ kind: "event", sequence: 1, timestamp_ms: 100, source: "sessions_v2", level: 1,
+    const event1 = { kind: "event", sequence: 1, timestamp_ms: 100, source: "sessions_v2", level: 1,
       type: "tool_snapshot", references: [], data: { turn_id: 1, tool_index: 0, ready: true,
         tool_call: { id: "image-call", type: "function", function: { name: "view_image",
-          arguments: JSON.stringify({ images: requests }) } } } })
-    queue.push({ kind: "event", sequence: 2, timestamp_ms: 200, source: "sessions_v2", level: 1,
+          arguments: JSON.stringify({ images: requests }) } } } }
+    const event2 = { kind: "event", sequence: 2, timestamp_ms: 200, source: "sessions_v2", level: 1,
       type: "tool_result", references: [], data: { call_id: "image-call", result: {
         role: "tool", tool_call_id: "image-call", content: [
           { type: "input_text", text: JSON.stringify({ results: [{ ok, error: ok ? null : failure,
             value: ok ? { images: requests.map((request, index) => ({ ...request, index })) } : null }] }) },
           ...(ok ? sources.map(image_url => ({ type: "input_image", image_url })) : []),
-        ] } } })
-    // Exercise live parsing/projection and the real SQLite history/cache owner.
-    // Publish the canonical batch directly; EOF journal hard-link publication is
-    // a separate lifecycle suite and is unavailable under native PSEC.
-    const batch = queue.readBatch()
-    await invoke("append_batch", { events: batch.events.map(event => ({ ...event,
-      references: [{ type: "desktop_run_id", value: "run" }] })) })
-    queue.ack(batch.through)
+        ] } } }
+    // The Chat projection reads live native events independently. Root owns
+    // the same canonical events' checkpoint, SQLite commit and ACK lifecycle.
+    dispatcher.sessionBuffer(owner.id, "run").push(event1, event2)
+    const queue = persistence.sessionBuffer(owner.id, "run")
+    queue.push(event1, event2)
+    await persistence.checkpointSession(owner.id, "run", { flush: false })
+    await persistence.flushSession(owner.id, "run")
   }
   return { owner, dispatcher, history, invoke, deliver, operations,
-    async close() { await dispatcher.dispose(); await rm(root, { recursive: true, force: true }) } }
+    async close() { await dispatcher.dispose(); await persistence.dispose();
+      await rm(root, { recursive: true, force: true }) } }
 }
 
 test("real live image delivery, durable display materialization and fresh cached reopen retain every source", async () => {

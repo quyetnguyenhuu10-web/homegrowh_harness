@@ -29,7 +29,7 @@ await build({
     "@hh/desktop-protocol": join(root, "package/desktop_protocol/src/protocol.public.ts"),
     "@hh/conversation-store": join(root, "lib/conversation-store/src/index.ts"),
     "@hh/conversation-history-pager": join(root, "package/conversation-history-pager/src/index.ts"),
-    "@hh/desktop-event-dispatcher": join(root, "package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.ts"),
+    "@hh/root-session-persistence": join(root, "backend/internal/session_persistence/src/dispatcher.public.ts"),
     "@hh/conversation-timeline/timeline": join(root, "package/conversation-timeline/src/timeline.public.ts"),
   },
   nodePaths: [

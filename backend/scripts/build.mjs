@@ -42,6 +42,8 @@ if (needErrorBuild)
     stdio: "inherit",
   })
 await mkdir(out, { recursive: true })
+const rootPersistence = resolve(repository, "backend/internal/session_persistence")
+await mkdir(resolve(rootPersistence, "dist"), { recursive: true })
 const options = {
   bundle: true, platform: "node", format: "esm", target: "node24",
   sourcemap: true, logLevel: "warning",
@@ -50,7 +52,7 @@ const options = {
     "@hh/desktop-protocol": resolve(repository, "package/desktop_protocol/src/protocol.public.ts"),
     "@hh/conversation-store": resolve(repository, "lib/conversation-store/src/index.ts"),
     "@hh/conversation-history-pager": resolve(repository, "package/conversation-history-pager/src/index.ts"),
-    "@hh/desktop-event-dispatcher": resolve(repository, "package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.ts"),
+    "@hh/root-session-persistence": resolve(repository, "backend/internal/session_persistence/src/dispatcher.public.ts"),
     "@hh/conversation-timeline/timeline": resolve(repository, "package/conversation-timeline/src/timeline.public.ts"),
   },
   nodePaths: [
@@ -69,8 +71,21 @@ await build({
   outExtension: { ".js": ".mjs" },
 })
 await build({
+  ...options,
+  entryPoints: [resolve(rootPersistence, "src/dispatcher.public.ts")],
+  outfile: resolve(rootPersistence, "dist/dispatcher.public.mjs"),
+})
+await build({
   ...options, entryPoints: [resolve(source, "runtime.public.ts")],
   outfile: resolve(out, "runtime.mjs"),
+})
+await build({
+  ...options, entryPoints: [resolve(source, "backend/session_commit_journal.ts")],
+  outfile: resolve(out, "session_commit_journal.mjs"),
+})
+await build({
+  ...options, entryPoints: [resolve(source, "backend/session_journal_codec.shared_leaf.ts")],
+  outfile: resolve(out, "session_journal_codec.mjs"),
 })
 await build({
   ...options, entryPoints: [resolve(source, "database_service.worker.public.ts")],

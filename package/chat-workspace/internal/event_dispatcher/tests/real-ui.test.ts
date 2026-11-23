@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { createChatRenderBuffer } from "@hh/chat-presentation-core/buffers"
 import type { ChatRenderItem } from "@hh/chat-ui-react"
 import { createConversationStore } from "../../../../../lib/conversation-store/dist/index.js"
-import { createToolEventDispatcher } from "../dist/dispatcher.public.js"
+import { createToolEventDispatcher } from "./root-journal-fixture.mjs"
 
 test("public UI render buffer updates only the selected conversation's existing row", async () => {
   const directory = await mkdtemp(join(tmpdir(), "hh-ui-dispatch-"))

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "verify:events": "npm --prefix ../../lib/parse-token run verify && npm --prefix ../../lib/tool-status run verify && npm --prefix ../../package/chat-workspace/internal/session run verify && npm --prefix ../../package/chat-workspace/internal/event_dispatcher test",
+    "verify:events": "npm --prefix ../../lib/parse-token run verify && npm --prefix ../../lib/tool-status run verify && npm --prefix ../../package/chat-workspace/internal/session run verify && npm --prefix ../../package/chat-workspace/internal/tool_presentation test",
     "typecheck": "tsc --noEmit",
     "test:client-sdk": "bun test --preload ./test/react-peers.ts test/ui-owned-render-buffer.test.ts test/focus-resync.test.ts test/send-recovery-owner.test.ts test/stream-ui.test.ts test/cancel-intent.test.ts test/history-readiness.test.tsx test/active-session-ram.test.ts test/persistence-banner.test.tsx test/workspace-transport-disconnect.test.ts test/model-catalog-ui-transport.test.ts test/image-send-ready.test.ts ../../package/chat-workspace/tests/unconfirmed-send.test.ts",
     "typecheck:backend": "tsc --noEmit -p tsconfig.backend.json",
@@ -39,6 +39,7 @@
     "@hh/native-file-lock": "file:../../package/native-file-lock",
     "@hh/parse-token": "file:../../lib/parse-token",
     "@hh/tool-status": "file:../../lib/tool-status",
+    "@hh/tool-presentation-dispatcher": "file:../../package/chat-workspace/internal/tool_presentation",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "@hh/chat-client": "file:../../package/chat-client",

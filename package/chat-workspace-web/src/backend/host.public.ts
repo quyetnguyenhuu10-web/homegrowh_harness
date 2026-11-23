@@ -25,8 +25,9 @@ import type { ActiveModelSelection, ChatRenderItem, ConversationActivityEvent, F
 import { createSessionApi, type PluginHandle, type PluginRegistry,
   type SessionEvent } from "@hh/desktop-session"
 import { createFileChangeLedger, planInverseEdits, applyUndoResult } from "@hh/file-change-ledger"
-import { createToolEventDispatcher, durableSessionEvent, toolRowId,
-  type TerminalInbox, type ToolRow } from "@hh/desktop-event-dispatcher"
+import { durableSessionEvent } from "@hh/root-session-persistence"
+import { toolRowId, type TerminalInbox, type ToolRow } from "@hh/tool-presentation-dispatcher"
+import { createHostDispatchers } from "./host_dispatcher_composition.js"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
 import { error, filesystemModes, isRenderItem, isTextAppearance, object, type BootstrapWire, type DesktopRequest, type HostEvent } from "@hh/desktop-protocol"
 import { accessOptions } from "./config.js";
@@ -469,7 +470,7 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
     void render(owner, row, initial && !alreadyRendered)
   }
   let refreshFinalizedOnPersistence: ((owner: string) => void) | undefined
-  const dispatcher = createToolEventDispatcher({ document: toolDocument, database,
+  const dispatcher = createHostDispatchers({ document: toolDocument, database,
     protocolRegistryPath: config.protocolPath,
     locateConversation: locationFor,
     ui: {
@@ -481,7 +482,6 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       } : null,
       onToolReady: (owner, row) => toolRow(owner, row, true),
     },
-    liveProjection: true,
     onError: (cause, owner) => report(cause, owner),
     onPersistence(owner, pending, failure) {
       if (failure !== null) {

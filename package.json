@@ -23,7 +23,7 @@
     "release:publish": "node scripts/release/publish-update.mjs",
     "release:trim": "node scripts/release/trim-modules.mjs",
     "release:smoke": "node scripts/release/smoke.mjs",
-    "check:architecture": "node scripts/architecture/check_lib_boundaries.mjs && node scripts/architecture/check_ownership.mjs",
+    "check:architecture": "node scripts/architecture/check_lib_boundaries.mjs && node scripts/architecture/check_ownership.mjs && node scripts/verification/check-dispatcher-boundaries.mjs",
     "check:source": "node scripts/architecture/check_source_boundaries.mjs",
     "source:fix-types": "node scripts/architecture/type_contract_codemod.mjs",
     "check:source:cpp": "node scripts/architecture/check_source_boundaries.mjs --language cpp",

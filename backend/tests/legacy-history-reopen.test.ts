@@ -8,7 +8,7 @@ import { createDisplayProjectionOwner } from "../src/backend/display_projection.
 import { createHostHistory } from "../src/backend/host.history.support_public.js"
 import { sessionDurationRowId } from "../src/backend/transcript_identity.shared_leaf.js"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
-import { toolRowId } from "@hh/desktop-event-dispatcher"
+import { toolRowId } from "@hh/root-session-persistence"
 import { error, object, isRenderItem, type ChatRenderItem } from "@hh/desktop-protocol"
 import type { ConversationOwner } from "../../package/chat-workspace/src/backend/legacy_catalog.public.js"
 

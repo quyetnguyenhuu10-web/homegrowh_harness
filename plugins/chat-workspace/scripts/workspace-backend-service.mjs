@@ -47,8 +47,7 @@ import { externalWorkspaceDirectory } from
   "../../../package/chat-workspace/internal/session/src/session.workspace_access.ts"
 import { createDisplayProjectionOwner } from
   "../../../package/chat-workspace/src/backend/display_projection.public.ts"
-import { toolRowId } from
-  "../../../package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.ts"
+import { toolRowId } from "@hh/tool-presentation-dispatcher"
 
 const fault = (operation, message, data = [], causes = []) => ({
   source: "chat_workspace", operation, type: "validation_error",
@@ -580,12 +579,6 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
           { ...asError(cause, "file_changes"), data: [{ conversationId }] }),
       })
       presentation = createWorkspacePresentationOwner({
-        localJournalDirectory: conversationId => {
-          const link = workspace.get(conversationId)
-          if (!link) throw fault("presentation_journal", "No linked Chat-owned journal directory",
-            [{ conversationId }])
-          return link.modelDirectory
-        },
         toolDocument,
         tokenDocument,
         display: createDisplayProjectionOwner({

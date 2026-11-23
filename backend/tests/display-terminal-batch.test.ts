@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
 import { createDisplayProjectionOwner } from "../src/backend/display_projection.js"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
-import { toolRowId } from "@hh/desktop-event-dispatcher"
+import { toolRowId } from "@hh/root-session-persistence"
 import { error, object, isRenderItem } from "@hh/desktop-protocol"
 
 const { createDisplayProjection } = createDisplayProjectionOwner({

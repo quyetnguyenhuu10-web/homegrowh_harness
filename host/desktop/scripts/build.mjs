@@ -63,7 +63,7 @@ for (const item of extensionConfig.extension) {
     && /^[a-z][a-z0-9_-]*$/.test(item.directory) ? item.directory : item.id
   await npmBuild(resolve(root, "../../plugins", packageDirectory))
 }
-for (const owner of ["lib/conversation_list", "internal/session", "internal/event_dispatcher"]) {
+for (const owner of ["lib/conversation_list", "internal/session", "internal/tool_presentation"]) {
   await npmBuild(`${root}/../../package/chat-workspace/${owner}`)
 }
 await mkdir(`${root}/dist`, { recursive: true })

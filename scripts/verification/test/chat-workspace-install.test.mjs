@@ -34,8 +34,8 @@ test("Chat installer plan performs no install and enumerates dependency owners b
     assert.ok(installOwners.indexOf("lib/parse-token") < installOwners.indexOf(consumer))
   assert.ok(builtBeforeConsumers.has("lib/parse-token"))
   assert.ok(builtBeforeConsumers.has("lib/tool-status"))
-  assert.ok(builtBeforeConsumers.has("package/chat-workspace/internal/event_dispatcher"))
-  for (const owner of ["package/chat-workspace/internal/event_dispatcher", "package/chat-workspace", "plugins/chat-workspace"])
+  assert.ok(builtBeforeConsumers.has("package/chat-workspace/internal/tool_presentation"))
+  for (const owner of ["package/chat-workspace/internal/tool_presentation", "package/chat-workspace", "plugins/chat-workspace"])
     assert.ok(installOwners.indexOf("lib/tool-status") < installOwners.indexOf(owner))
   assert.match(result.stdout, /--install-links=true/)
   assert.ok(!result.stdout.includes("--install-links=false"))
@@ -96,7 +96,7 @@ test("tool-status is built and installed before dispatcher build and application
     run: (_command, args) => { calls.push(args.slice(1)); return { status: 0 } } })
   const built = owner => calls.findIndex(args => args[0] === "run" && args[3] === resolve(root, owner))
   const installed = owner => calls.findIndex(args => args[1] === "--prefix" && args[2] === resolve(root, owner))
-  const dispatcher = "package/chat-workspace/internal/event_dispatcher"
+  const dispatcher = "package/chat-workspace/internal/tool_presentation"
   assert.ok(built("lib/tool-status") < installed(dispatcher))
   assert.ok(installed(dispatcher) < built(dispatcher))
   for (const consumer of ["package/chat-workspace", "plugins/chat-workspace"])

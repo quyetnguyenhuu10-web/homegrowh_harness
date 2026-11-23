@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createSessionApi } from "../../session/dist/session.public.js"
 import { normalize_error } from "../../../../error_contract/error.mjs"
-import { createToolEventDispatcher } from "../dist/dispatcher.public.js"
+import { createToolEventDispatcher } from "./root-journal-fixture.mjs"
 import { createConversationStore } from "../../../../../lib/conversation-store/dist/index.js"
 
 test("public Session send feeds the dispatcher buffer and real DB without dropping control events", async () => {

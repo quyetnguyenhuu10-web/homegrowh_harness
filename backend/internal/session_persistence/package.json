@@ -1,0 +1,22 @@
+{
+  "name": "@hh/root-session-persistence",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Root-owned Session event queue, SQLite delivery and terminal journal",
+  "main": "./dist/dispatcher.public.mjs",
+  "types": "./src/dispatcher.public.ts",
+  "exports": {
+    ".": {
+      "types": "./src/dispatcher.public.ts",
+      "default": "./dist/dispatcher.public.mjs"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hh/error-contract": "file:../../../package/error_contract"
+  }
+}

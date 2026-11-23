@@ -83,7 +83,7 @@ try {
       "@hh/conversation-store": resolve(root, "lib/conversation-store/src/index.ts"),
       "@hh/conversation-history-pager": resolve(root, "package/conversation-history-pager/src/index.ts"),
       "@hh/conversation-timeline/timeline": resolve(root, "package/conversation-timeline/src/timeline.public.ts"),
-      "@hh/desktop-event-dispatcher": resolve(root, "package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.ts"),
+      "@hh/root-session-persistence": resolve(root, "backend/internal/session_persistence/src/dispatcher.public.ts"),
     },
     nodePaths: [resolve(backend, "node_modules"), resolve(canonical, "node_modules"),
       resolve(root, "host/desktop/node_modules"),

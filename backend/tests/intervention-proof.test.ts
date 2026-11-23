@@ -1,11 +1,12 @@
 import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { expect, test } from "bun:test"
-import { mkdtemp, rm, readFile } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createLibraryRegistry } from "../src/runtime.public.js"
 import { createSessionRowRam } from "../src/backend/session_row_ram.js"
-import { createToolEventDispatcher } from "../../package/chat-workspace/internal/event_dispatcher/dist/dispatcher.public.js"
+import { createSessionPersistenceDispatcher } from "@hh/root-session-persistence"
+import { rootSessionJournal } from "../src/backend/session_commit_journal.js"
 import { createInterventionQueue } from "../../package/chat-client/src/intervention.public.ts"
 import { commitInterventionProof } from "../src/backend/intervention_proof.js"
 import type { ChatRenderItem } from "../../package/chat-workspace/src/protocol.public.js"
@@ -22,8 +23,8 @@ test("native proof commits user bubble in the existing 4-thread RAM timeline; DB
   if (database.error !== null) throw database.error
   const location = { directory, file: "conversation.db" }
   const rows = createSessionRowRam({ isError: is_hh_error, normalizeError: normalize_error })
-  const toolDocument = JSON.parse(await readFile(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
-  const dispatcher = createToolEventDispatcher({ document: toolDocument, database: database.value,
+  const dispatcher = createSessionPersistenceDispatcher({ journal: rootSessionJournal,
+    database: database.value,
     locateConversation: () => location, autoDispatch: false })
   const nativeSessionBuffer = dispatcher.sessionBuffer("convA", "send-1")
   const queue = createInterventionQueue(() => {})

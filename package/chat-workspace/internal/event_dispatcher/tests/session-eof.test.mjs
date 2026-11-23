@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, readdir, writeFile } from "node:fs/promis
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createToolEventDispatcher } from "../dist/dispatcher.public.js"
+import { createToolEventDispatcher } from "./root-journal-fixture.mjs"
 import { createConversationStore } from "../../../../../lib/conversation-store/dist/index.js"
 
 const document = JSON.parse(await readFile(

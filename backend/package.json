@@ -20,7 +20,7 @@
     "@hh/conversation-store": "file:../lib/conversation-store",
     "@hh/conversation-history-pager": "file:../package/conversation-history-pager",
     "@hh/conversation-timeline": "file:../package/conversation-timeline",
-    "@hh/desktop-event-dispatcher": "file:../package/chat-workspace/internal/event_dispatcher",
+    "@hh/root-session-persistence": "file:./internal/session_persistence",
     "@hh/desktop-protocol": "file:../package/desktop_protocol",
     "@hh/desktop-session": "file:../package/chat-workspace/internal/session",
     "@hh/error-contract": "file:../package/error_contract",

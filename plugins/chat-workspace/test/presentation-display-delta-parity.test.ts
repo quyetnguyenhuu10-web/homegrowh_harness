@@ -14,7 +14,7 @@ import { createDisplayProjectionOwner } from
   "../../../backend/src/backend/display_projection.ts"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
 import { toolRowId } from
-  "../../../package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.ts"
+  "../../../package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"
 import { error, object, isRenderItem } from "@hh/desktop-protocol"
 
 const toolDocument = JSON.parse(await readFile(

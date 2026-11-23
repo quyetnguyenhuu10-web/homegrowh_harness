@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto"
-import { join } from "node:path"
-import { createToolEventDispatcher, type ToolRow } from "@hh/desktop-event-dispatcher"
+import { createToolPresentationDispatcher, type ToolHistory, type ToolRow } from "@hh/tool-presentation-dispatcher"
 import { createTokenDeltaParser } from "@hh/parse-token"
 import { createTextTranscript, type TextRow } from "@hh/conversation-timeline"
 import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
@@ -103,10 +102,6 @@ function textRowId(owner: string, run: string, stream: string,
 /** Workspace is the only process running these two original presentation DSLs.
  * Root continues to own native Session, SQLite and SDK render-row RAM. */
 export function createWorkspacePresentationOwner(options: {
-  /** Chat-owned filesystem spool from the verified repository link; Root
-   * remains the remote SQLite owner. */
-  localJournalDirectory?: (conversationId: string) => string
-  protocolRegistryPath?: string
   toolDocument: unknown
   tokenDocument: unknown
   display: DisplayProjectionOwner
@@ -128,8 +123,8 @@ export function createWorkspacePresentationOwner(options: {
   const tokenParser = createTokenDeltaParser(options.tokenDocument)
   const display = options.display
   const renderedIds = new Map<string, Set<string>>()
-  // Only row identities are mirrored here so the original dispatcher can
-  // detect its initial insert; actual SDK row contents remain in Root RAM.
+  // Row identities let the Chat presentation update an already visible row.
+  // The authoritative SDK conversation state remains in Root.
   const readyPublishes = new Set<string>()
   const transcripts = new Map<string, {
     profile: Profile
@@ -152,37 +147,6 @@ export function createWorkspacePresentationOwner(options: {
   let transportSequence = 0
   let lastTransportId: string | undefined
 
-  const invokeRootDatabase = async (name: string, input: ObjectValue) => {
-    try {
-      const conversationId = identity(input.directory, "conversationId")
-      if (input.file !== "conversation.db")
-        throw fault("terminal_store", "Invalid conversation database identity")
-      let value
-      if (name === "append_terminal_delta") value = await options.callRoot("root.terminal.output", {
-        conversationId, frame: {
-          stream_id: input.stream_id, cursor: input.cursor, terminal_id: input.terminal_id,
-          command_id: input.command_id, bytes_base64: input.bytes_base64, completed: input.completed,
-        },
-      })
-      else if (name === "read_terminal_stream") value = await options.callRoot("root.terminal.history", {
-        conversationId, terminal_id: input.terminal_id, command_id: input.command_id,
-      })
-      else throw fault("terminal_store", "Unsupported terminal storage operation")
-      return { value, error: null }
-    } catch (cause) { return { value: null, error: original(cause, "terminal_store") } }
-  }
-  const locateConversation = (conversationId: string) => ({
-    directory: identity(conversationId, "conversationId"),
-    file: "conversation.db",
-  })
-  const readRootDatabase = async (conversationId: string, name: string, input: ObjectValue) => {
-    const result = await invokeRootDatabase(name, {
-      ...locateConversation(conversationId), ...input,
-    })
-    if (result.error !== null) throw result.error
-    return result.value
-  }
-
   const render = (conversationId: string, sendId: string,
     row: ToolRow | Presented | Extract<ChatRenderItem, {type: "user" | "session_duration"}>,
     initial = false, timestampMs?: number) => {
@@ -195,14 +159,8 @@ export function createWorkspacePresentationOwner(options: {
       ...(timestampMs === undefined ? {} : { timestampMs }) })
     ids.add(row.id)
   }
-  const dispatcher = createToolEventDispatcher({
+  const dispatcher = createToolPresentationDispatcher({
     document: options.toolDocument,
-    database: { invoke: invokeRootDatabase },
-    locateConversation,
-    ...(options.localJournalDirectory ? { journalDirectory: (id: string) =>
-      options.localJournalDirectory!(identity(id, "conversationId")) } : {}),
-    protocolRegistryPath: options.protocolRegistryPath,
-    projectionOnly: !!options.rootEvents,
     ui: {
       bufferFor: conversationId => ({
         snapshot: () => [...(renderedIds.get(conversationId) ?? [])].map(id => ({ id })),
@@ -303,8 +261,7 @@ export function createWorkspacePresentationOwner(options: {
       || typeof event.type !== "string" || !Array.isArray(event.references)
       || (typeof event.timestamp_ms !== "number" && typeof event.timestamp_ms !== "string"))
       throw fault("presentation_stream", "Malformed original EventPort event")
-    // Do not modify event/source/data/references. The native event is already
-    // authored by its owner; dispatcher owns durable Send reference stamping.
+    // Preserve the original EventPort frame. Root owns the durable event record.
     dispatcher.sessionBuffer(conversationId, sendId).push(event)
     options.fileChanges?.observe({ conversationId, sendId }, event as NativeEvent)
     if (event.source === "host_desktop" && event.type === "user_message"
@@ -504,8 +461,12 @@ export function createWorkspacePresentationOwner(options: {
         tool: async () => null,
         row: async () => null,
         terminal: async (terminalId, commandId) => {
-          const result = await readRootDatabase(conversationId,
-            "read_terminal_stream", { terminal_id: terminalId, command_id: commandId })
+          let result: unknown
+          try {
+            result = await options.callRoot("root.terminal.history", {
+              conversationId, terminal_id: terminalId, command_id: commandId,
+            })
+          } catch (cause) { throw original(cause, "terminal_store") }
           if (!object(result) || typeof result.ansiBase64 !== "string"
             || typeof result.completed !== "boolean")
             throw error("history", "Database returned invalid terminal history")
@@ -593,26 +554,24 @@ export function createWorkspacePresentationOwner(options: {
     },
     async checkpoint(input: Identity & { through: number; flush?: boolean }) {
       await barrier(input, "presentation_checkpoint")
-      await dispatcher.checkpointSession(input.conversationId, input.sendId, { flush: input.flush })
       return true
     },
     async flush(input: Identity) {
-      await dispatcher.flushSession(identity(input.conversationId, "conversationId"),
-        identity(input.sendId, "sendId"))
+      identity(input.conversationId, "conversationId")
+      identity(input.sendId, "sendId")
       return true
     },
     async flushOwner(input: { conversationId: string }) {
-      await dispatcher.flush(identity(input.conversationId, "conversationId"))
+      identity(input.conversationId, "conversationId")
       return true
     },
     async recover(input: { conversationId: string }) {
-      const conversationId = identity(input.conversationId, "conversationId")
-      await dispatcher.recover(conversationId)
+      identity(input.conversationId, "conversationId")
       return true
     },
-    async restore(input: { conversationId: string }) {
+    async restore(input: { conversationId: string; history?: ToolHistory }) {
       const conversationId = identity(input.conversationId, "conversationId")
-      const rows = await dispatcher.restore(conversationId)
+      const rows = await dispatcher.restore(conversationId, input.history)
       for (const row of rows)
         if (!renderedIds.get(conversationId)?.has(row.id))
           render(conversationId, row.sendId ?? "", row, true)
@@ -632,11 +591,25 @@ export function createWorkspacePresentationOwner(options: {
       const batch = input.batch
       if (!object(batch) || typeof batch.streamId !== "string" || !Array.isArray(batch.frames))
         throw fault("presentation_terminal", "Missing original terminal inbox batch")
-      await dispatcher.dispatchTerminal(conversationId, {
-        readBatch: async () => batch,
-        // Physical Chat service ACKs its owned inbox only after this succeeds.
-        ack: async () => {},
-      })
+      // Chat updates its live display first; Root alone commits terminal
+      // history. Physical Chat ACKs its owned inbox only after both succeed.
+      // Retrying the same batch remains safe in both projection and Root.
+      await dispatcher.terminal(conversationId, batch)
+      for (const [index, frame] of batch.frames.entries()) {
+        let receipt: unknown
+        try {
+          receipt = await options.callRoot("root.terminal.output", {
+            conversationId,
+            frame: {
+              stream_id: batch.streamId, cursor: batch.after + index + 1,
+              terminal_id: frame.terminalId, command_id: 1,
+              bytes_base64: frame.bytesBase64, completed: frame.kind === "completed",
+            },
+          })
+        } catch (cause) { throw original(cause, "presentation_terminal") }
+        if (!object(receipt) || typeof receipt.duplicate !== "boolean")
+          throw fault("presentation_terminal", "Invalid Root terminal persistence receipt")
+      }
       return true
     },
     async markFailedUserMessage(input: Identity & { inputId: string; through: number }) {

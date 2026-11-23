@@ -4,7 +4,8 @@ import { backup, DatabaseSync } from "node:sqlite"
 import { join } from "node:path"
 import { createConversationStore } from "@hh/conversation-store"
 import { isDeepStrictEqual } from "node:util"
-import { createToolEventDispatcher } from "@hh/desktop-event-dispatcher"
+import { createSessionPersistenceDispatcher } from "@hh/root-session-persistence"
+import { rootSessionJournal } from "./backend/session_commit_journal.js"
 import { createSessionApi, type SessionControl, type SessionOptions } from "@hh/desktop-session"
 import { invokeSessionRuntime } from "@hh/session-runtime-v2"
 import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
@@ -65,8 +66,6 @@ export async function openRootBackend(config: RootConfig, listener: RootListener
   const table = new Map((await catalog.readFlatCatalog(databaseRoot, catalogDbPath))
     .map(owner => [owner.id, owner]))
   const protocols: unknown = JSON.parse(await readFile(protocolPath, "utf8"))
-  const document: unknown = JSON.parse(await readFile(
-    new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
   const database = createConversationStore()
   const registry: SessionOptions["registry"] = {
     async resolve(capability) {
@@ -99,8 +98,8 @@ export async function openRootBackend(config: RootConfig, listener: RootListener
     process.stderr.write(rootJson(issue) + "\n")
     return issue
   }
-  const dispatcher = createToolEventDispatcher({
-    document, database, protocolRegistryPath: protocolPath,
+  const dispatcher = createSessionPersistenceDispatcher({
+    database, journal: rootSessionJournal, protocolRegistryPath: protocolPath,
     locateConversation: locate, onError: report,
   })
   const storage = async (name: string, owner: FlatConversationOwner, args: Record<string, unknown> = {}) => {
