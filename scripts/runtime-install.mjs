@@ -12,4 +12,9 @@ export function installedBinDirectory() {
 }
 
 export const installedExecutable = name => resolve(installedBinDirectory(), name)
-export const installedRuntimeConfig = () => resolve(installedBinDirectory(), "../configs/runtimev2.toml")
+// A checkout bootstrap generates a runtime config with paths to its own
+// executable/ tree. Production launchers continue to use the installed config
+// unless the caller explicitly supplies this checkout-local configuration.
+export const installedRuntimeConfig = () => process.env.HH_RUNTIME_CONFIG_PATH
+  ? resolve(process.env.HH_RUNTIME_CONFIG_PATH)
+  : resolve(installedBinDirectory(), "../configs/runtimev2.toml")

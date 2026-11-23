@@ -15,7 +15,9 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { installedExecutable } from "./runtime-install.mjs"
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)))
-const rootPort = 8080
+const rootPort = Number(process.env.HH_ROOT_API_PORT ?? 8080)
+if (!Number.isSafeInteger(rootPort) || rootPort < 1 || rootPort > 65535)
+  throw Error("Invalid HH_ROOT_API_PORT for the local Root listener")
 const rootOrigin = `http://127.0.0.1:${rootPort}`
 const rootEntry = resolve(root, "backend/scripts/start.mjs")
 const chatEntry = resolve(root, "plugins/chat-workspace/scripts/start-backend.mjs")
@@ -187,7 +189,12 @@ async function main() {
     const chatUrl = await Promise.race([waitForChat(chatProcess), cancelled.then(() => { throw Error("Da huy khoi dong") })])
     console.log("[Chat] San sang: " + chatUrl)
 
-    desktopProcess = start("Desktop", desktopEntry, ["--chat-model-url", chatUrl], env)
+    const desktopArgs = ["--chat-model-url", chatUrl]
+    if (env.HH_RUNTIME_CONFIG_PATH)
+      desktopArgs.push("--runtime-config", env.HH_RUNTIME_CONFIG_PATH)
+    if (env.HH_DESKTOP_PROFILE)
+      desktopArgs.push("--profile", env.HH_DESKTOP_PROFILE)
+    desktopProcess = start("Desktop", desktopEntry, desktopArgs, env)
     console.log("[Desktop] Da khoi dong. Dong Desktop hoac Ctrl+C de dung ca ba tien trinh.")
     const ended = await Promise.race([
       desktopProcess.exited.then(result => ({ name: "Desktop", result })),

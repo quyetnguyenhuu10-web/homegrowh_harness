@@ -1,5 +1,33 @@
 # Homegrowh Harness
 
+## Chạy ứng dụng từ một bản clone sạch (Windows)
+
+Sau `git clone`, mở PowerShell trong thư mục clone và chạy **một lệnh**:
+
+```powershell
+npm run app
+```
+
+Lần đầu, lệnh tự cài dependency theo thứ tự, build SDK nội bộ, biên dịch Native
+C++ từ chính checkout vào `executable/`, sinh cấu hình `.local/runtimev2.toml`
+portable, build Root, Chat, các extension và Electron, chạy verification rồi
+mở Homegrowth Harness. Những lần sau bỏ qua setup nếu commit, source và
+artifact chưa thay đổi. Có thể dùng `npm run app:setup` để chỉ setup/build;
+`npm run app -- --force` để làm lại setup; `npm run app -- --plan` chỉ xem
+những bước sẽ thực hiện.
+
+**Yêu cầu có sẵn:** Windows x64, Node.js 24+ kèm npm 11+, CMake 3.25+, MSVC
+C++20 / Windows SDK (Visual Studio Build Tools); lần đầu cần Internet để tải
+dependencies và Node CMake pin. Lệnh không tự cài Visual Studio hay CMake.
+
+Khác `npm run start:all` (chỉ khởi động bản đã build), `npm run app` chạy được
+từ clone chưa có `node_modules`, `dist` hay Native. Mỗi checkout có Native
+runtime riêng, không ghi đè bản cài sẵn dưới `%LOCALAPPDATA%/Programs/`.
+Dữ liệu hội thoại và profile được lưu ở `%LOCALAPPDATA%/Homegrowh Harness/instances/`
+theo đường dẫn checkout, nên giữ lại khi xóa/re-clone tại cùng vị trí.
+Khi cổng 8080 đã có một Root khác, launcher tìm cổng loopback còn trống và
+không tự đóng tiến trình của ứng dụng khác.
+
 ## Contract kiến trúc
 
 Trước khi sửa code, đọc [`CONTRACT.md`](CONTRACT.md). File này khóa ba boundary

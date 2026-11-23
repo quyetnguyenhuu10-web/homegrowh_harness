@@ -26,12 +26,31 @@
         "CMAKE_BUILD_TYPE": "Release",
         "HH_PACKAGE_RUNTIME_TOOLS": "ON"
       }
+    },
+    {
+      "name": "checkout",
+      "displayName": "Configure native runtime inside this checkout",
+      "binaryDir": "${sourceDir}/build-checkout",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "HH_BUILD_TESTS": "OFF",
+        "HH_PACKAGE_RUNTIME_TOOLS": "ON",
+        "HH_USE_REPOSITORY_EXECUTABLE_DIR": "ON"
+      }
     }
   ],
   "buildPresets": [
     {
       "name": "all-release",
       "configurePreset": "release",
+      "configuration": "Release",
+      "targets": [
+        "harness_all"
+      ]
+    },
+    {
+      "name": "checkout-native",
+      "configurePreset": "checkout",
       "configuration": "Release",
       "targets": [
         "harness_all"

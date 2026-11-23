@@ -8,7 +8,13 @@ set(HH_CPR_VERSION 1.14.2)
 set(HH_TOMLPLUSPLUS_VERSION 3.4.0)
 
 get_filename_component(HH_REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-if(WIN32)
+# Explicit checkout builds must never resolve, require, or write a per-user
+# installation. Select their destination before examining LOCALAPPDATA.
+option(HH_USE_REPOSITORY_EXECUTABLE_DIR
+    "Build runtime into the checkout executable/ directory (no per-user deployment)" OFF)
+if(HH_USE_REPOSITORY_EXECUTABLE_DIR)
+    set(HH_DEFAULT_EXECUTABLE_DIR "${HH_REPOSITORY_ROOT}/executable")
+elseif(WIN32)
     if("$ENV{LOCALAPPDATA}" STREQUAL "")
         message(FATAL_ERROR "LOCALAPPDATA is required for the per-user production installation")
     endif()
@@ -20,8 +26,6 @@ set(HH_EXECUTABLE_DIR "${HH_DEFAULT_EXECUTABLE_DIR}"
     CACHE PATH "Directory for installed Homegrowh runtime executables")
 # Existing Windows build trees cached the old source-directory destination.
 # Migrate only that known legacy default; preserve caller-supplied destinations.
-option(HH_USE_REPOSITORY_EXECUTABLE_DIR
-    "Build runtime into the checkout executable/ directory (no per-user deployment)" OFF)
 if(HH_USE_REPOSITORY_EXECUTABLE_DIR)
     set(HH_EXECUTABLE_DIR "${HH_REPOSITORY_ROOT}/executable" CACHE PATH
         "Directory for installed Homegrowh runtime executables" FORCE)

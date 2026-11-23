@@ -25,6 +25,7 @@ node_modules/
 /build-windows/
 /.deps/
 /executable/
+/\.local/
 /Debug/
 /release-dist/
 # Generated runtime/sandbox data (never repository source)
