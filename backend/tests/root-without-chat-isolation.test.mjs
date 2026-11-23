@@ -65,10 +65,11 @@ test("Root owns its build toolchain without relying on Desktop installation", ()
   const manifest = JSON.parse(read("backend/package.json"))
   assert.equal(typeof manifest.devDependencies?.esbuild, "string",
     "Root must declare esbuild instead of borrowing Desktop's installation")
-  for (const file of ["backend/scripts/build.mjs", "backend/scripts/build-tests.mjs",
+  for (const file of ["backend/scripts/setup.mjs", "backend/scripts/build.mjs",
+    "backend/scripts/build-tests.mjs",
     "backend/internal/session_persistence/scripts/build.mjs"]) {
-    assert.doesNotMatch(read(file), /host\/desktop(?:\/|\b)/,
-      `${file} cannot require Host Desktop to be installed`)
+    assert.doesNotMatch(read(file), /host[\\/](?:desktop|web_pc|web-mobile|cliV2)(?:[\\/]|\b)/,
+      `${file} cannot require any Host package or toolchain to be installed`)
   }
 })
 
