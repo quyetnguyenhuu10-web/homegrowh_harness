@@ -29,38 +29,40 @@ test("Timeline SDK builds before packed consumers and has no runtime/peer/worksp
   }
 })
 
-test("application adapters use public Timeline SDK without keeping copied timeline/cursor/text state", () => {
-  const worker = read("backend/src/backend/session_row_ram.worker.ts")
-  const workerEntry = read("backend/src/backend/session_row_ram.worker.public.ts")
-  const host = read("backend/src/backend/host.public.ts")
-  const paging = read("backend/src/backend/paging.ts")
-  const text = read("backend/src/backend/transcript.ts")
-  // The independently launched Worker Public and Host Public each compose
-  // one canonical SDK component, while private row/paging/text owners receive
-  // explicit ports and cannot instantiate or duplicate the SDK themselves.
-  assert.match(workerEntry, /from "@hh\/conversation-timeline\/timeline"/)
-  assert.match(host, /from "@hh\/conversation-timeline\/viewport"/)
-  assert.match(host, /from "@hh\/conversation-timeline\/transcript"/)
-  assert.match(host, /from "@hh\/parse-token"/)
-  for (const adapter of [workerEntry, host, paging, text]) {
-    assert.doesNotMatch(adapter, /conversation-timeline\/(?:src|dist)/)
+test("Chat Web and Mobile compose public Timeline SDK without copied cursor/row owners", () => {
+  for (const variant of ["web", "mobile"]) {
+    const source = `package/chat-workspace-${variant}/src/backend/`
+    const worker = read(source + "session_row_ram.worker.ts")
+    const workerEntry = read(source + "session_row_ram.worker.public.ts")
+    const host = read(source + "host.public.ts")
+    const paging = read(source + "paging.ts")
+    const transcript = read(source + "transcript.ts")
+    const policy = read(source + "session_row_ram.ts")
+    assert.match(workerEntry, /from "@hh\/conversation-timeline\/timeline"/)
+    assert.match(host, /from "@hh\/conversation-timeline\/viewport"/)
+    assert.match(host, /from "@hh\/conversation-timeline\/transcript"/)
+    assert.match(host, /from "@hh\/parse-token"/)
+    for (const adapter of [workerEntry, host, paging, transcript])
+      assert.doesNotMatch(adapter, /conversation-timeline\/(?:src|dist)/)
+    assert.match(workerEntry, /installSessionRowWorker/)
+    assert.match(worker, /export function installSessionRowWorker/)
+    assert.match(worker, /createConversationTimeline/)
+    assert.doesNotMatch(worker, /positions: Map|ordinals: Map|timeline: ChatRenderItem\[\]/)
+    assert.match(paging, /createWindow\(\{ pageSize: PAGE_SIZE, maxRows: MAX_RENDER_ROWS/)
+    assert.match(host, /createTimelineWindow\)/)
+    assert.match(paging, /missingIndexedAnchor/)
+    assert.match(paging, /const visible = window\.ids\(\)/)
+    assert.doesNotMatch(paging, /let visible:|new Set\(visible\)|visible = new Map\(/)
+    assert.match(transcript, /accumulator: transcript/)
+    assert.match(host, /createTextTranscript\(/)
+    assert.match(host, /createTokenDeltaParser\(/)
+    assert.doesNotMatch(transcript, /new Map|thinkingStarts|lastDelta/)
+    assert.match(policy, /ROW_BUFFER_WORKERS = 4/)
+    assert.match(policy, /node:worker_threads/)
   }
-  assert.match(workerEntry, /installSessionRowWorker/)
-  assert.match(worker, /export function installSessionRowWorker/)
-  assert.match(worker, /createConversationTimeline/)
-  assert.doesNotMatch(worker, /positions: Map|ordinals: Map|timeline: ChatRenderItem\[\]/)
-  assert.match(paging, /createWindow\(\{ pageSize: PAGE_SIZE, maxRows: MAX_RENDER_ROWS/)
-  assert.match(host, /createTimelineWindow\)/)
-  assert.match(paging, /missingIndexedAnchor/)
-  // One ephemeral viewport ID list is required to ask SQLite for adjacent
-  // anchors. Forbid a SECOND resident cursor/cache, not this scoped query.
-  assert.match(paging, /const visible = window\.ids\(\)/)
-  assert.doesNotMatch(paging, /let visible:|new Set\(visible\)|visible = new Map\(/)
-  assert.match(text, /accumulator: transcript/)
-  assert.match(host, /createTextTranscript\(/)
-  assert.match(host, /createTokenDeltaParser\(/)
-  assert.doesNotMatch(text, /new Map|thinkingStarts|lastDelta/)
-  const policy = read("backend/src/backend/session_row_ram.ts")
-  assert.match(policy, /ROW_BUFFER_WORKERS = 4/)
-  assert.match(policy, /node:worker_threads/)
+  // Desktop's independent Chat process composes its own transcript and DSL.
+  const desktop = read("package/chat-workspace/src/backend/presentation.public.ts")
+  assert.match(desktop, /from "@hh\/conversation-timeline"/)
+  assert.match(desktop, /createTextTranscript\(/)
+  assert.match(desktop, /createTokenDeltaParser\(/)
 })

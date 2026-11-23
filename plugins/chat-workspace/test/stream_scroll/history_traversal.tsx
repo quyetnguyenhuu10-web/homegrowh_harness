@@ -4,7 +4,8 @@ import { flushSync } from 'react-dom'
 import { selectionCore } from '../../../../package/chat-workspace/src/ui/presentation.public.js'
 import { setThinkingVisible } from '../../../../package/chat-ui-react/src/presentation/personalization/appearance.shared_leaf.js'
 import { createDesktopUiState } from '../../../../package/chat-workspace/src/ui/state.js'
-import { createIndexedHistoryPaging } from '../../../../backend/src/backend/paging.js'
+import { createIndexedHistoryPaging } from '../../../../package/chat-workspace-web/src/backend/paging.js'
+import { createTimelineWindow } from '@hh/conversation-timeline/viewport'
 import { ChatContainer } from '../support/composed_chat_container.js'
 import type { ChatRenderItem, ChatPageRequest } from '../../../../package/chat-ui-react/src/presentation/chat_container/types.contract.js'
 import { scrollFixtures } from '../../demo/scroll-fixtures.js'
@@ -28,7 +29,10 @@ async function mount(mode: 'mixed' | 'tool-runs' | 'tools-only', delay: number, 
   const client=createDesktopUiState()
   const view=client.open('history-a','history-view')
   const buffer=view.buffer
-  const pager = createIndexedHistoryPaging(async () => ({rows:[],has_older:false,has_newer:true}), () => history, () => true)
+  // The standalone Web Chat Host owns this paging adapter. Its only cursor is
+  // the public Timeline SDK; the removed Root Host no longer owns UI paging.
+  const pager = createIndexedHistoryPaging(async () => ({rows:[],has_older:false,has_newer:true}),
+    () => history, () => true, createTimelineWindow)
   let inputVersion=0, inputTravel=0, beforeInputTop=0, lastPointerY:number|null=null
   let delayedReflow=false, pointerId:number|null=null, induced=0
   const inducedPhases:string[]=[]

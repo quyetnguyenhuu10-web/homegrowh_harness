@@ -10,8 +10,6 @@ import { createWorkspacePresentationOwner } from
   "../../../package/chat-workspace/src/backend/presentation.public.ts"
 import { createDisplayProjectionOwner as createWorkspaceDisplayProjectionOwner } from
   "../../../package/chat-workspace/src/backend/display_projection.public.ts"
-import { createDisplayProjectionOwner } from
-  "../../../backend/src/backend/display_projection.ts"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
 import { toolRowId } from
   "../../../package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"
@@ -21,7 +19,9 @@ const toolDocument = JSON.parse(await readFile(
   new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
 const tokenDocument = JSON.parse(await readFile(
   new URL(import.meta.resolve("@hh/parse-token/token.json")), "utf8"))
-const original = createDisplayProjectionOwner({
+// The original projection was rehomed to Chat. Exercise its direct Public API
+// against the independently composed Chat HTTP/persistence presentation path.
+const canonical = createWorkspaceDisplayProjectionOwner({
   createToolStatusParser, parseRetryEvent, toolRowId, error, object, isRenderItem,
 })
 const workspaceDisplay = createWorkspaceDisplayProjectionOwner({
@@ -80,7 +80,7 @@ function fixture(databaseResults: (name: string, input: Record<string, unknown>)
   return { presentation, calls }
 }
 
-test("Workspace payload selection and initial terminal delta exactly equal the original display owner", async () => {
+test("Workspace payload selection and initial terminal delta equal Chat's canonical display owner", async () => {
   const history = (_terminalId: string, commandId: number) =>
     ({ ansiBase64: Buffer.from(`native-${commandId}`).toString("base64"),
       completed: false })
@@ -89,8 +89,8 @@ test("Workspace payload selection and initial terminal delta exactly equal the o
     return history(input.terminal_id as string, input.command_id as number)
   })
   try {
-    expect(presentation.payloadTypes()).toEqual(original.displayPayloadTypes(toolDocument))
-    const direct = original.createDisplayProjection("conversation", toolDocument, {
+    expect(presentation.payloadTypes()).toEqual(canonical.displayPayloadTypes(toolDocument))
+    const direct = canonical.createDisplayProjection("conversation", toolDocument, {
       tool: async () => null, row: async () => null, terminal: async (id, commandId) =>
         history(id, commandId),
     })
@@ -117,8 +117,8 @@ test("Workspace payload selection and initial terminal delta exactly equal the o
   } finally { await presentation.close() }
 })
 
-test("Workspace incremental revision reads Root tool/row/terminal caches and matches original changes", async () => {
-  const previous = original.createDisplayProjection("conversation", toolDocument, {
+test("Workspace incremental revision reads Root tool/row/terminal caches and matches canonical Chat changes", async () => {
+  const previous = canonical.createDisplayProjection("conversation", toolDocument, {
     tool: async () => null, row: async () => null,
     terminal: async (_terminalId, commandId) => ({
       ansiBase64: Buffer.from(`native-${commandId}`).toString("base64"), completed: false,
@@ -133,7 +133,7 @@ test("Workspace incremental revision reads Root tool/row/terminal caches and mat
     ansiBase64: Buffer.from(`native-${commandId}`).toString("base64"),
     completed: commandId === 4,
   })
-  const direct = original.createDisplayProjection("conversation", toolDocument, {
+  const direct = canonical.createDisplayProjection("conversation", toolDocument, {
     tool: async identity => identity.terminal_id === "term-physical" ? persistedTool : null,
     row: async id => id === persistedRow.id ? persistedRow : null,
     terminal: async (id, commandId) => terminalHistory(id, commandId),

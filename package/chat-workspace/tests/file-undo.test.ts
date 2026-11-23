@@ -2,9 +2,15 @@ import { test, expect } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { createFileChangeRecorder, undoFileChanges, confirmFileUndo } from "../src/backend/file_undo.public.js"
+import { createFileUndoOwner } from "../src/backend/file_undo.shared_leaf.ts"
+import { createFileChangeLedger, planInverseEdits, applyUndoResult } from "@hh/file-change-ledger"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
 
-const native = resolve(import.meta.dir, "../../executable/homegrowth_harness.exe")
+const { createFileChangeRecorder, undoFileChanges, confirmFileUndo } = createFileUndoOwner({
+  createFileChangeLedger, planInverseEdits, applyUndoResult, is_hh_error, normalize_error,
+})
+
+const native = resolve(import.meta.dir, "../../../executable/homegrowth_harness.exe")
 
 async function fixture(name: string, after: string) {
   const directory = await mkdtemp(join(tmpdir(), "hh-file-undo-"))

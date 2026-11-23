@@ -25,6 +25,7 @@ export const installOwners = Object.freeze([
   "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/message_hub",
   "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "package/plugin",
   "package/chat-workspace/internal/tool_presentation", "package/chat-workspace/internal/session",
+  "backend/internal/session",
   "lib/conversation-store", "backend/internal/session_persistence", "package/chat-workspace/lib/conversation_list",
   "package/chat-workspace", "lib/priority-transport", "lib/sequence-journal",
   "lib/sequence-replay", "backend", "package/tools", "plugins/chat-workspace",
@@ -40,6 +41,7 @@ export const sdkBuildOwners = Object.freeze([
   "package/composer-selection-core", "package/conversation-timeline",
   "package/conversation-history-pager", "package/native-file-lock",
   "package/file-change-ledger", "lib/mcp-workspace", "lib/session-runtime-v2",
+  "backend/internal/session",
   "lib/parse-token", "lib/tool-status", "package/plugin", "lib/conversation-store",
   "backend/internal/session_persistence",
   "package/chat-workspace/lib/conversation_list", "package/chat-workspace/internal/session",
@@ -94,9 +96,9 @@ async function copyBuiltLocalDependencies(root, owner) {
 
 async function stageVisibleDependencies(root, owner) {
   // TypeScript's NodeNext resolver walks up parent node_modules directories.
-  // `internal/session` imports @hh/session-runtime-v2 from the enclosing
-  // package/chat-workspace install, not from its own package.json. Preserve
-  // this existing production resolution contract on a brand new checkout.
+  // The Chat Session and Root Session are distinct package owners, although
+  // both publish @hh/desktop-session. Stage their respective local SDK
+  // dependencies without allowing either owner to borrow the other's dist.
   let current = resolve(root, owner)
   while (current === root || current.startsWith(root + sep)) {
     if (existsSync(join(current, "package.json")))

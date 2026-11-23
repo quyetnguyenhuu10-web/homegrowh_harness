@@ -4,6 +4,14 @@
 **Môi trường:** Windows, Node.js `v24.19.0`, Bun `1.3.14`  
 **Trạng thái:** **Chứng minh được ranh giới core/backend và HTTP transport; chưa chứng minh toàn bộ Gateway production.**
 
+> **Hồ sơ lịch sử (2026-11-19).** Script `scripts/verification/prove_chat_workspace_split.mjs`
+> đã nghỉ hưu khi Root độc lập được port lên `feat/root-independent-sandbox-next`.
+> Script trước đây build Host/Workspace nằm sai ownership trong `backend/src` và
+> không còn đại diện kiến trúc hiện tại. Bằng chứng thực thi mới là
+> `npm --prefix backend test` (Root HTTP/native/SQLite) cùng
+> `node --test package/chat-workspace/tests/split-host.node.mjs` (ranh giới
+> Root/Chat). Xem `backend/ROOT_ISOLATION.md` cho quy trình setup độc lập.
+
 Tài liệu này bổ sung các quyết định thiết kế trong
 [`SERVER_ARCHITECTURE_MODELS.md`](SERVER_ARCHITECTURE_MODELS.md),
 [`LOAD_BALANCING.md`](LOAD_BALANCING.md) và
@@ -14,7 +22,9 @@ Tài liệu này bổ sung các quyết định thiết kế trong
 Chạy tại gốc `D:\homegrowh_harness`:
 
 ```powershell
-node scripts/verification/prove_chat_workspace_split.mjs
+node backend/scripts/setup.mjs
+npm --prefix backend test
+node --test package/chat-workspace/tests/split-host.node.mjs
 node scripts/architecture/check_source_boundaries.mjs
 npm --prefix package/chat-workspace run typecheck
 npm --prefix package/chat-workspace-web run build

@@ -51,7 +51,7 @@ if (profile === "full" || profile === "semantic") {
     ["Native File Lock SDK types", "npm", ["run", "typecheck"], "package/native-file-lock"],
     ["Native File Lock SDK build, contracts and packed consumer", "npm", ["test"], "package/native-file-lock"],
     ["Native File Lock Desktop/CLI owner contracts", "bun", ["test", "package/chat-workspace/tests/repository-read-race.test.ts", "plugins/chat-workspace/cli/runtime/test/file-lock.test.ts"]],
-    ["File Change Ledger application contracts", "bun", ["test", "backend/tests/file-undo.test.ts", "backend/tests/file-changes-execute.test.ts", "package/chat-workspace/tests/file-changes-owner.test.ts"]],
+    ["File Change Ledger application contracts", "bun", ["test", "package/chat-workspace/tests/file-undo.test.ts", "package/chat-workspace/tests/file-changes-execute.test.ts", "package/chat-workspace/tests/file-changes-owner.test.ts"]],
     ["File Change Ledger SDK types", "npm", ["run", "typecheck"], "package/file-change-ledger"],
     ["File Change Ledger SDK build, contracts and packed consumer", "npm", ["test"], "package/file-change-ledger"],
     ["Conversation Timeline SDK types", "npm", ["run", "typecheck"], "package/conversation-timeline"],

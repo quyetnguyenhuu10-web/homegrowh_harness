@@ -2,7 +2,13 @@ import { test, expect } from "bun:test"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { createFileChangeRecorder } from "../src/backend/file_undo.public.js"
+import { createFileUndoOwner } from "../src/backend/file_undo.shared_leaf.ts"
+import { createFileChangeLedger, planInverseEdits, applyUndoResult } from "@hh/file-change-ledger"
+import { is_hh_error, normalize_error } from "@hh/error-contract"
+
+const { createFileChangeRecorder } = createFileUndoOwner({
+  createFileChangeLedger, planInverseEdits, applyUndoResult, is_hh_error, normalize_error,
+})
 
 type Child = { id: string; tool: string; data: Record<string, unknown> }
 const failure = { source: "edit_file", operation: "replace", type: "validation_error",
