@@ -2,8 +2,9 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
+import { createServer } from "node:net"
 import { fileURLToPath } from "node:url"
-import { artifactHealth, instanceEnvironment, needsSetup, requiredArtifacts } from "../../app.mjs"
+import { artifactHealth, availableRootPort, instanceEnvironment, needsSetup, requiredArtifacts } from "../../app.mjs"
 import { buildLocalNative, generateLocalRuntime, portableModelSettings, portableRuntimeConfig } from "../../native-bootstrap.mjs"
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url))
@@ -28,6 +29,23 @@ test("each checkout runs its own native executable, runtime config and data prof
   const explicit = instanceEnvironment(root, { ...base, HH_ROOT_DATABASE: "user-selected-database" })
   assert.equal(explicit.HH_ROOT_DATABASE, "user-selected-database")
   assert.equal(explicit.HH_EXECUTABLE_DIR, one.HH_EXECUTABLE_DIR)
+})
+
+test("a second checkout selects its own Root port rather than taking over a running Root", async () => {
+  const listener = createServer()
+  await new Promise((resolveReady, rejectReady) => {
+    listener.once("error", rejectReady)
+    listener.listen(0, "127.0.0.1", resolveReady)
+  })
+  try {
+    const occupied = listener.address().port
+    const available = await availableRootPort(occupied)
+    assert.ok(Number.isSafeInteger(available) && available > 0)
+    assert.notEqual(available, occupied)
+  } finally {
+    await new Promise((resolveClosed, rejectClosed) =>
+      listener.close(error => error ? rejectClosed(error) : resolveClosed()))
+  }
 })
 
 test("native runtime configuration redirects legacy installed binary to checkout-local executable", () => {
