@@ -197,7 +197,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
         {
             name = "Execute";
             arguments =
-                json{{"reason", "Kiểm tra định tuyến MCP"}, {"calls",
+                json{{"statusMessage", "Đang kiểm tra định tuyến MCP"}, {"calls",
                       json::array(
                           {{{"id", "direct"}, {"tool", direct_mcp_alias}, {"data", {{"text", "hello"}}}}})}}
                     .dump();
@@ -248,7 +248,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
         check(discovered.starts_with("mcp_"), "ToolCatalog result omitted full original tool definition");
         name = "Execute";
         arguments =
-            json{{"reason", "Kiểm tra kết nối MCP"}, {"calls",
+            json{{"statusMessage", "Đang kiểm tra kết nối MCP"}, {"calls",
                   json::array({{{"id", "echo"}, {"tool", discovered}, {"data", {{"text", "hello"}}}}})}}
                 .dump();
         break;

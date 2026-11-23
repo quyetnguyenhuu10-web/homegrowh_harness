@@ -7,11 +7,11 @@ import {
   describeTool, scheduleToolStream, streamEndMs,
 } from "./stream-simulation.ts"
 
-test("SDK Execute reason demo has three parents but only two distinct reasons", () => {
+test("SDK Execute statusMessage demo has three parents but only two distinct activity statuses", () => {
   assert.equal(batches.length, 3)
   assert.deepEqual(batches.map(batch => batch.children.length), [2, 3, 1])
-  assert.equal(new Set(batches.map(batch => batch.reason)).size, 2)
-  assert.equal(batches[0].reason, batches[2].reason)
+  assert.equal(new Set(batches.map(batch => batch.statusMessage)).size, 2)
+  assert.equal(batches[0].statusMessage, batches[2].statusMessage)
   assert.deepEqual(toolCounts(batches), [
     { name: "read", count: 3 },
     { name: "grep", count: 1 },
@@ -20,7 +20,7 @@ test("SDK Execute reason demo has three parents but only two distinct reasons", 
   ])
   const ids = batches.flatMap(batch => [batch.id, ...batch.children.map(child => child.id)])
   assert.equal(new Set(ids).size, ids.length, "Each parent/child needs its own demo identity")
-  assert.ok(batches.every(batch => batch.reason.trim() && batch.children.length > 0))
+  assert.ok(batches.every(batch => batch.statusMessage.trim() && batch.children.length > 0))
 })
 
 test("Lucide Goal interrupts the rail 8px beyond the painted stroke, not the SVG box", () => {

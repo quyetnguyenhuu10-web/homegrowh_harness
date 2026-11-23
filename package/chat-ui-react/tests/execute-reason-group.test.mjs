@@ -5,16 +5,16 @@ import {
   groupExecuteReasonRows, isExecuteReasonRow,
 } from "../dist/presentation/chat_container/execute_reason_group.js"
 
-const parent = (id, reason) => ({
+const parent = (id, statusMessage) => ({
   id: `row:${id}`, type: "tool", name: "execute_reason",
-  callId: id, payload: { reason }, lifecycle: { status: "running", startedAtMs: 1 },
+  callId: id, payload: { statusMessage }, lifecycle: { status: "running", startedAtMs: 1 },
 })
 const child = (id, part, name = "read") => ({
   id: `child:${id}:${part}`, type: "tool", name,
   callId: `${id}/child/${part}`, payload: { filePath: `${part}.ts` },
 })
 
-test("exact parent call identity assigns each child; equal reasons merge into one visible header", () => {
+test("exact parent call identity assigns each child; equal statusMessages merge into one header", () => {
   const a = parent("execute-a", "Kiểm tra mã nguồn")
   const b = parent("execute-b", "Kiểm tra mã nguồn ")
   const c = parent("execute-c", "Chạy thử")
@@ -23,9 +23,9 @@ test("exact parent call identity assigns each child; equal reasons merge into on
   const c1 = child("execute-c", "shell-1", "shell")
   const result = groupExecuteReasonRows([a, a1, b, b1, b, b1, c, c1])
   assert.ok(result)
-  assert.equal(result.length, 2, "Repeated reasons must not create a new tree line or heading")
+  assert.equal(result.length, 2, "Repeated statusMessages must not create a new tree line or heading")
   assert.deepEqual(result.map(group => group.kind), ["reason", "reason"])
-  assert.equal(result[0].reason, "Kiểm tra mã nguồn", "Preserve the first author's original display text")
+  assert.equal(result[0].statusMessage, "Kiểm tra mã nguồn", "Preserve the first author's original display text")
   assert.deepEqual(result[0].children, [a1, b1], "No duplicate child for replayed snapshot")
   assert.deepEqual(result[1].children, [c1])
   assert.equal(result[0].parent, a)
@@ -34,12 +34,22 @@ test("exact parent call identity assigns each child; equal reasons merge into on
   assert.equal(isExecuteReasonRow(a1), false)
 })
 
-test("old DB calls without reason remain on the original legacy ToolGroupScroll path", () => {
+test("old DB calls without statusMessage remain on the original legacy ToolGroupScroll path", () => {
   const legacy = [child("legacy-execute", "read-1"), child("legacy-execute", "read-2")]
   assert.equal(groupExecuteReasonRows(legacy), null)
   assert.equal(groupExecuteReasonRows([{
-    id: "legacy-parent", type: "tool", name: "execute_reason", payload: { reason: "" },
+    id: "legacy-parent", type: "tool", name: "execute_reason", payload: { statusMessage: "" },
   }, ...legacy]), null)
+})
+
+test("previously persisted renderer rows with reason still group their own children", () => {
+  const legacyStatus = { id: "legacy-status", callId: "old-parent", type: "tool",
+    name: "execute_reason", payload: { reason: "Đang đọc mã" } }
+  const own = child("old-parent", "0")
+  const groups = groupExecuteReasonRows([legacyStatus, own])
+  assert.equal(groups?.length, 1)
+  assert.equal(groups[0].statusMessage, "Đang đọc mã")
+  assert.deepEqual(groups[0].children, [own])
 })
 
 test("mixed direct/legacy tools retain their own order and never inherit a nearby reason", () => {
@@ -61,10 +71,10 @@ test("fresh Execute parent and child rows do not create a legacy statistics segm
   const second = child("call-two", "0", "grep")
   const grouped = groupExecuteReasonRows([a, first, b, second])
   assert.ok(grouped)
-  assert.equal(grouped.length, 1, "Two Execute calls with equal reason must show one Goal/header")
+  assert.equal(grouped.length, 1, "Two Execute calls with equal statusMessage must show one Goal/header")
   assert.equal(grouped[0].kind, "reason")
   assert.deepEqual(grouped[0].children, [first, second],
-    "Both tool calls must render under that reason, never a legacy statistics header")
+    "Both tool calls must render under that statusMessage, never a legacy statistics header")
 })
 
 test("failed Execute parents with no child never produce empty Goal headers", () => {

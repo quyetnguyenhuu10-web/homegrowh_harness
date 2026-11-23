@@ -308,7 +308,7 @@ function ExecuteReasonSection({ group, rowId, children }: {
   const [expanded, setExpanded] = useState(true)
   const contentId = useId()
   return <section className="execute-reason-branch" data-row-id={rowId(group.parent)}
-    data-execute-reason={group.reason} data-execute-parent-count={group.parentRows.length}>
+    data-execute-status-message={group.statusMessage} data-execute-parent-count={group.parentRows.length}>
     <span className="execute-reason-marker" aria-hidden="true">
       <svg viewBox="0 0 24 24" width={18} height={18} fill="none"
         stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -319,7 +319,7 @@ function ExecuteReasonSection({ group, rowId, children }: {
     </span>
     <button type="button" className="execute-reason-label" aria-expanded={expanded}
       aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
-      {group.reason}
+      {group.statusMessage}
     </button>
     <div id={contentId} className="execute-reason-children" hidden={!expanded}>
       {children}
@@ -792,7 +792,8 @@ export function renderTool<K extends RenderToolName>(toolName: K, payload: Rende
     case "execute_reason":
       // Fallback for out-of-band consumers of renderTool(). The transcript
       // composition instead owns this reason as a header above its children.
-      return <span className="execute-reason-fallback">{(payload as RenderToolPayloadMap["execute_reason"]).reason}</span>
+      return <span className="execute-reason-fallback">{(payload as RenderToolPayloadMap["execute_reason"]).statusMessage
+        ?? (payload as RenderToolPayloadMap["execute_reason"]).reason}</span>
     case "ListConversations":
       return listConversationsTool(payload as RenderToolPayloadMap["ListConversations"], status)
     case "SendMessage":

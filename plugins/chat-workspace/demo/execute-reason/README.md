@@ -1,4 +1,4 @@
-# Execute reason tree · Chat UI SDK demo
+# Execute statusMessage tree · Chat UI SDK demo
 
 Run from the repository:
 
@@ -14,8 +14,8 @@ This is a **local SDK demo**, not production Chat. There is no aggregate
 statistics, clock or latest-tool header. Mock calls appear one at a time
 (first as running, then completed) through Tool Status projection and the actual
 SDK tool-row renderer. Use **Phát lại stream** to restart the simulation.
-The fixture sends **three Execute parents with two unique reasons**; the third
-reuses the first reason and its child joins the existing section instead of
+The fixture sends **three Execute parents with two unique statusMessages**; the third
+reuses the first statusMessage and its child joins the existing section instead of
 creating a duplicate Goal/header/connector. This uses the **same public SDK
 `groupExecuteReasonRows`** function as production Chat, rather than a
 second copy of the grouping algorithm. Each parent is projected from

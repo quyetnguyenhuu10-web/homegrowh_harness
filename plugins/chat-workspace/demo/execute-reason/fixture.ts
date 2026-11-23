@@ -9,14 +9,14 @@ export type ReasonTool =
 
 export type ReasonBatch = {
   id: string
-  reason: string
+  statusMessage: string
   children: readonly ReasonTool[]
 }
 
 export const batches: readonly ReasonBatch[] = [
   {
     id: "execute-a",
-    reason: "Đọc hợp đồng Tool Status và tìm vị trí renderer đang xử lý các tool con.",
+    statusMessage: "Đang đọc hợp đồng Tool Status và tìm vị trí renderer xử lý các tool con.",
     children: [
       { id: "a-read", name: "read", data: {
         filePath: "lib/tool-status/src/tool_status.public.ts", offset: 345, limit: 42,
@@ -31,7 +31,7 @@ export const batches: readonly ReasonBatch[] = [
   },
   {
     id: "execute-b",
-    reason: "Kiểm tra cách trình bày reason mà không thay đổi luồng thực thi calls[].",
+    statusMessage: "Đang kiểm tra cách trình bày statusMessage mà không thay đổi calls[].",
     children: [
       { id: "b-read", name: "read", data: {
         filePath: "plugins/chat-workspace/demo/execute-reason/main.tsx", offset: 1, limit: 90,
@@ -50,12 +50,12 @@ export const batches: readonly ReasonBatch[] = [
   {
     id: "execute-c",
     // Deliberately identical to Execute A: the SDK must reuse A's header.
-    reason: "Đọc hợp đồng Tool Status và tìm vị trí renderer đang xử lý các tool con.",
+    statusMessage: "Đang đọc hợp đồng Tool Status và tìm vị trí renderer xử lý các tool con.",
     children: [
       { id: "c-read", name: "read", data: {
         filePath: "package/chat-ui-react/src/presentation/chat_container/execute_reason_group.ts",
         offset: 1, limit: 55,
-      }, value: { output: "Grouped with Execute A — one reason header, distinct parent call ID." } },
+      }, value: { output: "Grouped with Execute A — one status header, distinct parent call ID." } },
     ],
   },
 ]

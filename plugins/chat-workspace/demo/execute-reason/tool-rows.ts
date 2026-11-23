@@ -15,7 +15,7 @@ export function projectParent(batch: ReasonBatch): ToolItem {
       turn_id: 1, tool_index: 0, ready: true,
       tool_call: { id: batch.id, function: {
         name: "Execute", arguments: JSON.stringify({
-          reason: batch.reason, calls: batch.children.map(tool =>
+          statusMessage: batch.statusMessage, calls: batch.children.map(tool =>
             ({ id: tool.id, tool: tool.name, data: tool.data })),
         }),
       } },
@@ -26,7 +26,7 @@ export function projectParent(batch: ReasonBatch): ToolItem {
   if (projection.renderer !== "execute_reason") throw Error("Execute reason projection is not available")
   return {
     id: batch.id, callId: batch.id, type: "tool", name: "execute_reason",
-    payload: { reason: String(projection.payload.reason) },
+    payload: { statusMessage: String(projection.payload.statusMessage) },
   }
 }
 

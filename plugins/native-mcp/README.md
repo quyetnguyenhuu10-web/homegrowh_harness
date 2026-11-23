@@ -6,10 +6,13 @@ Its external MCP `tools/list` publishes exactly two tools:
 
 - `ToolCatalog({action:"list_native"})` / `ToolCatalog({action:"native",group:"standard"|"computer_use"})`
 - `ToolCatalog({action:"list_mcp"})` / `ToolCatalog({action:"mcp",servers:["id"]})`
-- `Execute({reason:"Why this batch is needed",calls:[{id,tool,data},...]})` runs the native tool or the selected
+- `Execute({statusMessage:"Checking the relevant source files",calls:[{id,tool,data},...]})` runs the native tool or the selected
   downstream MCP tool under a namespaced alias such as `mcp__example__echo`.
-  `reason` is a **required** top-level explanation for new calls (maximum 500
+  `statusMessage` is a **required** top-level user-facing activity update for new calls (maximum 500
   characters), not a permission grant and not part of any child's `data`.
+  Reuse the **exact same statusMessage** on successive Execute batches continuing
+  the same activity. The UI merges equal messages into one header; do not
+  invent different phrasings per batch. Change it only when the activity changes.
   Persisted older Session DB tool snapshots without reason are still read by
   the Chat presentation's legacy path; they are not revalidated or reexecuted.
 

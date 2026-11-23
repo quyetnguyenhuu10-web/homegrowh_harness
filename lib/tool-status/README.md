@@ -1,7 +1,7 @@
 # Tool status JSON DSL — version 1
 
-**Đã triển khai:** [Execute `reason` — phạm vi Tool Status và SDK renderer](../../docs/EXECUTE_REASON_PRESENTATION_SCOPE.md).
-Execute mới bắt buộc có top-level `reason`; lời gọi lịch sử thiếu reason
+**Đã triển khai:** [Execute `statusMessage` — phạm vi Tool Status và SDK renderer](../../docs/EXECUTE_REASON_PRESENTATION_SCOPE.md).
+Execute mới bắt buộc có top-level `statusMessage`; lời gọi lịch sử thiếu statusMessage/reason
 tiếp tục theo UI cũ. Metadata chỉ phục vụ trình bày; `calls[]`, Session,
 Dispatcher và Tool Executor giữ nguyên.
 

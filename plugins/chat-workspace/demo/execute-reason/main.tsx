@@ -73,7 +73,7 @@ function ReasonBranch({ group }: { group: ReasonGroup }) {
     <button type="button" className="reason-demo__reason"
       aria-expanded={expanded} aria-controls={`reason-children-${group.parent.callId}`}
       onClick={() => setExpanded(current => !current)}>
-      <span className="reason-demo__reason-text">{group.reason}</span>
+      <span className="reason-demo__reason-text">{group.statusMessage}</span>
     </button>
     <div id={`reason-children-${group.parent.callId}`} className="reason-demo__children tool-group__content"
       hidden={!expanded}>

@@ -21,17 +21,17 @@
     "function": {
       "name": "Execute",
       "strict": false,
-      "description": "Call any known registered native tool DIRECTLY, without first calling ToolCatalog; computer_use and extension groups need no activation. Also call known MCP aliases directly: connected MCP servers are resolved on demand. Use ToolCatalog only if you need to look up a forgotten name or exact original schema. Execute accepts 1..64 calls and requires a top-level reason describing why this batch is needed; reason does not grant authorization or change tool arguments. Each calls[].data is the EXACT original tool arguments object, unchanged. Every child has a distinct id. Independent read-only calls may run concurrently; stateful calls retain order. Host sandbox permissions, Computer Use session registration and Extension deployment approvals still apply. Results match calls[].id; never nest ToolCatalog inside Execute.",
+      "description": "Call any known registered native tool DIRECTLY, without first calling ToolCatalog; computer_use and extension groups need no activation. Also call known MCP aliases directly: connected MCP servers are resolved on demand. Use ToolCatalog only if you need to look up a forgotten name or exact original schema. Execute accepts 1..64 calls and requires a top-level statusMessage: a short, user-facing description of what you are doing. REUSE EXACTLY THE SAME statusMessage for successive Execute batches continuing the same activity; the UI combines equal messages into one activity group. Do not invent alternative wording for each batch. Change statusMessage when the activity actually changes. statusMessage is not a permission or a tool argument. Each calls[].data is the EXACT original tool arguments object, unchanged. Every child has a distinct id. Independent read-only calls may run concurrently; stateful calls retain order. Host sandbox permissions, Computer Use session registration and Extension deployment approvals still apply. Results match calls[].id; never nest ToolCatalog inside Execute.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "reason": {
+          "statusMessage": {
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
             "pattern": "\\S",
-            "description": "Why this Execute batch is needed. Describe the purpose of the tool invocation, not its expected result. Does not grant permissions or alter calls[].data."
+            "description": "Brief user-facing message explaining what you are doing with this tool batch (e.g. 'Checking the relevant source files'). Reuse the EXACT SAME statusMessage for every subsequent Execute batch that continues the SAME activity; identical messages are merged into one UI group. Never make up a different statusMessage just because you are calling another batch. Change it only when the actual activity changes. Describe current action, not expected results or private reasoning. This is presentation-only and never grants permissions or changes calls[].data."
           },
           "calls": {
             "type": "array",
@@ -49,7 +49,7 @@
             }
           }
         },
-        "required": ["reason", "calls"]
+        "required": ["statusMessage", "calls"]
       }
     }
   }

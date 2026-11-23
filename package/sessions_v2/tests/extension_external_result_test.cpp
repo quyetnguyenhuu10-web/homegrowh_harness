@@ -108,7 +108,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                              {"function",
                               {{"name", "Execute"},
                                {"arguments",
-                                R"({"reason":"Kiểm tra phân tách Extension","calls":[{"id":"test","tool":"TerminalRun","data":{"commands":["echo must-not-run"]}},{"id":"list","tool":"ExtensionList","data":{}}]})"}}}}})}}}}})}});
+                                R"({"statusMessage":"Đang kiểm tra phân tách Extension","calls":[{"id":"test","tool":"TerminalRun","data":{"commands":["echo must-not-run"]}},{"id":"list","tool":"ExtensionList","data":{}}]})"}}}}})}}}}})}});
     }
     else if (request_index == 0)
     {
@@ -126,7 +126,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                              {"function",
                               {{"name", "Execute"},
                                {"arguments",
-                                R"({"reason":"Kiểm tra batch Extension","calls":[{"id":"deploy","tool":"ExtensionDeploy","data":{"extensionId":"sample","install":true}},{"id":"list","tool":"ExtensionList","data":{}},{"id":"open","tool":"ExtensionOpen","data":{"extensionId":"sample"}}]})"}}}}})}}}}})}});
+                                R"({"statusMessage":"Đang kiểm tra batch Extension","calls":[{"id":"deploy","tool":"ExtensionDeploy","data":{"extensionId":"sample","install":true}},{"id":"list","tool":"ExtensionList","data":{}},{"id":"open","tool":"ExtensionOpen","data":{"extensionId":"sample"}}]})"}}}}})}}}}})}});
     }
     else
         emit(sink, {{"choices", json::array({{{"index", 0}, {"delta", {{"content", "finished"}}}}})}});

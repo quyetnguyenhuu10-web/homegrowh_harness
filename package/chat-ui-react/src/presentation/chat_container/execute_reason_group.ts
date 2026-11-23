@@ -7,22 +7,30 @@ export type ReasonSegment = {
   /** The first parent row owns the visible header and stable DOM identity. */
   parent: ToolRow
   parentRows: ToolRow[]
-  reason: string
+  statusMessage: string
   children: ToolRow[]
 }
 export type LegacyToolSegment = { kind: "legacy"; children: ToolRow[] }
 export type ExecuteReasonSegment = ReasonSegment | LegacyToolSegment
 
 export function isExecuteReasonRow(row: ChatRenderItem): row is ToolRow & {
-  name: "execute_reason"; payload: { reason: string }
+  name: "execute_reason"; payload: { statusMessage?: string; reason?: string }
 } {
   return row.type === "tool" && row.name === "execute_reason"
-    && typeof row.payload.reason === "string" && !!row.payload.reason.trim()
+    && !!rowStatusMessage(row).trim()
+}
+
+/** Previously persisted renderer rows may still use payload.reason.
+ * New rows always have statusMessage; never manufacture status from children. */
+function rowStatusMessage(row: ToolRow): string {
+  const payload = row.payload as { statusMessage?: unknown; reason?: unknown }
+  if (typeof payload.statusMessage === "string") return payload.statusMessage
+  return typeof payload.reason === "string" ? payload.reason : ""
 }
 
 /** Presentation-only grouping of a *single consecutive tool run*.
- * Tool parent/child correlation uses canonical call IDs, never reason
- * equality alone. Equality only deduplicates visible reason headers.
+ * Tool parent/child correlation uses canonical call IDs, never status
+ * equality alone. Equality only deduplicates visible status headers.
  *
  * Legacy runs return null and MUST take the original ToolGroupScroll path.
  * In mixed histories, unmatched (including legacy) rows remain in legacy
@@ -38,11 +46,11 @@ export function groupExecuteReasonRows(rows: readonly ChatRenderItem[]): Execute
 
   for (const row of rows) {
     if (!isExecuteReasonRow(row)) continue
-    const reason = row.payload.reason
-    const key = reason.trim()
+    const statusMessage = rowStatusMessage(row)
+    const key = statusMessage.trim()
     let group = byReason.get(key)
     if (!group) {
-      group = { kind: "reason", parent: row, parentRows: [], reason, children: [] }
+      group = { kind: "reason", parent: row, parentRows: [], statusMessage, children: [] }
       byReason.set(key, group)
     }
     group.parentRows.push(row)
@@ -55,7 +63,7 @@ export function groupExecuteReasonRows(rows: readonly ChatRenderItem[]): Execute
   const emitted = new Set<ReasonSegment>()
   for (const row of rows) {
     if (isExecuteReasonRow(row)) {
-      const group = byReason.get(row.payload.reason.trim())!
+      const group = byReason.get(rowStatusMessage(row).trim())!
       if (!emitted.has(group)) { output.push(group); emitted.add(group) }
       continue
     }

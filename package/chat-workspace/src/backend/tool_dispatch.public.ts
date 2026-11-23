@@ -51,9 +51,9 @@ const json = (value: unknown): string => JSON.stringify(value)
 const safeText = (value: unknown): value is string => typeof value === "string" && !!value && !value.includes("\0")
 /** Required presentation metadata for new Execute calls only. Legacy DB
  * snapshots are projected read-only and never dispatched through this check. */
-const validExecuteArgs = (args: unknown): args is JsonObject & { reason: string; calls: unknown[] } =>
-  object(args) && Object.keys(args).length === 2 && safeText(args.reason)
-  && args.reason.trim().length > 0 && args.reason.length <= 500
+const validExecuteArgs = (args: unknown): args is JsonObject & { statusMessage: string; calls: unknown[] } =>
+  object(args) && Object.keys(args).length === 2 && safeText(args.statusMessage)
+  && args.statusMessage.trim().length > 0 && args.statusMessage.length <= 500
   && Array.isArray(args.calls) && args.calls.length >= 1 && args.calls.length <= 64
 const sessionKey = (job: { conversationId: string; sendId: string }) =>
   JSON.stringify([job.conversationId, job.sendId])
@@ -567,7 +567,7 @@ export function createWorkspaceToolDispatcher(options: {
     }
     if (name === "Execute") {
       if (!validExecuteArgs(args))
-        return failedResult(call, issue("Execute", "Execute requires nonempty reason and calls with 1..64 entries"))
+        return failedResult(call, issue("Execute", "Execute requires nonempty statusMessage and calls with 1..64 entries"))
       const used = new Set<string>()
       if (args.calls.some(entry => object(entry) && hostOnlyTools.has(String(entry.tool))))
         return failedResult(call, issue("Execute",

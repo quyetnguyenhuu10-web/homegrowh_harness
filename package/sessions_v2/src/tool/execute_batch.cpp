@@ -15,21 +15,21 @@ std::optional<std::vector<ExecuteItem>> resolve_execute(const nlohmann::json& pr
         json::parse(provider_call.at("function").value("arguments", std::string()), nullptr, false);
     if (!args.is_object() || args.size() != 2 || !args.contains("calls") || !args.at("calls").is_array() ||
         args.at("calls").empty() || args.at("calls").size() > 64 ||
-        !args.contains("reason") || !args.at("reason").is_string())
+        !args.contains("statusMessage") || !args.at("statusMessage").is_string())
     {
-        reason = "Execute requires exactly reason:string and calls:array with 1..64 entries";
+        reason = "Execute requires exactly statusMessage:string and calls:array with 1..64 entries";
         return std::nullopt;
     }
-    // The public provider schema requires a meaningful reason. It is only
+    // The public provider schema requires a meaningful statusMessage. It is only
     // presentation metadata, never an authority grant or child tool argument.
-    const auto& explanation = args.at("reason").get_ref<const std::string&>();
+    const auto& explanation = args.at("statusMessage").get_ref<const std::string&>();
     const auto codepoints = std::count_if(explanation.begin(), explanation.end(),
         [](unsigned char byte) { return (byte & 0xc0u) != 0x80u; });
     if (codepoints == 0 || codepoints > 500 ||
         explanation.find('\0') != std::string::npos ||
         explanation.find_first_not_of(" \t\n\r\f\v") == std::string::npos)
     {
-        reason = "Execute requires a nonempty reason of at most 500 characters";
+        reason = "Execute requires a nonempty statusMessage of at most 500 characters";
         return std::nullopt;
     }
     std::vector<ExecuteItem> result;

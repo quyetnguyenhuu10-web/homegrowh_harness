@@ -345,8 +345,9 @@ export function createToolStatusParser(input: unknown) {
     normalize: (content: unknown) => withImage(content, unwrapResult(content, envelopes)),
     parse(event: unknown): ToolSnapshot | ToolResult | null {
       if (!object(event)) fail("Event must be an object")
-      // New Execute snapshots with a validated reason project presentation
-      // metadata only. Legacy snapshots without a usable reason are ignored
+      // New Execute snapshots with a validated statusMessage project presentation
+      // metadata only. Previous saved reason metadata is read-only compatibility.
+      // Legacy snapshots without a usable status are ignored
       // so old DB histories keep the original child-only rendering.
       // Children still use original tool_batch_* projection/identity.
       if (event.source === "sessions_v2" && event.type === "tool_snapshot"
@@ -356,8 +357,10 @@ export function createToolStatusParser(input: unknown) {
         if (typeof raw === "string") {
           try { args = JSON.parse(raw) as unknown } catch { return null }
         }
-        if (!object(args) || typeof args.reason !== "string"
-          || !args.reason.trim() || args.reason.length > 500 || args.reason.includes("\0")) return null
+        const status = object(args) && typeof args.statusMessage === "string"
+          ? args.statusMessage : object(args) ? args.reason : undefined
+        if (typeof status !== "string" || !status.trim()
+          || status.length > 500 || status.includes("\0")) return null
       }
       // Parent tool_result is the provider aggregate, not another child
       // result: never decode modelText or synthesize a completed tool row.

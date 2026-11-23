@@ -173,7 +173,7 @@
     "Execute": {
       "renderer": "execute_reason", "lifecycle": "ordinary",
       "fields": {
-        "reason": {"from": "arguments", "path": ["reason"], "type": "nonempty_string", "required": true}
+        "statusMessage": {"from": "arguments", "paths": [["statusMessage"], ["reason"]], "type": "nonempty_string", "required": true}
       }
     },
     "SessionPermissions": {

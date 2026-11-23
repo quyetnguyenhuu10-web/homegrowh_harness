@@ -72,10 +72,10 @@ test("only ToolCatalog and Execute are published, and extension is never loaded"
   const reply = await broker.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   assert.deepEqual(reply.result.tools.map(x => x.name), ["ToolCatalog", "Execute"]);
   const executeSchema = reply.result.tools.find(x => x.name === "Execute").inputSchema;
-  assert.deepEqual(executeSchema.required, ["reason", "calls"], "new Execute calls require reason");
-  assert.deepEqual(executeSchema.properties.reason, {
+  assert.deepEqual(executeSchema.required, ["statusMessage", "calls"], "new Execute calls require statusMessage");
+  assert.deepEqual(executeSchema.properties.statusMessage, {
     type: "string", minLength: 1, maxLength: 500, pattern: "\\S",
-    description: "Why the Execute batch is called. Informational only; not an authorization and not passed to child tools.",
+    description: "Brief user-facing description of what you are doing now. REUSE EXACTLY THE SAME statusMessage for consecutive Execute batches continuing the SAME activity; the UI merges identical statuses. Do not invent rephrasings for each tool batch. Only change it when the activity changes. This is display-only, not an authorization, and never passed to child tools.",
   });
   assert.deepEqual(Object.keys(broker.groups).sort(), ["computer_use", "standard"]);
   assert.equal(broker.native.has("ExtensionDeploy"), false);
@@ -85,22 +85,27 @@ test("only ToolCatalog and Execute are published, and extension is never loaded"
   broker.close();
 });
 
-test("Execute accepts top-level reason without passing it to children; invalid reasons and unknown top-level fields fail", async () => {
+test("Execute accepts statusMessage without passing it to children; invalid statuses and unknown fields fail", async () => {
   const broker = new Broker(config);
   const calls = [{ id: "missing", tool: "not_a_registered_tool", data: {} }];
   try {
-    const withReason = await broker.execute({ reason: "Inspect available tools before selecting the next action", calls });
-    assert.equal(withReason.structuredContent.results.length, 1);
-    assert.equal(withReason.structuredContent.results[0].id, "missing");
-    assert.match(withReason.structuredContent.results[0].error.message, /Unknown or disconnected MCP tool/);
-    assert.equal("reason" in withReason.structuredContent.results[0], false);
-    await assert.rejects(() => broker.execute({ calls }), /nonempty reason/);
-    await assert.rejects(() => broker.execute({ reason: "   ", calls }), /nonempty reason/);
-    await assert.rejects(() => broker.execute({ reason: "", calls }), /nonempty reason/);
-    await assert.rejects(() => broker.execute({ reason: "x".repeat(501), calls }), /nonempty reason/);
-    await assert.rejects(() => broker.execute({ reason: "x\0y", calls }), /nonempty reason/);
-    await assert.rejects(() => broker.execute({ reason: 123, calls }), /nonempty reason/);
-    await assert.rejects(() => broker.execute({ reason: "Read", calls, extra: true }), /nonempty reason/);
+    const withStatus = await broker.execute({ statusMessage: "Checking available tools", calls });
+    assert.equal(withStatus.structuredContent.results.length, 1);
+    assert.equal(withStatus.structuredContent.results[0].id, "missing");
+    assert.match(withStatus.structuredContent.results[0].error.message, /Unknown or disconnected MCP tool/);
+    assert.equal("statusMessage" in withStatus.structuredContent.results[0], false);
+    const continuedBatch = await broker.execute({ statusMessage: "Checking available tools",
+      calls: [{ id: "still-missing", tool: "not_a_registered_tool", data: {} }] });
+    assert.equal(continuedBatch.structuredContent.results[0].id, "still-missing",
+      "Reusing exactly the same statusMessage in another Execute batch is valid");
+    await assert.rejects(() => broker.execute({ calls }), /nonempty statusMessage/);
+    await assert.rejects(() => broker.execute({ reason: "legacy is no longer accepted", calls }), /nonempty statusMessage/);
+    await assert.rejects(() => broker.execute({ statusMessage: "   ", calls }), /nonempty statusMessage/);
+    await assert.rejects(() => broker.execute({ statusMessage: "", calls }), /nonempty statusMessage/);
+    await assert.rejects(() => broker.execute({ statusMessage: "x".repeat(501), calls }), /nonempty statusMessage/);
+    await assert.rejects(() => broker.execute({ statusMessage: "x\0y", calls }), /nonempty statusMessage/);
+    await assert.rejects(() => broker.execute({ statusMessage: 123, calls }), /nonempty statusMessage/);
+    await assert.rejects(() => broker.execute({ statusMessage: "Checking files", calls, extra: true }), /nonempty statusMessage/);
   } finally { await broker.close(); }
 });
 
@@ -124,7 +129,7 @@ test("standalone MCP refuses sandbox:false before launching any terminal", async
     throw new Error("Sandbox bypass must not spawn");
   } });
   try {
-    const denied = await broker.execute({ reason: "Verify sandbox rejection before launching a terminal", calls: [{ id: "unsafe", tool: "TerminalRun",
+    const denied = await broker.execute({ statusMessage: "Checking sandbox rejection before launching a terminal", calls: [{ id: "unsafe", tool: "TerminalRun",
       data: { commands: ["echo UNAUTHORIZED"], shell: "cmd", pty: false, sandbox: false } }] });
     assert.equal(denied.structuredContent.results[0].ok, false);
     assert.match(denied.structuredContent.results[0].error.message, /interactive Desktop Session approval/);
@@ -161,7 +166,7 @@ test("native view_image is routed to the sandbox and image output is emitted as 
   // The fake spawn owns the entire native protocol: use an existing binary
   // path only to satisfy the launcher preflight in isolated test worktrees.
   const broker = new Broker({ ...config, nativeRunner: config.node }, { spawnFn: fake });
-  const response = await broker.execute({ reason: "Read the requested image within the sandbox", calls: [{ id: "img", tool: "view_image",
+  const response = await broker.execute({ statusMessage: "Reading the requested image within the sandbox", calls: [{ id: "img", tool: "view_image",
     data: { images: [{ path: join(config.workspace, "image.png") }] } }] });
   assert.equal(intercepted[0].kind, "run");
   assert.equal(intercepted[0].workspace, config.workspace);
@@ -236,7 +241,7 @@ test("MCP peer catalog maps original tool names to namespaced aliases", async ()
     assert.deepEqual((await broker.start()).map(x => x.connected), [true]);
     const catalog = broker.catalog({ action: "mcp", servers: ["example"] });
     assert.equal(catalog.servers[0].definitions[0].name, "mcp__example__echo");
-    const result = await broker.execute({ reason: "Verify the namespaced MCP echo call", calls: [
+    const result = await broker.execute({ statusMessage: "Checking the namespaced MCP echo call", calls: [
       { id: "1", tool: "mcp__example__echo", data: { text: "routed" } },
     ] });
     const parsed = result.structuredContent;

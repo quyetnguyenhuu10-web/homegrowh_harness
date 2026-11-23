@@ -166,7 +166,8 @@ type RendererPayloadMap = {
 }
 export type RenderToolPayloadMap = RendererPayloadMap & Record<ComputerActionToolName, ComputerUsePayload> & {
   /** Parent Execute presentation metadata only; never a native tool child. */
-  execute_reason: { reason: string }
+  // Renderer key is stable for previously persisted UI rows.
+  execute_reason: { statusMessage: string; reason?: string }
   ComputerRegisterSession: ComputerSessionPayload
   ComputerCancelSession: ComputerSessionPayload
   ComputerScanWindows: ComputerScanWindowsPayload
