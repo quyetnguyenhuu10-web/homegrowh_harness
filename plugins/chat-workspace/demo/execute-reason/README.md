@@ -37,14 +37,21 @@ y=1..23 after accounting for stroke width. This is demo-only code in
 
 ## Flag-in-the-wind motion preview (demo only)
 
-The comparison panel shows the original **static** Goal next to a **softly
-animated** Goal. The cloth's SVG path curves gently over **2.6 seconds**;
-the mast, circular target and 18px bounding box never move. Adjacent status
-markers are slightly out of phase to avoid synchronous fluttering. Use the
-**Chuyển động** switch to pause/resume the motion in both the preview and
-the real-size status tree. `prefers-reduced-motion: reduce` disables the
-animation regardless of the switch. The CSS is local to the demo bundle and
-does **not** modify the production ChatContainer or installed Native binary.
+The comparison panel shows the original **static** Goal next to a lightweight
+**fabric simulation**. A spatially delayed travelling wave propagates from a
+fixed mast towards the free tip (base period ~**2.65 seconds**). Two gust
+frequencies and a smaller secondary wave prevent a rigid, looping vector
+morph. Shadow and highlight bands are part of the same moving cloth mesh;
+they do not remain painted in place while the outline changes. The mast,
+circular target and 18px SVG box never move. Adjacent status markers use
+different phases to avoid synchronous fluttering.
+
+Adjust **Sức gió** to compare gentle and stronger deformations, or turn off
+**Chuyển động** to restore the exact official static Lucide Goal. The motion
+loop stops offscreen, while the tab is hidden, and under
+`prefers-reduced-motion: reduce` (which freezes a deterministic shape). This
+is demo-local TS/SVG, not production ChatContainer code, and does **not**
+modify Native, the SDK, or the running Desktop application.
 
 Fixture data only: no terminal subprocesses, authorization requests, backend,
 model calls or writes occur by opening the page. The purpose and allowed scope

@@ -2,6 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { batches, toolCounts } from "./fixture.ts"
+import { sampleFlagMotion, FLAG_BASE_PERIOD_SECONDS } from "./goal-flag-motion.ts"
 import {
   FIRST_TOOL_MS, TOOL_RESULT_DELAY_MS, TOOL_START_INTERVAL_MS,
   describeTool, scheduleToolStream, streamEndMs,
@@ -52,26 +53,56 @@ test("Lucide Goal interrupts the rail 8px beyond the painted stroke, not the SVG
   assert.doesNotMatch(demo, /name="compass"/)
 })
 
-test("Goal wind animation deforms only the flag cloth, with static fallback and reduced-motion support", () => {
+test("Goal fabric motion keeps an exact mast attachment, travelling folds and motion-safe playback", () => {
   const icon = readFileSync(new URL("./goal-icon.tsx", import.meta.url), "utf8")
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8")
   const demo = readFileSync(new URL("./main.tsx", import.meta.url), "utf8")
   assert.match(icon, /className="goal-flag__pole" d="M12 13V2"/,
     "The pole must stay fixed while only the cloth changes shape")
   assert.match(icon, /className="goal-flag__fabric"/)
+  assert.match(icon, /className="goal-flag__shadow"/)
+  assert.match(icon, /className="goal-flag__highlight"/)
+  assert.match(icon, /ref=\{clothRef\}/)
+  assert.match(icon, /sampleFlagMotion\(seconds, strength, phaseOffset\)/)
   assert.match(icon, /M12 13V2l8 4-8 4/, "The official static Lucide Goal stays available")
   assert.match(icon, /M20\.561 10\.222a9 9 0 1 1-12\.55-5\.29/,
     "Target rings must never rotate or deform")
-  assert.match(css, /\.goal-flag--animated \.goal-flag__fabric\s*\{[^}]*animation: goal-flag-soft-wind 2\.6s ease-in-out infinite;/s)
-  assert.match(css, /@keyframes goal-flag-soft-wind/)
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*animation: none !important;/s)
-  assert.match(css, /\.reason-demo__branch:nth-child\(2n\) \.goal-flag__fabric\s*\{ animation-delay: -\.65s; \}/,
-    "Multiple Goal markers should not wave in lockstep")
+  assert.match(icon, /window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)/)
+  assert.match(icon, /new IntersectionObserver/)
+  assert.match(icon, /document\.hidden/)
+  assert.match(icon, /window\.requestAnimationFrame\(tick\)/)
+  assert.match(icon, /window\.cancelAnimationFrame\(frame\)/)
+  assert.doesNotMatch(css, /@keyframes goal-flag-soft-wind/,
+    "The previous four-keyframe outline morph must not compete with the wave simulation")
   assert.match(demo, /const \[flagMotion, setFlagMotion\] = useState\(true\)/)
+  assert.match(demo, /const \[windStrength, setWindStrength\] = useState\(1\)/)
   assert.match(demo, /checked=\{flagMotion\} onChange=\{event => setFlagMotion\(event\.target\.checked\)\}/)
-  assert.match(demo, /<ReasonBranch key=\{group\.parent\.callId\} group=\{group\} animated=\{flagMotion\}\/>/)
+  assert.match(demo, /windStrength=\{windStrength\} phaseOffset=\{index \* 1\.27\}/)
   assert.doesNotMatch(css, /\.execute-reason-marker/,
     "A demo must not change the production Goal presentation CSS")
+})
+
+test("wind wave is continuous, tip flutters, anchored endpoints and 18px box remain fixed", () => {
+  assert.equal(FLAG_BASE_PERIOD_SECONDS, 2.65)
+  const samples = [0, 0.1, 0.35, 0.8, 1.27, 2.1, 2.8].map(seconds =>
+    sampleFlagMotion(seconds, 1))
+  assert.ok(samples.every(frame => frame.outline.startsWith("M12 2 ")))
+  assert.ok(samples.every(frame => frame.outline.endsWith(" L12 10 Z")))
+  assert.ok(samples.every(frame => frame.shadow.includes(" Z M") && frame.highlight.endsWith(" Z")),
+    "Fold patches are part of the same deforming cloth mesh")
+  assert.ok(new Set(samples.map(frame => frame.tipY)).size > 4,
+    "The trailing edge must flutter rather than only changing line thickness")
+  assert.ok(Math.abs(samples[0].tipY - samples[3].tipY) > 0.2)
+  assert.ok(Math.abs(samples[0].shadowOpacity - samples[3].shadowOpacity) > 0.02,
+    "The moving folds must change their light response")
+  const before = sampleFlagMotion(0.7), after = sampleFlagMotion(0.7 + 1 / 60)
+  assert.ok(Math.abs(before.tipY - after.tipY) < 0.08,
+    "Physical movement must be continuous at real display frame rates")
+  const light = sampleFlagMotion(0.7, 0.35), strong = sampleFlagMotion(0.7, 1.7)
+  assert.ok(Math.abs(light.tipY - 6) < Math.abs(strong.tipY - 6),
+    "The wind strength slider must affect actual cloth displacement")
+  assert.notEqual(sampleFlagMotion(0.7, 1, 0).outline, sampleFlagMotion(0.7, 1, 1.27).outline,
+    "Adjacent Goal icons must flutter with independent phases")
 })
 
 test("stream simulation schedules every tool in order and preserves the final headline", () => {

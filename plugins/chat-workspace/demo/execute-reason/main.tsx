@@ -65,11 +65,15 @@ function ChildTool({ item }: { item: ToolItem }) {
   </div>
 }
 
-function ReasonBranch({ group, animated }: { group: ReasonGroup; animated: boolean }) {
+function ReasonBranch({ group, animated, windStrength, phaseOffset }: {
+  group: ReasonGroup; animated: boolean; windStrength: number; phaseOffset: number
+}) {
   const [expanded, setExpanded] = useState(true)
   return <section className="reason-demo__branch" data-reason-id={group.parent.callId}
     data-parent-count={group.parentRows.length}>
-    <span className="reason-demo__goal-marker" aria-hidden="true"><GoalIcon animated={animated}/></span>
+    <span className="reason-demo__goal-marker" aria-hidden="true">
+      <GoalIcon animated={animated} strength={windStrength} phaseOffset={phaseOffset}/>
+    </span>
     <button type="button" className="reason-demo__reason"
       aria-expanded={expanded} aria-controls={`reason-children-${group.parent.callId}`}
       onClick={() => setExpanded(current => !current)}>
@@ -85,6 +89,7 @@ function ReasonBranch({ group, animated }: { group: ReasonGroup; animated: boole
 function Demo() {
   const stream = useToolStreamDemo()
   const [flagMotion, setFlagMotion] = useState(true)
+  const [windStrength, setWindStrength] = useState(1)
   const rows: ChatRenderItem[] = stream.visibleBatches.flatMap(batch => [batch.parent, ...batch.children])
   const reasonGroups = (groupExecuteReasonRows(rows) ?? []).filter(
     (segment): segment is ReasonGroup => segment.kind === "reason")
@@ -98,8 +103,8 @@ function Demo() {
       <section className="reason-demo__motion-lab" aria-labelledby="flag-lab-title">
         <div className="reason-demo__lab-heading">
           <div>
-            <h1 id="flag-lab-title">Lá cờ bay nhẹ trong gió</h1>
-            <p>Cột cờ và vòng tròn đứng yên. Chỉ vải cờ lượn rất nhẹ, chu kỳ 2,6 giây.</p>
+            <h1 id="flag-lab-title">Lá cờ chịu gió tự nhiên</h1>
+            <p>Sóng chạy từ cột tới mép vải, thay đổi theo những cơn gió nhẹ. Nếp gấp và phản sáng dịch chuyển cùng mặt cờ; cột và vòng mục tiêu đứng yên.</p>
           </div>
           <label className="reason-demo__motion-switch">
             <input type="checkbox" checked={flagMotion} onChange={event => setFlagMotion(event.target.checked)}/>
@@ -107,26 +112,33 @@ function Demo() {
             <span>Chuyển động</span>
           </label>
         </div>
+        <div className="reason-demo__wind-control">
+          <label htmlFor="goal-wind-strength">Sức gió</label>
+          <input id="goal-wind-strength" type="range" min={0.35} max={1.7} step={0.05}
+            value={windStrength} onChange={event => setWindStrength(Number(event.target.value))}/>
+          <output htmlFor="goal-wind-strength">{windStrength < 0.75 ? "Nhẹ" : windStrength < 1.3 ? "Tự nhiên" : "Mạnh"}</output>
+        </div>
         <div className="reason-demo__icon-comparison">
           <div className="reason-demo__icon-example" data-preview="static">
-            <GoalIcon size={52}/>
+            <GoalIcon size={72}/>
             <span>Nguyên bản · tĩnh</span>
           </div>
           <div className="reason-demo__icon-example" data-preview="wind">
-            <GoalIcon size={52} animated={flagMotion}/>
-            <span>{flagMotion ? "Gió nhẹ · 2,6 giây" : "Đã tạm dừng"}</span>
+            <GoalIcon size={72} animated={flagMotion} strength={windStrength}/>
+            <span>{flagMotion ? "Sóng lan + nếp gấp + ánh sáng" : "Đã tạm dừng"}</span>
           </div>
         </div>
       </section>
       <div className="reason-demo__section-label">
         <span>Ngữ cảnh thật · icon 18px</span>
-        <span>Các Goal lệch pha nhẹ để tránh đồng loạt</span>
+        <span>Các Goal có độ lệch pha gió độc lập</span>
       </div>
       <section className="hh-chat-container reason-demo__sdk-scope">
         <div className="tool-group reason-demo__group" data-demo="execute-reason-tree">
           <div className="reason-demo__reasons">
-            {reasonGroups.map(group =>
-              <ReasonBranch key={group.parent.callId} group={group} animated={flagMotion}/>)}
+            {reasonGroups.map((group, index) =>
+              <ReasonBranch key={group.parent.callId} group={group} animated={flagMotion}
+                windStrength={windStrength} phaseOffset={index * 1.27}/>)}
           </div>
         </div>
       </section>
