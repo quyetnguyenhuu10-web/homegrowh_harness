@@ -360,6 +360,9 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
     onCopySession={onCopySession} onRateSession={onRateSession} sendUserStarts={sendUserStarts}/>)
   const reasonSegments = groupExecuteReasonRows(visibleItems)
   if (reasonSegments) {
+    // A rejected Execute may contain only parent metadata; it must not
+    // manufacture an empty tool run or a 12px boundary in the transcript.
+    if (reasonSegments.length === 0) return null
     // Separate contiguous reason sections from legacy groups so that a
     // direct/unreasoned tool never gets an inherited connector above it.
     const sections: ({ kind: "reasons"; groups: ReasonSegment[] } |
@@ -370,7 +373,14 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
       if (previous?.kind === "reasons") previous.groups.push(segment)
       else sections.push({ kind: "reasons", groups: [segment] })
     }
-    return <>{sections.map(section => section.kind === "reasons"
+    // Treat the *entire* consecutive tool run as a single transcript row.
+    // Its outer boundary is what receives the legacy tool-to-AI spacing;
+    // inner status sections and legacy child scrollers must not each add a
+    // second 12px gap. Keeping one stable data-row-id also preserves the
+    // scroll controller's two-edge page-commit geometry.
+    return <div className="transcript-row transcript-row--tool transcript-row--ai-bubble-group execute-status-tool-run"
+      data-row-id={rowId}>
+      {sections.map(section => section.kind === "reasons"
       ? <div className="execute-reason-run" key={renderRowId(section.groups[0].parent)}>
           {section.groups.map(group => <ExecuteReasonSection key={renderRowId(group.parent)}
             group={group} rowId={renderRowId}>
@@ -385,7 +395,8 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
           key={renderRowId(section.children[0])} items={section.children}
           sweepActive={sweepActive}>
           {renderItems(section.children)}
-        </ToolGroupScroll>)}</>
+        </ToolGroupScroll>)}
+    </div>
   }
   const rendered = renderItems(visibleItems)
   return first.type === "tool" && first.name !== "cancel"

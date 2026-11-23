@@ -1,0 +1,161 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { spawn, spawnSync } from "node:child_process"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+
+/** Render the actual ChatContainer instead of reconstructing a mock DOM.
+ * This catches regressions in the top-level transcript row and nested
+ * ToolGroupScroll ownership that pure grouping tests cannot see. */
+function renderStatusBoundaries() {
+  const program = [
+    'import { createElement } from "react"',
+    'import { renderToStaticMarkup } from "react-dom/server"',
+    'import { ChatContainer } from "./dist/presentation/chat_container/container.public.js"',
+    'const parent=(id,statusMessage)=>({type:"tool",id,callId:id,name:"execute_reason",payload:{statusMessage}})',
+    'const child=(id,n)=>({type:"tool",id:`${id}-child-${n}`,callId:`${id}/child/${n}`,name:"read",payload:{reads:[{filePath:`src/${n}.ts`}],files:[{filePath:`src/${n}.ts`,output:"ok"}]}})',
+    'const msg=(type,id,content)=>({type,id,content})',
+    'const render=(rows)=>renderToStaticMarkup(createElement(ChatContainer,{selectionCore:{},composerComponent:()=>null,renderBuffer:{snapshot:()=>rows,subscribe:()=>()=>{}},inputBuffer:{push(){}},showHeader:false}))',
+    'const mixed=render([msg("user","first-user","First user"),msg("thinking","thinking","Thinking"),parent("a","Checking files"),child("a",1),parent("b","Checking files"),child("b",2),parent("c","Running tests"),child("c",3),child("old",4),msg("reply","reply","First reply"),parent("d","Checking other files"),child("d",5),msg("user","next-user","Next user")])',
+    'const first=render([msg("user","first-user","First user"),parent("first","Inspecting"),child("first",0),msg("reply","first-reply","Reply")])',
+    'const orphan=render([msg("thinking","orphan-thinking","Thinking"),parent("orphan","Rejected"),msg("reply","orphan-reply","Reply")])',
+    'const legacy=render([msg("thinking","legacy-thinking","Thinking"),child("historic",0),msg("reply","legacy-reply","Reply")])',
+    'console.log(JSON.stringify({mixed,first,orphan,legacy}))',
+    'process.exit(0)',
+  ].join("\n")
+  const result = spawnSync("bun", ["-e", program], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    encoding: "utf8", timeout: 30_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+  })
+  assert.equal(result.status, 0, result.stderr || result.error?.message)
+  return JSON.parse(result.stdout.trim())
+}
+
+test("a continuous stream of repeated/new statuses and legacy tools has one outer boundary", () => {
+  const { mixed, first, orphan, legacy } = renderStatusBoundaries()
+  const outer = /class="transcript-row transcript-row--tool transcript-row--ai-bubble-group execute-status-tool-run" data-row-id="([^"]+)"/g
+  assert.deepEqual([...mixed.matchAll(outer)].map(match => match[1]), ["a", "d"],
+    "The AI reply separates two tool runs; many statuses/tools inside a run do not")
+  assert.equal((mixed.match(/class="execute-reason-branch"/g) ?? []).length, 3,
+    "A and B share one status, C has its own, D belongs to a different tool run")
+  assert.match(mixed, /data-execute-status-message="Checking files" data-execute-parent-count="2"/)
+  assert.equal((mixed.match(/class="transcript-row transcript-row--tool transcript-row--ai-bubble-group tool-group"/g) ?? []).length, 4,
+    "Two statuses, one legacy tool segment, and one status after the reply each own a scroller")
+  assert.ok(/data-row-id="first-user" class="transcript-row transcript-row--user[^"]*"[\s\S]*execute-status-tool-run/.test(first),
+    "The user row and first status run must be adjacent top-level transcript siblings")
+  assert.match(orphan, /orphan-thinking/)
+  assert.doesNotMatch(orphan, /execute-status-tool-run|execute-reason-run|class="transcript-row transcript-row--tool transcript-row--ai-bubble-group tool-group"/,
+    "Rejected parent without a child cannot create an empty boundary")
+  assert.doesNotMatch(legacy, /execute-status-tool-run/,
+    "Fully legacy runs retain the original single ToolGroupScroll boundary")
+  assert.equal((legacy.match(/class="transcript-row transcript-row--tool transcript-row--ai-bubble-group tool-group"/g) ?? []).length, 1)
+})
+
+test("status run alone owns the tool-to-AI boundary and nested scrollers are compact", () => {
+  const css = readFileSync(new URL(
+    "../src/presentation/chat_container/tool_group_spacing.css", import.meta.url,
+  ), "utf8")
+  const bubble = readFileSync(new URL(
+    "../src/presentation/chat_container/bubble_group_spacing.css", import.meta.url,
+  ), "utf8")
+  assert.match(css, /--tool-group-boundary-gap:\s*12px/)
+  assert.match(css, /\.execute-status-tool-run\s*\{[^}]*padding-bottom:\s*var\(--tool-group-boundary-gap\)/s,
+    "The whole run, not individual statuses, owns the 12px trailing boundary")
+  assert.match(css, /\.execute-status-tool-run \.tool-group\s*\{[^}]*padding-bottom:\s*0;/s,
+    "Child ToolGroupScroll (including legacy mixed segments) cannot add another boundary")
+  assert.match(css, /\.execute-reason-branch\s*\{[^}]*margin-bottom:\s*0;/s)
+  assert.match(css, /\.execute-reason-branch:not\(:last-child\)\s*\{\s*margin-bottom:\s*13px;/,
+    "Distinct statuses retain intentional section separation with zero trailing margin")
+  assert.match(css, /\.transcript-row--thinking:has\(\+ \.transcript-row--tool\)/)
+  assert.match(css, /\.transcript-row--reply:has\(\+ \.transcript-row--tool\)/)
+  assert.match(bubble, /\.transcript-row--user-bubble-group:has\(\+ \.transcript-row--ai-bubble-group\)/)
+  assert.match(bubble, /\.transcript-row--ai-bubble-group:has\(\+ \.transcript-row--user-bubble-group\)/)
+})
+
+test("Chromium computes one boundary for mixed multi-status runs, including AI and user edges", {
+  timeout: 20_000,
+}, async t => {
+  const chrome = [process.env.HH_CHROMIUM_PATH,
+    process.env.PROGRAMFILES && join(process.env.PROGRAMFILES, "Google/Chrome/Application/chrome.exe"),
+    process.env["PROGRAMFILES(X86)"] && join(process.env["PROGRAMFILES(X86)"], "Microsoft/Edge/Application/msedge.exe"),
+  ].find(path => path && existsSync(path))
+  if (!chrome) { t.skip("Chromium not installed"); return }
+  const dir = await mkdtemp(join(tmpdir(), "hh-execute-status-boundary-"))
+  const css = ["styles.css", "theme.css", "bubble_group_spacing.css", "tool_group_spacing.css"]
+    .map(name => `<link rel="stylesheet" href="${new URL("../dist/presentation/chat_container/" + name, import.meta.url).href}">`)
+    .join("")
+  const fixture = join(dir, "transcript.html")
+  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${renderStatusBoundaries().mixed}</body></html>`)
+  const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-gpu",
+    "--disable-extensions", "--remote-debugging-port=0", "--allow-file-access-from-files",
+    `--user-data-dir=${dir}`, pathToFileURL(fixture).href], { stdio: "ignore", windowsHide: true })
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+  let ws
+  try {
+    let port
+    for (let i = 0; i < 70; i++) {
+      try { port = (await readFile(join(dir, "DevToolsActivePort"), "utf8")).split("\n")[0]; break }
+      catch { await sleep(100) }
+    }
+    assert.ok(port, "Chromium debugging port was not created")
+    let page
+    for (let i = 0; i < 50; i++) {
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
+      page = pages.find(entry => entry.type === "page" && entry.url.includes("transcript.html"))
+      if (page) break
+      await sleep(100)
+    }
+    assert.ok(page, "Chromium transcript fixture did not open")
+    ws = new WebSocket(page.webSocketDebuggerUrl)
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true })
+      ws.addEventListener("error", reject, { once: true })
+    })
+    let nextId = 0
+    const pending = new Map()
+    ws.addEventListener("message", event => {
+      const response = JSON.parse(event.data)
+      if (!pending.has(response.id)) return
+      pending.get(response.id)(response)
+      pending.delete(response.id)
+    })
+    const evaluate = expression => new Promise(resolve => {
+      const id = ++nextId
+      pending.set(id, resolve)
+      ws.send(JSON.stringify({ id, method: "Runtime.evaluate",
+        params: { expression, returnByValue: true } }))
+    }).then(response => response.result?.result?.value)
+    for (let i = 0; i < 40 && await evaluate("document.readyState") !== "complete"; i++)
+      await sleep(100)
+    const values = JSON.parse(await evaluate(`JSON.stringify((()=>{
+      const all = selector => [...document.querySelectorAll(selector)]
+      const one = selector => document.querySelector(selector)
+      const bottom = element => getComputedStyle(element).paddingBottom
+      const status = all('.execute-reason-branch')
+      return {
+        userToAi: bottom(one('[data-row-id="first-user"]')),
+        thinkingToTools: bottom(one('[data-row-id="thinking"]')),
+        toolToReply: bottom(all('.execute-status-tool-run')[0]),
+        replyToTools: bottom(one('[data-row-id="reply"]')),
+        toolToUser: bottom(all('.execute-status-tool-run')[1]),
+        nested: all('.execute-status-tool-run .tool-group').map(bottom),
+        statusMargins: status.map(element => getComputedStyle(element).marginBottom),
+        outerCount: all('.execute-status-tool-run').length
+      }
+    })())`))
+    assert.deepEqual(values, {
+      userToAi: "8px", thinkingToTools: "12px", toolToReply: "12px",
+      replyToTools: "12px", toolToUser: "36px",
+      nested: ["0px", "0px", "0px", "0px"],
+      statusMargins: ["13px", "0px", "0px"],
+      outerCount: 2,
+    })
+  } finally {
+    ws?.close()
+    child.kill()
+    await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
+  }
+})

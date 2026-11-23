@@ -524,9 +524,20 @@
 .hh-chat-container .transcript-row--tool .tool-header .tool-title {
   flex: 0 0 auto;
 }
-/* Execute's reason is parent *presentation* metadata; each reason owns a
- * separate child ToolGroupScroll. No statistics row is mounted above it.
- * Legacy runs never acquire this class and keep their original grouping. */
+/* The complete consecutive statusMessage tool run is now the transcript row.
+ * Reuse the legacy 12px (or AI->user) OUTER boundary: never let each status
+ * or each nested ToolGroupScroll introduce another tool-to-AI gap. In a mixed
+ * run, even legacy child tools are interior to this one boundary. Separate
+ * top-level runs remain separate so page-commit edge geometry is stable. */
+.hh-chat-container .execute-status-tool-run {
+  padding-bottom: var(--tool-group-boundary-gap);
+}
+.hh-chat-container .execute-status-tool-run .tool-group {
+  --tool-group-boundary-gap: 0px;
+  padding-bottom: 0;
+  margin: 0;
+}
+/* Each status owns a child scroller and goal marker, not a second outer row. */
 .hh-chat-container .execute-reason-run {
   position: relative;
   padding: 9px 0 0 22px;
@@ -541,7 +552,10 @@
 .hh-chat-container .execute-reason-run:not(:has(.execute-reason-children:not([hidden]) .tool-group))::before {
   display: none;
 }
-.hh-chat-container .execute-reason-branch { position: relative; margin-bottom: 13px; }
+.hh-chat-container .execute-reason-branch { position: relative; margin-bottom: 0; }
+/* Keep the visual separation between distinct statuses, but no trailing
+ * status margin: the outer tool-run row alone owns the gap to the AI reply. */
+.hh-chat-container .execute-reason-branch:not(:last-child) { margin-bottom: 13px; }
 .hh-chat-container .execute-reason-label {
   position: relative;
   display: block;
@@ -591,7 +605,6 @@
 .hh-chat-container .execute-reason-children .tool-group {
   --tool-header-text-size: 14.5px;
   --tool-header-font-weight: 500;
-  --tool-group-boundary-gap: 0px;
   margin: 0;
 }
 .hh-chat-container .execute-reason-children .tool-row {

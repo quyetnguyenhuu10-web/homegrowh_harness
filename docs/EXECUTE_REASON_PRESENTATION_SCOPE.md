@@ -111,6 +111,16 @@ Model → Execute({ statusMessage, calls })  // lời gọi mới
   assistant reply hay ranh giới phân trang, tránh chuyển tool sang ngữ cảnh khác.
 - `ToolGroupScroll` chỉ áp dụng **trên child của từng statusMessage**. Nhóm tool
   legacy/direct không có statusMessage tương ứng giữ nguyên đường ToolGroupScroll cũ.
+- Một chuỗi tool liên tiếp được bọc trong **một** transcript row
+  `execute-status-tool-run`, sở hữu duy nhất khoảng cách ngoài với Thinking/Reply
+  qua `--tool-group-boundary-gap` (12px). Các `ToolGroupScroll` lồng trong chuỗi,
+  kể cả tool legacy xen giữa, có khoảng cách ngoài bằng 0; status cuối không có
+  margin thừa. Giữa các status khác nhau giữ khoảng cách 13px để phân biệt hoạt
+  động. Các quy tắc User→AI (8px) và AI→User (36px) vẫn áp dụng ở cấp ngoài.
+- Wrapper ngoài giữ `data-row-id` của đầu run để scroll/pagination đo đúng toàn
+  bộ chiều cao run; nhiều Execute cùng status, nhiều status khác nhau và các
+  tool legacy liên tiếp đều không tạo thêm ranh giới tool-to-AI. Run tách bởi
+  Reply hoặc ranh giới trang vẫn độc lập, không gộp geometry qua trang.
 - Parent bị Native từ chối **trước khi có child** không phải một tool group:
   không hiển thị header/Goal/đường dọc rỗng. Khi stream nhận child đầu tiên,
   header của nhóm mới được hiển thị. Đây cũng là hành vi trong demo.
