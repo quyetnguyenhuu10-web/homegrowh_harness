@@ -2,6 +2,8 @@ import type { ProtocolError as HHError, Bootstrap, BootstrapWire, Model,
   DesktopBridge, DesktopNavigationLocation, DesktopPanelState,
   HostEvent, ImageAttachment, Result } from "@hh/desktop-protocol/types"
 import { createModelCatalogCache } from "./model_catalog_cache.shared_leaf.js"
+import { readHistoryPageSse } from "./page_stream.js"
+import { createHostEventFragmentDecoder } from "./event_fragments.js"
 import type { ReadonlyFolderEvent } from "../readonly_folder_event.js"
 import type { FontUploadTransport } from "./uploaded_fonts.contract.js"
 import type { ReadonlyDirectoryEntry } from "./transport.contract.js"
@@ -11,6 +13,9 @@ type CustomFont = Awaited<ReturnType<FontUploadTransport["listFonts"]>>[number]
 /** Browser-native capabilities belong to Host. The transport composes them
  * with the backend HTTP/SSE operations without exposing a second owner. */
 type NativeBridge = {
+  /** Trusted Electron preload routes Chat-owned commands to Chat directly.
+   * Browser-only clients keep the Root HTTP fallback. */
+  requestChat?(request: import("@hh/desktop-protocol/types").DesktopRequest): Promise<Result>
   chatSurfaces?: {
     open(input: { surfaceId: string; slotId: string; conversationId: string;
       kind: "primary" | "sidebar" | "vendor" }): Promise<void>
@@ -98,6 +103,13 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
   }
   const cache = modelCatalogCache ??= createModelCatalogCache<Model, BootstrapWire, Bootstrap, HostEvent>({ object, error })
   const base = new URL(assetBase)
+  const chatOwned = new Set([
+    "panel_context", "terminal_finish_early",
+    "send", "get_access", "set_access", "set_permission",
+    "get_filesystem_mode", "set_filesystem_mode", "get_host_loopback",
+    "set_host_loopback", "get_read_only_folders", "set_read_only_folders",
+    "mcp_list", "mcp_create", "mcp_connect", "set_collapsed_repositories", "undo_files",
+  ])
   const readonlyFolderListeners = new Set<(event: ReadonlyFolderEvent) => void>()
   const observers = new Set<(event: HostEvent) => void>()
   let disconnectEvents: (() => void) | undefined
@@ -105,10 +117,12 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
     let stream: EventSource
     let stopped = false, opened = false, interrupted = false
     let retry: ReturnType<typeof setTimeout> | undefined
+    const fragments = createHostEventFragmentDecoder()
     const message = (event: MessageEvent) => {
       let update: HostEvent
       try {
-        const parsed: unknown = JSON.parse(event.data)
+        const parsed: unknown = fragments.push(JSON.parse(event.data))
+        if (parsed === null) return
         if (!object(parsed) || typeof parsed.type !== "string") throw error("event_stream", "Invalid agent event", [{ payload: parsed }])
         if (parsed.type === "readonly_folder_changed" || parsed.type === "readonly_folder_selection") {
           if (typeof parsed.conversationId !== "string"
@@ -127,9 +141,13 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
           if (cached) update = { ...update, models: cached }
         }
       } catch (cause) {
+        fragments.reset()
         listener({ type: "error", error: { ...error("event_stream",
           "Chat Workspace event could not be decoded", [{ payload: event.data }]),
           causes: [normalize_error(cause, { source: "desktop", operation: "decode_event" })] } })
+        // An incomplete group must never be treated as a successfully loaded
+        // page. Reconcile the original viewport via the existing resync path.
+        listener({ type: "resync_required" })
         return
       }
       // Observer failures belong to the observer, not the SSE/JSON decoder.
@@ -159,7 +177,7 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
       }
     }
     connect()
-    return () => { stopped = true; if (retry) clearTimeout(retry); stream.close() }
+    return () => { stopped = true; fragments.reset(); if (retry) clearTimeout(retry); stream.close() }
   }
   const isFont = (value: unknown): value is CustomFont => object(value)
     && typeof value.id === "string" && /^[a-f0-9]{64}$/.test(value.id)
@@ -206,11 +224,26 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
   },
   async removeFont(id) { return fontList(await fontRequest(fontPath(id), { method: "DELETE" })) },
   async listExplorerDirectory(conversationId, path) {
-    const url = new URL("directory", base)
-    url.searchParams.set("conversationId", conversationId)
-    url.searchParams.set("path", path)
-    const response = await fetch(url, { cache: "no-store" })
-    const result = decodeResult(await response.text(), response.status, "list_directory", { conversationId, path }, port)
+    let result: Result
+    if (window.desktopNative) {
+      // Desktop's authenticated preload sends this operation straight to the
+      // Chat-owned filesystem service, which validates the repository boundary.
+      // The capability token never enters the renderer or a URL query string.
+      if (!window.desktopNative.requestChat)
+        throw error("list_directory", "Chat-native File Explorer route is unavailable")
+      result = await window.desktopNative.requestChat({ method: "list_directory", conversationId, path })
+      if (!object(result) || !("value" in result) || !("error" in result)
+        || result.error !== null && !is_hh_error(result.error))
+        throw error("list_directory", "Chat Workspace returned an invalid File Explorer Result")
+    } else {
+      // Browser-only clients still use their normal HTTP transport. The
+      // Desktop route above never sends File Explorer requests into Root.
+      const url = new URL("directory", base)
+      url.searchParams.set("conversationId", conversationId)
+      url.searchParams.set("path", path)
+      const response = await fetch(url, { cache: "no-store" })
+      result = decodeResult(await response.text(), response.status, "list_directory", { conversationId, path }, port)
+    }
     if (result.error !== null) throw result.error
     if (!Array.isArray(result.value) || !result.value.every(entry => object(entry)
       && typeof entry.name === "string" && typeof entry.path === "string"
@@ -262,11 +295,18 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
     try {
       const outgoing = request.method === "bootstrap" && cache.token()
         ? { ...request, knownModelCatalogToken: cache.token() } : request
+      if (chatOwned.has(request.method) && window.desktopNative?.requestChat) {
+        const result = await window.desktopNative.requestChat(outgoing)
+        if (!object(result) || !("value" in result) || !("error" in result))
+          throw error("chat_api", "Chat owner returned an invalid Result")
+        return result
+      }
       let response: Response
       try {
         response = await fetch(new URL("api", base), {
           method: "POST", cache: "no-store",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json",
+            ...(request.method === "page" ? { Accept: "text/event-stream, application/json" } : {}) },
           body: JSON.stringify({ request: outgoing }),
           // A stalled catch-up must not block future focus/reconnect attempts.
           ...(request.method === "resync" ? { signal: AbortSignal.timeout(20000) } : {}),
@@ -284,7 +324,10 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
           causes: [normalize_error(cause, { source: "desktop", operation: "fetch" })],
         } }
       }
-      const payload = decodeResult(await response.text(), response.status, "chat_api", { method: request.method }, port)
+      const contentType = response.headers.get("content-type") ?? ""
+      const body = request.method === "page" && contentType.includes("text/event-stream")
+        ? await readHistoryPageSse(response) : await response.text()
+      const payload = decodeResult(body, response.status, "chat_api", { method: request.method }, port)
       if (request.method === "bootstrap" && payload.error === null) {
         return { ...payload, value: cache.hydrate(payload.value) } as Result
       }

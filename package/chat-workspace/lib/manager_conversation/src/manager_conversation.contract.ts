@@ -1,4 +1,4 @@
-/** Declaration-only contract extracted from manager_conversation.public.ts. Runtime APIs remain in their original owner. */
+/** Legacy data shape used by the isolated Chat Workspace migration tests. */
 
 export type ManagedConversation = {
   repo: string;

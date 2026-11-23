@@ -29,6 +29,8 @@ struct RuntimeRequirements
     std::filesystem::path runtime_path, tool_runtime_executable;
     std::vector<std::string> tool_runtime_arguments;
     NativeExecutable terminal_runtime;
+    std::string tool_executor_endpoint;
+    std::string tool_executor_address;
     // Empty means the account_sandbox trusted standalone launcher.
     // If using the multi-call worker, select the same trusted image for
     // --native-terminal; never obtain its identity from a tool argument.

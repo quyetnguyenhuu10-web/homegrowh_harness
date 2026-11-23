@@ -473,6 +473,8 @@ if (document.getElementById("root")) {
 }
 
 contextBridge.exposeInMainWorld("desktopNative", {
+  requestChat: (request: import("@hh/desktop-protocol/types").DesktopRequest) =>
+    ipcRenderer.invoke("desktop:chat-request", request),
   shellReady: () => shellReady,
   chatSurfaces: {
     open: async (descriptor: ChatSurfaceDescriptor) => {

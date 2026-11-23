@@ -18,15 +18,4 @@ export type WorkspaceLaunch = {
 export type DesktopHostWorkspaceRuntimeDependencies = {
   root: string;
   argument: (key: string) => string | undefined;
-  modelRegistrationGrant: string;
-  getExtensionAgentControl: () => {
-    url: string;
-    secret: string;
-  } | null;
-  getChatUrl: () => string;
-  onWorkspaceExit?: (details: {
-    code: number | null;
-    signal: NodeJS.Signals | null;
-    stderr: string;
-  }) => void;
 };

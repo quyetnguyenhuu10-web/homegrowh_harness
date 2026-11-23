@@ -165,7 +165,7 @@ test.skipIf(!enabled)("/cancel crosses the real Host worker, plugin, native Sess
           conversation_db_path: join(directory, "cancel-native-fixture") },
         tools: { definitions: [], result_timeout_ms: -1 },
         context: { limit_tokens: 64000, compact_threshold_tokens: 60000 },
-        runtime: { workspace_path: directory, runtime_path: settingsPath, session_timeout_ms: -1 },
+        runtime: { runtime_path: settingsPath, session_timeout_ms: -1 },
       }) },
       runSession: ((config, buffer, expose) => {
         if (process.env.HH_CANCEL_TEST_TRACE === "1") console.error("cancel fixture: starting native runner worker")

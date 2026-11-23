@@ -76,7 +76,7 @@ struct SessionData final
                 std::uint64_t context_limit_value, std::uint64_t compact_threshold_value,
                 std::uint32_t tool_result_timeout_ms_value, std::uint32_t session_timeout_ms_value,
                 std::string&& compaction_prompt_value, std::string&& context_prompt_value,
-                std::filesystem::path&& workspace_path_value, RuntimeRequirements&& runtime_value,
+                RuntimeRequirements&& runtime_value,
                 std::string&& credential_signature_value, std::string&& terminal_owner_id_value,
                 std::filesystem::path&& conversation_db_path_value, std::string&& conversation_id_value,
                 std::string&& terminal_delta_endpoint_value, std::string&& terminal_delta_address_value,
@@ -96,15 +96,15 @@ struct SessionData final
           conversation_db_path(conversation_db_path_value), conversation_id(conversation_id_value),
           terminal_delta_endpoint(terminal_delta_endpoint_value),
           terminal_delta_address(terminal_delta_address_value),
-          workspace_path(std::move(workspace_path_value)), runtime(std::move(runtime_value)),
+          runtime(std::move(runtime_value)),
           credential_signature(std::move(credential_signature_value)),
           fixed_context_tokens(fixed_context_estimate_value), usage_checkpoint(usage_checkpoint_value),
           close_token(cancel_source.get_token()),
           mcp_hub_connector(mcp_hub_connector_value),
-          tool_handler(port, workspace_path, runtime, execution_tool_definitions, tool_result_timeout_ms,
+          tool_handler(port, runtime, execution_tool_definitions, tool_result_timeout_ms,
                        close_token, terminal_owner_id_value, conversation_db_path_value,
                        conversation_id_value, terminal_delta_endpoint_value, terminal_delta_address_value),
-          batch_tool_handler(port, workspace_path, runtime, execution_tool_definitions, tool_result_timeout_ms,
+          batch_tool_handler(port, runtime, execution_tool_definitions, tool_result_timeout_ms,
                              close_token, terminal_owner_id_value, conversation_db_path_value,
                              conversation_id_value, terminal_delta_endpoint_value,
                              terminal_delta_address_value, false),
@@ -170,20 +170,7 @@ struct SessionData final
     std::string conversation_id;
     std::string terminal_delta_endpoint;
     std::string terminal_delta_address;
-    std::filesystem::path workspace_path;
     RuntimeRequirements runtime;
-    // Paths explicitly approved through the trusted grant API, including
-    // redundant grants already covered by the writable workspace.
-    std::vector<std::filesystem::path> approved_workspace_write_paths;
-    // Bind permission to the complete provider-confirmed call. A provider
-    // update between Host approval and approve_tool cannot replace the
-    // command while retaining its turn/index/child positions.
-    struct TerminalUnsandboxedGrant
-    {
-        nlohmann::json canonical_call;
-        std::set<std::uint64_t> child_indices;
-    };
-    std::map<std::pair<std::uint64_t, std::uint64_t>, TerminalUnsandboxedGrant> terminal_unsandboxed_grants;
     std::string credential_signature;
     RequestRunner request_runner = nullptr;
     std::uint64_t fixed_context_tokens = 0;

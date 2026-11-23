@@ -68,17 +68,21 @@ test("public Session send feeds the dispatcher buffer and real DB without droppi
     }
       : { async invoke() { return success([{ model_id: "m", provider: "test", reasoning_efforts: [] }]) } })
   } }, workspace_path: workspace, runtime_config_path: join(root, "runtime.toml"),
+    tool_execution: { endpoint: "test-root-local-hub", address: "tool.execution", policy: {
+      workspace_path: workspace, runtime_path: join(root, "runtime.toml"),
+      workspace_mode: "workspace_rw_deny", network_access: "none",
+      workspace_read_only: false, host_loopback: false,
+      filesystem_permissions: [], tool_result_timeout_ms: 100,
+    } },
     session_current: { provider: "test", model_id: "m",
       messages: [{ role: "user", content: "read file" }] },
     history_bootstrap: { messages: [] },
     protocol_registry_path: fileURLToPath(new URL("../../../../../configs/model_protocol.json", import.meta.url)),
     conversation_db_directory: join(root, "db"),
-    access_options: [{ id: "none", filesystem_access: "read_write", network_access: "none" }],
-    acquire_access: async () => ({ network_access: "none", close: async () => {} }),
   })
   try {
     const buffer = dispatcher.sessionBuffer("a", "send-1")
-    await api.send({ type: "send", id: "input", text: "read file", conversation_id: "a", items: { model_id: "m", access: "none" } }, buffer)
+    await api.send({ type: "send", id: "input", text: "read file", conversation_id: "a", items: { model_id: "m" } }, buffer)
     dispatcher.sessionFinished("a", "send-1")
     await dispatcher.flush("a")
     assert.equal(dispatcher.rows("a")[0].lifecycle.status, "completed")

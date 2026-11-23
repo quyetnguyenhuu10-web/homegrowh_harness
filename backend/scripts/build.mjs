@@ -1,4 +1,4 @@
-import { copyFile, mkdir, writeFile } from "node:fs/promises"
+import { copyFile, mkdir } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { existsSync, readdirSync, statSync } from "node:fs"
@@ -57,23 +57,19 @@ const options = {
     resolve(repository, "host/desktop/node_modules"),
     resolve(repository, "backend/node_modules"),
     resolve(repository, "package/chat-workspace/node_modules"),
-    resolve(repository, "lib/mcp-workspace/node_modules"),
     resolve(repository, "lib/session-runtime-v2/node_modules"),
   ],
 }
 await build({
   ...options,
-  // Bundle BOTH canonical Public owners into one ESM graph, as before.
-  stdin: {
-    sourcefile: "workspace-runtime-entry.ts",
-    resolveDir: source,
-    contents: [
-      'import { runChatWorkspace as runWorkspace } from "./runtime.public.ts";',
-      'import { createDesktopHost } from "./backend/host.public.ts";',
-      'export * from "./runtime.public.ts";',
-      'export async function runChatWorkspace() { return runWorkspace(createDesktopHost); }',
-    ].join("\n"),
+  entryPoints: {
+    root: resolve(source, "root_backend.public.ts"),
   },
+  outdir: out,
+  outExtension: { ".js": ".mjs" },
+})
+await build({
+  ...options, entryPoints: [resolve(source, "runtime.public.ts")],
   outfile: resolve(out, "runtime.mjs"),
 })
 await build({
@@ -88,20 +84,5 @@ await copyFile(
   resolve(repository, "package/chat-workspace/internal/session/dist/terminal_delta.worker.js"),
   resolve(out, "terminal_delta.worker.js"),
 )
-await writeFile(resolve(out, "main.mjs"), [
-  'import { runChatWorkspace } from "./runtime.mjs"',
-  'import { normalize_error } from "../../package/error_contract/error.mjs"',
-  "",
-  "// Execute only under ELECTRON_RUN_AS_NODE=1, never Bun or plain Node.",
-  "if (!process.versions.electron || process.versions.bun)",
-  '  throw Error("Chat Workspace requires the Electron Node runtime")',
-  "try {",
-  "  await runChatWorkspace()",
-  "} catch (cause) {",
-  '  const issue = normalize_error(cause, { source: "chat_workspace", operation: "bootstrap" })',
-  '  process.stderr.write(JSON.stringify(issue) + "\\n")',
-  "  process.exitCode = 1",
-  "}",
-  "",
-].join("\n"))
-console.log("Canonical Electron Node Chat Workspace backend:", out)
+await copyFile(resolve(repository, "backend/scripts/start.mjs"), resolve(out, "main.mjs"))
+console.log("Canonical Node 24 Chat Workspace backend:", out)

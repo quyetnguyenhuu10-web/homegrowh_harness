@@ -53,7 +53,7 @@ test("native terminal_started exposes one PTY=false TerminalRun before tool_resu
     assert.equal(row.payload.earlyFinishPendingResult, true,
       "native preview must not look like a delivered model tool result")
     assert.deepEqual(row.payload.nativeCommands, [
-      { conversationId: "owner", terminalId: "term-a" },
+      { conversationId: "owner", terminalId: "term-a", startedAtMs: 102 },
     ])
     assert.equal(row.payload.rawResult, undefined)
     events.push(result(3, "tool-a", { terminalId: "term-a", status: "running" }))
@@ -101,7 +101,7 @@ test("batch start keeps original command indexes when an earlier process failed 
     }))
     const [row] = dispatcher.rows("owner")
     assert.deepEqual(row.payload.nativeCommands, [
-      null, { conversationId: "owner", terminalId: "term-second", index: 1 },
+      null, { conversationId: "owner", terminalId: "term-second", index: 1, startedAtMs: 102 },
     ])
     assert.equal(row.lifecycle.status, "running")
     assert.equal(row.payload.result.pty, false)

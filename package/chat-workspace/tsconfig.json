@@ -3,6 +3,10 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "paths": {
+      "@hh/desktop-protocol": ["../desktop_protocol/src/protocol.public.ts"],
+      "@hh/desktop-protocol/types": ["../desktop_protocol/src/protocol.contract.ts"]
+    },
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,

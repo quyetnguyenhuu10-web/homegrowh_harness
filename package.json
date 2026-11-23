@@ -7,6 +7,7 @@
     "doc": "docs"
   },
   "scripts": {
+    "start:all": "node scripts/start-all.mjs",
     "test": "node --test scripts/verification/test/*.test.mjs",
     "gate:all": "npm run check:source && npm run verify:full && npm run lint:all",
     "verify": "node scripts/verify.mjs quick",

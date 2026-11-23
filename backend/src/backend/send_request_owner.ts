@@ -30,7 +30,7 @@ type SendRequestDependencies<Owner extends { id: string; directory: string }> = 
   onReleased(conversationId: string, sendId: string): void
   isClosing(): boolean
   models(): readonly { model_id: string; multimodal?: string[] }[]
-  validateModel?(owner: Owner, input: ChatInput): void
+  validateModel?(owner: Owner, input: ChatInput): void | Promise<void>
   /** Only the Public Host owns native-image validation and its file access policy. */
   checkImages(directory: string, images: NonNullable<ChatInput["images"]>): Promise<void>
   /** The public protocol error factory supplies the exact six-field failure. */
@@ -97,7 +97,9 @@ export function createSendRequestOwner<Owner extends { id: string; directory: st
         if (previous.fingerprint !== fingerprint) throw invalidSend("Send ID was reused with another payload")
         return { accepted: true, sendId: input.id }
       }
-      deps.validateModel?.(owner, input)
+      // The authoritative model policy may live in the Workspace service.
+      // Its acknowledgement is an admission barrier, not a local guess.
+      await deps.validateModel?.(owner, input)
       if ((!reserved && active.has(owner.id)) || undoTasks.has(owner.id))
         throw invalidSend("Conversation already has an active Send or Undo")
       if (input.images?.length) {

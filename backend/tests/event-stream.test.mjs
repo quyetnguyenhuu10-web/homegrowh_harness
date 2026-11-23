@@ -98,6 +98,7 @@ test("backend journal persists immutable events with stable epoch across reopen"
   }
 })
 
+
 test("live loopback SSE contains the committed ID/body; Last-Event-ID replays exactly", async t => {
   const storage = await folder()
   const server = await service(storage)
@@ -163,19 +164,67 @@ test("read-only replay and SSE fail closed on stale epoch, future cursor, malfor
   assert.equal(bogus.status, 400)
 })
 
-test("event payload overflow poisons the outgoing stream instead of emitting an unjournaled event", async t => {
+test("oversized open render is journaled as bounded, sequential SSE fragments and never poisons Root", async t => {
   const storage = await folder()
   const server = await service(storage)
   t.after(async () => {
     await server.close()
     await rm(storage.root, { recursive: true, force: true })
   })
+  const event = { type: "render", conversationId: "c", viewId: "v", change: {
+    type: "batch", mutations: [{ type: "clear" }, { type: "append",
+      items: [{ id: "row-1", text: "Ảnh 🪴".repeat(350_000) }] }],
+  } }
   server.owner.emit({ type: "before" })
-  assert.throws(() => server.owner.emit({ type: "too_big", data: "a".repeat(1_100_000) }),
-    { type: "invalid_json" })
-  assert.equal(server.journal.head(), "1")
-  assert.equal((await replay(server.base, "0")).status, 503)
-  assert.throws(() => server.owner.emit({ type: "after" }), /journal is unavailable/)
+  server.owner.emit(event)
+  server.owner.emit({ type: "after" })
+  const recovery = await replay(server.base, "0")
+  assert.equal(recovery.status, 200)
+  const fragments = recovery.body.events.slice(1, -1)
+  assert.ok(fragments.length > 2)
+  assert.equal(recovery.body.events.length, fragments.length + 2)
+  const encoded = []
+  for (const [index, row] of fragments.entries()) {
+    assert.ok(Buffer.byteLength(row.bodyJson, "utf8") < 1024 * 1024,
+      "every durable SSE frame must fit the 1 MiB SequenceJournal limit")
+    assert.ok(Buffer.byteLength(`id: ${row.id}\ndata: ${row.bodyJson}\n\n`, "utf8") <= 1024 * 1024,
+      "the complete serialized SSE frame must also remain below 1 MiB")
+    const part = JSON.parse(row.bodyJson)
+    assert.equal(part.type, "hh_event_fragment")
+    assert.equal(part.index, index)
+    assert.equal(part.total, fragments.length)
+    encoded.push(Buffer.from(part.data, "base64"))
+  }
+  assert.deepEqual(JSON.parse(Buffer.concat(encoded).toString("utf8")), event)
+  assert.deepEqual(JSON.parse(recovery.body.events.at(-1).bodyJson), { type: "after" })
+  const latest = await fetch(server.base + "events?after=" + encodeURIComponent(
+    recovery.body.events.at(-2).id), { signal: AbortSignal.timeout(2000) })
+  assert.equal(latest.status, 200)
+  const last = await consumeSse(latest.body.getReader(), 1)
+  assert.equal(last[0].value.type, "after")
+})
+
+test("a genuine journal append failure still fails closed with the exact original cause", async t => {
+  const storage = await folder()
+  const original = { source: "sequence_journal", operation: "append_outgoing",
+    type: "invalid_json", message: "Simulated durable append failure", data: [], causes: [] }
+  const { openChatWorkspaceServer } = createWorkspaceServerOwner({
+    createServer,
+    isRequest: () => false,
+    normalize_error: cause => cause,
+  })
+  const fakeJournal = {
+    streamId: "chat-workspace", streamEpoch: "00000000-0000-4000-8000-000000000000",
+    head: () => "0", append: () => { throw original },
+    replay: () => ({ events: [], headSequence: "0", nextSequence: "0", hasMore: false }),
+    close: () => {},
+  }
+  const owner = await openChatWorkspaceServer(storage.assets, async () => null,
+    undefined, undefined, undefined, undefined, fakeJournal)
+  t.after(async () => { await owner.close(); await rm(storage.root, { recursive: true, force: true }) })
+  assert.throws(() => owner.emit({ type: "render", conversationId: "c", viewId: "v",
+    change: { type: "batch", mutations: [{ type: "clear" }] } }), cause => cause === original)
+  assert.throws(() => owner.emit({ type: "after" }), cause => cause === original)
 })
 
 test("an orphaned epoch or orphaned journal refuses to reset a previously issued sequence", async t => {

@@ -410,18 +410,6 @@ nlohmann::json StreamingTurn::reserve(std::uint64_t id, std::uint64_t index)
     return call;
 }
 
-nlohmann::json StreamingTurn::ready_for_terminal_grant(std::uint64_t id, std::uint64_t index)
-{
-    std::lock_guard lock(mutex_);
-    check_error();
-    require_id(id);
-    const auto head = next();
-    if (head == queue_.end() || head->first != index || !head->second.ready || head->second.running ||
-        head->second.completed)
-        reject("Terminal grant requires the next unreserved ready tool",
-               {{"turn_id", id}, {"tool_index", index}});
-    return head->second.call;
-}
 std::vector<std::pair<std::uint64_t, nlohmann::json>>
 StreamingTurn::batch_calls(std::uint64_t id, const std::vector<std::uint64_t>& indices)
 {

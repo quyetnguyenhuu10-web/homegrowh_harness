@@ -1,170 +1,213 @@
-import { isTextAppearance } from "@hh/desktop-protocol"
-import { normalize_error } from "@hh/error-contract"
-import { expect, test } from "bun:test"
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
 import { createHash } from "node:crypto"
-import { createUiState } from "../../../backend/src/backend/ui_state.js"
-import { createCustomFonts } from "../../../backend/src/backend/custom_fonts.public.js"
-import { openChatWorkspaceServer } from "../../../backend/src/server.public.js"
-import type { CustomFont } from "../../../backend/src/backend/custom_fonts.contract.js"
+import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from "node:fs/promises"
+import { join } from "node:path"
+import { Readable } from "node:stream"
+import { expect, test } from "bun:test"
+import type { DesktopRequest } from "@hh/desktop-protocol/types"
+import { createFontHttpBackend } from "../src/backend/fonts.public.js"
 
-const withRoot = async (run: (root: string) => Promise<void>) => {
-  const root = await mkdtemp(join(process.cwd(), "hh-fonts-test-"))
+const data = (signature = "wOF2", suffix = "font") =>
+  Buffer.concat([Buffer.from(signature, "latin1"), Buffer.from(suffix)])
+const idOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
+const appearance = (family: string) => ({
+  ai: { fontFamily: family, color: "#ABCDEF" },
+  user: { fontFamily: "serif", color: "" },
+  tool: { fontFamily: family, color: "" },
+  repository: { fontFamily: "", color: "" },
+  conversation: { fontFamily: family, color: "" },
+})
+const preferences = (family = "") => ({
+  locale: "en" as const, showTodoList: true, showThinking: true,
+  userBubbleColor: "#212225", webKeywordColor: "#ABCDEF",
+  maxRequestRetries: 3, textAppearance: appearance(family),
+})
+type Prefs = ReturnType<typeof preferences>
+function host(initial: Prefs = preferences()) {
+  let saved = initial
+  const calls: DesktopRequest[] = []
+  return {
+    calls, current: () => saved,
+    async request(request: DesktopRequest) {
+      calls.push(request)
+      if (request.method === "bootstrap") return { uiPreferences: saved }
+      if (request.method === "set_ui_preferences") {
+        saved = request.preferences as Prefs
+        return saved
+      }
+      throw Error("Unexpected host method")
+    },
+  }
+}
+async function temporary(run: (root: string) => Promise<void>) {
+  const root = await mkdtemp(join(process.cwd(), "hh-font-new-"))
   try { await run(root) } finally { await rm(root, { recursive: true, force: true }) }
 }
-const bytes = (signature = "wOF2", text = "local test font") => Buffer.concat([
-  Buffer.from(signature, "latin1"), Buffer.from(text),
-])
-async function* stream(value: Uint8Array) {
-  for (let i = 0; i < value.length; i += 65536) yield value.subarray(i, i + 65536)
-}
-const sixFields = (error: unknown) => {
-  expect(Object.keys(error as object).sort()).toEqual(["causes", "data", "message", "operation", "source", "type"])
-}
-
-test("font assets upload, deduplicate, restart, detach and delete without losing preferences", () => withRoot(async root => {
-  const state = await createUiState(root, isTextAppearance)
-  expect(state.fonts()).toEqual([])
-  const fonts = createCustomFonts(root, state, normalize_error)
-  const data = bytes()
-  const [first, duplicate] = await Promise.all([
-    fonts.upload("Local.woff2", stream(data)), fonts.upload("Other Name.WOFF2", stream(data)),
-  ])
-  expect(duplicate).toEqual(first)
-  expect(first).toEqual({ id: createHash("sha256").update(data).digest("hex"),
-    family: `HHFont_${createHash("sha256").update(data).digest("hex")}`,
-    name: "Local.woff2", format: "woff2", size: data.length })
-  const settings = state.preferences()
-  const textAppearance = { ai: { fontFamily: first.family, color: "#abcdef" },
-    user: { fontFamily: "serif", color: "" }, tool: { fontFamily: "", color: "" },
-    repository: { fontFamily: "", color: "" }, conversation: { fontFamily: first.family, color: "" } }
-  await Promise.all([state.setPreferences({ ...settings, locale: "en", textAppearance }),
-    fonts.upload("Another.otf", stream(bytes("OTTO"))), state.setCollapsed(["D:/repo"])])
-  state.fonts()[0]!.name = "Caller mutation"
-  const metadata = state.fonts()
-  await state.setFonts(metadata)
-  metadata[0]!.name = "Caller mutation after setter"
-  const restarted = await createUiState(root, isTextAppearance)
-  const restored = createCustomFonts(root, restarted, normalize_error)
-  expect(restarted.fonts()).toHaveLength(2)
-  expect(restarted.fonts()[0]!.name).toBe("Local.woff2")
-  expect(await restored.read(first.id)).toEqual({ bytes: data, mime: "font/woff2" })
-  expect(restarted.preferences()).toMatchObject({ locale: "en", textAppearance: {
-    ai: { fontFamily: first.family, color: "#ABCDEF" }, user: { fontFamily: "serif", color: "" } } })
-  expect(await restored.remove(first.id)).toHaveLength(1)
-  expect(restarted.preferences().textAppearance).toMatchObject({ ai: { fontFamily: "", color: "#ABCDEF" },
-    conversation: { fontFamily: "", color: "" }, user: { fontFamily: "serif", color: "" } })
-  await expect(restored.read(first.id)).rejects.toMatchObject({ source: "chat_workspace", operation: "read_font" })
-  expect(await readdir(join(root, "tmp", "fonts", "assets"))).toHaveLength(1)
-  expect((await createUiState(root, isTextAppearance)).fonts()).toHaveLength(1)
-  const disk = JSON.parse(await readFile(join(root, "tmp", "chat-workspace-ui.json"), "utf8"))
-  expect(disk.customFonts).toHaveLength(1)
-  expect(disk.preferences.locale).toBe("en")
-  expect(disk.collapsedRepositories).toEqual(["D:/repo"])
-}))
-
-test("old UI files are not migrated on font list; metadata validates and remains detached", () => withRoot(async root => {
-  await createUiState(root, isTextAppearance)
-  const path = join(root, "tmp", "chat-workspace-ui.json")
-  const raw = JSON.stringify({ collapsedRepositories: [], preferences: { locale: "en" } })
-  await writeFile(path, raw)
-  const state = await createUiState(root, isTextAppearance)
-  expect(state.fonts()).toEqual([])
-  expect(await readFile(path, "utf8")).toBe(raw)
-  expect(() => state.setFonts([{} as CustomFont])).toThrow(TypeError)
-  expect(await readFile(path, "utf8")).toBe(raw)
-}))
-
-test("font uploads enforce signatures, extension, size, count and traversal limits with cleanup", () => withRoot(async root => {
-  const state = await createUiState(root, isTextAppearance)
-  const fonts = createCustomFonts(root, state, normalize_error)
-  for (const [name, value] of [["bad.exe", bytes()], ["../bad.woff2", bytes()],
-    ["bad.ttf", bytes()], ["bad.woff", bytes("wOF2")], ["empty.otf", Buffer.alloc(0)],
-    ["large.woff2", Buffer.concat([bytes(), Buffer.alloc(8 * 1024 * 1024)])]] as const) {
-    const issue = await fonts.upload(name, stream(value)).catch(cause => cause)
-    sixFields(issue)
-    expect(state.fonts()).toEqual([])
+async function invoke(owner: ReturnType<typeof createFontHttpBackend>, path: string,
+  method = "GET", body = Buffer.alloc(0)) {
+  const request = Object.assign(Readable.from([body], { objectMode: false }), { method,
+    url: "/private/" + path }) as unknown as import("node:http").IncomingMessage
+  const response = {
+    status: 0, headers: {} as Record<string, string>, body: Buffer.alloc(0),
+    writeHead(status: number, headers: Record<string, string> = {}) {
+      response.status = status; response.headers = headers; return response
+    },
+    end(value?: string | Buffer) { response.body = Buffer.from(value ?? ""); return response },
   }
-  expect(await readdir(join(root, "tmp", "fonts", "assets"))).toEqual([])
-  for (let i = 0; i < 20; i++) await fonts.upload(`Font${i}.woff2`, stream(bytes("wOF2", String(i))))
-  const before = await readFile(join(root, "tmp", "chat-workspace-ui.json"), "utf8")
-  await expect(fonts.upload("overflow.woff2", stream(bytes("wOF2", "twenty-one")))).rejects.toMatchObject({
-    source: "chat_workspace", operation: "custom_fonts" })
-  expect(await readdir(join(root, "tmp", "fonts", "assets"))).toHaveLength(20)
-  expect(await readFile(join(root, "tmp", "chat-workspace-ui.json"), "utf8")).toBe(before)
-  expect(await fonts.upload("duplicate.woff2", stream(bytes("wOF2", "0")))).toMatchObject({ name: "Font0.woff2" })
-  await expect(fonts.read("../escape")).rejects.toMatchObject({ operation: "read_font" })
-  await expect(fonts.remove("../escape")).rejects.toMatchObject({ operation: "custom_fonts" })
-  await fonts.remove(state.fonts()[0]!.id)
-  for (const [name, signature, mime] of [["test.ttf", "\0\x01\0\0", "font/ttf"],
-    ["true.ttf", "true", "font/ttf"], ["test.otf", "OTTO", "font/otf"], ["test.woff", "wOFF", "font/woff"]]) {
-    const font = await fonts.upload(name!, stream(bytes(signature!)))
-    expect((await fonts.read(font.id)).mime).toBe(mime!)
-    await fonts.remove(font.id)
-  }
-}))
+  const url = new URL("http://127.0.0.1/private/" + path)
+  const endpoint = path.split("?")[0]!
+  const handled = await owner.handle(request, response as unknown as import("node:http").ServerResponse,
+    endpoint, url)
+  return { ...response, handled, json: () => JSON.parse(response.body.toString()) }
+}
 
-test("font HTTP routes share token/origin checks and return bounded upload failures as Result", () => withRoot(async root => {
-  const state = await createUiState(root, isTextAppearance)
-  const fonts = createCustomFonts(root, state, normalize_error)
-  const server = await openChatWorkspaceServer(root, async () => ({}), undefined, undefined, fonts)
-  const base = server.url.slice(0, -"index.html".length)
-  try {
-    const denied = await fetch(base + "fonts", { headers: { origin: "https://unrelated.example" } })
-    expect(denied.status).toBe(403)
-    expect((await fetch(new URL("/fonts", base))).status).toBe(404)
-    expect(await (await fetch(base + "fonts")).json()).toEqual({ value: [], error: null })
-    const data = bytes()
-    const result = await (await fetch(base + "font-upload?name=My%20Font.woff2", { method: "POST", body: data })).json()
-    expect(result.error).toBeNull()
-    expect(result.value.name).toBe("My Font.woff2")
-    const asset = await fetch(base + "font/" + result.value.id)
-    expect(asset.headers.get("content-type")).toBe("font/woff2")
-    expect(Buffer.from(await asset.arrayBuffer())).toEqual(data)
-    expect(asset.headers.get("x-content-type-options")).toBe("nosniff")
-    for (const [name, body] of [["bad.woff2", bytes("oops")],
-      ["large.woff2", Buffer.concat([data, Buffer.alloc(8 * 1024 * 1024)])]] as const) {
-      const failed = await fetch(base + "font-upload?name=" + name, { method: "POST", body })
-      expect(failed.status).toBe(422)
-      const envelope = await failed.json()
-      expect(envelope.value).toBeNull()
-      sixFields(envelope.error)
+test("font bytes persist in an independent manifest; duplicate upload and remove reset saved appearance", () =>
+  temporary(async root => {
+    const legacyPath = join(root, "tmp", "chat-workspace-ui.json")
+    await mkdir(join(root, "tmp"), { recursive: true })
+    const oldState = { collapsedRepositories: ["D:/repo"], preferences: preferences() }
+    await writeFile(legacyPath, JSON.stringify(oldState))
+    const ownerHost = host()
+    const owner = createFontHttpBackend(root, ownerHost)
+    const bytes = data()
+    const first = (await invoke(owner, "font-upload?name=Local.woff2", "POST", bytes)).json().value
+    expect(first).toEqual({ id: idOf(bytes), family: "HHFont_" + idOf(bytes),
+      name: "Local.woff2", format: "woff2", size: bytes.length })
+    const duplicate = (await invoke(owner, "font-upload?name=Other.WOFF2", "POST", bytes)).json().value
+    expect(duplicate).toEqual(first)
+    expect((await invoke(owner, "fonts")).json().value).toEqual([first])
+    expect(ownerHost.calls).toHaveLength(0)
+    await owner.close()
+    const savedRaw = await readFile(legacyPath, "utf8")
+    expect(savedRaw).toBe(JSON.stringify(oldState))
+    const newHost = host(preferences(first.family))
+    const restarted = createFontHttpBackend(root, newHost)
+    const loaded = await invoke(restarted, "font/" + first.id)
+    expect(loaded.status).toBe(200)
+    expect(loaded.headers["Content-Type"]).toBe("font/woff2")
+    expect(loaded.body).toEqual(bytes)
+    const removed = await invoke(restarted, "font/" + first.id, "DELETE")
+    expect(removed.json()).toEqual({ value: [], error: null })
+    expect(newHost.calls.map(item => item.method)).toEqual(["bootstrap", "set_ui_preferences"])
+    expect(newHost.current()).toEqual({
+      ...preferences(first.family),
+      textAppearance: { ...appearance(first.family),
+        ai: { fontFamily: "", color: "#ABCDEF" },
+        tool: { fontFamily: "", color: "" },
+        conversation: { fontFamily: "", color: "" } },
+    })
+    expect(await readdir(join(root, "tmp", "fonts", "assets"))).toEqual([])
+    expect(JSON.parse(await readFile(join(root, "tmp", "fonts", "manifest.json"), "utf8")).customFonts)
+      .toEqual([])
+    expect((await invoke(createFontHttpBackend(root, host()), "fonts")).json().value).toEqual([])
+    expect(await readFile(legacyPath, "utf8")).toBe(savedRaw)
+  }))
+
+test("a legacy font list migrates once and a later legacy edit never replaces the manifest", () =>
+  temporary(async root => {
+    await mkdir(join(root, "tmp", "fonts", "assets"), { recursive: true })
+    const bytes = data()
+    const font = { id: idOf(bytes), family: "HHFont_" + idOf(bytes),
+      name: "legacy.woff2", format: "woff2", size: bytes.length }
+    await writeFile(join(root, "tmp", "fonts", "assets", font.id + ".woff2"), bytes)
+    const legacyPath = join(root, "tmp", "chat-workspace-ui.json")
+    await writeFile(legacyPath, JSON.stringify({ customFonts: [font],
+      preferences: preferences(font.family), collapsedRepositories: ["D:/keep"] }))
+    const first = createFontHttpBackend(root, host())
+    expect((await invoke(first, "fonts")).json().value).toEqual([font])
+    await writeFile(legacyPath, JSON.stringify({ customFonts: [], preferences: preferences() }))
+    const second = createFontHttpBackend(root, host())
+    expect((await invoke(second, "fonts")).json().value).toEqual([font])
+    expect((await invoke(second, "font/" + font.id)).body).toEqual(bytes)
+    await first.close(); await second.close()
+  }))
+
+test("malformed saved metadata remains a six-field list error and old settings are untouched", () =>
+  temporary(async root => {
+    const legacyPath = join(root, "tmp", "chat-workspace-ui.json")
+    await mkdir(join(root, "tmp"), { recursive: true })
+    const old = JSON.stringify({ customFonts: [{ id: "bad", family: "unsafe" }],
+      preferences: preferences(), collapsedRepositories: ["D:/keep"] })
+    await writeFile(legacyPath, old)
+    const owner = createFontHttpBackend(root, host())
+    const failed = await invoke(owner, "fonts")
+    expect(failed.status).toBe(422)
+    expect(failed.json().value).toBeNull()
+    expect(Object.keys(failed.json().error).sort())
+      .toEqual(["causes", "data", "message", "operation", "source", "type"])
+    expect(failed.json().error.operation).toBe("list_fonts")
+    expect((await invoke(createFontHttpBackend(root, host()), "fonts")).status).toBe(422)
+    expect(await readFile(legacyPath, "utf8")).toBe(old)
+  }))
+
+test("upload limits, signature checks and sha256 verification fail without leaking files", () =>
+  temporary(async root => {
+    const owner = createFontHttpBackend(root, host())
+    for (const [name, bytes] of [
+      ["bad.exe", data()], ["../bad.woff2", data()],
+      ["bad.ttf", data()], ["bad.woff", data("wOF2")],
+      ["empty.otf", Buffer.alloc(0)],
+      ["large.woff2", Buffer.concat([data(), Buffer.alloc(8 * 1024 * 1024)])],
+    ] as const) {
+      const response = await invoke(owner, "font-upload?name=" + encodeURIComponent(name), "POST", bytes)
+      expect(response.status).toBe(422)
+      expect(Object.keys(response.json().error).sort())
+        .toEqual(["causes", "data", "message", "operation", "source", "type"])
     }
-    expect((await fetch(base + "font/%2e%2e%2fescape")).status).toBe(404)
-    const deleted = await fetch(base + "font/" + result.value.id, { method: "DELETE" })
-    expect(await deleted.json()).toEqual({ value: [], error: null })
-    const missing = await fetch(base + "font/" + result.value.id)
+    expect((await invoke(owner, "fonts")).json().value).toEqual([])
+    expect(await readdir(join(root, "tmp", "fonts", "assets"))).toEqual([])
+    for (const [name, signature, mime] of [
+      ["valid.ttf", "\0\x01\0\0", "font/ttf"],
+      ["apple.ttf", "true", "font/ttf"],
+      ["valid.otf", "OTTO", "font/otf"],
+      ["valid.woff", "wOFF", "font/woff"],
+    ] as const) {
+      const uploaded = await invoke(owner, "font-upload?name=" + name, "POST", data(signature))
+      expect(uploaded.status).toBe(200)
+      const font = uploaded.json().value
+      expect((await invoke(owner, "font/" + font.id)).headers["Content-Type"]).toBe(mime)
+      expect((await invoke(owner, "font/" + font.id, "DELETE")).json())
+        .toEqual({ value: [], error: null })
+    }
+    for (let i = 0; i < 20; i++) {
+      const result = await invoke(owner, "font-upload?name=Font" + i + ".woff2",
+        "POST", data("wOF2", String(i)))
+      expect(result.status).toBe(200)
+    }
+    expect((await invoke(owner, "font-upload?name=overflow.woff2", "POST", data("wOF2", "21"))).status)
+      .toBe(422)
+    expect(await readdir(join(root, "tmp", "fonts", "assets"))).toHaveLength(20)
+    const first = (await invoke(owner, "fonts")).json().value[0]
+    await writeFile(join(root, "tmp", "fonts", "assets", first.id + ".woff2"),
+      Buffer.alloc(first.size, 65))
+    const corrupt = await invoke(owner, "font/" + first.id)
+    expect(corrupt.status).toBe(422)
+    expect(corrupt.json().error.operation).toBe("read_font")
+    await rm(join(root, "tmp", "fonts", "assets", first.id + ".woff2"))
+    const missing = await invoke(owner, "font/" + first.id)
     expect(missing.status).toBe(422)
-    sixFields((await missing.json()).error)
-  } finally { await server.close() }
-}))
+    expect(missing.json().error.operation).toBe("read_font")
+    expect(JSON.stringify(missing.json().error)).toContain("ENOENT")
+    expect((await invoke(owner, "fonts")).json().value).toHaveLength(20)
+    await owner.close()
+  }))
 
-test("malformed saved font metadata stays visible as error and unrelated writes preserve it", () => withRoot(async root => {
-  const initial = await createUiState(root, isTextAppearance)
-  await initial.setCollapsed([])
-  const path = join(root, "tmp", "chat-workspace-ui.json")
-  const disk = JSON.parse(await readFile(path, "utf8"))
-  disk.customFonts = [{ id: "bad", family: "unsafe", format: ["woff2"] }]
-  await writeFile(path, JSON.stringify(disk))
-  const state = await createUiState(root, isTextAppearance)
-  const fonts = createCustomFonts(root, state, normalize_error)
-  try { fonts.list(); throw Error("Expected malformed font metadata failure") }
-  catch (cause) { sixFields(cause); expect(cause).toMatchObject({ operation: "list_fonts" }) }
-  await state.setPreferences({ ...state.preferences(), locale: "en" })
-  expect(JSON.parse(await readFile(path, "utf8")).customFonts).toEqual(disk.customFonts)
-}))
-
-test("missing or changed font assets report original read errors rather than returning bytes", () => withRoot(async root => {
-  const state = await createUiState(root, isTextAppearance)
-  const fonts = createCustomFonts(root, state, normalize_error)
-  const font = await fonts.upload("Local.woff2", stream(bytes()))
-  const path = join(root, "tmp", "fonts", "assets", font.id + ".woff2")
-  await writeFile(path, Buffer.alloc(font.size, 65))
-  await expect(fonts.read(font.id)).rejects.toMatchObject({ operation: "read_font" })
-  await rm(path)
-  const error = await fonts.read(font.id).catch(cause => cause)
-  sixFields(error)
-  expect(JSON.stringify(error)).toContain("ENOENT")
-  expect(await fonts.list()).toHaveLength(1)
-}))
+test("preferences write failure leaves font metadata and bytes available", () =>
+  temporary(async root => {
+    const okHost = host()
+    const owner = createFontHttpBackend(root, okHost)
+    const bytes = data()
+    const font = (await invoke(owner, "font-upload?name=keep.woff2", "POST", bytes)).json().value
+    await owner.close()
+    const failingHost = {
+      async request(request: DesktopRequest) {
+        if (request.method === "bootstrap") return { uiPreferences: preferences(font.family) }
+        throw Error("Preferences disk write failed")
+      },
+    }
+    const restarted = createFontHttpBackend(root, failingHost)
+    const failed = await invoke(restarted, "font/" + font.id, "DELETE")
+    expect(failed.status).toBe(422)
+    expect(failed.json().error.operation).toBe("custom_fonts")
+    expect((await invoke(restarted, "fonts")).json().value).toEqual([font])
+    expect((await invoke(restarted, "font/" + font.id)).body).toEqual(bytes)
+  }))

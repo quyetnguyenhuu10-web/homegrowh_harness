@@ -18,6 +18,10 @@
       "types": "./dist/state.public.d.ts",
       "import": "./dist/state.public.js"
     },
+    "./intervention": {
+      "types": "./dist/intervention.public.d.ts",
+      "import": "./dist/intervention.public.js"
+    },
     "./send": {
       "types": "./dist/send.public.d.ts",
       "import": "./dist/send.public.js"

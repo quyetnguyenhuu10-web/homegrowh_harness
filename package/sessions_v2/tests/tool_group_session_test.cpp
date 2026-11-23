@@ -69,7 +69,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                          std::string_view, std::string_view context, const json& current,
                          const json& definitions, bool, const json& history, EventSink sink, EventSink,
                          CompactionResponse*, const std::function<void(const json&)>& on_messages,
-                         const json&, const json&, const std::filesystem::path&, bool, std::string_view, bool,
+                         const json&, const json&, bool, std::string_view, bool,
                          detail::RequestDispatch*)
 {
     const auto index = requests.fetch_add(1);
@@ -157,7 +157,6 @@ int main()
         config.credential_signature = "offline";
         config.model_id = "offline";
         config.endpoint = "https://api.openai.com/v1/chat/completions";
-        config.workspace_path = std::filesystem::temp_directory_path();
         config.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
         config.context_limit = 128000;
         config.compact_threshold = 100000;

@@ -30,7 +30,6 @@ export type PreparedSessionConfig = {
     compact_threshold_tokens: number;
   };
   runtime: {
-    workspace_path: string;
     runtime_path: string;
     session_timeout_ms: number;
     network_access?: "none" | "internet_client";

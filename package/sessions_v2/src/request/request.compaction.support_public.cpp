@@ -156,7 +156,7 @@ Result<CompactionResult> compact_history_with_key(
     std::string_view api_key, std::string_view compaction_prompt, const nlohmann::json& history,
     EventSink summary_sink, const nlohmann::json& request_options, const nlohmann::json& request_protocol,
     bool image_enabled, std::string_view loop_id, bool transcript, const nlohmann::json& tool_definitions,
-    std::string_view context_prompt, const std::filesystem::path& workspace_path, RequestDispatch* dispatch)
+    std::string_view context_prompt, RequestDispatch* dispatch)
 {
     try
     {
@@ -216,7 +216,7 @@ Result<CompactionResult> compact_history_with_key(
 
             summary_body =
                 build_protocol_request(request_protocol, port.convert_history, model_id, nlohmann::json::array({rendered}),
-                                       nlohmann::json::array(), {}, request_options, {}, image_enabled);
+                                       nlohmann::json::array(), {}, request_options, image_enabled);
         }
         else
         {
@@ -228,7 +228,7 @@ Result<CompactionResult> compact_history_with_key(
             summary_history.push_back({{"role", "user"}, {"content", std::string(compaction_prompt)}});
             summary_body =
                 build_protocol_request(request_protocol, port.convert_history, model_id, summary_history, tool_definitions,
-                                       context_prompt, request_options, workspace_path, image_enabled);
+                                       context_prompt, request_options, image_enabled);
         }
         std::string summary;
         SummaryDispatch summary_dispatch{&summary, &request_protocol, summary_sink};
@@ -277,8 +277,8 @@ request_with_key(TransportProvider selected_provider, WireRequestPort port, cons
                  CompactionResponse* compaction_response,
                  const std::function<void(const nlohmann::json&)>& on_messages,
                  std::string_view context_prompt, const nlohmann::json& request_options,
-                 const nlohmann::json& request_protocol, const std::filesystem::path& workspace_path,
-                 bool image_enabled, std::string_view loop_id, bool transcript, RequestDispatch* dispatch)
+                 const nlohmann::json& request_protocol, bool image_enabled,
+                 std::string_view loop_id, bool transcript, RequestDispatch* dispatch)
 {
     try
     {
@@ -348,7 +348,7 @@ request_with_key(TransportProvider selected_provider, WireRequestPort port, cons
 
             nlohmann::json body =
                 build_protocol_request(request_protocol, port.convert_history, model_id, request_history, tool_definitions,
-                                       context_prompt, request_options, workspace_path, image_enabled);
+                                       context_prompt, request_options, image_enabled);
 
             if (on_messages)
                 on_messages(request_history);
@@ -371,7 +371,7 @@ request_with_key(TransportProvider selected_provider, WireRequestPort port, cons
         auto compacted_history = compact_history_with_key(
             selected_provider, port, endpoint, model_id, api_key, compaction_prompt, history, summary_sink,
             request_options, request_protocol, image_enabled, loop_id, transcript, tool_definitions,
-            context_prompt, workspace_path, dispatch);
+            context_prompt, dispatch);
         if (!compacted_history)
             return Result<CompactionResult>::failure(std::move(*compacted_history.error));
         if (compaction_response != nullptr)
@@ -385,7 +385,7 @@ request_with_key(TransportProvider selected_provider, WireRequestPort port, cons
 
         nlohmann::json request_body =
             build_protocol_request(request_protocol, port.convert_history, model_id, compacted_messages, tool_definitions,
-                                   context_prompt, request_options, workspace_path, image_enabled);
+                                   context_prompt, request_options, image_enabled);
 
         if (on_messages)
             on_messages(compacted_messages);

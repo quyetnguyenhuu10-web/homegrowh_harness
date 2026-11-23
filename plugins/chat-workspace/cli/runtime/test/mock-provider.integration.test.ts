@@ -130,7 +130,7 @@ test.skipIf(!enabled)("Host persists a user message, calls the native V2 mock pr
           conversation_db_path: join(directory, conversationId) },
         tools: { definitions: [], result_timeout_ms: -1 },
         context: { limit_tokens: 64000, compact_threshold_tokens: 60000 },
-        runtime: { workspace_path: directory, runtime_path: join(root, "configs/runtimev2.toml"),
+        runtime: { runtime_path: join(root, "configs/runtimev2.toml"),
           session_timeout_ms: -1 },
       }) },
       runSession: (config, buffer, expose) => {

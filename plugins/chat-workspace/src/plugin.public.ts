@@ -10,7 +10,7 @@ export const plugin = {
       throw { source: "chat_workspace", operation: "describe", type: "validation_error",
         message: "Unsupported Chat Workspace descriptor request", data: [], causes: [] }
     return { pluginId: "chat-workspace",
-      runtimeEntry: "dist/backend/main.mjs", rendererEntry: "dist/desktop/index.html",
+      runtimeEntry: "dist/backend/workspace_service.mjs", rendererEntry: "dist/desktop/index.html",
       embeddedScript: "embedded.js", embeddedStyle: "embedded.css" }
   },
 }

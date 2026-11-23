@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { addRepo } from "../src/manager_conversation.public.js"
+import { addRepo } from "../../../src/backend/legacy_manager.public.js"
 
 const temporary: string[] = []
 

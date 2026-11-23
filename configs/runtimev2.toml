@@ -14,6 +14,7 @@ tool_definitions = { path = '../package/tools/src/tool_definitions.json' }
 # All native runtime roles use the one production multi-call image.
 tool_runtime_executable = { path = 'C:/Users/HP/AppData/Local/Programs/Homegrowh Harness/bin/homegrowth_harness.exe', arguments = ['--', 'tool_runtime'] }
 session_runtime_executable = { path = 'C:/Users/HP/AppData/Local/Programs/Homegrowh Harness/bin/homegrowth_harness.exe', arguments = ['--', 'session_runtime_v2'] }
+tool_dispatcher_executable = { path = 'C:/Users/HP/AppData/Local/Programs/Homegrowh Harness/bin/homegrowth_harness.exe', arguments = ['--', 'tool_dispatcher'] }
 credential_executable = { path = 'C:/Users/HP/AppData/Local/Programs/Homegrowh Harness/bin/homegrowth_harness.exe', arguments = ['--', 'credential'] }
 terminal_runtime_executable = { path = 'C:/Users/HP/AppData/Local/Programs/Homegrowh Harness/bin/homegrowth_harness.exe', arguments = ['--', 'terminal_runtime_v2'] }
 

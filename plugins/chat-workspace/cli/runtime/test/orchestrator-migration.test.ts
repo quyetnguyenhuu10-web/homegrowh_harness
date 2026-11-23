@@ -113,7 +113,7 @@ for (const [title, history] of [
           tools: { definitions: [], result_timeout_ms: -1 },
           context: { limit_tokens: 64000, compact_threshold_tokens: 50000 },
           runtime: {
-            workspace_path: workspace, runtime_path: "runtimev2.toml", session_timeout_ms: -1,
+            runtime_path: "runtimev2.toml", session_timeout_ms: -1,
           },
         } satisfies PreparedSessionConfig
       },

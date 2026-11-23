@@ -88,6 +88,7 @@ if (renderer.error) throw renderer.error
 if (renderer.status !== 0) process.exit(renderer.status ?? 1)
 // Build the Electron-owned Node backend too; compiling only renderer assets
 // must never leave an old TypeScript runtime entry in the descriptor.
+await npmBuild(resolve(root, "../../backend"))
 const backend = spawnSync(process.execPath, ["scripts/build-backend.mjs"], {
   cwd: `${root}/../../plugins/chat-workspace`, stdio: "inherit", windowsHide: true,
 })

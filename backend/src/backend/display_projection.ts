@@ -85,6 +85,7 @@ function createDisplayProjection(owner: string, document: unknown, access: Displ
   const parser = createToolStatusParser(document)
   const rows = new Map<string, ChatRenderItem>()
   const tools = new Map<string, DisplayTool>()
+  const retractedRuns = new Set<string>()
   const resultView = (value: unknown): ResultView | undefined => {
     if (value === undefined) return undefined
     if (!object(value) || typeof value.success !== "boolean" || typeof value.failureMessage !== "string"
@@ -237,6 +238,16 @@ function createDisplayProjection(owner: string, document: unknown, access: Displ
       const idRun = run(event), stream = ref(event, "stream_id")
       const timestamp = stamp(event.timestamp_ms)
       let row: ChatRenderItem | undefined
+      if (event.type === "user_message"
+        && event.data.user_message_failed === true
+        && event.data.user_message_failure_stage === "before_request") {
+        // A rejected pre-model Send must not leave assistant/tool/status rows
+        // in history. Keep raw events and other Send identities untouched.
+        if (idRun !== "legacy-history" && event.data.input_id === idRun)
+          retractedRuns.add(idRun)
+        return
+      }
+      if (retractedRuns.has(idRun)) return
       if (event.type === "user_message" && typeof event.data.content === "string") {
         // Explicit backend failure field. Never infer an unsuccessful Send from
         // unrelated native Request or Cancel events.
@@ -658,6 +669,7 @@ function projectHistory(owner: string, events: readonly unknown[], tools: readon
   const parser = createToolStatusParser(document)
   const toolRows = new Map(tools.map(row => [row.id, row]))
   const rows = new Map<string, ChatRenderItem>()
+  const retractedRuns = new Set<string>()
   for (const event of events) {
     if (!object(event) || !object(event.data) || !Array.isArray(event.references)) continue
     const references = event.references
@@ -667,6 +679,14 @@ function projectHistory(owner: string, events: readonly unknown[], tools: readon
     }
     const run = ref("desktop_run_id") ?? "legacy-history", stream = ref("stream_id")
     let row: ChatRenderItem | undefined
+    if (event.type === "user_message"
+      && event.data.user_message_failed === true
+      && event.data.user_message_failure_stage === "before_request") {
+      if (run !== "legacy-history" && event.data.input_id === run)
+        retractedRuns.add(run)
+      continue
+    }
+    if (retractedRuns.has(run)) continue
     if (event.type === "user_message"
       && !(event.data.user_message_failed === true
         && event.data.user_message_failure_stage === "before_request")

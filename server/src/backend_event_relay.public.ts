@@ -165,8 +165,8 @@ function endpoint(apiUrl: unknown): string {
   catch { return fail("configure", "invalid_argument", "Backend URL is invalid") }
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port
     || url.username || url.password || url.search || url.hash
-    || !/^\/[a-f0-9]{48}\/api$/.test(url.pathname) || apiUrl !== url.href)
-    return fail("configure", "invalid_argument", "Backend URL is not private loopback bearer API")
+    || url.pathname !== "/api" || apiUrl !== url.href)
+    return fail("configure", "invalid_argument", "Backend URL is not loopback /api")
   return new URL("events-after", url).href
 }
 function boundLimit(value: unknown, operation = "read"): number {

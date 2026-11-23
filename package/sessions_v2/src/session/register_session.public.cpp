@@ -1,6 +1,5 @@
 #include <session_v2>
 #include "session_internal.h"
-#include "runtime_requirements.h"
 #include <context/checked_add.h>
 #include <context/fixed_context_estimate.h>
 #include <context/tool_result_projection.h>
@@ -116,26 +115,16 @@ Session register_session(SessionConfig&& config)
     if (!config.conversation_db_path.empty())
         config.request_protocol["asset_root"] = config.conversation_db_path.string();
 
-    auto runtime_requirements = detail::load_runtime_requirements(config.runtime_path);
-    if (std::find(runtime_requirements.allowed_network_access.begin(),
-                  runtime_requirements.allowed_network_access.end(),
-                  config.network) == runtime_requirements.allowed_network_access.end())
-        throw ErrorException(Error{
-            "sessions_v2",
-            "register_session",
-            "permission_denied",
-            "Selected network policy is not listed in runtimev2.toml",
-            {{{"field", "runtime.network_access"}, {"value", static_cast<std::uint32_t>(config.network)}}},
-            {}});
-    runtime_requirements.network = config.network;
-    runtime_requirements.host_loopback = config.host_loopback;
-    runtime_requirements.workspace_read_only = config.workspace_read_only;
-    runtime_requirements.filesystem_permissions = std::move(config.filesystem_permissions);
-    std::error_code workspace_code;
-    auto workspace_path = std::filesystem::canonical(config.workspace_path, workspace_code);
-    if (workspace_code)
-        throw std::filesystem::filesystem_error("canonical(workspace_path)", config.workspace_path,
-                                                workspace_code);
+    // Session owns no filesystem/network permissions. The separate Chat-owned
+    // executor process loads its own policy; only its private Hub route enters
+    // the native Session.
+    detail::RuntimeRequirements runtime_requirements;
+    if (!config.tool_executor_endpoint.starts_with(R"(\\.\pipe\hh-session-tool-)") ||
+        config.tool_executor_address != "tool.execution")
+        throw ErrorException(Error{"sessions_v2", "register_session", "configuration_error",
+                                   "Native Session requires a trusted remote tool executor route", {}, {}});
+    runtime_requirements.tool_executor_endpoint = std::move(config.tool_executor_endpoint);
+    runtime_requirements.tool_executor_address = std::move(config.tool_executor_address);
     for (const auto& definition : config.tool_definitions)
     {
         const auto name = definition.at("function").at("name").get<std::string>();
@@ -246,7 +235,7 @@ Session register_session(SessionConfig&& config)
         std::move(config.endpoint), std::move(config.model_id), image_enabled,
         std::move(config.request_options), std::move(config.request_protocol), config.context_limit,
         config.compact_threshold, tool_result_timeout_ms, session_timeout_ms,
-        std::move(config.compaction_prompt), std::move(config.context_prompt), std::move(workspace_path),
+        std::move(config.compaction_prompt), std::move(config.context_prompt),
         std::move(runtime_requirements), std::move(config.credential_signature),
         std::move(config.terminal_owner_id), std::move(config.conversation_db_path),
         std::move(config.conversation_id), std::move(config.terminal_delta_endpoint),

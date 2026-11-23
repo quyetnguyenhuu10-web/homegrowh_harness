@@ -8,7 +8,7 @@ import type { ViewPageBackendRequest } from "@hh/harness-gateway/view-command"
 /** Structural composition contract. No Public -> Public internal dependency. */
 export type ServerViewPrincipal = Readonly<{ userId: string; clientId: string }>
 export type ServerViewBackend = Readonly<{
-  backendId: string; apiUrl: string; ownerToken?: string; timeoutMs?: number
+  backendId: string; apiUrl: string; timeoutMs?: number
 }>
 export type ServerViewUser = Readonly<{
   userId: string; clientIds: readonly string[]
@@ -136,11 +136,8 @@ export function openServerViewRuntime(options: ServerViewRuntimeOptions) {
     const backendId = id(backend?.backendId, "backendId")
     if (backendPorts.has(backendId))
       return fail("open", "duplicate_identity", "Duplicated Backend View owner")
-    if (!backend.ownerToken)
-      return fail("open", "managed_backend_required",
-        "Native View operation requires a server-owned managed Backend token")
     backendPorts.set(backendId, createChatWorkspaceViewPort({
-      apiUrl: backend.apiUrl, ownerToken: backend.ownerToken,
+      apiUrl: backend.apiUrl,
       timeoutMs: backend.timeoutMs,
     }))
   }

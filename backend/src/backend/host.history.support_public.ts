@@ -1,6 +1,6 @@
 import type { ChatRenderItem } from "@hh/desktop-protocol/types"
 import type { ChatRenderItem as ProtocolRenderItem, ProtocolError } from "@hh/desktop-protocol/types"
-import type { ConversationOwner } from "./catalog.js"
+import type { ConversationOwner } from "./host.owner.contract.js"
 import type { createDisplayProjectionOwner } from "./display_projection.js";
 import type { DisplayTerminalChange } from "./display_projection.contract.js";
 import type { IndexedPageCursor } from "./paging.js"
@@ -20,10 +20,11 @@ type DurableHistoryPage = {
 
 type HistoryDependencies = {
   dbRoot: string
+  catalogDbPath?: string
   repoFor(owner: ConversationOwner): string
-  loadLatestPage(conversationId: string, repo: string, dbPath: string): Promise<DurableHistoryPage>
+  loadLatestPage(conversationId: string, repo: string, dbPath: string, catalogDbPath?: string): Promise<DurableHistoryPage>
   loadPage(conversationId: string, repo: string, cursor: IndexedPageCursor,
-    direction: "old" | "new", dbPath: string): Promise<DurableHistoryPage>
+    direction: "old" | "new", dbPath: string, catalogDbPath?: string): Promise<DurableHistoryPage>
   display: Pick<ReturnType<typeof createDisplayProjectionOwner>,
     "createDisplayProjection" | "isDisplayTool" | "isDisplayEvent">
   validation: {
@@ -34,6 +35,13 @@ type HistoryDependencies = {
   database: PluginHandle
   toolDocument: unknown
   payloadTypes: string[]
+  /** The original Tool Status/Display Projection executes in the separate
+   * Workspace Backend. Root still owns the exact DB delta and its checkpoint. */
+  remoteProjectDelta?: (conversationId: string, events: readonly unknown[],
+    terminals: readonly DisplayTerminalChange[]) => Promise<{
+      rows: readonly { id: string; row: ChatRenderItem }[]
+      tools: readonly unknown[]
+    }>
   locationFor(this: void, id: string): { directory: string; file: string }
   sessionRows: Pick<ReturnType<typeof createSessionRowRam>, "restoreRows" | "isActive">
   idsFor(this: void, owner: string): Set<string>
@@ -42,8 +50,8 @@ type HistoryDependencies = {
 }
 
 /** Owns derived DB checkpoints and in-flight syncs, never the canonical timeline. */
-export function createHostHistory({ database, toolDocument, payloadTypes, locationFor,
-  dbRoot, repoFor, loadLatestPage, loadPage,
+export function createHostHistory({ database, toolDocument, payloadTypes, remoteProjectDelta, locationFor,
+  dbRoot, catalogDbPath, repoFor, loadLatestPage, loadPage,
   sessionRows, idsFor, isSendActive, display: { createDisplayProjection, isDisplayTool, isDisplayEvent },
   validation: { error, object, isRenderItem } }: HistoryDependencies) {
   const displaySyncs = new Map<string, Promise<void>>()
@@ -104,11 +112,11 @@ export function createHostHistory({ database, toolDocument, payloadTypes, locati
       if (delta.mode !== "delta") throw error("history", "Unknown display cache checkpoint mode")
       if (delta.cached_revision === delta.source_revision
         && delta.cached_terminal_revision === delta.terminal_revision) return
-      const builder = projection(false)
+      const builder = remoteProjectDelta ? null : projection(false)
       const sourceEvents: unknown[] = delta.events
       for (const event of sourceEvents) {
         if (!isDisplayEvent(event)) throw error("history", "Invalid incremental event")
-        await builder.event(event)
+        if (builder) await builder.event(event)
       }
       const terminalChanges: DisplayTerminalChange[] = []
       for (const change of delta.terminals) {
@@ -118,8 +126,10 @@ export function createHostHistory({ database, toolDocument, payloadTypes, locati
         terminalChanges.push({ terminal_id: change.terminal_id,
           command_id: change.command_id, revision: change.revision })
       }
-      for (const change of terminalChanges) await builder.terminal(change)
-      const built = builder.changes()
+      if (builder) for (const change of terminalChanges) await builder.terminal(change)
+      const built = remoteProjectDelta
+        ? await remoteProjectDelta(owner.id, sourceEvents, terminalChanges)
+        : builder!.changes()
       const lastEvent: unknown = delta.events.at(-1)
       const through = object(lastEvent) && (typeof lastEvent.row_position === "bigint"
         || typeof lastEvent.row_position === "number") ? String(lastEvent.row_position) : delta.cached_position
@@ -213,10 +223,10 @@ export function createHostHistory({ database, toolDocument, payloadTypes, locati
     // materialization, historical repairs, RAM hydration and viewport policy.
     const repo = repoFor(owner)
     const read = () => direction === "latest"
-      ? loadLatestPage(owner.id, repo, dbRoot)
+      ? loadLatestPage(owner.id, repo, dbRoot, catalogDbPath)
       : loadPage(owner.id, repo,
         currentPage ?? { firstRowId: anchorId ?? "", lastRowId: anchorId ?? "" },
-        direction === "older" ? "old" : "new", dbRoot)
+        direction === "older" ? "old" : "new", dbRoot, catalogDbPath)
     let raw = await read()
     // A new event may commit after the durable checkpoint and before the
     // page SELECT. Catch up the observed suffix once; if the writer continues,

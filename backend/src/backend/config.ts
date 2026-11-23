@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
-import { dirname, resolve } from "node:path"
+import { dirname, isAbsolute, join, resolve } from "node:path"
 import { parse } from "smol-toml"
-import type { Access, ProtocolError } from "@hh/desktop-protocol/types"
+import type { ProtocolError } from "@hh/desktop-protocol/types"
 import type { DesktopConfig } from "./config.contract.js"
 
 export type { DesktopConfig } from "./config.contract.js"
@@ -11,27 +11,43 @@ export type ConfigValidation = {
   error(operation: string, message: string, data?: unknown[]): ProtocolError
   object(value: unknown): value is Record<string, unknown>
 }
-export async function readConfig(input: { root: string; workspace?: string; conversationId?: string;
-  runtimePath?: string; databaseRoot?: string; mcpConfigPath?: string;
-  modelRegistrationGrant?: string }, validation: ConfigValidation): Promise<DesktopConfig> {
+type RootConfigInput = { root: string; runtimePath?: string; databaseRoot?: string;
+  backendConfigPath?: string; catalogDbPath?: string }
+type RootConfig = Omit<DesktopConfig, "workspace" | "conversationId" | "context">
+
+export async function readRootConfig(input: RootConfigInput, validation: ConfigValidation): Promise<RootConfig> {
   const { error, object } = validation
   const root = resolve(input.root)
   const runtimePath = resolve(input.runtimePath ?? `${root}/configs/runtimev2.toml`)
-  // Installed releases read the selected database from conversation.toml.
-  // Explicit developer/test launchers may supply a database root directly.
+  const backendConfigPath = resolve(input.backendConfigPath ?? join(root, "configs/backend.toml"))
+  // The root backend owns its own TOML. Explicit test launchers may override
+  // its storage paths without reading the installed configuration.
   let databaseRoot = input.databaseRoot
+  let catalogDbPath = input.catalogDbPath
   if (databaseRoot === undefined) {
-    const storage = parse(await readFile(resolve(dirname(runtimePath), "conversation.toml"), "utf8")).storage
-    if (!object(storage) || typeof storage.conversation_db_directory !== "string"
-      || !storage.conversation_db_directory.trim())
-      throw error("configuration", "conversation.toml has no database root")
-    databaseRoot = storage.conversation_db_directory
+    const storage = parse(await readFile(backendConfigPath, "utf8")).storage
+    if (!object(storage) || typeof storage.conversation_root !== "string" || !storage.conversation_root.trim()
+      || typeof storage.catalog_db !== "string" || !storage.catalog_db.trim())
+      throw error("configuration", "backend.toml requires conversation_root and catalog_db")
+    const fromConfig = (value: string) => isAbsolute(value) ? resolve(value) : resolve(dirname(backendConfigPath), value)
+    databaseRoot = databaseRoot ?? fromConfig(storage.conversation_root)
+    catalogDbPath = catalogDbPath ?? fromConfig(storage.catalog_db)
   }
+  const selectedDatabaseRoot = resolve(databaseRoot!)
+  catalogDbPath = resolve(catalogDbPath ?? join(selectedDatabaseRoot, "catalog.sqlite"))
   const runtime = parse(await readFile(runtimePath, "utf8")).runtime
   if (!object(runtime) || !object(runtime.session_runtime_executable)
     || typeof runtime.session_runtime_executable.path !== "string") throw error("configuration", "Missing native runtime locator")
   const nativeExecutable = resolve(dirname(runtimePath), runtime.session_runtime_executable.path)
 
+  return { root, runtimePath, backendConfigPath, databaseRoot: selectedDatabaseRoot, catalogDbPath,
+    protocolPath: resolve(root, "configs/model_protocol.json"), nativeExecutable }
+}
+
+export async function readConfig(input: RootConfigInput & { workspace?: string; conversationId?: string },
+  validation: ConfigValidation): Promise<DesktopConfig> {
+  const config = await readRootConfig(input, validation)
+  const { root } = config
   const template = await readFile(`${root}/backend/src/prompt/WORKSPACE_ACTIVE.md`, "utf8")
   const guide = await readFile(`${root}/backend/src/prompt/GUIDE_TOOL.md`, "utf8")
   // The user's selected repository can be unrelated to the installed app.
@@ -47,26 +63,10 @@ export async function readConfig(input: { root: string; workspace?: string; conv
     "ExtensionDeploy also requires separate explicit Host approval.",
   ].join(" ")
   return {
-    root, runtimePath, mcpConfigPath: resolve(input.mcpConfigPath ?? `${root}/configs/mcp.toml`),
-    ...(input.modelRegistrationGrant ? { modelRegistrationGrant: input.modelRegistrationGrant } : {}),
+    ...config,
     workspace: resolve(input.workspace ?? root), conversationId: input.conversationId ?? "auto",
-    databaseRoot: resolve(databaseRoot),
-    protocolPath: resolve(root, "configs/model_protocol.json"),
-    nativeExecutable,
     context: workspace => `${template.replaceAll("{{WORKSPACE_PATH}}", JSON.stringify(workspace)).trimEnd()}\n\n${guide.trim()}\n\n${extensionLocation}`,
   }
-}
-export async function accessOptions(runtimePath: string, validation: ConfigValidation): Promise<Access[]> {
-  const { error, object } = validation
-  const config = parse(await readFile(runtimePath, "utf8"))
-  if (config.version !== 2 || !object(config.permissions) || !Array.isArray(config.permissions.network_access))
-    throw error("configuration", "runtimev2 requires network_access choices")
-  const networks = config.permissions.network_access
-  const isNetwork = (value: unknown): value is "none" | "internet_client" => value === "none" || value === "internet_client"
-  if (!networks.length || new Set(networks).size !== networks.length || !networks.every(isNetwork))
-    throw error("configuration", "Invalid network_access choices")
-  return networks.map(network => ({ id: network, filesystem_access: "read_write",
-    network_access: network === "none" ? "none" : "internet_client" }))
 }
 /** Resolve an explicit protocol ID; endpoint URLs never select protocol or vendor. */
 export function tokenProfile(registry: unknown, protocolId: string,

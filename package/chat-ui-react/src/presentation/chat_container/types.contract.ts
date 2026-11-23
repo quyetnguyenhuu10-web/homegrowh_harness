@@ -369,6 +369,8 @@ export type ChatComposerProps = {
   onModelSelectionChange?: (selection: { model_id: string; reasoning_effort?: string }) => void
   onComposerSelectionSnapshot?: (items: Record<string, unknown>) => void
   onAccessSelectionChange?: (access: string) => void
+  /** Permission intent only: Chat Workspace Backend validates/persists it. */
+  onPermissionSelectionChange?: (field: "access" | "filesystem_mode" | "host_loopback", value: string | boolean) => void
   onHostLoopbackSelectionChange?: (enabled: boolean) => void
   readOnlyFolders?: readonly string[]
   listDirectory?: (path: string) => Promise<FolderExplorerEntry[]>
@@ -484,6 +486,8 @@ export type ChatContainerOptions = {
   onComposerSelectionSnapshot?: (items: Record<string, unknown>) => void
   /** The Desktop owner persists permission changes independently of Send. */
   onAccessSelectionChange?: (access: string) => void
+  /** Generic caller transport, no permission-policy decisions inside Composer. */
+  onPermissionSelectionChange?: (field: "access" | "filesystem_mode" | "host_loopback", value: string | boolean) => void
   /** The Desktop owner persists host loopback permission independently of Internet access. */
   onHostLoopbackSelectionChange?: (enabled: boolean) => void
   /** Directory entries for the read-only explorer. */

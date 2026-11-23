@@ -5,6 +5,7 @@
 #include <session_request.contract.h>
 #include <nlohmann/json.hpp>
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -42,7 +43,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                          std::string_view, std::string_view, const json& current, const json&, bool,
                          const json& history, EventSink sink, EventSink, CompactionResponse*,
                          const std::function<void(const json&)>& on_messages, const json&, const json&,
-                         const std::filesystem::path&, bool, std::string_view, bool, detail::RequestDispatch*)
+                         bool, std::string_view, bool, detail::RequestDispatch*)
 {
     auto step = requests.fetch_add(1);
     json messages = history;
@@ -99,6 +100,7 @@ int main()
     std::vector<std::string> results;
     std::vector<std::string> child_results;
     std::vector<std::string> child_snapshots;
+    std::vector<std::pair<std::string, std::string>> lifecycle;
     std::vector<json> repo_events;
     std::jthread reader(
         [&]
@@ -109,17 +111,24 @@ int main()
                 if (event.error)
                     return;
                 if ((*event.value)->type == "tool_result")
+                {
                     results.push_back((*event.value)->data.at("call_id").get<std::string>());
+                    lifecycle.emplace_back("parent", results.back());
+                }
                 if ((*event.value)->type == "tool_batch_result")
                 {
                     child_results.push_back((*event.value)->data.at("call_id").get<std::string>());
+                    lifecycle.emplace_back("result", child_results.back());
                     if ((*event.value)->data.value("batch_child_id", std::string{}) == "repo")
                         repo_events.push_back(
                             json::parse((*event.value)->data.at("result").at("content").get<std::string>()));
                 }
                 if ((*event.value)->type == "tool_batch_snapshot")
+                {
                     child_snapshots.push_back(
                         (*event.value)->data.at("tool_call").at("id").get<std::string>());
+                    lifecycle.emplace_back("snapshot", child_snapshots.back());
+                }
             }
         });
     try
@@ -128,8 +137,13 @@ int main()
         config.credential_signature = "offline";
         config.model_id = "offline";
         config.endpoint = "https://api.openai.com/v1/chat/completions";
-        config.workspace_path = std::filesystem::temp_directory_path();
         config.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
+        const auto* executor_workspace = std::getenv("HH_TEST_SESSION_TOOL_EXECUTOR_WORKSPACE");
+        if (const auto* endpoint = std::getenv("HH_TEST_SESSION_TOOL_EXECUTOR_ENDPOINT"))
+        {
+            config.tool_executor_endpoint = endpoint;
+            config.tool_executor_address = "tool.execution";
+        }
         config.context_limit = 128000;
         config.compact_threshold = 100000;
         config.session_current = {
@@ -166,6 +180,9 @@ int main()
                     continuation[2].at("tool_call_id") == "execute-parent",
                 "Execute lost its one provider call/result pair");
         const auto model = continuation[2].at("content").get<std::string>();
+        if (executor_workspace)
+            require(model.find("REMOTE_NATIVE_TOOL_EXECUTION_FIXTURE") != std::string::npos,
+                    "Model did not receive the contents read in the Workspace-owned process");
         require(model.find("[repo] SessionPermissions\n") == 0 &&
                     model.find("active_repository") != std::string::npos &&
                     model.find("filesystem_access") != std::string::npos &&
@@ -192,6 +209,12 @@ int main()
                                                               "execute-parent/child/2"} &&
                     child_snapshots == child_results,
                 "UI-only child events leaked into provider history or lost identity");
+        require(lifecycle == std::vector<std::pair<std::string, std::string>>{
+                    {"snapshot", "execute-parent/child/0"}, {"result", "execute-parent/child/0"},
+                    {"snapshot", "execute-parent/child/1"}, {"snapshot", "execute-parent/child/2"},
+                    {"result", "execute-parent/child/1"}, {"result", "execute-parent/child/2"},
+                    {"parent", "execute-parent"}},
+                "Execute UI snapshot/result order diverged from the native provider pairing");
         require(
             repo_events.size() == 1 && repo_events[0].at("results").at(0).at("ok") == true &&
                 repo_events[0].at("results").at(0).at("value").contains("active_repository") &&

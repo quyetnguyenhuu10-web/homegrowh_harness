@@ -35,6 +35,44 @@ test("production ChatContainer shows the approximate clock directly after user S
     html.indexOf('data-duration-mode="approximate"'))
 })
 
+test("running duration follows each new reply fragment even when native sendId is absent", () => {
+  const firstReply = { id: "first-fragment", type: "reply" as const,
+    sendId: send, content: "Đang xử lý." }
+  const secondReply = { id: "second-fragment", type: "reply" as const,
+    content: "Tôi tiếp tục xử lý." }
+  const initial = render([user, firstReply])
+  expect(initial.indexOf('data-row-id="first-fragment"')).toBeLessThan(
+    initial.indexOf('data-duration-mode="approximate"'))
+  const updated = render([user, firstReply, secondReply])
+  expect(updated.indexOf('data-row-id="second-fragment"')).toBeLessThan(
+    updated.indexOf('data-duration-mode="approximate"'))
+  expect((updated.match(/data-duration-mode="approximate"/g) ?? []).length).toBe(1)
+  const lastTool = { id: "last-tool", type: "tool" as const, name: "summary" as const,
+    payload: { status: "running" as const, seconds: 2 } }
+  const withTool = render([user, firstReply, secondReply, lastTool])
+  expect(withTool.indexOf('data-row-id="last-tool"')).toBeLessThan(
+    withTool.indexOf('data-duration-mode="approximate"'))
+})
+
+test("native EOF duration replaces the live clock after trailing uncorrelated text", () => {
+  const exact = {
+    id: 'session-duration:["owner","send-now"]',
+    type: "session_duration" as const, sendId: send,
+    firstAiRowAtMs: first + 2000, sessionEndedAtMs: first + 64000,
+  }
+  const tail = { id: "late-text", type: "reply" as const, content: "Trả lời cuối." }
+  const anotherUser = { id: "new-send", inputId: "new-send", type: "user" as const,
+    content: "Câu hỏi tiếp theo", timestampMs: first + 65000 }
+  const html = render([user, reply, exact, tail, anotherUser], false)
+  expect((html.match(/class="chat-work-duration"/g) ?? []).length).toBe(1)
+  expect(html).not.toContain('data-duration-mode="approximate"')
+  expect(html).toContain('data-duration-mode="finalizing"')
+  expect(html.indexOf('data-row-id="late-text"')).toBeLessThan(
+    html.indexOf('data-duration-mode="finalizing"'))
+  expect(html.indexOf('data-duration-mode="finalizing"')).toBeLessThan(
+    html.indexOf('data-row-id="new-send"'))
+})
+
 test("native EOF alone holds the duration row in finalizing without exposing feedback or copy", () => {
   const exact = {
     id: 'session-duration:["owner","send-now"]',

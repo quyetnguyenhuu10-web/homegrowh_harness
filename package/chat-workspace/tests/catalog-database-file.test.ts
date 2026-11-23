@@ -2,11 +2,11 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createCatalog } from "../../../backend/src/backend/catalog.js"
+import { createCatalog } from "../src/backend/legacy_catalog.public.js"
 import { error, object, filesystemModes } from "../src/protocol.public.js"
 import { normalize_error } from "@hh/error-contract"
 import { createNativeFileLockClient, isFileLockContention } from "@hh/native-file-lock"
-import { addRepo } from "../lib/manager_conversation/src/manager_conversation.public.js"
+import { addRepo } from "../src/backend/legacy_manager.public.js"
 import { listConversations } from "@hh/conversation-list"
 
 const { createConversation: createConversationOwner, readCatalog: readCatalogOwner } = createCatalog({

@@ -183,7 +183,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                          std::string_view, std::string_view, const json& current, const json& definitions,
                          bool, const json&, EventSink sink, EventSink, CompactionResponse*,
                          const std::function<void(const json&)>& on_messages, const json&, const json&,
-                         const std::filesystem::path&, bool, std::string_view, bool, detail::RequestDispatch*)
+                         bool, std::string_view, bool, detail::RequestDispatch*)
 {
     const auto step = requests.fetch_add(1);
     definitions_seen.push_back(definitions);
@@ -363,7 +363,6 @@ int main()
         config.credential_signature = "offline";
         config.model_id = "offline";
         config.endpoint = "http://127.0.0.1/v1/chat/completions";
-        config.workspace_path = std::filesystem::temp_directory_path();
         config.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
         config.context_limit = 128000;
         config.compact_threshold = 100000;
@@ -485,7 +484,6 @@ int main()
         direct.credential_signature = "offline";
         direct.model_id = "offline";
         direct.endpoint = "http://127.0.0.1/v1/chat/completions";
-        direct.workspace_path = std::filesystem::temp_directory_path();
         direct.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
         direct.context_limit = 128000;
         direct.compact_threshold = 100000;

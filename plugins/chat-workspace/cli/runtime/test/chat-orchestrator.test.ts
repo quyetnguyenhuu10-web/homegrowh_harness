@@ -133,7 +133,7 @@ test("orchestrator persists selected session snapshots event-driven through DB",
     tools: { definitions: [], result_timeout_ms: 1000 },
     context: { limit_tokens: 1000, compact_threshold_tokens: 800 },
     runtime: {
-      session_timeout_ms: 1000, workspace_path: "D:/repo", runtime_path: "D:/runtimev2.toml",
+      session_timeout_ms: 1000, runtime_path: "D:/runtimev2.toml",
     },
   }
   const sessionConfig = {

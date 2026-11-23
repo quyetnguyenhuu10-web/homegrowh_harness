@@ -41,7 +41,7 @@ export type { ChatComposerProps } from "./types.contract.js";
 
 
 /** Owns menu selection, input state and the send contract, just like TUI. */
-export const ChatComposer = memo(function ChatComposer({ selectionCore, composerItems, inputBuffer, queuedDrafts, restoredModelSelection, unavailableModelId, onModelSelectionChange, onComposerSelectionSnapshot, onAccessSelectionChange, onHostLoopbackSelectionChange, readOnlyFolders = [], listDirectory, resolveFileIcon, readonlyDirectoryChange, initialExplorerRoot = "", onReadOnlyFoldersChange,
+export const ChatComposer = memo(function ChatComposer({ selectionCore, composerItems, inputBuffer, queuedDrafts, restoredModelSelection, unavailableModelId, onModelSelectionChange, onComposerSelectionSnapshot, onAccessSelectionChange, onPermissionSelectionChange, onHostLoopbackSelectionChange, readOnlyFolders = [], listDirectory, resolveFileIcon, readonlyDirectoryChange, initialExplorerRoot = "", onReadOnlyFoldersChange,
   pendingWorkspaceAccess = [], onWorkspaceAccessDecision, pendingExtensionDeploy = [], onExtensionDeployDecision, pendingTerminalUnsandboxed = [], onTerminalUnsandboxedDecision, todoTasks, activeSession, canSend = true, canCancel = false, loading = false, modelCatalogLoading, addPanelItems = [], onAddPanelSelect,
   connectedMcpServers, onAddPanelOpen, onPause, onResume,
   uploadImage, onImageError, recoveredSend, imageUrl, placeholder, onPageUp, onPageDown }: ChatComposerProps) {
@@ -109,10 +109,11 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
   useEffect(() => {
     if (loading || !notifyComposerSnapshot.current) return
     const selected = selectedItems(items, selection)
-    if (typeof selected.model_id !== "string" || !selected.model_id
-      || typeof selected.access !== "string" || !selected.access) return
-    notifyComposerSnapshot.current({ ...selected, read_only_folders: [...readOnlyFolders] })
-  }, [selection, catalogIdentity, readOnlyFolders, loading])
+    if (typeof selected.model_id !== "string" || !selected.model_id) return
+    notifyComposerSnapshot.current({ model_id: selected.model_id,
+      ...(typeof selected.reasoning_effort === "string"
+        ? { reasoning_effort: selected.reasoning_effort } : {}) })
+  }, [selection, catalogIdentity, loading])
   const [picker, setPicker] = useState<number | null>(null)
   const [folderError, setFolderError] = useState("")
   const selectedFolders = useRef<readonly string[]>(readOnlyFolders)
@@ -304,7 +305,11 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
     const changedItem = items[index]
     if (changedItem?.kind !== "context_window") userSelected.current.add(changedItem.id)
     setSelection(current => selectOption(items, current, index, optionIndex))
-    if (items[index]?.kind !== "context_window" && items[index]?.id === "host_loopback") {
+    const field = items[index]?.kind !== "context_window" ? items[index]?.id : undefined
+    if (onPermissionSelectionChange && (field === "access" || field === "filesystem_mode"
+      || field === "host_loopback") && (typeof choice.value === "string" || typeof choice.value === "boolean")) {
+      onPermissionSelectionChange(field, choice.value)
+    } else if (field === "host_loopback") {
       if (typeof choice.value === "boolean") onHostLoopbackSelectionChange?.(choice.value)
     } else if (typeof choice.value === "string") onAccessSelectionChange?.(choice.value)
     // Keep the shared panel open so users can review/change all three rights.
@@ -343,14 +348,20 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
     const attachedImages = imagesRef.current
     if (loading || pendingSend.current !== null || attachedImages.some(image => image.error)
       || (!text.trim() && !attachedImages.length && !mcpMentions.length) || !canSend) return
+    const selected = selectedItems(items, selection)
     const input = {
       type: "send",
       id: "chat-input-" + crypto.randomUUID(),
       text: promptText(prompt),
       ...(mcpMentions.length ? { mcpMentions: [...mcpMentions] } : {}),
       // Intervention belongs to the existing native Session; it must not
-      // inherit a new Send's model, access or filesystem selections.
-      items: canCancel ? {} : { ...selectedItems(items, selection), read_only_folders: [...readOnlyFolders] },
+      // inherit a new Send's model selection. Permission state is saved by
+      // Chat Workspace separately, before the new Send is dispatched.
+      items: canCancel ? {} : {
+        model_id: selected.model_id,
+        ...(typeof selected.reasoning_effort === "string"
+          ? { reasoning_effort: selected.reasoning_effort } : {}),
+      },
     } as const
     if (!attachedImages.length) {
       const token = Symbol("text-send")

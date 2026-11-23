@@ -5,8 +5,8 @@ import type { BackendPort, ClientDraftInput, ClientSendInput, ControlResult,
  * Slice 2E — one real HTTP BackendPort invocation per business command.
  *
  * The server config owner supplies an authenticated Chat Workspace *loopback*
- * URL such as http://127.0.0.1:54321/<48-hex-bearer>/api. The random path
- * segment is the actual server's access bearer; never derive it from client
+ * URL such as http://127.0.0.1:54321/api. The Root transport is loopback-only;
+ * never derive this endpoint from client
  * input or expose it in errors. A Result/error is distinct from HTTP status.
  *
  * The outer requestId/userId remain on the Gateway side. Native Send retains
@@ -16,7 +16,6 @@ export type ChatWorkspaceHttpBackendOptions = Readonly<{
   /** Trusted server-owned URL, e.g. new URL("api", chatWorkspaceServer.url).href. */
   apiUrl: string
   /** Server-generated child owner capability, never supplied by a client. */
-  ownerToken?: string
   /** Full request + response timeout in milliseconds; default 10 seconds. */
   timeoutMs?: number
   /** Injectable for contract tests; must implement standard fetch semantics. */
@@ -152,17 +151,13 @@ function assertConfig(options: ChatWorkspaceHttpBackendOptions) {
   let url: URL
   try { url = new URL(options.apiUrl) }
   catch { return fault("configure", "invalid_argument", "Backend apiUrl is invalid") }
-  // The current Chat Workspace HTTP listener checks its loopback Host header
-  // and a randomized 24-byte bearer in the path. Block LAN/Internet and URLs
+  // The Root HTTP listener checks its loopback Host header. Block LAN/Internet and URLs
   // with embedded credentials, unexpected path, query or fragments.
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port
-    || !/^\/[0-9a-f]{48}\/api$/.test(url.pathname)
+    || url.pathname !== "/api"
     || url.search || url.hash || url.username || url.password)
     return fault("configure", "invalid_argument",
-      "Backend must use its trusted 127.0.0.1:<port>/<48-hex-bearer>/api endpoint")
-  if (options.ownerToken !== undefined && !/^[a-f0-9]{64}$/.test(options.ownerToken))
-    return fault("configure", "invalid_argument",
-      "Managed Backend owner capability is malformed")
+      "Backend must use its trusted 127.0.0.1:<port>/api endpoint")
   const timeoutMs = options.timeoutMs ?? 10_000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000)
     return fault("configure", "invalid_argument", "timeoutMs must be 1..120000")
@@ -174,8 +169,7 @@ function assertConfig(options: ChatWorkspaceHttpBackendOptions) {
       || typeof options.signal.addEventListener !== "function"
       || typeof options.signal.removeEventListener !== "function"))
     return fault("configure", "invalid_argument", "signal must be an AbortSignal")
-  return { url: url.href, timeoutMs, fetchImpl, signal: options.signal,
-    ownerToken: options.ownerToken }
+  return { url: url.href, timeoutMs, fetchImpl, signal: options.signal }
 }
 
 type BackendMethod = "edit_draft" | "queue_draft" | "remove_draft"
@@ -311,9 +305,7 @@ export function createChatWorkspaceHttpBackendPort(
         (async () => {
           const result = await config.fetchImpl(config.url, {
             method: "POST",
-            headers: { "Content-Type": "application/json", "Accept": "application/json",
-              ...(config.ownerToken === undefined
-                ? {} : { "X-HH-Gateway-Owner": config.ownerToken }) },
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
             body: JSON.stringify({ request: desktopRequest }),
             redirect: "error",
             cache: "no-store",

@@ -1,6 +1,5 @@
 import { app, BrowserWindow, ipcMain } from "electron"
 import { spawn } from "node:child_process"
-import { randomUUID } from "node:crypto"
 import { appendFileSync, closeSync, mkdirSync, openSync } from "node:fs"
 import { resolve } from "node:path"
 import { is_hh_error, normalize_error } from "@hh/error-contract"
@@ -24,7 +23,7 @@ import { createDesktopUpdateOwner } from "./desktop_update.owner.js"
 import { createHostSearchHistory } from "./host_search_history.owner.js"
 import { registerChatSurfaceNativeOwner } from "./chat_surface_native.owner.js"
 import { registerDesktopUpdateNativeOwner } from "./desktop_update_native.owner.js"
-import { error, object, isChatUIProps, isChatUIAction, type Result } from "@hh/desktop-protocol"
+import { error, object, isRequest, isChatUIProps, isChatUIAction, type Result } from "@hh/desktop-protocol"
 
 type PluginHandle = Awaited<ReturnType<ReturnType<typeof createExtensionRuntimeOwner>["resolveExtension"]>>
 
@@ -39,8 +38,6 @@ const argument = (key: string) => {
 process.env.HH_RUNTIME_CONFIG_PATH = resolve(argument("--runtime-config")
   ?? resolve(root, "configs/runtimev2.toml"))
 const profile = resolve(argument("--profile") ?? resolve(root, "host/desktop/.local/profile"))
-/** Only the Electron Host holds the write-capability for extension models. */
-const modelRegistrationGrant = randomUUID() + randomUUID()
 mkdirSync(profile, { recursive: true })
 app.setPath("userData", profile)
 
@@ -61,15 +58,9 @@ const extensionPackage = createExtensionPackageSupport({root, extensionCatalog,
   protocol: { error, object },
   resolveExtension: spec => extensionRuntime.resolveExtension(spec), invoke })
 const { launchWorkspace, sendChat } = createDesktopHostWorkspaceRuntime({
-  root, argument, modelRegistrationGrant, getExtensionAgentControl: () => extensionAgentControl,
-  getChatUrl: () => chatUrl,
+  root, argument,
   loadWorkspacePlugin: manifestPath => extensionRuntime.loadWorkspacePlugin(manifestPath),
   invoke, resultError, protocol: { error, object },
-  onWorkspaceExit: details => {
-    report(error("workspace_exit", "Chat Workspace Job ended unexpectedly", [details]),
-      "workspace_exit")
-    app.quit()
-  },
 })
 const extensionModels = createDesktopModelRegistrationSupport({extensionCatalog,
   resolveExtension: spec => extensionRuntime.resolveExtension(spec), invoke, sendChat,
@@ -229,6 +220,16 @@ async function run() {
     window, url: () => chatUrl, assertParentSender: sender, resultError,
     protocol: { error, object, isChatUIProps, isChatUIAction },
   })
+  ipcMain.handle("desktop:chat-request", async (event, request: unknown) => {
+    try {
+      if (event.sender === contents) sender(event)
+      else if (chatSurfaceOwner) chatSurfaceOwner.assertChatSender(event)
+      else throw error("chat_request", "Chat Workspace surface owner is unavailable")
+      if (!isRequest(request) || request.method === "shutdown")
+        throw error("chat_request", "Invalid or forbidden Chat Workspace request")
+      return await sendChat(request)
+    } catch (cause) { return resultError(cause, "chat_request") }
+  })
   registerDesktopUpdateNativeOwner({
     window, assertParentSender: sender, resultError,
   })
@@ -240,7 +241,7 @@ async function run() {
     error, object,
     normalizeError: (cause, operation) => normalize_error(cause, { source: "desktop", operation }),
   })
-  const workspace = await launchWorkspace(desktopJobOwner(root))
+  const workspace = await launchWorkspace()
   chatUrl = workspace.url
   workspaceEntry = workspace.entry
   await extensionModels.restoreExtensionModels()
@@ -253,7 +254,9 @@ async function run() {
     await release("close_panels", () => panelLifecycle.closeAll())
     await release("stop_extensions", () => extensionRuntime.shutdown())
     agentRendererBridge.cancel(error("extension_agent_view", "Desktop is shutting down"))
-    await release("close_workspace", () => workspace.close())
+    // Desktop detaches its local client only. The independent Root and Chat
+    // services keep running after the window and extension processes close.
+    await release("disconnect_workspace", () => workspace.close())
     await release("stop_agent_control", async () => { await extensionAgentControl?.close() })
     if (failures.length) throw {
       source: "desktop", operation: "shutdown", type: "dependency_error",

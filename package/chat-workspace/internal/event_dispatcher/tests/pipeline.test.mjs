@@ -179,6 +179,127 @@ test("MCP EventPort origin creates a live renderer row and restores its JSON res
   } finally { await f.close() }
 })
 
+test("Workspace MCP result origin completes a native Session snapshot without changing its schema", async () => {
+  const f = await fixture()
+  const origin = { kind: "mcp", server_id: "github", server_name: "GitHub MCP",
+    generation: "g2", tool_name: "search" }
+  try {
+    const q = f.dispatcher.sessionBuffer("a", "workspace-mcp")
+    const nativeSnapshot = snapshot(1, "mcp_b7_search", { query: "issue" }, 2, "mcp-workspace")
+    q.push(nativeSnapshot)
+    assert.equal(f.buffers.a.snapshot().length, 0,
+      "Session does not own Workspace MCP routing metadata")
+    const workspaceResult = result(2, { issues: [{ id: 37 }] }, true, "mcp-workspace")
+    workspaceResult.data.origin = origin
+    q.push(workspaceResult)
+    const live = f.dispatcher.rows("a")
+    assert.equal(live.length, 1)
+    assert.equal(live[0].name, "mcp")
+    assert.equal(live[0].payload.mcpName, "GitHub MCP")
+    assert.equal(live[0].lifecycle.status, "completed")
+    assert.equal(live[0].lifecycle.startedAtMs, nativeSnapshot.timestamp_ms)
+    f.dispatcher.sessionFinished("a", "workspace-mcp")
+    await f.dispatcher.flush("a")
+    const saved = await readAllEvents(join(f.root, "a"), "conversation.db")
+    assert.equal(saved[0].data.origin, undefined)
+    assert.deepEqual(saved[1].data.origin, origin)
+    const restored = createToolEventDispatcher({ document,
+      locateConversation: owner => ({ directory: join(f.root, owner), file: "conversation.db" }),
+      database: store,
+    })
+    try { assert.deepEqual(await restored.restore("a"), live) }
+    finally { await restored.dispose() }
+    assert.equal(f.errors.length, 0)
+  } finally { await f.close() }
+})
+
+test("Workspace HTTP result uses unchanged sessions_v2 DSL and completes the existing tool row", async () => {
+  const f = await fixture()
+  try {
+    const q = f.dispatcher.sessionBuffer("a", "workspace-send")
+    q.push(snapshot(1, "read", { filePath: "a.ts" }, 3, "workspace-call"))
+    assert.equal(f.buffers.a.snapshot()[0].lifecycle.status, "running")
+    const originalContent = JSON.stringify({ results: [{ ok: true,
+      value: { output: "direct Workspace result" }, error: null }] })
+    q.push({ ...result(2, { output: "direct Workspace result" }, true, "workspace-call"),
+      source: "sessions_v2", data: { call_id: "workspace-call",
+        tool_name: "read", result: {
+          role: "tool", tool_call_id: "workspace-call", content: originalContent,
+        } } })
+    const live = f.buffers.a.snapshot()
+    assert.equal(live.length, 1)
+    assert.equal(live[0].lifecycle.status, "completed",
+      "Workspace result must update UI even before native emits tool_result")
+    assert.match(JSON.stringify(live[0].payload), /direct Workspace result/)
+    // Workspace authored the original native-shaped result over HTTP.
+    // No second Session emitter and no new source/schema are necessary.
+    assert.deepEqual(q.readBatch().events.map(event => [event.source, event.type]),
+      [["sessions_v2", "tool_snapshot"], ["sessions_v2", "tool_result"]])
+    assert.equal(f.dispatcher.rows("a").length, 1)
+    f.dispatcher.sessionFinished("a", "workspace-send")
+    await f.dispatcher.flush("a")
+    const stored = await readAllEvents(join(f.root, "a"), "conversation.db")
+    assert.deepEqual(stored.map(event => event.type), ["tool_snapshot", "tool_result"])
+    assert.equal(stored[1].source, "sessions_v2")
+    assert.deepEqual(Object.keys(stored[1].data).sort(), ["call_id", "result", "tool_name"])
+    assert.equal(f.errors.length, 0)
+  } finally { await f.close() }
+})
+
+test("original-schema Workspace result follows the Session snapshot into the right Send", async () => {
+  const f = await fixture()
+  try {
+    const a = f.dispatcher.sessionBuffer("a", "send-a")
+    f.dispatcher.sessionBuffer("b", "send-b")
+    const originalContent = JSON.stringify({ results: [{ ok: true,
+      value: { output: "early Workspace result" }, error: null }] })
+    const delivered = { ...result(2, { output: "early Workspace result" }, true, "call-5"),
+      source: "sessions_v2", data: { call_id: "call-5", tool_name: "read",
+        result: { role: "tool", tool_call_id: "call-5", content: originalContent } } }
+    assert.equal(f.buffers.a.snapshot().length, 0)
+    assert.equal(f.buffers.b.snapshot().length, 0)
+    a.push(snapshot(1, "read", { filePath: "b.ts" }, 5, "call-5"))
+    a.push(delivered)
+    assert.equal(f.buffers.a.snapshot().length, 1)
+    assert.equal(f.buffers.a.snapshot()[0].lifecycle.status, "completed")
+    assert.equal(f.buffers.b.snapshot().length, 0)
+    assert.deepEqual(a.readBatch().events.map(event => event.type), ["tool_snapshot", "tool_result"])
+    f.dispatcher.sessionFinished("a", "send-a")
+    await f.dispatcher.flush("a")
+    assert.equal(f.dispatcher.rows("a").length, 1)
+    assert.equal(f.errors.length, 0)
+  } finally { await f.close() }
+})
+
+test("Workspace Execute child snapshots/results use the original native batch schema", async () => {
+  const f = await fixture()
+  try {
+    const q = f.dispatcher.sessionBuffer("a", "execute-send")
+    const childId = "execute-parent/child/0"
+    const childSnapshot = { ...snapshot(1, "read", { filePath: "a.ts" }, 9, childId),
+      source: "sessions_v2", type: "tool_batch_snapshot" }
+    childSnapshot.data.batch_parent_call_id = "execute-parent"
+    childSnapshot.data.batch_child_id = "one"
+    const childResult = { ...result(2, { output: "Workspace child content" }, true, childId),
+      source: "sessions_v2", type: "tool_batch_result" }
+    childResult.data.batch_parent_call_id = "execute-parent"
+    childResult.data.batch_child_id = "one"
+    delete childResult.data.turn_id
+    delete childResult.data.tool_index
+    q.push(childSnapshot, childResult)
+    assert.equal(f.buffers.a.snapshot().length, 1)
+    assert.equal(f.buffers.a.snapshot()[0].lifecycle.status, "completed")
+    assert.match(JSON.stringify(f.buffers.a.snapshot()[0].payload), /Workspace child content/)
+    f.dispatcher.sessionFinished("a", "execute-send")
+    await f.dispatcher.flush("a")
+    const saved = await readAllEvents(join(f.root, "a"), "conversation.db")
+    assert.deepEqual(saved.map(event => [event.source, event.type]), [
+      ["sessions_v2", "tool_batch_snapshot"], ["sessions_v2", "tool_batch_result"],
+    ])
+    assert.equal(f.errors.length, 0)
+  } finally { await f.close() }
+})
+
 test("native resource queries are run-scoped, UI-independent snapshots for owner cleanup", async () => {
   const f = await fixture()
   try {

@@ -169,6 +169,12 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
       "docs/ERROR_SCHEMA.md", "AGENTS.md", "CONTRACT.md",
     ]) await copyAllowed(relativeSource);
     await writeFile(join(app, "configs", "extension.toml"), releaseExtensionConfig);
+    await writeFile(join(app, "configs", "backend.toml"),
+      '[storage]\nconversation_root = "../data/root"\ncatalog_db = "../data/root/catalog.sqlite"\n');
+    await writeFile(join(app, "configs", "chat-workspace.toml"),
+      '[storage]\nworkspace_db_directory = "../data/chat-workspace"\n');
+    await copyAllowed("backend/dist/main.mjs");
+    await copyAllowed("backend/dist/root.mjs");
     for (const pkg of appPackages) await copyAllowed(pkg);
     await copyAllowed("host/desktop/dist");
     // The Desktop-owned managed plugin child composes canonical ErrorPort
@@ -206,6 +212,7 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     // module aliases in the stage, without changing any core package sources.
     for (const [moduleName, source] of [
       ["desktop-protocol", "package/desktop_protocol"],
+      ["error-contract", "package/error_contract"],
       ["mcp-workspace", "lib/mcp-workspace"],
     ]) {
       await copyTree(resolve(sourceRoot, source),

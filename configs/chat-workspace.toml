@@ -1,0 +1,3 @@
+# Chat Workspace metadata is stored separately from flat conversation history.
+[storage]
+workspace_db_directory = "D:/hhdatabase1-workspace"

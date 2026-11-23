@@ -76,6 +76,79 @@ Luật:
 
 ### Native Session V2 filesystem execution
 
+Trong Desktop, Chat Workspace giữ lease quyền và khởi động `session_tool_executor_v2`
+cho từng Send trước Request đầu tiên. Session giữ điều phối tool gốc, bao gồm
+`Execute`, `ToolCatalog`, MCP, phê duyệt và lịch sử model. Chat gửi tool packet
+đã được kiểm tra qua **stdin/stdout JSONL** của native executor con, không mở
+thêm Hub/Named Pipe của Chat để tiếp nhận request. Tiến trình này dùng
+policy từ Workspace và trả cặp call/result nguyên gốc cùng event native liên quan.
+Session phát cặp `tool_call`/`tool_result` và event con theo EventPort gốc trước khi
+chiếu bản sao kết quả sang model. Root chuyển EventPort theo thứ tự qua SSE để
+Workspace dùng Tool Status và Parse Token hiện có. IPC còn lại trong Root chỉ
+là kết nối Root Native Session ↔ Root-local tool transport; Chat Tool Executor
+không còn mở Named Pipe riêng. Địa chỉ Named Pipe của Chat không được truyền
+qua Session Config hoặc HTTP Send đến Root.
+
+**Tool-result transport:** Root phát `tool_request` có `requestId`,
+`conversationId`, `sendId`, operation và packet nguyên bản qua private
+`/session-events` SSE. Chat bóc envelope, thực thi bằng executor đã giữ lease,
+rồi gọi `POST /v1/tool/result` với cùng identity và native result packet.
+Với yêu cầu thực thi, Chat trả đủ `conversationId`, `sendId`, `turnId`,
+`toolIndex`, `toolCallId`; Root đối chiếu cả năm trường với request đang
+pending trước khi trả nguyên kết quả tới Native Session. HTTP POST không phát `tool_result` EventPort, không render và không
+ghi SQLite; Session gốc là nguồn phát `tool_result` hoàn tất duy nhất. Replay
+SSE không được gây thực thi tool trùng và HTTP retry không cấp kết quả hai lần.
+Chat xử lý và áp dụng quyền ngay khi thực thi tool call đã nhận. UI Chat xác
+nhận quyền với Chat, và executor áp dụng quyền trên lease của Send hiện tại.
+Tool Result gốc là phản hồi của tool call qua Root.
+
+**Direct Session admission boundary:** Chat Workspace sở hữu lựa chọn model,
+`map_static_config`, provider profile, native tool executor và lease của từng Send.
+Chat tự khởi tạo executor từ cấu hình cục bộ và tự đóng/cleanup trên shutdown;
+Root không gửi `executor.start` hoặc `executor.close` cho Chat.
+Chat gọi `map_static_config` để lấy đủ model, protocol, context, conversation,
+tool definitions và runtime options, nhưng **loại `protocol.registry_path` và
+`runtime.runtime_path` khỏi HTTP payload**: đó là đường dẫn máy Chat. Root chỉ
+khôi phục hai trường này từ cấu hình Root-local đã kiểm chứng trước khi đăng
+ký Native Session, từ chối bất kỳ payload nào cố chỉ định hai đường dẫn hoặc
+field runtime/protocol ngoài contract. Không bỏ `credential_signature`,
+`transport_id`, `reasoning_effort`, multimodal, compaction prompt, context
+limits hay timeout khỏi cấu hình model/session gốc.
+Chat là chủ sở hữu duy nhất của MCP Manager, MCP Client Runtime, cấu hình,
+kết nối MCP Server và catalog tool MCP. Root không khởi tạo MCP Manager,
+không nạp MCP config và không cấp MCP IPC route cho Native Session; quản trị
+MCP chỉ được chuyển tới Chat khi Chat đang sẵn sàng, nếu thiếu Chat thì
+fail closed. Root vẫn điều phối `tool_call`/`tool_result` của Native Session,
+nhưng không thực thi hay quản lý kết nối MCP.
+Sau khi chuẩn bị thành công, caller gửi JSON `{request, model}`
+đến `POST /v1/session/send`. Request mang `conversationId`, `sendId`,
+`text` và ảnh của hội thoại nếu có. Model mang `staticConfig`,
+`provider` và `profile`. Root giải quyết đường dẫn local từ cấu hình Root,
+kiểm tra origin provider theo danh sách cấu hình, rồi đăng ký và chạy Native
+Session. HTTP trả Result sáu trường với mã `202` sau khi nhận Send.
+EventPort vẫn đi qua `GET /session-events`.
+
+**Khởi động độc lập.** Root mở catalog và API từ cấu hình của chính nó. Mỗi hành
+động của client bắt đầu bằng request vào endpoint đã cấu hình. Các endpoint Root
+sử dụng bearer token. Listener từ xa dùng TLS. Chat chỉ mở luồng SSE để tiêu
+thụ sự kiện và trả tool result qua HTTP. Các lệnh thuộc Chat dùng endpoint
+cục bộ của Chat.
+
+**Root-authoritative Send completion:** `response.completed` từ provider chỉ
+đóng *một model request*, không chứng minh Native Session/Send đã kết thúc.
+Root phát một terminal marker `send_finished` có `conversationId`, `sendId`
+và `status` (`completed`/`failed`)
+trên **cùng private Session SSE** sau khi Native Session đóng thành công,
+Send handoff hoàn tất và Root giải phóng per-Send native route. Chat chỉ được
+giải phóng đúng Executor Lease tương ứng sau khi tiêu thụ marker có thẩm quyền.
+Transport cursor của marker dùng cùng SSE replay/`Last-Event-ID` như các
+EventPort frame; replay/duplicate không được giải phóng lease hai lần. Khi
+gặp replay gap, nguồn SSE hỏng hoặc không có chứng cứ đóng Native, phải fail
+closed và giữ lease, không suy diễn EOF/response.completed thành `send_finished`.
+Private SSE này là một stream dùng chung cho các Send của Root: nó tiếp tục
+mở cho các Send khác thay vì đóng TCP mỗi khi có một `send_finished`.
+Không tạo thêm polling/RPC `root.session.wait` để xác nhận cùng kết thúc Send.
+
 `package/sessions_v2` compose public API `account_sandbox::run_native`.
 Child chạy với user Windows hiện tại, bị giới hạn bằng native PSEC bắt buộc,
 **ngoại trừ nhóm tool Computer Use V2 được nêu rõ bên dưới**.

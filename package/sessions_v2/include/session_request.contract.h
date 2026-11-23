@@ -73,7 +73,7 @@ request(const std::string& credential_signature, sessions_v2::TransportProvider 
         const std::function<void(const nlohmann::json&)>& on_messages = {},
         const nlohmann::json& request_options = nlohmann::json::object(),
         const nlohmann::json& request_protocol = nlohmann::json::object(),
-        const std::filesystem::path& workspace_path = {}, bool image_enabled = false,
+        bool image_enabled = false,
         std::string_view loop_id = {}, bool transcript = true, detail::RequestDispatch* dispatch = nullptr);
 } // namespace sessions_v2
 
@@ -97,7 +97,7 @@ TurnResult run_turn(EventPortCapabilities port, const std::string& credential_si
                     std::stop_token stop = {},
                     const nlohmann::json& request_options = nlohmann::json::object(),
                     const nlohmann::json& request_protocol = nlohmann::json::object(),
-                    const std::filesystem::path& workspace_path = {}, bool image_enabled = false,
+                    bool image_enabled = false,
                     const std::function<void()>& on_provider_response = {}, std::string_view loop_id = {},
                     bool transcript = true, RequestDispatch* dispatch = nullptr,
                     RequestRunner request_runner = nullptr);

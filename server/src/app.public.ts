@@ -21,8 +21,6 @@ export type ServerBackendConfig = Readonly<{
   backendId: string
   apiUrl: string
   timeoutMs?: number
-  /** Only supplied from server-owned child launch; never deserialize client JSON. */
-  ownerToken?: string
 }>
 export type ServerUserConfig = Readonly<{
   userId: string
@@ -338,10 +336,9 @@ export function openServerApp(options: ServerAppOptions) {
     if (backendPorts.has(backendId))
       return fail("open", "duplicate_identity", "Duplicate backend ID in trusted config")
     // Construct from trusted server config only. The adapter verifies
-    // loopback + the Chat Workspace's 48-character bearer URL path.
+    // loopback + the Root /api endpoint.
     backendPorts.set(backendId, createChatWorkspaceHttpBackendPort({
       apiUrl: config.apiUrl, timeoutMs: config.timeoutMs,
-      ownerToken: config.ownerToken,
     }))
   }
   const users = new Map<string, { clients: Set<string>; conversations: Map<string, string> }>()

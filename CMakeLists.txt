@@ -239,7 +239,7 @@ add_custom_target(harness_all
 )
 
 if(WIN32)
-    add_dependencies(harness_all sessions_v2)
+    add_dependencies(harness_all sessions_v2 session_tool_executor_v2)
 endif()
 
 if(WIN32)
@@ -284,6 +284,14 @@ if(WIN32)
     target_include_directories(homegrowth_terminal_runtime_v2_entry PRIVATE package/sessions_v2/src)
     target_link_libraries(homegrowth_terminal_runtime_v2_entry PRIVATE sessions_v2 message_hub::message_hub terminal)
     target_compile_definitions(homegrowth_terminal_runtime_v2_entry PRIVATE main=homegrowth_terminal_runtime_v2_entry)
+
+    add_library(homegrowth_session_tool_executor_v2_entry OBJECT
+        package/sessions_v2/executable/tool_executor/main.public.cpp
+        package/sessions_v2/src/tool/native_tool_executor.public.cpp
+        package/sessions_v2/src/tool/native_tool_executor.cpp)
+    target_include_directories(homegrowth_session_tool_executor_v2_entry PRIVATE package/sessions_v2/src)
+    target_link_libraries(homegrowth_session_tool_executor_v2_entry PRIVATE sessions_v2)
+    target_compile_definitions(homegrowth_session_tool_executor_v2_entry PRIVATE main=homegrowth_session_tool_executor_v2_entry)
 
     # Session V2 is the only Session runtime compiled into the aggregate.
     add_library(homegrowth_session_runtime_v2_entry OBJECT
@@ -330,6 +338,7 @@ if(WIN32)
         $<TARGET_OBJECTS:homegrowth_terminal_runtime_v2_entry>
         $<TARGET_OBJECTS:homegrowth_session_runtime_v2_entry>
         $<TARGET_OBJECTS:homegrowth_edit_file_entry>
+        $<TARGET_OBJECTS:homegrowth_session_tool_executor_v2_entry>
         $<TARGET_OBJECTS:homegrowth_message_hub_server_entry>
         $<TARGET_OBJECTS:homegrowth_message_hub_client_entry>)
     target_include_directories(homegrowth_harness_cli PRIVATE

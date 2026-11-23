@@ -51,7 +51,7 @@ CompactionResult fixture_request(const std::string&, sessions_v2::TransportProvi
                          const nlohmann::json&, const nlohmann::json&, bool compact, const nlohmann::json&,
                          sessions_v2::EventSink response_sink, sessions_v2::EventSink summary_sink,
                          CompactionResponse*, const std::function<void(const nlohmann::json&)>&,
-                         const nlohmann::json&, const nlohmann::json&, const std::filesystem::path&, bool,
+                         const nlohmann::json&, const nlohmann::json&, bool,
                          std::string_view, bool, detail::RequestDispatch*)
 {
     if (model_id == "http-401")
@@ -198,7 +198,7 @@ sessions_v2::detail::TurnResult fixture_turn(
     std::stop_token stop = {},
     const nlohmann::json& request_options = nlohmann::json::object(),
     const nlohmann::json& request_protocol = nlohmann::json::object(),
-    const std::filesystem::path& workspace_path = {}, bool image_enabled = false,
+    bool image_enabled = false,
     const std::function<void()>& on_provider_response = {}, std::string_view loop_id = {},
     bool transcript = true, sessions_v2::detail::RequestDispatch* dispatch = nullptr)
 {
@@ -206,7 +206,7 @@ sessions_v2::detail::TurnResult fixture_turn(
         credential_signature, endpoint, model_id, provider,
         compaction_prompt, context_prompt, session_current, tool_definitions,
         compact, history, on_tools, on_messages, stop, request_options,
-        request_protocol, workspace_path, image_enabled, on_provider_response,
+        request_protocol, image_enabled, on_provider_response,
         loop_id, transcript, dispatch, &sessions_v2::fixture_request);
 }
 } // namespace
@@ -419,7 +419,7 @@ int main()
             return fixture_turn("fixture", "https://api.openai.com/v1/responses", name,
                                                  sessions_v2::TransportProvider::openai, "summary", "",
                                                  json::object(), json::array(), false, json::array(), {}, {},
-                                                 {}, json::object(), responses_protocol, {}, false, proof);
+                                                 {}, json::object(), responses_protocol, false, proof);
         };
         (void)gated("metadata-only");
         (void)gated("error-before-output");

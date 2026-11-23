@@ -37,7 +37,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                          std::string_view, std::string_view, const json&, const json&, bool, const json&,
                          EventSink response_sink, EventSink, CompactionResponse*,
                          const std::function<void(const json&)>&, const json&, const json&,
-                         const std::filesystem::path&, bool, std::string_view, bool, detail::RequestDispatch*)
+                         bool, std::string_view, bool, detail::RequestDispatch*)
 {
     const std::string event =
         R"({"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"call_pending","name":"read","arguments":"{}"}})";
@@ -102,7 +102,6 @@ int main()
         config.credential_signature = "fixture";
         config.model_id = "fixture";
         config.endpoint = "https://api.openai.com/v1/responses";
-        config.workspace_path = std::filesystem::temp_directory_path();
         config.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
         config.context_limit = 128000;
         config.compact_threshold = 100000;

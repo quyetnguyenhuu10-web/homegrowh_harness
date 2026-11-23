@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
-import { createCatalog } from "../../../backend/src/backend/catalog.js"
+import { createCatalog } from "../src/backend/legacy_catalog.public.js"
 import { error, object, filesystemModes } from "../src/protocol.public.js"
 import { normalize_error } from "@hh/error-contract"
 import { createNativeFileLockClient, isFileLockContention } from "@hh/native-file-lock"

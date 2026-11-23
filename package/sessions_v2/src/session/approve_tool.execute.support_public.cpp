@@ -8,7 +8,6 @@
 #include <context/tool_result_projection.h>
 #include <context/tool_result_projection.h>
 #include <model_text/contains_image.h>
-#include <tool/terminal/unsandboxed_request.h>
 #include <error/error.shared_leaf.h>
 #include <event_port>
 #include <algorithm>
@@ -94,93 +93,8 @@ bool independent(const ExecuteItem& item, const SessionData& data)
            (item.tool == "read" || item.tool == "web" || item.tool == "view_image");
 }
 HandledToolCall dispatch(SessionData& data, ToolCallHandler& handler, const ExecuteItem& item,
-                         const json& staged, bool trusted_unsandboxed)
+                         const json& staged, std::uint64_t turn_id, std::uint64_t tool_index)
 {
-    if (item.tool == "TerminalRun" && terminal_unsandboxed_request(item.call).requested &&
-        !trusted_unsandboxed)
-        return handler.group_result(item.call, nullptr,
-                                    Error{"sessions_v2",
-                                          "terminal_unsandboxed",
-                                          "permission_denied",
-                                          "TerminalRun sandbox:false requires explicit trusted user approval",
-                                          {},
-                                          {}});
-    if (item.tool == "SessionPermissions")
-    {
-        // The Session, not cwd, the model or a re-read of repo.json,
-        // owns the live workspace and native PSEC policy. This tool
-        // only observes that policy; it never changes permissions.
-        const auto args =
-            json::parse(item.call.at("function").at("arguments").get<std::string>(), nullptr, false);
-        if (!args.is_object() || !args.empty())
-            return handler.group_result(item.call, nullptr,
-                                        Error{"sessions_v2",
-                                              "SessionPermissions",
-                                              "validation_error",
-                                              "SessionPermissions accepts an empty object only",
-                                              {},
-                                              {}});
-
-        const auto path_text = [](const std::filesystem::path& path)
-        {
-            const auto utf8 = path.u8string();
-            return std::string(utf8.begin(), utf8.end());
-        };
-        const auto& runtime = data.runtime;
-        const auto network =
-            runtime.network == account_sandbox::network_access::internet_client ? "internet_client" : "none";
-        json grants = json::array();
-        for (const auto& path : runtime.write_paths)
-            grants.push_back(path_text(path));
-        json overrides = json::array();
-        for (const auto& permission : runtime.filesystem_permissions)
-            overrides.push_back(
-                {{"path", path_text(permission.path)},
-                 {"access", permission.access == account_sandbox::filesystem_access::read_write
-                                ? "read_write"
-                                : "read_only"}});
-        // The existing tool_results DSL projects results[0].value.modelText
-        // for the model, while the unmodified structured result reaches UI/DB.
-        std::ostringstream text;
-        text << "active_repository: " << path_text(data.workspace_path) << '\n'
-             << "network_access: " << network << '\n'
-             << "host_loopback: " << (runtime.host_loopback ? "true" : "false") << '\n'
-             << "filesystem_access: " << (runtime.workspace_read_only ? "read_only" : "read_write") << '\n';
-        const auto paths = [&](std::string_view label, const json& entries)
-        {
-            text << label << ':';
-            if (entries.empty())
-            {
-                text << " none\n";
-                return;
-            }
-            text << '\n';
-            for (const auto& path : entries)
-                text << "- " << path.get_ref<const std::string&>() << '\n';
-        };
-        paths("additional_writable_directories", grants);
-        text << "filesystem_overrides:";
-        if (overrides.empty())
-            text << " none\n";
-        else
-        {
-            text << '\n';
-            for (const auto& item : overrides)
-                text << "- " << item.at("path").get_ref<const std::string&>() << " | "
-                     << item.at("access").get_ref<const std::string&>() << '\n';
-        }
-        const json value{{"active_repository", path_text(data.workspace_path)},
-                         {"network_access", network},
-                         {"host_loopback", runtime.host_loopback},
-                         {"filesystem_access", runtime.workspace_read_only ? "read_only" : "read_write"},
-                         {"additional_writable_directories", std::move(grants)},
-                         {"filesystem_overrides", std::move(overrides)},
-                         {"modelText", text.str()}};
-        return handler.group_result(
-            item.call,
-            {{"results", json::array({{{"ok", true}, {"error", nullptr}, {"value", std::move(value)}}})}},
-            std::nullopt);
-    }
     if (trusted_external_tool(item.tool))
     {
         const auto record = external_result(staged, item);
@@ -188,36 +102,6 @@ HandledToolCall dispatch(SessionData& data, ToolCallHandler& handler, const Exec
                                ? std::optional<Error>{}
                                : std::optional<Error>{parse_external_error(record.at("error"))};
         return handler.group_result(item.call, record.at("value"), error);
-    }
-    if (item.tool == "RequestWorkspaceAccess")
-    {
-        const auto args = json::parse(item.call.at("function").at("arguments").get<std::string>());
-        bool approved = false;
-        std::string requested_path;
-        if (args.is_object() && args.contains("path") && args.at("path").is_string())
-        {
-            requested_path = args.at("path").get<std::string>();
-            std::error_code ec;
-            const auto requested = std::filesystem::canonical(std::filesystem::u8path(requested_path), ec);
-            if (!ec && std::filesystem::is_directory(requested))
-            {
-                const auto matches = [&](const std::filesystem::path& grant)
-                {
-                    std::error_code code;
-                    return std::filesystem::equivalent(requested, grant, code) && !code;
-                };
-                approved =
-                    std::any_of(data.runtime.write_paths.begin(), data.runtime.write_paths.end(), matches) ||
-                    std::any_of(data.approved_workspace_write_paths.begin(),
-                                data.approved_workspace_write_paths.end(), matches);
-            }
-        }
-        return handler.group_result(item.call,
-                                    {{"status", approved ? "approved" : "denied"},
-                                     {"access", approved ? "read_write" : "none"},
-                                     {"path", requested_path},
-                                     {"applies_to", approved ? "following_tools" : "none"}},
-                                    std::nullopt);
     }
     if (data.mcp_tools.contains(item.tool))
     {
@@ -234,7 +118,7 @@ HandledToolCall dispatch(SessionData& data, ToolCallHandler& handler, const Exec
         return handler.group_result(item.call, response.value ? *response.value : json(nullptr),
                                     response.error);
     }
-    return handler.execute(item.call, trusted_unsandboxed);
+    return handler.execute(item.call, turn_id, tool_index);
 }
 void emit_child_snapshot(const SessionData& data, const ExecuteItem& item, const std::string& parent_call_id,
                          std::uint64_t turn_id, std::uint64_t tool_index)
@@ -375,7 +259,7 @@ std::optional<Error> discover_requested_mcp_aliases(SessionData& data, const jso
 }
 } // namespace
 HandledToolCall execute_batch(SessionData& data, const json& provider_call, std::uint64_t turn_id,
-                              std::uint64_t tool_index, const std::set<std::uint64_t>& permitted_children,
+                              std::uint64_t tool_index,
                               ModelResultFormatter format_model_result, ToolResultProjector project_tool_result)
 {
     if (auto error = discover_requested_mcp_aliases(data, provider_call))
@@ -421,8 +305,7 @@ HandledToolCall execute_batch(SessionData& data, const json& provider_call, std:
             HandledToolCall handled;
             try
             {
-                handled = dispatch(data, data.batch_tool_handler, items->at(begin), staged,
-                                   permitted_children.contains(begin));
+                handled = dispatch(data, data.batch_tool_handler, items->at(begin), staged, turn_id, tool_index);
             }
             catch (...)
             {
@@ -446,14 +329,14 @@ HandledToolCall execute_batch(SessionData& data, const json& provider_call, std:
         for (std::size_t i = begin; i < end; ++i)
             tasks.push_back(std::async(
                 std::launch::async,
-                [&data, item = items->at(i)]
+                [&data, item = items->at(i), turn_id, tool_index]
                 {
-                    ToolCallHandler worker(data.port, data.workspace_path, data.runtime, data.execution_tool_definitions,
+                    ToolCallHandler worker(data.port, data.runtime, data.execution_tool_definitions,
                                            data.tool_result_timeout_ms, data.close_token,
                                            data.terminal_owner_id, data.conversation_db_path,
                                            data.conversation_id, data.terminal_delta_endpoint,
-                                           data.terminal_delta_address, false);
-                    auto result = worker.execute(item.call);
+                                           data.terminal_delta_address, false, true);
+                    auto result = worker.execute(item.call, turn_id, tool_index);
                     worker.finish_worker();
                     return result;
                 }));

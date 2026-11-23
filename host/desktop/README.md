@@ -1,12 +1,57 @@
 # Electron Desktop
 
-Electron Host resolves Chat Workspace and GitHub through their independent
-plugin capabilities. The Chat Workspace runtime is at
-`plugins/chat-workspace/desktop/ui/runtime.public.tsx`. Host source imports
-**no plugin implementation or type**. Chat history and agent events flow over
-its private localhost HTTP/SSE channel, never through the native panel IPC.
-The isolated preload exposes only narrow Host presentation, clipboard and
-repository-picker operations.
+Desktop mở renderer do Chat Backend phục vụ. Mọi thao tác của Desktop dùng
+địa chỉ Chat cục bộ đã cấu hình. Chat gọi trực tiếp Root API khi cần tạo hội
+thoại, đọc dữ liệu hoặc chạy Session. Root và Chat có vòng đời độc lập.
+
+### Build
+
+- `npm --prefix backend run build` tạo Root API artifact.
+- `node plugins/chat-workspace/scripts/build-backend.mjs` tạo Chat Backend.
+- `npm --prefix host/desktop run build:js` tạo Desktop và renderer. Dùng
+  `npm --prefix host/desktop run build` khi cần biên dịch Native executable.
+
+## Cấu hình và chạy
+
+**Khởi động cả Root → Chat → Desktop bằng một lệnh PowerShell** từ thư mục gốc:
+
+    npm run start:all
+
+Script `scripts/start-all.mjs` tự chờ Root sẵn sàng, đọc URL
+`chat_control_ready` và truyền đúng cổng động của Chat cho Desktop.
+Không cần gõ URL hay token. Đóng Desktop hoặc nhấn `Ctrl+C` trong terminal
+chạy script để dừng cả ba tiến trình do script khởi tạo. Nếu cổng Root `8080`
+đang được sử dụng, script báo lỗi và **không** kill hoặc dùng lại một Root
+ngoài quyền sở hữu; hãy đóng phiên cũ trước khi chạy lại.
+
+**Chạy thủ công (khi muốn quản lý ba vòng đời độc lập):**
+
+Chạy lần lượt trong các terminal riêng tại root của repository:
+
+    npm --prefix backend start
+    node plugins/chat-workspace/scripts/start-backend.mjs --root-url "http://127.0.0.1:8080"
+
+Root mặc định chạy tại `127.0.0.1:8080`; các cấu hình Native/SQLite
+được mô tả trong [hướng dẫn Root](../../backend/README.md). Chat tự chọn
+cổng cục bộ và xuất một dòng JSON `chat_control_ready`, ví dụ:
+
+    {"type":"chat_control_ready","url":"http://127.0.0.1:51423/v1/models"}
+
+Dùng đúng `url` thực tế trong dòng đó để mở Desktop:
+
+    npm --prefix host/desktop start -- --chat-model-url "http://127.0.0.1:51423/v1/models"
+
+Cổng `51423` chỉ là ví dụ; mỗi lần chạy có thể khác nhau. Cả ba tiến trình
+không yêu cầu token cấu hình thủ công hoặc biến môi trường bật dịch vụ.
+Chat và Desktop chỉ dùng loopback với kiểm tra nguồn request; Desktop
+tiếp tục kiểm tra IPC sender, và renderer được phục vụ tại `/chat/`.
+Loopback không phải cơ chế định danh tiến trình: ứng dụng không tin cậy
+trên cùng máy vẫn có thể truy cập cổng Chat/Root. Hãy giới hạn chế độ này
+cho máy cá nhân tin cậy; kết nối Root trực tiếp từ xa vẫn cần xác thực HTTPS.
+
+Các endpoint model, quyền, repository, MCP, font và Undo thuộc Chat.
+SQLite và Native Session thuộc Root. Đóng Desktop giải phóng cửa sổ và các
+extension của Desktop. Chat và Root được dừng riêng theo vòng đời dịch vụ.
 
 ## Production extension layout
 
@@ -46,7 +91,7 @@ canonical `package/desktop_protocol` contract.
 
 The scoped Host support modules are named
 `desktop_host.<responsibility>.support_public.ts`: `workspace_runtime`
-owns the Chat Workspace child and HTTP boundary, `panel_lifecycle` alone
+owns only Desktop's connection to the external Root/Chat HTTP boundaries, `panel_lifecycle` alone
 owns active/retained panels, revisions, teardown and repository handoffs,
 `extension_package` validates and builds extension packages, `models`
 registers provider models through the Host, `extension_setup` owns
@@ -85,31 +130,27 @@ stable DOM through both Git splitters).
 The older process/streaming notes below document earlier Desktop iterations
 and are retained for historical context.
 
-```powershell
-npm --prefix host/desktop install
-npm --prefix host/desktop run build
-npm --prefix host/desktop start -- --workspace "D:\my-project"
-```
-
 `build` first rebuilds the native `homegrowth_harness_cli` target in the existing
 Release CMake tree, then builds the Host and independent UI. The native executable
 must match the Session/Terminal source: an older executable can return command IDs
 without supporting the Desktop delta route. Close Desktop before rebuilding and
 reopen it afterwards so resident processes load the new executable.
 
-Optional `--conversation <id>` reopens an existing conversation. Storage comes
-from `configs/conversation.toml`, models/credentials from the existing Session
-configuration. `--db-root`, `--runtime-config`, and `--profile` explicitly select
-alternate storage/config/profile paths. No existing database is replaced or
-migrated by this shell. `job_owner.exe` contains the owned process tree.
+The Root and Chat backends own their respective storage. Desktop's
+`--profile` selects its UI/profile directory; `--runtime-config` selects
+the Host extension runtime configuration only. `job_owner_host.exe`
+contains Host-owned extension descendants, not either backend service.
 
 ## Ownership and delivery
 
-Electron loads the UI-owned HTML skeleton before reading config or starting the
-native Hub/backend. Its narrow IPC handlers are already installed; requests wait
-in a Main-owned readiness fence. Closing during initialization waits for that
-owner and closes only resources it created. UI independently reveals navigation,
+Electron installs its narrow Host IPC handlers, then connects to the already
+running Root/Chat HTTP services before loading the workspace page. Closing
+Desktop only releases Host-owned panels, extension processes and client state;
+it never requests Root/Chat shutdown. UI independently reveals navigation,
 ChatContainer, history and restored composer selections as each is ready.
+
+The earlier Session/Message Hub notes below describe legacy transport paths,
+not Desktop process ownership in the current split architecture.
 
 - UI owns ChatContainer, tool renderers, navigation, render buffer diff, scroll,
   optimistic user rows, and presentation activity state. Its composer generates

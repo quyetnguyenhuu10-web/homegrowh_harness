@@ -1,5 +1,6 @@
 /** Wire error shape only: normalization and identity stay with the caller's
  * canonical error owner, supplied to Session as a required capability. */
+import type { StaticSessionConfig } from "@hh/session-runtime-v2"
 export type HHError = {
   source: string; operation: string; type: string; message: string
   data: unknown[]; causes: HHError[]
@@ -17,7 +18,6 @@ export type SessionSend = {
   conversation_id: string
   items: {
     model_id: string
-    access: string
     reasoning_effort?: string
     [name: string]: unknown
   }
@@ -71,6 +71,12 @@ export type AccessLease = {
   close(): Promise<void>
 }
 export type FilesystemMode = "workspace_rw_deny" | "workspace_rw_ask" | "workspace_rw_auto" | "workspace_ro_ask"
+/** Root-local per-Send IPC route. Chat's executor endpoint and sandbox policy
+ * never cross the machine boundary; the native Session only needs this pipe. */
+export type SessionToolExecution = {
+  endpoint: string
+  address: string
+}
 export type WorkspaceAccessRequest = {
   requestId: string; conversationId: string; sendId: string
   turnId: bigint; toolIndex: bigint; toolCallId: string
@@ -107,6 +113,13 @@ export type SessionControl = {
 
 export type SessionOptions = {
   registry: PluginRegistry
+  /** Chat-resolved immutable configuration for this Send. Root may use it to
+   * register native Session, but must not resolve a model catalog itself. */
+  prepared_static_config?: StaticSessionConfig
+  /** Provider for the canonical user-message event, validated by Chat. */
+  prepared_model_provider?: string
+  /** Chat Workspace owns preparation, native lease, and post-Send release. */
+  tool_execution: SessionToolExecution
   /** The real canonical HHError normalizer comes from the composing Host. */
   normalize_error: NormalizeSessionError
   previous_context_checkpoint?: PreviousContextCheckpoint
@@ -141,20 +154,23 @@ export type SessionOptions = {
   workspace_path: string
   runtime_config_path: string
   conversation_db_directory: string
+  /** Trusted path of this exact flat conversation; independent of repo link. */
+  conversation_directory?: string
   protocol_registry_path: string
-  access_options: readonly AccessSelection[]
-  /** Selected by trusted Host for this Send; never inferred from model text. */
-  filesystem_mode?: FilesystemMode
-  /** Conversation-specific read-only directories captured for this Send. */
-  read_only_folders?: readonly string[]
-  /** Host-confirmed independent localhost grant; denied for old conversations. */
-  host_loopback?: boolean
   /** Explicit consent for a ready RequestWorkspaceAccess model tool. */
-  request_workspace_access?: (request: WorkspaceAccessRequest) => Promise<boolean>
+  /** Return Chat-validated canonical path when approved. A boolean true is
+   * accepted only for legacy standalone callers and is locally validated. */
+  request_workspace_access?: (request: WorkspaceAccessRequest) => Promise<boolean | string>
+  authorize_workspace_write?: (path: string) => Promise<void>
   /** Explicit consent for a ready ExtensionDeploy; cannot be given by model arguments. */
   request_extension_deploy?: (request: ExtensionDeployRequest) => Promise<boolean>
   /** Explicit consent for each ready TerminalRun with sandbox:false. */
   request_terminal_unsandboxed?: (request: TerminalUnsandboxedRequest) => Promise<boolean>
+  /** Chat's executor alone stores and consumes sandbox:false approval. */
+  authorize_terminal_unsandboxed?: (request: {
+    turnId: bigint; toolIndex: bigint; toolCallId: string
+    commands: readonly string[]; childIndex?: number
+  }) => Promise<void>
   /** Trusted Chat Workspace text delivery; ID is derived from the real ready tool call. */
   send_message?: (request: { id: string; conversationId: string; text: string }) => Promise<unknown>
   list_conversations?: () => Promise<unknown>
@@ -165,15 +181,6 @@ export type SessionOptions = {
   on_user_message_request_accepted?: (input: {
     conversationId: string; sendId: string; inputId: string; turnId: number | bigint
   }) => Promise<void>
-  /** Host-owned native repo.json lock; revalidate the selected permission
-   * while locked and hold until Session and runtime cleanup finishes.
-   */
-  acquire_access(input: {
-    repository_file: string
-    runtime_config_path: string
-    selected_access: AccessSelection
-    selected_host_loopback: boolean
-  }): Promise<AccessLease>
   /** Host-authored prompt, never reconstructed from UI text. */
   context_prompt?: string
 }

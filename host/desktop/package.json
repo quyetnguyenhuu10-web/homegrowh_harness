@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test ./test/",
     "verify:events": "npm --prefix ../../plugins/chat-workspace run verify:events",
-    "smoke": "node scripts/smoke.mjs",
+    "smoke": "node --test test/root-chat-desktop-smoke.test.mjs",
     "test:clipboard": "node scripts/smoke.mjs --clipboard",
     "test:e2e": "node scripts/e2e.mjs",
     "test:terminal": "node scripts/e2e.mjs --terminal",

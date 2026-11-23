@@ -1,481 +1,352 @@
-import { lstat, mkdir, readFile, rm, realpath, stat } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import type { ProtocolError as HHError, Conversation, Access, FilesystemMode } from "@hh/desktop-protocol/types"
+/** Root backend owns flat conversation identity, titles and SQLite history paths.
+ * Repository links, permissions, file locks and active models belong to Chat Workspace. */
+import { randomUUID } from "node:crypto"
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm } from "node:fs/promises"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import type { DatabaseSync } from "node:sqlite"
+import type { ProtocolError as HHError } from "@hh/desktop-protocol/types"
 
-export type ConversationOwner = Conversation & { directory: string; repositoryFile: string; databaseFile: string }
-/** The Public owner supplies storage capabilities. Catalog only validates and
- * projects repository metadata; no foreign conversation owner is loaded here. */
-export type ConversationCatalogReader = (databaseRoot: string,
-  normalizeError: (cause: unknown, context: { source: string; operation: string; data?: unknown[] }) => HHError)
-  => Promise<readonly { repo: string; conversation_ids: string[];
-    first_user_messages: Record<string, string | null> }[]>
-export type ConversationCreator = (workspace: string, id: string, databaseRoot: string, extensionId?: string)
-  => Promise<{ conversation_id: string; conversation_db_path: string; repo_json_path: string }>
+export type FlatConversationOwner = {
+  id: string
+  directory: string
+  databaseFile: string
+  title: string
+}
 
-/** The Public owner supplies the canonical protocol and native-lock services.
- * No foreign SDK implementation is loaded from this private repository owner. */
-export type CatalogPorts = {
+export type StagedFlatDelete = {
+  stagedPath: string
+  rollback(): Promise<void>
+  finalize(): Promise<void>
+}
+
+const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/
+const deleteTombstonePattern = /^\.flat-delete-(.+)-([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/
+const object = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+const pathKey = (value: string) => process.platform === "win32" ? resolve(value).toLowerCase() : resolve(value)
+
+/** Error normalization is composed at the Public owner; catalog never loads
+ * another package's runtime or assumes a second global error implementation. */
+export function createCatalog(ports: {
   error(operation: string, message: string, data?: unknown[]): HHError
-  object(value: unknown): value is Record<string, unknown>
-  filesystemModes: readonly FilesystemMode[]
   normalizeError(cause: unknown, context: { source: string; operation: string; data?: unknown[] }): HHError
-  isFileLockContention(cause: unknown): boolean
-  createNativeFileLockClient(options: { executable: string; args: readonly string[]; source: string }): {
-    open(path: string): Promise<LockedFile>
-  }
-}
-type LockedFile = {
-  read(): Promise<string>
-  write(text: string): Promise<void>
-  restore(): Promise<void>
-  commit(): Promise<void>
-  close(): Promise<void>
-}
-export type SendPermissionSelection = {
-  access: Access
-  filesystemMode?: FilesystemMode
-  hostLoopback?: boolean
-  readOnlyFolders?: readonly string[]
+}) {
+const { error, normalizeError: normalize_error } = ports
+
+function fail(operation: string, message: string, data: unknown[] = []): never {
+  throw error(operation, message, data)
 }
 
-/** The native lease FIFO belongs to this particular Public-owned catalog. */
-export function createCatalog(ports: CatalogPorts) {
-const { error, object, filesystemModes, isFileLockContention, createNativeFileLockClient,
-  normalizeError: normalize_error } = ports
+function failure(operation: string, cause: unknown, data: unknown[] = []): never {
+  throw normalize_error(cause, { source: "desktop", operation, data })
+}
 
-async function ownerDatabaseFile(directory: string, metadata: Record<string, unknown>): Promise<string> {
-  let filename: unknown = metadata.database_file ?? "conversation.db"
-  try {
-    const pointer: unknown = JSON.parse(await readFile(join(directory, "database_owner.json"), "utf8"))
-    if (!object(pointer)) throw error("catalog", "Invalid active database pointer", [{ directory }])
-    filename = pointer.database_file
-  } catch (cause) {
-    if (!(object(cause) && cause.code === "ENOENT")) throw cause
-  }
+function checkedId(id: unknown): asserts id is string {
+  if (typeof id !== "string" || !idPattern.test(id))
+    fail("catalog", "Invalid stored conversation ID", [{ id }])
+}
+
+function checkedDatabaseFilename(filename: unknown, directory: string): string {
   if (typeof filename !== "string" || filename.length < 1 || filename.length > 255
     || filename === "." || filename === ".." || /^(?:repo\.json|database_owner\.json)$/i.test(filename)
-    || /[\\/<>:"|?*]/.test(filename) || filename.split("").some(char => char.charCodeAt(0) < 32)
-    || /[. ]$/.test(filename)
-    || /(?:-wal|-shm|-journal)$/i.test(filename)
+    || /[\\/<>:"|?*]/.test(filename) || [...filename].some(char => char.charCodeAt(0) < 32)
+    || /[. ]$/.test(filename) || /(?:-wal|-shm|-journal)$/i.test(filename)
     || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(filename))
-    throw error("catalog", "Unsafe conversation database filename", [{ directory, filename }])
+    fail("catalog", "Unsafe conversation database filename", [{ directory, filename }])
   return filename
 }
-async function readCatalog(databaseRoot: string, listConversations: ConversationCatalogReader): Promise<ConversationOwner[]> {
-  await mkdir(databaseRoot, { recursive: true })
-  const groups = await listConversations(databaseRoot, normalize_error)
-  const owners: ConversationOwner[] = []
-  for (const group of groups) for (const id of group.conversation_ids) {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(id)) throw error("catalog", "Invalid stored conversation ID")
-    const directory = join(databaseRoot, group.repo, id), repositoryFile = join(directory, "repo.json")
-    const document: unknown = JSON.parse(await readFile(repositoryFile, "utf8"))
-    if (!object(document) || document.conversation_id !== id || !object(document.repository)
-      || typeof document.repository.path !== "string") throw error("catalog", "Invalid conversation metadata", [{ repositoryFile }])
-    if (owners.some(owner => owner.id === id)) throw error("catalog", "Conversation ID is ambiguous across repositories", [{ id }])
-    const vendor = document.chat_vendor
-    if (vendor !== undefined && (!object(vendor) || typeof vendor.extension_id !== "string"
-      || !/^[a-z][a-z0-9-]{0,79}$/.test(vendor.extension_id)
-      || Object.keys(vendor).some(key => key !== "extension_id")))
-      throw error("catalog", "Invalid conversation vendor metadata", [{ repositoryFile }])
-    const chat_vendor = vendor === undefined ? undefined : { extension_id: (vendor as { extension_id: string }).extension_id }
-    const storedTitle = "title" in document ? document.title : undefined
-    if (storedTitle !== undefined && (typeof storedTitle !== "string" || !storedTitle.trim()
-      || storedTitle.length > 100 || storedTitle.includes("\0")))
-      throw error("catalog", "Invalid conversation title", [{ repositoryFile }])
-    owners.push({ id, directory, repositoryFile, ...(chat_vendor ? { chat_vendor } : {}), databaseFile: await ownerDatabaseFile(directory, document), repositoryPath: resolve(document.repository.path),
-      title: (typeof storedTitle === "string" ? storedTitle.trim() : "")
-        || group.first_user_messages[id]?.trim().slice(0, 100) || "Cuộc trò chuyện mới" })
-  }
-  return owners
-}
-async function createConversation(addRepo: ConversationCreator, databaseRoot: string,
-  workspace: string, id = "new", extensionId?: string): Promise<ConversationOwner> {
-  const managed = await addRepo(resolve(workspace), id, databaseRoot, extensionId)
-  return { id: managed.conversation_id, directory: managed.conversation_db_path,
-    ...(extensionId ? { chat_vendor: { extension_id: extensionId } } : {}),
-    repositoryFile: managed.repo_json_path, databaseFile: "conversation.db", repositoryPath: resolve(workspace), title: "Cuộc trò chuyện mới" }
-}
 
-async function renameConversation(owner: ConversationOwner, title: string, executable: string): Promise<string> {
-  const nextTitle = title.trim()
-  if (!nextTitle || nextTitle.length > 100 || nextTitle.includes("\0"))
-    throw error("rename_conversation", "Conversation title must contain 1 to 100 characters")
-  let locked: Awaited<ReturnType<typeof lockFile>> | undefined
+async function ownerDatabaseFile(directory: string, baseName: unknown): Promise<string> {
+  let filename = checkedDatabaseFilename(baseName, directory)
   try {
-    locked = await lockFile(owner.repositoryFile, executable)
-    const document: unknown = JSON.parse(await locked.read())
-    if (!object(document) || document.conversation_id !== owner.id || !object(document.repository)
-      || typeof document.repository.path !== "string" || resolve(document.repository.path) !== owner.repositoryPath)
-      throw error("rename_conversation", "Conversation metadata no longer matches its owner", [{ repositoryFile: owner.repositoryFile }])
-    const updated = { ...document, title: nextTitle }
-    await locked.write(JSON.stringify(updated, null, 2) + "\n")
-    await locked.commit()
-    await locked.close()
-    locked = undefined
-    return nextTitle
+    const pointer: unknown = JSON.parse(await readFile(join(directory, "database_owner.json"), "utf8"))
+    if (!object(pointer)) fail("catalog", "Invalid active database pointer", [{ directory }])
+    filename = checkedDatabaseFilename(pointer.database_file, directory)
   } catch (cause) {
-    if (locked) {
-      try { await locked.close() } catch (closeCause) {
-        throw { ...normalize_error(cause, { source: "desktop", operation: "rename_conversation" }), causes: [
-          normalize_error(cause, { source: "desktop", operation: "rename_conversation" }),
-          normalize_error(closeCause, { source: "desktop", operation: "rename_conversation" }),
-        ] }
-      }
-    }
-    if (isFileLockContention(cause)) throw {
-      ...error("rename_conversation", "Hội thoại đang được một phiên khác sử dụng. Vui lòng thử lại sau.",
-        [{ repositoryFile: owner.repositoryFile }]),
-      causes: [normalize_error(cause, { source: "desktop", operation: "rename_conversation" })],
-    }
-    throw normalize_error(cause, { source: "desktop", operation: "rename_conversation",
-      data: [{ repositoryFile: owner.repositoryFile }] })
+    if (!object(cause) || cause.code !== "ENOENT") throw cause
   }
+  return filename
 }
 
-/** Caller has fenced this owner and drained its own Session/writer operations.
- * A native repo.json lease (not the persisted pending marker) proves whether
- * another process still owns the conversation.
- */
-async function removeConversation(databaseRoot: string, owner: ConversationOwner, executable: string): Promise<void> {
-  const root = resolve(databaseRoot), directory = resolve(owner.directory)
-  const parts = relative(root, directory).split(sep)
-  if (parts.length !== 2 || parts.some(part => !part || part === "." || part === "..")
-    || parts[1] !== owner.id || basename(directory) !== owner.id
-    || resolve(owner.repositoryFile) !== join(directory, "repo.json"))
-    throw error("delete_conversation", "Conversation path is outside its storage owner", [{ directory }])
+async function checkedRootDirectory(conversationRoot: string): Promise<string> {
+  if (!isAbsolute(conversationRoot)) fail("catalog", "Conversation root must be absolute", [{ conversationRoot }])
+  const root = resolve(conversationRoot)
+  const info = await lstat(root)
+  if (!info.isDirectory() || info.isSymbolicLink())
+    fail("catalog", "Conversation root is not a real directory", [{ root }])
+  return root
+}
+
+async function checkedDirectory(root: string, id: string): Promise<string> {
+  checkedId(id)
+  const directory = join(await checkedRootDirectory(root), id)
+  const info = await lstat(directory)
+  if (!info.isDirectory() || info.isSymbolicLink())
+    fail("catalog", "Conversation storage is not a real directory", [{ directory }])
+  return directory
+}
+
+async function openFlatDatabase(conversationRoot: string, catalogDbPath: string): Promise<DatabaseSync> {
   try {
-    // Never follow a replaced repository/conversation junction into a workspace.
-    for (const path of [root, dirname(directory), directory]) {
-      const info = await lstat(path)
-      if (!info.isDirectory() || info.isSymbolicLink())
-        throw error("delete_conversation", "Conversation storage is not a real directory", [{ path }])
-    }
-    const locked = await lockFile(owner.repositoryFile, executable)
+    if (!isAbsolute(conversationRoot) || !isAbsolute(catalogDbPath))
+      fail("catalog", "Conversation root and catalog database must be absolute paths",
+        [{ conversationRoot, catalogDbPath }])
+    const root = resolve(conversationRoot), databaseFile = resolve(catalogDbPath)
+    const part = relative(root, databaseFile)
+    if (!part || part === ".." || part.startsWith(`..${sep}`) || isAbsolute(part))
+      fail("catalog", "Catalog SQLite path must be inside conversation root", [{ databaseFile, root }])
+    await mkdir(root, { recursive: true })
+    await checkedRootDirectory(root)
+    await mkdir(dirname(databaseFile), { recursive: true })
+    const actualParent = await realpath(dirname(databaseFile))
+    const parentPart = relative(root, actualParent)
+    if (parentPart === ".." || parentPart.startsWith(`..${sep}`) || isAbsolute(parentPart))
+      fail("catalog", "Catalog SQLite parent escapes conversation root", [{ actualParent, root }])
     try {
-      const document: unknown = JSON.parse(await locked.read())
-      if (!object(document) || document.conversation_id !== owner.id || !object(document.repository)
-        || typeof document.repository.path !== "string" || resolve(document.repository.path) !== owner.repositoryPath)
-        throw error("delete_conversation", "Conversation metadata no longer matches its owner")
-      // The previous Session may have crashed with access=pending on disk.
-      // Acquiring the exclusive native handle proves that no live lease remains.
-    } finally { await locked.close() }
-    await rm(directory, { recursive: true })
-  } catch (cause) {
-    if (isFileLockContention(cause)) throw {
-      ...error("delete_conversation", "Hội thoại đang được một phiên khác sử dụng. Hãy dừng phiên trước khi xóa.", [{ directory }]),
-      causes: [normalize_error(cause, { source: "desktop", operation: "delete_conversation" })],
-    }
-    throw normalize_error(cause, { source: "desktop", operation: "delete_conversation", data: [{ directory }] })
-  }
-}
-
-// Repository metadata and its native permission lease share one owner.
-/** Caller holds this native repo.json handle from before register until close.
- * Permission is an explicit user choice; it is committed BEFORE the Session
- * verifies it. Pending is provisional and rolls back on close/normal EOF.
- */
-async function saveAccess(file: string, workspace: string, choice: Access, executable: string): Promise<void> {
-  const locked = await lockFile(file, executable)
-  await withCleanup(locked, async () => {
-    const document = repository(await locked.read(), workspace, file)
-    document.repository = { ...document.repository, access: choice.id,
-      filesystem_access: choice.filesystem_access, network_access: choice.network_access }
-    await locked.write(`${JSON.stringify(document, null, 2)}\n`)
-    await locked.commit()
-  })
-}
-/** The native lease temporarily marks access=pending; its committed network
- * fields still identify the permission until the owner closes the lease.
- * Never default a malformed or unknown persisted permission to "none". */
-async function readAccess(file: string, workspace: string, choices: readonly Access[], executable: string): Promise<Access> {
-  const document = repository(await readLockedFile(file, executable), workspace, file)
-  const saved = document.repository
-  const selection = choices.find(choice => choice.network_access === saved.network_access
-    && choice.filesystem_access === saved.filesystem_access
-    && (saved.access === "pending" || choice.id === saved.access))
-  if (!selection) throw error("read_access", "Persisted repository permission is invalid", [
-    { file, access: saved.access, network_access: saved.network_access, filesystem_access: saved.filesystem_access },
-  ])
-  return selection
-}
-/** Filesystem policy is orthogonal to the legacy network-specific access ID.
- * Existing repo.json files default to workspace_rw_deny, never auto-grant.
- */
-async function readFilesystemMode(file: string, workspace: string, executable: string): Promise<FilesystemMode> {
-  const saved: unknown = repository(await readLockedFile(file, executable), workspace, file).repository.filesystem_mode
-  if (saved === undefined) return "workspace_rw_deny"
-  if (typeof saved === "string" && (filesystemModes as readonly string[]).includes(saved))
-    return saved as FilesystemMode
-  throw error("read_filesystem_mode", "Invalid saved filesystem mode", [{ file }])
-}
-async function saveFilesystemMode(file: string, workspace: string, mode: FilesystemMode,
-  executable: string): Promise<void> {
-  if (!(filesystemModes as readonly string[]).includes(mode))
-    throw error("set_filesystem_mode", "Unknown filesystem mode")
-  const locked = await lockFile(file, executable)
-  await withCleanup(locked, async () => {
-    const document = repository(await locked.read(), workspace, file)
-    document.repository = { ...document.repository, filesystem_mode: mode }
-    await locked.write(`${JSON.stringify(document, null, 2)}\n`)
-    await locked.commit()
-  })
-}
-
-/** Commit one Send's complete permission snapshot under ONE native lock.
- * Do not spawn a lock process/fsync independently for each field. Missing
- * fields are resolved from the same locked document, not stale UI defaults. */
-async function saveSendPermissions(file: string, workspace: string,
-  selection: SendPermissionSelection, executable: string) {
-  const locked = await lockFile(file, executable)
-  let snapshot!: { mode: FilesystemMode; hostLoopback: boolean; readOnlyFolders: string[] }
-  await withCleanup(locked, async () => {
-    const document = repository(await locked.read(), workspace, file)
-    const saved = document.repository
-    const mode = selection.filesystemMode !== undefined ? selection.filesystemMode
-      : saved.filesystem_mode === undefined ? "workspace_rw_deny" : saved.filesystem_mode
-    if (typeof mode !== "string" || !(filesystemModes as readonly string[]).includes(mode))
-      throw error("set_filesystem_mode", "Unknown filesystem mode")
-    const hostLoopback = selection.hostLoopback !== undefined ? selection.hostLoopback
-      : saved.host_loopback === undefined ? false : saved.host_loopback
-    if (typeof hostLoopback !== "boolean") throw error("set_host_loopback", "Invalid localhost permission")
-    const folders = selection.readOnlyFolders !== undefined
-      ? selection.readOnlyFolders : saved.read_only_folders === undefined ? [] : saved.read_only_folders
-    if (!Array.isArray(folders)) throw error("read_only_folders", "Invalid saved read-only directory list", [{ file }])
-    const readOnlyFolders = await validateReadOnlyFolders(folders)
-    snapshot = { mode: mode as FilesystemMode, hostLoopback, readOnlyFolders }
-    document.repository = { ...saved, access: selection.access.id,
-      filesystem_access: selection.access.filesystem_access, network_access: selection.access.network_access,
-      filesystem_mode: mode, host_loopback: hostLoopback,
-      ...(selection.readOnlyFolders === undefined ? {} : { read_only_folders: readOnlyFolders }) }
-    await locked.write(`${JSON.stringify(document, null, 2)}\n`)
-    await locked.commit()
-  })
-  return snapshot
-}
-
-/** Independent host-loopback permission. Legacy conversations start denied. */
-async function readHostLoopback(file: string, workspace: string, executable: string): Promise<boolean> {
-  const saved: unknown = repository(await readLockedFile(file, executable), workspace, file).repository.host_loopback
-  if (saved === undefined) return false
-  if (typeof saved === "boolean") return saved
-  throw error("read_host_loopback", "Invalid saved localhost permission", [{ file }])
-}
-
-async function saveHostLoopback(file: string, workspace: string, enabled: boolean,
-  executable: string): Promise<void> {
-  if (typeof enabled !== "boolean") throw error("set_host_loopback", "Invalid localhost permission")
-  const locked = await lockFile(file, executable)
-  await withCleanup(locked, async () => {
-    const document = repository(await locked.read(), workspace, file)
-    document.repository = { ...document.repository, host_loopback: enabled }
-    await locked.write(`${JSON.stringify(document, null, 2)}\n`)
-    await locked.commit()
-  })
-}
-async function validateReadOnlyFolders(paths: readonly string[]): Promise<string[]> {
-  if (!Array.isArray(paths) || paths.length > 256 || paths.some(path => typeof path !== "string"
-    || !path.trim() || !isAbsolute(path) || path.includes("\0")))
-    throw error("read_only_folders", "Expected up to 256 absolute directory paths")
-  const result: string[] = []
-  const seen = new Set<string>()
-  for (const selected of paths) {
-    const path = await realpath(selected)
-    if (!(await stat(path)).isDirectory())
-      throw error("read_only_folders", "Read-only permission accepts directories only", [{ path: selected }])
-    const key = process.platform === "win32" ? path.toLowerCase() : path
-    if (seen.has(key)) throw error("read_only_folders", "Duplicate read-only directory", [{ path: selected }])
-    seen.add(key)
-    result.push(path)
-  }
-  return result
-}
-async function readReadOnlyFolders(file: string, workspace: string, executable: string): Promise<string[]> {
-  const value: unknown = repository(await readLockedFile(file, executable), workspace, file).repository.read_only_folders
-  if (value === undefined) return []
-  if (!Array.isArray(value)) throw error("read_only_folders", "Invalid saved read-only directory list", [{ file }])
-  return validateReadOnlyFolders(value)
-}
-/** Inspect through the existing native lease FIFO while a writer/Session owns
- * repo.json. Never parse a raw filesystem read racing its write or rollback. */
-async function inspectReadOnlyFolders(file: string, workspace: string, executable: string):
-  Promise<{ paths: string[]; changed: boolean }> {
-  const document = repository(await readLockedFile(file, executable), workspace, file)
-  return filterReadOnlyFolders(document.repository.read_only_folders ?? [], file)
-}
-
-async function filterReadOnlyFolders(stored: unknown, file: string):
-  Promise<{ paths: string[]; changed: boolean }> {
-  if (!Array.isArray(stored) || stored.length > 256 || stored.some(path =>
-    typeof path !== "string" || !path.trim() || !isAbsolute(path) || path.includes("\0")))
-    throw error("read_only_folders", "Invalid saved read-only directory list", [{ file }])
-  const paths: string[] = []
-  let changed = false
-  for (const path of stored as string[]) {
-    try {
-      const canonical = await realpath(path)
-      if ((await stat(canonical)).isDirectory()) paths.push(path)
-      else changed = true
+      const existing = await lstat(databaseFile)
+      if (!existing.isFile() || existing.isSymbolicLink())
+        fail("catalog", "Catalog SQLite must be a real file", [{ databaseFile }])
     } catch (cause) {
-      const code = (cause as NodeJS.ErrnoException).code
-      if (code === "ENOENT" || code === "ENOTDIR") changed = true
-      else throw cause
+      if (!object(cause) || cause.code !== "ENOENT") throw cause
     }
-  }
-  return { paths, changed }
-}
-
-/** Recheck under the native write lock before committing any removals. */
-async function pruneReadOnlyFolders(file: string, workspace: string, executable: string):
-  Promise<{ paths: string[]; changed: boolean }> {
-  const locked = await lockFile(file, executable)
-  let result: { paths: string[]; changed: boolean } = { paths: [], changed: false }
-  await withCleanup(locked, async () => {
-    const document = repository(await locked.read(), workspace, file)
-    result = await filterReadOnlyFolders(document.repository.read_only_folders ?? [], file)
-    if (result.changed) {
-      document.repository = { ...document.repository, read_only_folders: result.paths }
-      await locked.write(`${JSON.stringify(document, null, 2)}\n`)
-      await locked.commit()
-    }
-  })
-  return result
-}
-async function saveReadOnlyFolders(file: string, workspace: string, paths: readonly string[],
-  executable: string): Promise<string[]> {
-  const directories = await validateReadOnlyFolders(paths)
-  const locked = await lockFile(file, executable)
-  await withCleanup(locked, async () => {
-    const document = repository(await locked.read(), workspace, file)
-    document.repository = { ...document.repository, read_only_folders: directories }
-    await locked.write(`${JSON.stringify(document, null, 2)}\n`)
-    await locked.commit()
-  })
-  return directories
-}
-function repository(text: string, workspace: string, file: string) {
-  let value: unknown
-  try { value = JSON.parse(text) }
-  catch (cause) {
-    throw { ...error("read_repository", "Invalid repository metadata JSON", [{ path: file, payload: text }]),
-      causes: [normalize_error(cause, { source: "desktop", operation: "JSON.parse" })] }
-  }
-  if (!object(value) || !object(value.repository) || typeof value.repository.path !== "string"
-    || !isAbsolute(value.repository.path)
-    || resolve(value.repository.path).toLowerCase() !== resolve(workspace).toLowerCase())
-    throw error("access", "Repository identity does not match this conversation")
-  return { ...value, repository: value.repository }
-}
-async function withCleanup(file: LockedFile, work: () => Promise<void>) {
-  let failed: unknown
-  try { await work() } catch (cause) { failed = cause }
-  try { await file.close() }
-  catch (cause) { throw { ...error("access", "Failed to release native file lock"), causes: [
-    ...(failed === undefined ? [] : [normalize_error(failed, { source: "desktop", operation: "access" })]),
-    normalize_error(cause, { source: "desktop", operation: "release_access" }),
-  ] } }
-  if (failed !== undefined) throw failed
-}
-async function acquireAccess(file: string, workspace: string, choice: Access, executable: string,
-  expectedHostLoopback = false) {
-  const locked = await lockFile(file, executable)
-  try {
-    const document = repository(await locked.read(), workspace, file)
-    const repo = document.repository
-    if (repo.access !== choice.id || repo.network_access !== choice.network_access
-      || repo.filesystem_access !== choice.filesystem_access
-      || (repo.host_loopback === undefined ? false : repo.host_loopback) !== expectedHostLoopback)
-      throw error("acquire_access", "Permission changed before the native lock was acquired")
-    document.repository = { ...repo, access: "pending" }
-    await locked.write(`${JSON.stringify(document, null, 2)}\n`)
-    return { network_access: choice.network_access, host_loopback: expectedHostLoopback,
-      close: () => locked.close() }
-  } catch (cause) { await withCleanup(locked, () => Promise.reject(cause)); throw cause }
-}
-
-// Native lock and permission lease are part of the same repository owner.
-function transportError(operation: string, type: string, message: string, data: unknown[] = [], causes: HHError[] = []): HHError {
-  return { source: "desktop_file_lock", operation, type, message, data, causes }
-}
-const openNativeFile = (path: string, executable: string): Promise<LockedFile> =>
-  createNativeFileLockClient({ executable, args: ["--", "file_lock"], source: "desktop_file_lock" }).open(path)
-
-type LocalLease = { ready: Promise<LockedFile>; closing: Promise<void> | null; reader: boolean; released: Promise<void> }
-const localLeases = new Map<string, Set<LocalLease>>()
-const fileKey = (path: string) => process.platform === "win32"
-  ? resolve(path).toLowerCase() : resolve(path)
-
-/** Register the native resource while it opens, not only after the first write.
- * Readers use that SAME handle's FIFO, including while a Session owns its lease.
- * Independent lock acquisitions still reach native and preserve contention errors. */
-function lockFile(path: string, executable: string): Promise<LockedFile> {
-  return openOwnedFile(path, executable, false)
-}
-function openOwnedFile(path: string, executable: string, reader: boolean): Promise<LockedFile> {
-  const key = fileKey(path)
-  const leases = localLeases.get(key) ?? new Set<LocalLease>()
-  const reads = [...leases].filter(lease => lease.reader)
-  // A short read scope must not create spurious native contention for a writer.
-  // Wait BEFORE opening; never retry a failed native acquisition.
-  if (!reader && reads.length)
-    return Promise.all(reads.map(lease => lease.released)).then(() => openOwnedFile(path, executable, false))
-  let accept!: (file: LockedFile) => void
-  let reject!: (cause: unknown) => void
-  const ready = new Promise<LockedFile>((resolve, fail) => { accept = resolve; reject = fail })
-  let released!: () => void
-  const lease: LocalLease = { ready, closing: null, reader,
-    released: new Promise<void>(done => { released = done }) }
-  leases.add(lease)
-  localLeases.set(key, leases)
-  const forget = () => {
-    leases.delete(lease)
-    released()
-    if (!leases.size && localLeases.get(key) === leases) localLeases.delete(key)
-  }
-  void ready.catch(() => {}) // The original caller and any readers receive the same error.
-  return (async () => {
+    const { DatabaseSync } = await import("node:sqlite")
+    const database = new DatabaseSync(databaseFile, { timeout: 5000 })
     try {
-      const native = await openNativeFile(path, executable)
-      const owned: LockedFile = { ...native, close() {
-        if (!lease.closing) lease.closing = native.close().finally(forget)
-        return lease.closing
-      } }
-      accept(owned)
-      return owned
-    } catch (cause) { forget(); reject(cause); throw cause }
-  })()
+      // A rollback journal is required for the Host's cross-owner ATTACH commit.
+      database.exec("PRAGMA busy_timeout = 5000")
+      database.exec("PRAGMA journal_mode = DELETE")
+      database.exec("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, database_file TEXT NOT NULL)")
+    } catch (cause) { database.close(); throw cause }
+    return database
+  } catch (cause) { failure("catalog", cause, [{ conversationRoot, catalogDbPath }]) }
 }
 
-/** Explicit synchronized read, not an unlocked fs.readFile or a JSON retry.
- * If the resource is closing, wait for its close proof before acquiring a new
- * read scope. With no local owner, native locking excludes external writers. */
-async function readLockedFile(path: string, executable: string): Promise<string> {
-  const lease = localLeases.get(fileKey(path))?.values().next().value
-  if (lease) {
-    const owned = await lease.ready
-    if (lease.closing) {
-      await lease.closing
-      return readLockedFile(path, executable)
+function indexed(database: DatabaseSync, id: string): boolean {
+  return !!database.prepare("SELECT id FROM conversations WHERE id = ?").get(id)
+}
+
+/** Recover a staged deletion after a process crash: the committed root index
+ * decides whether to restore a still-indexed owner or purge its tombstone.
+ * Never infer owners from arbitrary folders. */
+  const activeStages = new Set<string>()
+  const activeKey = (root: string, id: string) => `${pathKey(root)}\0${id}`
+
+  async function recoverFlatDeletes(conversationRoot: string, catalogDbPath: string): Promise<void> {
+    // Never interpret a missing/corrupt catalog as an intentionally empty
+    // index: that would discard staged data after a lost catalog.sqlite file.
+    await mkdir(conversationRoot, { recursive: true })
+    const root = await checkedRootDirectory(conversationRoot)
+    const stagedEntries = (await readdir(root, { withFileTypes: true }))
+      .filter(entry => entry.name.startsWith(".flat-delete-"))
+    if (!stagedEntries.length) return
+    try {
+      const indexFile = await lstat(catalogDbPath)
+      if (!indexFile.isFile() || indexFile.isSymbolicLink())
+        fail("catalog_recovery", "Cannot recover staged data without a real SQLite index", [{ catalogDbPath }])
+    } catch (cause) {
+      if (object(cause) && cause.code === "ENOENT")
+        fail("catalog_recovery", "Cannot recover staged data without the original SQLite index",
+          [{ catalogDbPath, staged: stagedEntries.map(entry => entry.name) }])
+      throw cause
     }
-    return owned.read()
+    const database = await openFlatDatabase(conversationRoot, catalogDbPath)
+    try {
+      const indexedIds = new Set(database.prepare("SELECT id FROM conversations").all().map(row => {
+        checkedId(row.id)
+        return row.id
+      }))
+      for (const entry of stagedEntries) {
+        const match = deleteTombstonePattern.exec(entry.name)
+        if (!match || !idPattern.test(match[1]))
+          fail("catalog_recovery", "Invalid staged conversation directory name", [{ name: entry.name }])
+        const id = match[1]
+        if (activeStages.has(activeKey(root, id))) continue
+        const stagedPath = join(root, entry.name), directory = join(root, id)
+        const info = await lstat(stagedPath)
+        if (!entry.isDirectory() || !info.isDirectory() || info.isSymbolicLink())
+          fail("catalog_recovery", "Staged conversation is not a real directory", [{ stagedPath }])
+        if (indexedIds.has(id)) {
+          // The cross-owner index transaction was not committed; keep all data.
+          try {
+            await lstat(directory)
+            fail("catalog_recovery", "Both live and staged conversation directories exist",
+              [{ id, directory, stagedPath }])
+          } catch (cause) {
+            if (!object(cause) || cause.code !== "ENOENT") throw cause
+          }
+          await rename(stagedPath, directory)
+        } else {
+          // Both SQLite indices were committed as deleted. Only the staged
+          // physical data remains to be finalized.
+          await rm(stagedPath, { recursive: true })
+        }
+      }
+    } catch (cause) { failure("catalog_recovery", cause, [{ conversationRoot, catalogDbPath }]) }
+    finally { database.close() }
   }
-  const owned = await openOwnedFile(path, executable, true)
-  let text: string | undefined
-  let failure: unknown
-  try { text = await owned.read() } catch (cause) { failure = cause }
-  try { await owned.close() }
-  catch (cause) {
-    if (failure === undefined) throw cause
-    throw transportError("read_snapshot", "dependency_error", "Reading and releasing the file both failed",
-      [{ path }], [normalize_error(failure, { source: "desktop_file_lock", operation: "read" }),
-        normalize_error(cause, { source: "desktop_file_lock", operation: "close" })])
-  }
-  if (failure !== undefined) throw failure
-  return text!
-}
 
-return { ownerDatabaseFile, readCatalog, createConversation, renameConversation, removeConversation,
-  saveAccess, readAccess, readFilesystemMode, saveFilesystemMode, saveSendPermissions,
-  readHostLoopback, saveHostLoopback, validateReadOnlyFolders, readReadOnlyFolders,
-  inspectReadOnlyFolders, pruneReadOnlyFolders, saveReadOnlyFolders, acquireAccess,
-  lockFile, readLockedFile, isFileLockContention }
+  async function readFlatCatalog(conversationRoot: string, catalogDbPath: string): Promise<FlatConversationOwner[]> {
+    await recoverFlatDeletes(conversationRoot, catalogDbPath)
+    const database = await openFlatDatabase(conversationRoot, catalogDbPath)
+    try {
+      const rows = database.prepare("SELECT id, title, database_file FROM conversations ORDER BY rowid").all()
+      const owners: FlatConversationOwner[] = []
+      for (const row of rows) {
+        checkedId(row.id)
+        if (typeof row.title !== "string" || !row.title.trim() || row.title.length > 100 || row.title.includes("\0"))
+          fail("catalog", "Invalid stored conversation metadata", [{ id: row.id }])
+        const directory = await checkedDirectory(conversationRoot, row.id)
+        const baseName = checkedDatabaseFilename(row.database_file, directory)
+        owners.push({ id: row.id, directory, title: row.title,
+          databaseFile: await ownerDatabaseFile(directory, baseName) })
+      }
+      return owners
+    } catch (cause) { failure("catalog", cause, [{ catalogDbPath }]) }
+    finally { database.close() }
+  }
+
+  async function createFlatConversation(conversationRoot: string, catalogDbPath: string,
+    selectedId = "new"): Promise<FlatConversationOwner> {
+    if (selectedId !== "new") checkedId(selectedId)
+    const id = selectedId === "new" ? randomUUID() : selectedId
+    const database = await openFlatDatabase(conversationRoot, catalogDbPath)
+    const directory = join(resolve(conversationRoot), id)
+    let created = false
+    try {
+      await checkedRootDirectory(conversationRoot)
+      await mkdir(directory)
+      created = true
+      const owner: FlatConversationOwner = { id, directory, databaseFile: "conversation.db", title: "Cuộc trò chuyện mới" }
+      database.prepare("INSERT INTO conversations(id,title,database_file) VALUES(?,?,?)")
+        .run(id, owner.title, owner.databaseFile)
+      return owner
+    } catch (cause) {
+      if (created) {
+        try { await rm(directory, { recursive: true }) }
+        catch (cleanup) {
+          throw { ...error("create_conversation", "Creation and rollback both failed", [{ directory }]), causes: [
+            normalize_error(cause, { source: "desktop", operation: "create_conversation" }),
+            normalize_error(cleanup, { source: "desktop", operation: "rollback" }),
+          ] }
+        }
+      }
+      failure("create_conversation", cause, [{ directory }])
+    } finally { database.close() }
+  }
+
+  async function renameFlatConversation(catalogDbPath: string, owner: FlatConversationOwner,
+    title: string, expectedTitle?: string): Promise<string> {
+    const nextTitle = title.trim()
+    if (!nextTitle || nextTitle.length > 100 || nextTitle.includes("\0"))
+      fail("rename_conversation", "Conversation title must contain 1 to 100 characters")
+    checkedId(owner.id)
+    const root = dirname(owner.directory)
+    const database = await openFlatDatabase(root, catalogDbPath)
+    try {
+      // Automatic first-Send naming is a compare-and-swap. If a user renamed
+      // the conversation while that Send was running, it must never overwrite
+      // the user's chosen title. SQLite, not a stale in-memory catalog, owns
+      // the comparison and mutation in one atomic statement.
+      const updated = expectedTitle === undefined
+        ? database.prepare("UPDATE conversations SET title=? WHERE id=?").run(nextTitle, owner.id)
+        : database.prepare("UPDATE conversations SET title=? WHERE id=? AND title=?")
+          .run(nextTitle, owner.id, expectedTitle)
+      if (updated.changes !== 1) {
+        if (expectedTitle === undefined)
+          fail("rename_conversation", "Conversation no longer exists", [{ id: owner.id }])
+        const previous = database.prepare("SELECT title FROM conversations WHERE id=?")
+          .get(owner.id) as { title?: unknown } | undefined
+        if (!previous || typeof previous.title !== "string")
+          fail("rename_conversation", "Conversation no longer exists", [{ id: owner.id }])
+        return previous.title
+      }
+      return nextTitle
+    } catch (cause) { failure("rename_conversation", cause, [{ id: owner.id }]) }
+    finally { database.close() }
+  }
+
+  /** Stages the root directory without deleting or changing the root index.
+   * Host owns the two-index transaction and calls rollback/finalize afterward. */
+  async function stageFlatDelete(conversationRoot: string, catalogDbPath: string,
+    owner: FlatConversationOwner): Promise<StagedFlatDelete> {
+    checkedId(owner.id)
+    const root = resolve(conversationRoot), directory = join(root, owner.id)
+    if (pathKey(owner.directory) !== pathKey(directory))
+      fail("delete_conversation", "Conversation path is outside its storage owner", [{ directory: owner.directory }])
+    const key = activeKey(root, owner.id)
+    if (activeStages.has(key)) fail("delete_conversation", "Conversation deletion is already staged", [{ id: owner.id }])
+    activeStages.add(key)
+    let stagedPath: string | undefined
+    try {
+      const database = await openFlatDatabase(conversationRoot, catalogDbPath)
+      try {
+        const row = database.prepare("SELECT database_file FROM conversations WHERE id=?").get(owner.id)
+        if (!row) fail("delete_conversation", "Conversation no longer exists", [{ id: owner.id }])
+        checkedDatabaseFilename(row.database_file, directory)
+      } finally { database.close() }
+      await checkedDirectory(root, owner.id)
+      await ownerDatabaseFile(directory, owner.databaseFile)
+      stagedPath = join(root, `.flat-delete-${owner.id}-${randomUUID()}`)
+      await rename(directory, stagedPath)
+      let settled = false
+      const committed = async (): Promise<boolean> => {
+        const database = await openFlatDatabase(root, catalogDbPath)
+        try { return !indexed(database, owner.id) }
+        finally { database.close() }
+      }
+      return {
+        stagedPath,
+        async rollback(): Promise<void> {
+          if (settled) return
+          if (await committed()) fail("delete_rollback", "Cannot restore a committed deletion", [{ id: owner.id }])
+          try { await rename(stagedPath!, directory) }
+          catch (cause) { failure("delete_rollback", cause, [{ directory, stagedPath }]) }
+          settled = true
+          activeStages.delete(key)
+        },
+        async finalize(): Promise<void> {
+          if (settled) return
+          if (!await committed()) fail("delete_finalize", "Root index still owns staged conversation", [{ id: owner.id }])
+          try { await rm(stagedPath!, { recursive: true }) }
+          catch (cause) { failure("delete_finalize", cause, [{ stagedPath }]) }
+          settled = true
+          activeStages.delete(key)
+        },
+      }
+    } catch (cause) {
+      activeStages.delete(key)
+      failure("delete_conversation", cause, [{ directory, stagedPath }])
+    }
+  }
+
+  /** Compatibility convenience for standalone callers. Host uses stageFlatDelete
+   * with an atomic ATTACH commit across root and Chat Workspace indices. */
+  async function removeFlatConversation(conversationRoot: string, catalogDbPath: string,
+    owner: FlatConversationOwner): Promise<void> {
+    const stage = await stageFlatDelete(conversationRoot, catalogDbPath, owner)
+    let committed = false
+    try {
+      const database = await openFlatDatabase(conversationRoot, catalogDbPath)
+      try {
+        const result = database.prepare("DELETE FROM conversations WHERE id=?").run(owner.id)
+        if (result.changes !== 1) fail("delete_conversation", "Conversation index changed during deletion", [{ id: owner.id }])
+        committed = true
+      } finally { database.close() }
+      await stage.finalize()
+    } catch (cause) {
+      if (!committed) {
+        try { await stage.rollback() }
+        catch (cleanup) {
+          throw { ...error("delete_conversation", "Deletion and rollback both failed", [{ id: owner.id }]), causes: [
+            normalize_error(cause, { source: "desktop", operation: "delete_conversation" }),
+            normalize_error(cleanup, { source: "desktop", operation: "delete_rollback" }),
+          ] }
+        }
+      }
+      failure("delete_conversation", cause, [{ id: owner.id, stagedPath: stage.stagedPath }])
+    }
+  }
+
+  return { readFlatCatalog, createFlatConversation, renameFlatConversation, removeFlatConversation,
+    stageFlatDelete, prepareFlatDelete: stageFlatDelete, recoverFlatDeletes }
 }

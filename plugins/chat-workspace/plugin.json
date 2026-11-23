@@ -68,7 +68,7 @@
             "const": "chat-workspace"
           },
           "runtimeEntry": {
-            "const": "dist/backend/main.mjs"
+            "const": "dist/backend/workspace_service.mjs"
           },
           "rendererEntry": {
             "const": "dist/desktop/index.html"

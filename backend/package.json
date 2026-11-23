@@ -5,14 +5,12 @@
   "type": "module",
   "description": "Canonical Chat Workspace Session, SQLite worker and HTTP/SSE backend owner",
   "exports": {
-    "./runtime": "./src/runtime.public.ts",
-    "./host": "./src/backend/host.public.ts",
-    "./server": "./src/server.public.ts",
-    "./managed-conversation": "./src/managed_conversation.public.ts"
+    "./root": "./src/root_backend.public.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "node scripts/build.mjs",
+    "start": "node scripts/start.mjs",
     "test": "npm run build && node scripts/build-tests.mjs && node ../plugins/chat-workspace/scripts/build-backend.mjs && node --test tests/*.test.mjs dist/catalog.test.mjs ../package/chat-workspace/tests/typescript-workers.test.ts"
   },
   "dependencies": {
@@ -27,7 +25,6 @@
     "@hh/desktop-session": "file:../package/chat-workspace/internal/session",
     "@hh/error-contract": "file:../package/error_contract",
     "@hh/file-change-ledger": "file:../package/file-change-ledger",
-    "@hh/mcp-workspace": "file:../lib/mcp-workspace",
     "@hh/message-hub": "file:../lib/message_hub",
     "@hh/native-file-lock": "file:../package/native-file-lock",
     "@hh/parse-token": "file:../lib/parse-token",

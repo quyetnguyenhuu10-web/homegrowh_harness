@@ -66,18 +66,10 @@ export type SessionConfigV2 = {
     previous_history_fingerprint?: string;
   };
   runtime: {
-    workspace_path: string;
     runtime_path: string;
+    /** Static build omits this; final native registration requires Chat IPC. */
+    tool_executor?: { endpoint: string; address: string };
     session_timeout_ms: number;
-    /** Native PSEC enforces read-only workspace for this Session. */
-    workspace_read_only?: boolean;
-    /** Extra directory roots merged with the workspace in one native PSEC policy. */
-    filesystem_permissions?: Array<{
-      path: string;
-      access: "read_only" | "read_write";
-    }>;
-    /** Independent permission for local host TCP/UDP loopback. */
-    host_loopback?: boolean;
   };
 };
 
@@ -103,9 +95,7 @@ export type SessionCommand = readonly [bigint, 1, SessionConfigWire] | readonly 
   tool_indices: bigint[];
 }] | readonly [bigint, 12, {
   turn_id: bigint;
-}] | readonly [bigint, 13] | readonly [bigint, 20] | readonly [bigint, 21] | readonly [bigint, 14, {
-  path: string;
-}] | readonly [bigint, 17, {
+}] | readonly [bigint, 13] | readonly [bigint, 20] | readonly [bigint, 21] | readonly [bigint, 17, {
   turn_id: bigint;
   tool_index: bigint;
   tool_call_id: string;
@@ -122,8 +112,4 @@ export type SessionCommand = readonly [bigint, 1, SessionConfigWire] | readonly 
   origin_turn_id: bigint;
   attempt: number;
   maximum: number;
-}] | readonly [bigint, 23, {
-  turn_id: bigint;
-  tool_index: bigint;
-  child_indices: bigint[];
 }];

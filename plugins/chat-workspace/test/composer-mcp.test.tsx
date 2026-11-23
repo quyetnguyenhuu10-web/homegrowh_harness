@@ -1,4 +1,4 @@
-import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.public.js'
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { Window } from "happy-dom"
@@ -8,7 +8,6 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { ChatComposer } from "../../../package/chat-ui-react/src/presentation/chat_container/composer.public.js"
 import { editPrompt, insertPromptReference, recoverPrompt, updatePrompt, promptText, PROMPT_REFERENCE_GAP } from "../../../package/chat-ui-react/src/presentation/chat_container/composer_prompt.js"
 import { ComposerAddPanel } from "../../../package/chat-ui-react/src/presentation/chat_container/composer_add_panel.js"
-import { sessionCurrentFromInput } from "../../../backend/src/backend/session_current_from_input.js"
 import { attachMcpReferences } from "../../../package/chat-client/src/send.public.js"
 import type { ChatInput, ChatComposerMcp } from "../../../package/chat-ui-react/src/presentation/chat_container/types.js"
 
@@ -143,16 +142,4 @@ test("inline reference offsets follow typing, selection replacement, newlines an
   const duplicate = insertPromptReference(inserted, server, inserted.text.length, inserted.text.length)
   expect(duplicate.references).toHaveLength(2)
   expect(new Set(duplicate.references.map(reference => reference.server.serverId)).size).toBe(1)
-})
-
-test("MCP references reach the provider by name and ID, including image and reference-only prompts", () => {
-  const text = attachMcpReferences("Inspect", [server])
-  expect(text).toContain('name: "Code graph"; server_id: "code-graph"')
-  const input: ChatInput = { type: "send", id: "input", text: "Inspect", items: { model_id: "model" }, mcpMentions: [server] }
-  expect(sessionCurrentFromInput(input, "openai", attachMcpReferences).messages[0]?.content).toBe(text)
-  const image = { id: "a".repeat(64), mime: "image/png" as const, size: 1 }
-  expect(sessionCurrentFromInput({ ...input, text: "", images: [image] }, "openai", attachMcpReferences).messages[0]?.content)
-    .toEqual([{ type: "input_text", text: attachMcpReferences("", [server]) },
-      { type: "input_image", image_url: `hhasset:${image.id}.png` }])
-  expect(input.text).toBe("Inspect")
 })

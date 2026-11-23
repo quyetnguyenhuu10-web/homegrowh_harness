@@ -16,7 +16,7 @@ sessions_v2::Result<CompactionResult> compact_history_with_key(
     const nlohmann::json& request_protocol = nlohmann::json::object(), bool image_enabled = false,
     std::string_view loop_id = {}, bool transcript = true,
     const nlohmann::json& tool_definitions = nlohmann::json::array(), std::string_view context_prompt = {},
-    const std::filesystem::path& workspace_path = {}, RequestDispatch* dispatch = nullptr);
+    RequestDispatch* dispatch = nullptr);
 
 sessions_v2::Result<CompactionResult>
 request_with_key(sessions_v2::TransportProvider selected_provider, WireRequestPort port, const std::string& endpoint,
@@ -28,6 +28,6 @@ request_with_key(sessions_v2::TransportProvider selected_provider, WireRequestPo
                  std::string_view context_prompt = {},
                  const nlohmann::json& request_options = nlohmann::json::object(),
                  const nlohmann::json& request_protocol = nlohmann::json::object(),
-                 const std::filesystem::path& workspace_path = {}, bool image_enabled = false,
+                 bool image_enabled = false,
                  std::string_view loop_id = {}, bool transcript = true, RequestDispatch* dispatch = nullptr);
 } // namespace sessions_v2::detail

@@ -65,15 +65,15 @@ test("three extension tabs change Host presentation only, never close or recreat
   expect(operations).toEqual(["open:c","close:surface-one"])
 })
 
-test("public wire rejects forged conversation operations without the Host grant", () => {
+test("public wire validates vendor identity and action without a configured Host token", () => {
   const request = { method: "vendor_conversation", action: "create", extensionId: "one", repositoryPath: "D:/repo" }
-  expect(isRequest(request)).toBe(false)
-  expect(isRequest({ ...request, hostAuthorization: "a".repeat(72) })).toBe(true)
-  expect(isRequest({ ...request, hostAuthorization: "a".repeat(72), action: "unknown" })).toBe(false)
+  expect(isRequest(request)).toBe(true)
+  expect(isRequest({ ...request, action: "unknown" })).toBe(false)
+  expect(isRequest({ ...request, extensionId: "../foreign" })).toBe(false)
   expect(isRequest({ method: "vendor_conversation", action: "title", extensionId: "one",
-    conversationId: "c", hostAuthorization: "a".repeat(72) })).toBe(true)
+    conversationId: "c" })).toBe(true)
   expect(isRequest({ method: "vendor_conversation", action: "title", extensionId: "one",
-    conversationId: "../foreign", hostAuthorization: "a".repeat(72) })).toBe(false)
+    conversationId: "../foreign" })).toBe(false)
 })
 
 test("extension asks Chat Workspace for its title, updates the Host tab and refreshes after rename", async () => {

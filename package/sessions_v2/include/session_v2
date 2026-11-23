@@ -63,7 +63,6 @@ namespace sessions_v2
 }
 
 
-#include <account_sandbox>
 #include <secrets>
 
 #include <cstddef>
@@ -113,7 +112,7 @@ namespace sessions_v2
             const nlohmann::json&, bool, const nlohmann::json&, sessions_v2::EventSink,
             sessions_v2::EventSink, CompactionResponse*,
             const std::function<void(const nlohmann::json&)>&, const nlohmann::json&,
-            const nlohmann::json&, const std::filesystem::path&, bool,
+            const nlohmann::json&, bool,
             std::string_view, bool, RequestDispatch*);
     }
 
@@ -128,9 +127,8 @@ namespace sessions_v2
         streaming = 5,
     };
 
-    // Normalized current Session declaration. Filesystem roots and allowed
-    // network choices come from runtime_path; the selected network permission
-    // is supplied by the trusted Host after leasing repo.json.
+    // Native Session consumes a prepared tool-executor route; Chat owns tool
+    // permissions and repository access independently of SessionConfig.
     struct SessionConfig
     {
         std::string credential_signature;
@@ -171,15 +169,10 @@ namespace sessions_v2
         bool transcript = true;
         // Fixed model-facing context; excluded from stored history and rendered transcript.
         std::string context_prompt;
-        std::filesystem::path workspace_path;
         std::filesystem::path runtime_path;
-        account_sandbox::network_access network = account_sandbox::network_access::none;
-        bool host_loopback = false;
-        // Host-selected filesystem mode for this Send: the sandbox kernel
-        // policy, not renderer checks, enforces workspace write denial.
-        bool workspace_read_only = false;
-        // Additional host-selected PSEC directory rules.
-        std::vector<account_sandbox::filesystem_permission> filesystem_permissions;
+        // Private route supplied by the owner of the prepared native executor.
+        std::string tool_executor_endpoint;
+        std::string tool_executor_address;
         // SESSION_V2_TERMINAL_NOTE(2026-10-12): A trusted host-provided
         // conversation identity. Equal nonempty IDs may reuse the native
         // TerminalRegistry within one long-lived runtime process. The ID is
@@ -242,9 +235,6 @@ namespace sessions_v2
         friend void submit_external_tool_result(Session& session, std::uint64_t turn_id,
             std::uint64_t tool_index, const std::string& tool_call_id,
             const std::string& tool_name, nlohmann::json result);
-        friend void grant_sandbox_write(Session& session, const std::filesystem::path& path);
-        friend void grant_terminal_unsandboxed(Session&, std::uint64_t, std::uint64_t,
-            const std::vector<std::uint64_t>&);
         friend void complete_request(Session& session, std::uint64_t turn_id);
         friend nlohmann::json enqueue_user_message(Session& session,
             const std::string& input_id, const std::string& content);
@@ -343,15 +333,6 @@ namespace sessions_v2
     void submit_external_tool_result(Session& session, std::uint64_t turn_id,
         std::uint64_t tool_index, const std::string& tool_call_id,
         const std::string& tool_name, nlohmann::json result);
-    // Trusted Session caller adds a validated read/write path for subsequent
-    // sandbox process launches. This is independent of model tool/index/turn,
-    // has no UI, and never changes the PSEC policy of an existing process.
-    void grant_sandbox_write(Session& session, const std::filesystem::path& path);
-    // Trusted Host may grant exactly one ready TerminalRun, or all requested
-    // sandbox:false children within one ready Execute. Never accepts a model
-    // supplied claim of approval, and never survives the tool's execution.
-    void grant_terminal_unsandboxed(Session&, std::uint64_t turn_id,
-        std::uint64_t tool_index, const std::vector<std::uint64_t>& child_indices);
     void complete_request(Session& session, std::uint64_t turn_id);
 
     // Non-cancelling, thread-safe Session input. This message is never inserted

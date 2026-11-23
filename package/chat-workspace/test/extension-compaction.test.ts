@@ -24,7 +24,7 @@ test("Codex extension's transcript=false survives registration, config mapping a
   }
   const model = models[0]!
   const request = { method: "models_register", extensionId: "codex-gateway",
-    hostAuthorization: "a".repeat(72), models: [model] }
+    models: [model] }
   expect(isRequest(request)).toBe(true)
   for (const transcript of ["false", 0, null]) {
     const invalid = { ...model, transcript }

@@ -80,7 +80,6 @@ void complete_request(Session& session, std::uint64_t turn_id)
         data.retry_attempt = 0;
         data.retry_maximum = 0;
         data.retry_origin_turn_id = 0;
-        data.terminal_unsandboxed_grants.clear();
         data.last_usage = std::move(turn.request.usage);
         // The authoritative baseline of EVERY successful provider Request.
         // It already accounts for model-generated text/reasoning/tool

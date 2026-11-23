@@ -1,19 +1,64 @@
 /** @shared-leaf-reason: Chat Workspace's Public backend/runtime and separately
- * source-pinned HTTP API must share exactly one loopback HTTP, SSE, bearer-path,
- * Origin, font-upload and connection-teardown owner. Both inject canonical
+ * source-pinned HTTP API must share exactly one loopback HTTP, SSE, routing,
+ * Origin and connection-teardown owner. Both inject canonical
  * Desktop request parsing and error normalization, never duplicate policy.
  * @shared-leaf-alternatives: Public-to-Public runtime import couples
  * independent application lifetimes; copying HTTP guards would diverge. */
 import type { IncomingMessage, Server, ServerResponse, createServer } from "node:http"
-import { randomBytes, timingSafeEqual } from "node:crypto"
+import { randomBytes } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { resolve, extname, sep } from "node:path"
 import { networkInterfaces } from "node:os"
 import type { DesktopRequest, HostEvent, ImageAttachment, Result, ProtocolError } from "@hh/desktop-protocol/types"
-import type { ChatWorkspaceServer } from "./server.contract.js"
+import type { ChatWorkspaceServer, PrivateSessionFrame, ChatPreparedModel, TrustedSessionSend } from "./server.contract.js"
 import type { ReadonlyFolderEvent } from "./readonly_folder_event.js"
-import type { CustomFontsPort } from "./backend/custom_fonts.contract.js"
 import type { BackendEventJournalPort } from "./event_journal.contract.js"
+
+/** A history page is never journaled as a single oversized EventJournal event.
+ * Fragment its original Result JSON for the one waiting HTTP caller only. */
+const PAGE_SSE_FRAME_LIMIT = 1024 * 1024
+const PAGE_PART_BYTES = 256 * 1024
+
+async function writePageFrame(response: ServerResponse, frame: string): Promise<void> {
+  if (Buffer.byteLength(frame, "utf8") > PAGE_SSE_FRAME_LIMIT)
+    throw new Error("History page SSE frame exceeds 1 MiB")
+  if (response.destroyed || response.writableEnded)
+    throw new Error("History page SSE receiver disconnected")
+  if (response.write(frame)) return
+  // A false write is accepted into Node's buffer; wait for drain, never resend.
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      response.off("drain", drained)
+      response.off("close", closed)
+      response.off("error", failed)
+    }
+    const drained = () => { cleanup(); resolve() }
+    const closed = () => { cleanup(); reject(new Error("History page SSE receiver disconnected")) }
+    const failed = (cause: Error) => { cleanup(); reject(cause) }
+    response.once("drain", drained)
+    response.once("close", closed)
+    response.once("error", failed)
+    if (response.destroyed || response.writableEnded) closed()
+  })
+}
+
+async function writeHistoryPageSse(response: ServerResponse, bodyJson: string): Promise<void> {
+  const bytes = Buffer.from(bodyJson, "utf8")
+  response.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    "X-Accel-Buffering": "no",
+  })
+  let count = 0
+  for (let offset = 0; offset < bytes.length; offset += PAGE_PART_BYTES) {
+    const part = bytes.subarray(offset, Math.min(offset + PAGE_PART_BYTES, bytes.length))
+    await writePageFrame(response, `event: page-part\nid: ${count}\ndata: ${part.toString("base64")}\n\n`)
+    count++
+  }
+  // A completion marker rejects truncated pages and enforces contiguous IDs.
+  await writePageFrame(response, `event: page-end\nid: ${count}\ndata: ${count}:${bytes.length}\n\n`)
+  response.end()
+}
 
 export type WorkspaceServerPorts = {
   createServer: typeof createServer
@@ -52,13 +97,21 @@ export function createWorkspaceServerOwner(ports: WorkspaceServerPorts) {
     "extension_deploy_pending", "extension_deploy_decision",
     "terminal_unsandboxed_pending", "terminal_unsandboxed_decision",
   ])
+  // These are Chat Workspace commands, not Root Host capabilities. Root's
+  // HTTP server authenticates and transports the request without reading or
+  // changing repository permissions, or preparing a native Tool Executor.
+  const workspaceOwnedMethods = new Set<DesktopRequest["method"]>([
+    "get_access", "set_access", "set_permission", "get_filesystem_mode",
+    "set_filesystem_mode", "get_host_loopback", "set_host_loopback",
+    "get_read_only_folders", "set_read_only_folders", "send",
+  ])
   function responseError(cause: unknown, operation: string): Result {
     return { value: null, error: normalize_error(cause, {
       source: "chat_workspace", operation,
     }) }
   }
   /** One HTTP/SSE owner. Local-only by default; explicit LAN access receives
-   * a distinct bearer URL and strictly scoped remote view identities. */
+   * a distinct network address and strictly scoped remote view identities. */
 async function openChatWorkspaceServer(
   assets: string, request: (input: DesktopRequest) => Promise<unknown>,
   images?: {
@@ -66,17 +119,16 @@ async function openChatWorkspaceServer(
     read(conversationId: string, id: string): Promise<{ bytes: Buffer; mime: string }>
   },
   explorer?: { list(conversationId: string, path: string): Promise<unknown> },
-  fonts?: CustomFontsPort,
+  auxiliary?: (req: IncomingMessage, res: ServerResponse, endpoint: string, url: URL) => Promise<boolean>,
   remote?: { lanIp: string; mobileAssets: string; port?: string },
   eventJournal?: BackendEventJournalPort,
-  /** Trusted server process owner capability; never derived from HTTP input. */
-  ownerToken?: string,
+  workspaceBridge?: (input: unknown) => Promise<unknown>,
+  /** Opaque, already-validated Desktop request for the separate Chat owner. */
+  workspaceRequest?: (request: DesktopRequest) => Promise<unknown>,
+  /** Root-owned native Session admission for Chat's prepared model config. */
+  trustedSessionSend?: TrustedSessionSend,
 ): Promise<ChatWorkspaceServer<HostEvent | ReadonlyFolderEvent>> {
-  if (ownerToken !== undefined && !/^[0-9a-f]{64}$/.test(ownerToken))
-    throw new Error("Invalid managed Backend owner token")
-  const ownerSecret = ownerToken === undefined ? null : Buffer.from(ownerToken, "ascii")
-  const token = randomBytes(24).toString("hex")
-  const base = `/${token}/`
+  const base = "/"
   const root = resolve(assets)
   const remoteViews = new Set<string>()
   let lan: { ip: string; subnet: number; mask: number; root: string; base: string } | undefined
@@ -98,9 +150,119 @@ async function openChatWorkspaceServer(
     // server. Require a production bundle before changing the listener bind.
     await readFile(resolve(mobileRoot, "index.html"))
     lan = { ip: remote.lanIp, subnet: ip & mask, mask, root: mobileRoot,
-      base: `/${randomBytes(24).toString("hex")}/` }
+      base: "/" }
   }
   const sockets = new Map<ServerResponse, "local" | "remote">()
+  // One loopback Workspace consumer. The transport-only replay window
+  // retains native packets and Root send_finished terminal markers in their
+  // original order across socket disconnects. It is never a render/DB/event
+  // journal and never authors native tool_result.
+  let sessionEventSocket: ServerResponse | undefined
+  let sessionEventHeartbeat: ReturnType<typeof setInterval> | undefined
+  const maxSessionEventBytes = 16 * 1024 * 1024
+  const sessionEventEpoch = randomBytes(16).toString("hex")
+  let sessionEventSequence = 0
+  let hadSessionSubscriber = false
+  let sessionEventClosed = false
+  let sessionEventReplayBytes = 0
+  const sessionEventReplay: Array<{ sequence: number; frame: string; bytes: number }> = []
+  let sessionEventBlocked = false
+  let sessionEventPending: string[] = []
+  let sessionEventPendingCursor = 0
+  let sessionEventPendingBytes = 0
+  const detachSessionSocket = (socket: ServerResponse) => {
+    if (sessionEventSocket !== socket) return
+    sessionEventSocket = undefined
+    if (sessionEventHeartbeat) clearInterval(sessionEventHeartbeat)
+    sessionEventHeartbeat = undefined
+    sessionEventBlocked = false
+    sessionEventPending = []
+    sessionEventPendingCursor = 0
+    sessionEventPendingBytes = 0
+  }
+  const flushSessionEvents = (socket: ServerResponse) => {
+    if (sessionEventSocket !== socket || socket.destroyed || socket.writableEnded) return
+    // A false write accepted the previous frame into Node's buffer. Only
+    // drain grants more writes; never replay that accepted frame.
+    sessionEventBlocked = false
+    try {
+      while (sessionEventPendingCursor < sessionEventPending.length) {
+        const frame = sessionEventPending[sessionEventPendingCursor++]!
+        sessionEventPendingBytes -= Buffer.byteLength(frame, "utf8")
+        if (!socket.write(frame)) {
+          sessionEventBlocked = true
+          break
+        }
+      }
+      if (sessionEventPendingCursor === sessionEventPending.length) {
+        sessionEventPending = []
+        sessionEventPendingCursor = 0
+      } else if (sessionEventPendingCursor >= 64) {
+        // Do not retain already-written frames in a long-running queue.
+        sessionEventPending = sessionEventPending.slice(sessionEventPendingCursor)
+        sessionEventPendingCursor = 0
+      }
+    } catch {
+      detachSessionSocket(socket)
+      socket.destroy()
+    }
+  }
+  const sessionBufferFull = (bytes: number, type = "buffer_full") => ({
+    source: "backend", operation: "session_stream", type,
+    message: "Private Session event stream exceeds 16 MiB",
+    data: [{ buffered_bytes: bytes, limit_bytes: maxSessionEventBytes }],
+    causes: [],
+  })
+  const sessionCursor = (sequence: number) => sessionEventEpoch + "." + sequence
+  const parseSessionCursor = (value: string): number | null => {
+    if (value === "0") return 0
+    if (!value.startsWith(sessionEventEpoch + ".")) return null
+    const raw = value.slice(sessionEventEpoch.length + 1)
+    if (!/^(0|[1-9][0-9]*)$/.test(raw)) return null
+    const number = Number(raw)
+    return Number.isSafeInteger(number) && number <= sessionEventSequence ? number : null
+  }
+  const appendSessionReplay = (bodyJson: string) => {
+    if (sessionEventSequence >= Number.MAX_SAFE_INTEGER)
+      throw sessionBufferFull(sessionEventReplayBytes, "sequence_exhausted")
+    const sequence = sessionEventSequence + 1
+    const frame = "data: " + bodyJson + "\nid: " + sessionCursor(sequence) + "\n\n"
+    const bytes = Buffer.byteLength(frame, "utf8")
+    if (bytes > maxSessionEventBytes) throw sessionBufferFull(bytes, "payload_too_large")
+    // While disconnected, dropping the oldest unacknowledged frame would
+    // silently corrupt a Session. Fail closed instead. While connected, keep
+    // a bounded recent replay window and make an old resume cursor a 409 gap.
+    if (!sessionEventSocket || sessionEventSocket.destroyed || sessionEventSocket.writableEnded) {
+      if (sessionEventReplayBytes + bytes > maxSessionEventBytes)
+        throw sessionBufferFull(sessionEventReplayBytes + bytes)
+    } else {
+      while (sessionEventReplayBytes + bytes > maxSessionEventBytes) {
+        const oldest = sessionEventReplay.shift()
+        if (!oldest) break
+        sessionEventReplayBytes -= oldest.bytes
+      }
+    }
+    sessionEventSequence = sequence
+    sessionEventReplay.push({ sequence, frame, bytes })
+    sessionEventReplayBytes += bytes
+    return frame
+  }
+  const writeSessionEvent = (socket: ServerResponse, frame: string) => {
+    const bytes = Buffer.byteLength(frame, "utf8")
+    const buffered = socket.writableLength + sessionEventPendingBytes + bytes
+    if (buffered > maxSessionEventBytes) {
+      detachSessionSocket(socket)
+      socket.destroy()
+      throw sessionBufferFull(buffered, bytes > maxSessionEventBytes ? "payload_too_large" : "buffer_full")
+    }
+    if (sessionEventBlocked) {
+      sessionEventPending.push(frame)
+      sessionEventPendingBytes += bytes
+    } else {
+      // A false return is ordinary flow control, NOT a failed/dropped write.
+      sessionEventBlocked = !socket.write(frame)
+    }
+  }
   let eventJournalFailure: unknown = null
   const eventId = (sequence: string): string =>
     eventJournal!.streamEpoch + "." + sequence
@@ -114,27 +276,35 @@ async function openChatWorkspaceServer(
   }
   const writeEvent = (socket: ServerResponse, bodyJson: string, id?: string) =>
     socket.write((id ? "id: " + id + "\n" : "") + "data: " + bodyJson + "\n\n")
+  // A render/open event can contain a complete 120-row viewport, while the
+  // durable sequence journal accepts only 1 MiB per record. Persist each
+  // transport fragment separately and reconstruct the ORIGINAL HostEvent only
+  // at the renderer boundary. Never split timeline mutations or DB cursors.
+  const journalEventLimit = 1024 * 1024
+  const journalFragmentBytes = 256 * 1024
+  const serializedEvent = (event: unknown): string => JSON.stringify(event, (_key, value: unknown) =>
+    typeof value === "bigint" ? (value >= BigInt(Number.MIN_SAFE_INTEGER)
+      && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value.toString()) : value)
+  const eventFrames = (event: HostEvent | ReadonlyFolderEvent): unknown[] => {
+    const bodyJson = serializedEvent(event)
+    const payload = Buffer.from(bodyJson, "utf8")
+    // Leave headroom for SSE id/data framing as well as Journal metadata.
+    if (payload.length <= 768 * 1024) return [event]
+    const id = randomBytes(16).toString("hex")
+    const total = Math.ceil(payload.length / journalFragmentBytes)
+    return Array.from({ length: total }, (_, index) => ({
+      type: "hh_event_fragment", id, index, total, bytes: payload.length,
+      data: payload.subarray(index * journalFragmentBytes,
+        Math.min((index + 1) * journalFragmentBytes, payload.length)).toString("base64"),
+    }))
+  }
   const mime = (path: string): string => ({
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
     ".png": "image/png", ".json": "application/json; charset=utf-8",
-    ".woff2": "font/woff2", ".ico": "image/x-icon",
+    ".ico": "image/x-icon",
     ".webmanifest": "application/manifest+json", ".webp": "image/webp",
   } as Record<string, string>)[extname(path)] ?? "application/octet-stream"
-
-  function authorizedOwnerHeader(req: IncomingMessage): boolean {
-    if (!ownerSecret) return true
-    // Node's normalized req.headers can collapse duplicate header fields;
-    // rawHeaders preserves both duplicates and mixed-case field names.
-    let ownerValue: string | undefined
-    for (let i = 0; i < req.rawHeaders.length; i += 2) {
-      if (req.rawHeaders[i]?.toLowerCase() !== "x-hh-gateway-owner") continue
-      if (ownerValue !== undefined) return false
-      ownerValue = req.rawHeaders[i + 1]
-    }
-    return typeof ownerValue === "string" && /^[0-9a-f]{64}$/.test(ownerValue)
-      && timingSafeEqual(Buffer.from(ownerValue, "ascii"), ownerSecret)
-  }
 
   const server: Server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
@@ -143,6 +313,138 @@ async function openChatWorkspaceServer(
       if (!port || typeof port !== "object") { res.writeHead(503).end(); return }
       const host = req.headers.host
       const localHost = `127.0.0.1:${port.port}`
+      // Both private routes use the same loopback, owner and browser guards.
+      // Session admission is independently addressed and calls Root Host
+      // directly, without entering the Root -> Chat reverse-RPC queue.
+      const sessionSend = url.pathname === "/v1/session/send"
+      if (sessionSend || url.pathname === "/v1/workspace" && workspaceBridge) {
+        const operation = sessionSend ? "session_send" : "workspace_http"
+        const label = sessionSend ? "Session Send" : "Workspace HTTP"
+        const headers = { "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+        const respond = (status: number, result: Result) => {
+          res.writeHead(status, headers)
+          res.end(serializedEvent(result))
+        }
+        const reject = (status: number, message: string) => respond(status, {
+          value: null, error: { source: "backend", operation,
+            type: "protocol_error", message, data: [], causes: [] },
+        })
+        const loopback = (address: string | undefined) =>
+          address === "127.0.0.1" || address === "::ffff:127.0.0.1"
+        if (host !== localHost || !loopback(req.socket.remoteAddress)
+          || !loopback(req.socket.localAddress)) {
+          reject(403, `${label} caller must be local loopback`)
+          return
+        }
+        // These routes use the loopback transport boundary, not a bearer
+        // header. Forwarded/X-Forwarded-* headers are never trusted.
+        if (req.method !== "POST") {
+          reject(405, `${label} accepts POST only`)
+          return
+        }
+        if (req.headers.origin !== undefined || req.headers.referer !== undefined
+          || Object.keys(req.headers).some(name => name.startsWith("sec-fetch-"))) {
+          reject(403, `Browser requests cannot invoke ${label}`)
+          return
+        }
+        const contentType = req.headers["content-type"]
+        if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(contentType ?? "")) {
+          reject(415, `${label} requires application/json UTF-8`)
+          return
+        }
+        if (sessionSend && !trustedSessionSend) {
+          reject(503, "Root Session Send admission is unavailable")
+          return
+        }
+        const maxBytes = 16 * 1024 * 1024
+        const declaredLength = req.headers["content-length"]
+        if (declaredLength !== undefined && Number(declaredLength) > maxBytes) {
+          req.resume()
+          reject(413, `${label} JSON body exceeds 16 MiB`)
+          return
+        }
+        let bytes = 0
+        const chunks: Buffer[] = []
+        try {
+          for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+            const part = Buffer.from(chunk)
+            bytes += part.length
+            if (bytes > maxBytes) {
+              req.resume()
+              reject(413, `${label} JSON body exceeds 16 MiB`)
+              return
+            }
+            chunks.push(part)
+          }
+        } catch (cause) {
+          respond(400, { value: null, error: normalize_error(cause, {
+            source: "backend", operation: sessionSend ? "session_send_read" : "workspace_http_read",
+          }) })
+          return
+        }
+        let input: unknown
+        try {
+          input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)))
+        } catch {
+          reject(400, `${label} body must be valid UTF-8 JSON`)
+          return
+        }
+        if (sessionSend) {
+          if (input === null || typeof input !== "object" || Array.isArray(input)
+            || Object.keys(input).sort().join(",") !== "model,request") {
+            reject(400, "Session Send body requires exactly {request, model}")
+            return
+          }
+          const packet = input as { request: unknown; model: unknown }
+          if (!isRequest(packet.request) || packet.request.method !== "send"
+            || packet.model === null || typeof packet.model !== "object"
+            || Array.isArray(packet.model)) {
+            reject(400, "Session Send requires a Send request and prepared model")
+            return
+          }
+          // Native filesystem paths belong to the Root deployment, never
+          // to the Chat machine. Do not admit paths supplied in an otherwise
+          // valid model snapshot (including across remote HTTP deployment).
+          const staticConfig = (packet.model as Record<string, unknown>).staticConfig
+          const settings = staticConfig !== null && typeof staticConfig === "object"
+            && !Array.isArray(staticConfig) ? staticConfig as Record<string, unknown> : null
+          const protocol = settings?.protocol
+          const runtime = settings?.runtime
+          if (protocol !== null && typeof protocol === "object"
+              && !Array.isArray(protocol) && Object.hasOwn(protocol, "registry_path")
+            || runtime !== null && typeof runtime === "object"
+              && !Array.isArray(runtime) && Object.hasOwn(runtime, "runtime_path")) {
+            reject(400, "Chat cannot supply Root-local protocol or runtime filesystem paths")
+            return
+          }
+          try {
+            respond(200, { value: await trustedSessionSend!(packet.request,
+              packet.model as ChatPreparedModel) ?? null, error: null })
+          } catch (cause) {
+            respond(200, { value: null, error: normalize_error(cause, {
+              source: "backend", operation,
+            }) })
+          }
+          return
+        }
+        if (input === null || typeof input !== "object" || Array.isArray(input)
+          || !Object.hasOwn(input, "type")
+          || typeof (input as { type: unknown }).type !== "string"
+          || !["poll", "reply", "reverse", "event"].includes(
+            (input as { type: string }).type)) {
+          reject(400, "Workspace HTTP body has an unsupported message type")
+          return
+        }
+        try {
+          respond(200, { value: await workspaceBridge!(input) ?? null, error: null })
+        } catch (cause) {
+          respond(200, { value: null, error: normalize_error(cause, {
+            source: "backend", operation: "workspace_http",
+          }) })
+        }
+        return
+      }
       const remoteHost = lan && `${lan.ip}:${port.port}`
       const local = host === localHost && url.pathname.startsWith(base)
         && (!lan || req.socket?.localAddress === "127.0.0.1")
@@ -164,16 +466,69 @@ async function openChatWorkspaceServer(
         res.setHeader?.("Cross-Origin-Resource-Policy", "same-origin")
       }
       const endpoint = url.pathname.slice((remoteClient ? lan!.base : base).length)
-      // A managed native Backend has one authenticated mutation path. The
-      // Gateway is the sole POST /api caller; uploads and font DELETE/POST
-      // have no authenticated Gateway route in this slice and fail closed.
-      // Check BEFORE reading request bytes or calling any native operation.
-      if (ownerSecret && req.method !== "GET"
-        && (!local || endpoint !== "api" || req.method !== "POST"
-          || !authorizedOwnerHeader(req))) {
-        res.writeHead(403, { "Cache-Control": "no-store" }).end()
+      if (endpoint === "session-events") {
+        // The direct local Session stream denies browser navigation/fetch.
+        if (!local || req.method !== "GET") { res.writeHead(404).end(); return }
+        if (req.headers.origin !== undefined
+          || req.headers.referer !== undefined
+          || req.headers["sec-fetch-site"] !== undefined) {
+          res.writeHead(403, { "Cache-Control": "no-store" }).end()
+          return
+        }
+        if (sessionEventSocket) {
+          res.writeHead(409, { "Cache-Control": "no-store", "X-HH-Session-Stream-State": "busy" }).end()
+          return
+        }
+        const afterValues = url.searchParams.getAll("after")
+        const header = req.headers["last-event-id"]
+        if (afterValues.length > 1 || Array.isArray(header)
+          || (typeof header === "string" && afterValues.length > 0 && header !== afterValues[0])) {
+          res.writeHead(400, { "Cache-Control": "no-store" }).end()
+          return
+        }
+        const rawCursor = afterValues.length ? afterValues[0] : header
+        const after = rawCursor === undefined
+          ? (hadSessionSubscriber ? null : 0) : parseSessionCursor(rawCursor)
+        if (after === null || (sessionEventReplay.length
+          && after < sessionEventReplay[0]!.sequence - 1)) {
+          res.writeHead(409, { "Cache-Control": "no-store", "X-HH-Session-Stream-State": "gap" }).end()
+          return
+        }
+        res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-store", "Connection": "keep-alive",
+          "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no" })
+        sessionEventSocket = res
+        hadSessionSubscriber = true
+        res.on("drain", () => flushSessionEvents(res))
+        sessionEventBlocked = !res.write(": private session event stream\n\n")
+        for (const packet of sessionEventReplay) {
+          if (packet.sequence <= after) continue
+          writeSessionEvent(res, packet.frame)
+        }
+        // Session can spend minutes waiting for a provider or user permission.
+        // A comment keeps this private response active across HTTP idle
+        // deadlines without creating an EventPort event or journal entry.
+        sessionEventHeartbeat = setInterval(() => {
+          if (sessionEventSocket !== res || res.destroyed || res.writableEnded) {
+            detachSessionSocket(res)
+            return
+          }
+          // When Node is backpressured there is already pending output.
+          // Never push a heartbeat ahead of queued native Session frames.
+          if (sessionEventBlocked || sessionEventPendingBytes > 0) return
+          try {
+            sessionEventBlocked = !res.write(": keepalive\n\n")
+          } catch {
+            detachSessionSocket(res)
+            res.destroy()
+          }
+        }, 10_000)
+        sessionEventHeartbeat.unref?.()
+        res.once("close", () => detachSessionSocket(res))
         return
       }
+      // Direct Root endpoints use the loopback/LAN route and Origin policy
+      // above. No URL bearer or owner-token header is required.
       // A phone receives only the authored mobile bundle and an explicit
       // subset of Desktop operations. Desktop's local routes are unchanged.
       if (remoteClient && endpoint.startsWith("mobile/") && req.method === "GET") {
@@ -181,7 +536,7 @@ async function openChatWorkspaceServer(
         if (!filename.startsWith(lan!.root + sep)) { res.writeHead(404).end(); return }
         const content = await readFile(filename)
         res.setHeader?.("Content-Security-Policy",
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'")
+          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'")
         res.writeHead(200, { "Content-Type": mime(filename), "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff" })
         res.end(content)
@@ -202,38 +557,6 @@ async function openChatWorkspaceServer(
           "X-Content-Type-Options": "nosniff" })
         res.end(JSON.stringify(result))
         return
-      }
-      const fontAsset = /^font\/([0-9a-f]{64})$/.exec(endpoint)
-      if (fonts && (endpoint === "fonts" && req.method === "GET"
-        || endpoint === "font-upload" && req.method === "POST"
-        || fontAsset && (req.method === "GET" || req.method === "DELETE"))) {
-        try {
-          if (fontAsset && req.method === "GET") {
-            const result = await fonts.read(fontAsset[1]!)
-            res.writeHead(200, { "Content-Type": result.mime, "Cache-Control": "no-store",
-              "X-Content-Type-Options": "nosniff" })
-            res.end(result.bytes)
-          } else {
-            const result = endpoint === "fonts" ? await fonts.list()
-              : endpoint === "font-upload" ? await fonts.upload(url.searchParams.get("name") ?? "", req.iterator({ destroyOnReturn: false }))
-                : await fonts.remove(fontAsset![1]!)
-            res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store",
-              "X-Content-Type-Options": "nosniff" })
-            res.end(JSON.stringify({ value: result, error: null }))
-          }
-        } catch (cause) {
-          res.writeHead(422, { "Content-Type": "application/json", "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff" })
-          // Bounded upload rejection must preserve the socket for the Result
-          // envelope. Drain unread request bytes without retaining them.
-          req.resume()
-          res.end(JSON.stringify(responseError(cause, "font_" + req.method?.toLowerCase())))
-        }
-        return
-      }
-      // Font paths are a closed namespace, never fall through to static assets.
-      if (endpoint === "fonts" || endpoint === "font-upload" || endpoint.startsWith("font/")) {
-        res.writeHead(404).end(); return
       }
       const upload = /^image-upload\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,159})$/.exec(endpoint)
       if (upload && req.method === "POST" && images) {
@@ -351,6 +674,12 @@ async function openChatWorkspaceServer(
           !isRequest(payload.request) || payload.request.method === "shutdown") {
           throw new Error("Unsupported Chat Workspace API request")
         }
+        // Model administration belongs solely to Chat's own authenticated
+        // loopback listener. Root never proxies or processes these commands.
+        if (payload.request.method.startsWith("models_")) {
+          res.writeHead(404, { "Cache-Control": "no-store" }).end()
+          return
+        }
         if (remoteClient && (!remoteMethods.has(payload.request.method)
           || payload.request.method === "open" && (payload.request.secondary !== true
             || !payload.request.viewId.startsWith("remote-mobile:"))
@@ -361,7 +690,8 @@ async function openChatWorkspaceServer(
         }
         let result: Result
         try {
-          result = { value: await request(payload.request), error: null }
+          result = { value: await (workspaceRequest && workspaceOwnedMethods.has(payload.request.method)
+            ? workspaceRequest(payload.request) : request(payload.request)), error: null }
           if (remoteClient && payload.request.method === "open")
             remoteViews.add(payload.request.viewId)
           else if (remoteClient && payload.request.method === "release_view")
@@ -369,17 +699,38 @@ async function openChatWorkspaceServer(
         }
         catch (cause) { result = responseError(cause, payload.request.method) }
         const body = JSON.stringify(result)
+        if (payload.request.method === "page"
+          && req.headers.accept?.split(",").some(value => value.trim().startsWith("text/event-stream"))) {
+          // Page payloads can exceed the SQLite EventJournal's 1 MiB event
+          // limit. Stream bounded transport fragments for THIS requested page,
+          // not a new journal event or an unbounded DB read.
+          try { await writeHistoryPageSse(res, body) }
+          catch { res.destroy() }
+          return
+        }
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff" })
         res.end(body)
         return
       }
+      // The executable may attach private routes, after origin, remote-access
+      // and managed-owner guards; remote clients cannot invoke them.
+      if (local && auxiliary && await auxiliary(req, res, endpoint, url)) return
       if (req.method !== "GET" || !endpoint || endpoint.includes("\0")) {
         res.writeHead(404).end(); return
       }
       const filename = resolve(root, endpoint)
       if (!filename.startsWith(root + sep)) { res.writeHead(404).end(); return }
-      const content = await readFile(filename)
+      let content: Buffer
+      try { content = await readFile(filename) }
+      catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === "ENOENT"
+          || (cause as NodeJS.ErrnoException).code === "ENOTDIR") {
+          res.writeHead(404).end()
+          return
+        }
+        throw cause
+      }
       res.writeHead(200, { "Content-Type": mime(filename), "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store" })
       res.end(content)
@@ -399,40 +750,78 @@ async function openChatWorkspaceServer(
     url: `http://127.0.0.1:${address.port}${base}index.html`,
     ...(lan ? { remoteUrl: `http://${lan.ip}:${address.port}${lan.base}mobile/index.html` } : {}),
     emit(event) {
-      if (eventJournalFailure) throw new Error("Backend event journal is unavailable")
-      let bodyJson: string
-      let sequence: string | undefined
-      if (eventJournal) {
-        try {
-          // SQLite FULL commit happens before any live SSE write.
-          const recorded = eventJournal.append(event)
-          sequence = recorded.sequence
-          bodyJson = recorded.bodyJson
-        } catch (cause) {
-          eventJournalFailure = cause
-          for (const socket of sockets.keys()) socket.end()
-          sockets.clear()
-          throw cause
-        }
-      } else {
-        bodyJson = JSON.stringify(event, (_key, value: unknown) =>
-          typeof value === "bigint" ? (value <= BigInt(Number.MAX_SAFE_INTEGER)
-            ? Number(value) : value.toString()) : value)
-      }
-      for (const [socket, scope] of sockets) {
-        const id = scope === "local" && sequence ? eventId(sequence) : undefined
-        if (!writeEvent(socket, bodyJson, id)) {
-          // Backpressure is not silently converted into dropped agent events.
-          // Private loopback receivers can replay the durable event.
-          socket.end()
-          sockets.delete(socket)
+      if (eventJournalFailure) throw eventJournalFailure
+      for (const frame of eventFrames(event)) {
+        let bodyJson: string
+        let sequence: string | undefined
+        if (eventJournal) {
+          try {
+            // Each committed frame is below the journal limit. Replay retains
+            // the same ordered fragment sequence on transient SSE disconnects.
+            const recorded = eventJournal.append(frame)
+            sequence = recorded.sequence
+            bodyJson = recorded.bodyJson
+          } catch (cause) {
+            eventJournalFailure = cause
+            for (const socket of sockets.keys()) socket.end()
+            sockets.clear()
+            throw cause
+          }
+        } else bodyJson = serializedEvent(frame)
+        if (Buffer.byteLength(bodyJson, "utf8") > journalEventLimit)
+          throw new Error("Host event transport frame exceeds 1 MiB")
+        for (const [socket, scope] of sockets) {
+          const id = scope === "local" && sequence ? eventId(sequence) : undefined
+          if (!writeEvent(socket, bodyJson, id)) {
+            // Backpressure is not silently converted into dropped events.
+            // Private loopback receivers can replay durable fragments.
+            socket.end()
+            sockets.delete(socket)
+          }
         }
       }
     },
+    emitSessionEvent(input: PrivateSessionFrame) {
+      if (sessionEventClosed) throw new Error("Private Session event stream is closed")
+      const socket = sessionEventSocket
+      if (!hadSessionSubscriber) {
+        throw new Error("Private Session event stream has no authenticated subscriber")
+      }
+      if (socket && (socket.destroyed || socket.writableEnded)) {
+        if (socket) detachSessionSocket(socket)
+      }
+      // The terminal marker and native EventPort envelopes use the SAME
+      // ordered replay buffer and Last-Event-ID cursor. Preserve original
+      // native fields, including lossless bigint serialization.
+      const bodyJson = JSON.stringify(input, (_key, value: unknown) => typeof value === "bigint"
+        ? value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER)
+          ? Number(value) : value.toString()
+        : value)
+      const frame = appendSessionReplay(bodyJson)
+      try {
+        if (sessionEventSocket) writeSessionEvent(sessionEventSocket, frame)
+      } catch (cause) {
+        if (sessionEventSocket) {
+          const current = sessionEventSocket
+          detachSessionSocket(current)
+          current.destroy()
+        }
+        throw cause
+      }
+    },
     async close() {
+      sessionEventClosed = true
       remoteViews.clear()
       for (const socket of sockets.keys()) socket.end()
       sockets.clear()
+      if (sessionEventSocket) {
+        const socket = sessionEventSocket
+        detachSessionSocket(socket)
+        socket.end()
+      }
+      sessionEventSocket = undefined
+      sessionEventReplay.length = 0
+      sessionEventReplayBytes = 0
       if (!server.listening) return
       server.closeAllConnections()
       // Closing active EventSource sockets can finish draining the listener

@@ -68,7 +68,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                          std::string_view, std::string_view, const json& current, const json&, bool,
                          const json&, EventSink sink, EventSink, CompactionResponse*,
                          const std::function<void(const json&)>& on_messages, const json&, const json&,
-                         const std::filesystem::path&, bool, std::string_view, bool, detail::RequestDispatch*)
+                         bool, std::string_view, bool, detail::RequestDispatch*)
 {
     const auto request_index = requests.fetch_add(1);
     {
@@ -213,7 +213,6 @@ int main()
         config.credential_signature = "offline";
         config.model_id = "offline";
         config.endpoint = "https://api.openai.com/v1/chat/completions";
-        config.workspace_path = std::filesystem::temp_directory_path();
         config.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
         config.context_limit = 128000;
         config.compact_threshold = 100000;
@@ -392,7 +391,7 @@ int main()
                     mixed_error.at("error").at("operation") == "execute" &&
                     mixed_error.at("error").at("type") == "validation_error" &&
                     mixed_error.at("error").at("message").get<std::string>().find(
-                        "extension-only Execute batch") != std::string::npos,
+                        "external-control-only Execute batch") != std::string::npos,
                 "Mixed Execute did not explain extension-only calls to the model");
         const auto& mixed_messages = observed_currents.at(3).at("messages");
         require(mixed_messages.size() == 2 &&
@@ -403,7 +402,7 @@ int main()
         require(projected.starts_with("status: error\n") &&
                     projected.find("source: sessions_v2\n") != std::string::npos &&
                     projected.find("type: validation_error\n") != std::string::npos &&
-                    projected.find("extension-only Execute batch") != std::string::npos &&
+                    projected.find("external-control-only Execute batch") != std::string::npos &&
                     projected.find('{') == std::string::npos,
                 "Mixed Execute provider result must use the standard concise text projection, not JSON");
         require(child_snapshot_events.size() == 3 && child_result_events.size() == 3,
@@ -414,9 +413,12 @@ int main()
     }
     catch (const std::exception& error)
     {
-        detail::checked_port(test_event_port(), event_port::Close{registration});
-        reader.join();
         std::cerr << error.what() << '\n';
+        if (reader.joinable())
+        {
+            (void)event_port::port(event_port::Close{registration});
+            reader.join();
+        }
         return 1;
     }
 }

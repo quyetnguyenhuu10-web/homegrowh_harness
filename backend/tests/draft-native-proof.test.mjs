@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createInterventionQueue } from "../src/backend/intervention_queue.ts"
+import { createInterventionQueue } from "../../package/chat-client/src/intervention.public.ts"
 import { commitInterventionProof } from "../src/backend/intervention_proof.ts"
 
 const OWNER = "conv-1"

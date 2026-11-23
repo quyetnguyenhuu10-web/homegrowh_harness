@@ -505,6 +505,7 @@ export function registerChatSurfaceNativeOwner(deps: {
     destroy,
     clear: () => { for (const id of [...surfaces.keys()]) remove(id) },
     count: () => surfaces.size,
+    assertChatSender: (event: IpcMainInvokeEvent) => assertChild(event).descriptor,
     authorizeWebview,
     bindWebview,
   }

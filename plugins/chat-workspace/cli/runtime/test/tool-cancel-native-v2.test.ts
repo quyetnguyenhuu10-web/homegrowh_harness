@@ -176,7 +176,7 @@ else { for (let index = 0; index < 64; index++) process.stdout.write('x'.repeat(
       },
       tools: { definitions: definitions.filter((item) => item.function.name === "Shell"), result_timeout_ms: -1 },
       context: { limit_tokens: 1000000, compact_threshold_tokens: 1000000 },
-      runtime: { workspace_path: directory, runtime_path: join(root, "configs/runtimev2.toml"), session_timeout_ms: -1 },
+      runtime: { runtime_path: join(root, "configs/runtimev2.toml"), session_timeout_ms: -1 },
     }
     const run = (mode: string, expectedError = false) => {
       nextMode = mode

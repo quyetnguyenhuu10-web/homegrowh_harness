@@ -49,6 +49,27 @@ test("activity snapshot validation is atomic and preserves valid running receipt
   expect(received).toHaveLength(2)
 })
 
+test("isolated conversation activity recovers a missed terminal receipt without modifying other sends", () => {
+  const activity = createConversationActivityState()
+  const guest = { conversationId: "guest-chat", sendId: "guest-send",
+    status: "running" as const, startedAtMs: 100, prompt: "Guest task" }
+  const other = { conversationId: "other-chat", sendId: "other-send",
+    status: "running" as const, startedAtMs: 200, prompt: "Other task" }
+  activity.observe(guest)
+  activity.observe(other)
+  // The native WebContentsView did not receive the completed SSE event, but
+  // the backend's bounded activity_snapshot contains that terminal receipt.
+  applyActivitySnapshot([{ ...guest, status: "completed" }, other], receipt => {
+    if (receipt.conversationId === guest.conversationId) activity.observe(receipt)
+  }, { error, object })
+  expect(activity.running(guest.conversationId)).toBeNull()
+  expect(activity.isRunning(guest.conversationId)).toBe(false)
+  expect(activity.running(other.conversationId)?.sendId).toBe(other.sendId)
+  // A replayed start is not allowed to resurrect the already completed guest.
+  activity.observe(guest)
+  expect(activity.running(guest.conversationId)).toBeNull()
+})
+
 test("navigation spinner disappears for a sidebar chat without clicking or changing primary selection", async () => {
   const win = new Window()
   const names = ["window", "document", "navigator", "Node", "Element", "HTMLElement",

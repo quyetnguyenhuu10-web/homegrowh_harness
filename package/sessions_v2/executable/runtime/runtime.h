@@ -45,8 +45,6 @@ class Runtime final
     nlohmann::json approve_tool(const nlohmann::json& payload);
     nlohmann::json approve_tools(const nlohmann::json& payload);
     nlohmann::json external_tool_result(const nlohmann::json& payload);
-    nlohmann::json grant_sandbox_write(const nlohmann::json& payload);
-    nlohmann::json grant_terminal_unsandboxed(const nlohmann::json& payload);
     nlohmann::json complete_request(const nlohmann::json& payload);
     nlohmann::json close();
     nlohmann::json cancel();

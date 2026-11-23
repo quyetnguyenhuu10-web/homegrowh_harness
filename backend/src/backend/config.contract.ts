@@ -5,10 +5,10 @@ export type DesktopConfig = {
   workspace: string;
   conversationId: string;
   databaseRoot: string;
+  catalogDbPath: string;
+  backendConfigPath: string;
   runtimePath: string;
   protocolPath: string;
   nativeExecutable: string;
-  mcpConfigPath?: string;
-  modelRegistrationGrant?: string;
   context(workspace: string): string;
 };

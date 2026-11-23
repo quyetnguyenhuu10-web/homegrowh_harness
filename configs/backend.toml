@@ -1,0 +1,4 @@
+# Root backend owns the flat conversation catalog and histories.
+[storage]
+conversation_root = "D:/hhdatabase1"
+catalog_db = "D:/hhdatabase1/catalog.sqlite"

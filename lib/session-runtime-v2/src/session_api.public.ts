@@ -1,4 +1,4 @@
-import { cancelSession as prepareCancelSession, pauseSession as preparePauseSession, resumeSession as prepareResumeSession, closeSession as prepareCloseSession, declareRequest as prepareDeclareRequest, registerSession as prepareRegisterSession, startRequest as prepareStartRequest, retryRequest as prepareRetryRequest, requestStatus as prepareRequestStatus, approveTool as prepareApproveTool, approveTools as prepareApproveTools, externalToolResult as prepareExternalToolResult, grantSandboxWrite as prepareGrantSandboxWrite, grantTerminalUnsandboxed as prepareGrantTerminalUnsandboxed, completeRequest as prepareCompleteRequest, enqueueUserMessage as prepareEnqueueUserMessage, isUInt64 } from "./commands.js";
+import { cancelSession as prepareCancelSession, pauseSession as preparePauseSession, resumeSession as prepareResumeSession, closeSession as prepareCloseSession, declareRequest as prepareDeclareRequest, registerSession as prepareRegisterSession, startRequest as prepareStartRequest, retryRequest as prepareRetryRequest, requestStatus as prepareRequestStatus, approveTool as prepareApproveTool, approveTools as prepareApproveTools, externalToolResult as prepareExternalToolResult, completeRequest as prepareCompleteRequest, enqueueUserMessage as prepareEnqueueUserMessage, isUInt64 } from "./commands.js";
 import type { SessionCommand, SessionConfig } from "./commands.contract.js";
 import type { UInt64 } from "./uint64.contract.js";
 import { setCredential } from "./credential.js";
@@ -610,7 +610,6 @@ type Resident = {
     owner_id: string;
     busy: boolean;
     session_open: boolean;
-    workspace_path: string | null;
     next_command_id: bigint;
 };
 const residents = new Map<string, Resident>();
@@ -646,7 +645,7 @@ export async function openPersistentRuntime(settingsPath: string, ownerId: strin
         if (opened.error !== null) return opened;
         const resident: Resident = {
             runtime_id: opened.value.runtime_id, settings_path: settingsPath,
-            owner_id: ownerId, busy: true, workspace_path: null,
+            owner_id: ownerId, busy: true,
             next_command_id: 1n, session_open: false,
         };
         residents.set(key, resident);
@@ -666,31 +665,24 @@ export function recordPersistentCommandId(runtimeId: UInt64, commandId: UInt64) 
     if (next > resident.next_command_id) resident.next_command_id = next;
 }
 
-export function recordPersistentSessionState(runtimeId: UInt64, open: boolean,
-    workspacePath?: string) {
+export function recordPersistentSessionState(runtimeId: UInt64, open: boolean) {
     const id = typeof runtimeId === "bigint" ? runtimeId : BigInt(runtimeId);
     const key = residentIds.get(id);
     if (key === undefined) return;
     const resident = residents.get(key)!;
     resident.session_open = open;
-    if (open && workspacePath !== undefined) resident.workspace_path = workspacePath;
 }
 
 export function validatePersistentRegistration(runtimeId: UInt64, ownerId: string | undefined,
-    workspacePath: string | undefined, settingsPath: string | undefined) {
+    settingsPath: string | undefined) {
     const id = typeof runtimeId === "bigint" ? runtimeId : BigInt(runtimeId);
     const key = residentIds.get(id);
     if (!key) return success(null);
     const entry = residents.get(key)!;
     if (!entry.busy || ownerId !== entry.owner_id
-        || workspacePath === undefined || workspacePath.length === 0
-        || settingsPath !== entry.settings_path
-        || (entry.workspace_path !== null && entry.workspace_path !== workspacePath))
+        || settingsPath !== entry.settings_path)
         return failure(makeError("register_session", "permission_denied",
-            "Persistent Terminal owner, workspace and runtime policy must match the leased conversation"));
-    // Native registry checks canonical workspace and the complete runtime
-    // account/PSEC policy again; pin this plugin-side path only AFTER
-    // register_session has succeeded.
+            "Persistent Session owner and runtime policy must match the leased conversation"));
     return success(null);
 }
 
@@ -808,13 +800,13 @@ export type { RuntimeCloseResult } from "./runtime/process.contract.js";
 
 async function execute(
     runtimeId: UInt64, commandId: UInt64, prepared: Result<SessionCommand>,
-    sessionState?: { open: boolean; workspacePath?: string },
+    sessionState?: { open: boolean },
 ) {
     if (prepared.error !== null) return failure(prepared.error);
     recordPersistentCommandId(runtimeId, commandId);
     const result = await executeRuntimeCommand(runtimeId, commandId, prepared.value);
     if (result.error === null && sessionState) {
-        recordPersistentSessionState(runtimeId, sessionState.open, sessionState.workspacePath);
+        recordPersistentSessionState(runtimeId, sessionState.open);
     }
     return result;
 }
@@ -835,13 +827,15 @@ export const sessionRuntime = {
     invoke: invokeSessionRuntime,
 
     registerSession(runtimeId: UInt64, commandId: UInt64, config: SessionConfig) {
+        const id = typeof runtimeId === "bigint" ? runtimeId : BigInt(runtimeId);
+        const existing = residentIds.get(id);
+        const leased = existing === undefined ? undefined : residents.get(existing);
         const validated = validatePersistentRegistration(runtimeId,
             config?.conversation?.terminal_owner_id,
-            config?.runtime?.workspace_path,
-            config?.runtime?.runtime_path);
+            leased?.settings_path);
         if (validated.error !== null) return Promise.resolve(failure(validated.error));
         return execute(runtimeId, commandId, prepareRegisterSession(commandId, config),
-            { open: true, workspacePath: config?.runtime?.workspace_path });
+            { open: true });
     },
     declareRequest(runtimeId: UInt64, commandId: UInt64) {
         return execute(runtimeId, commandId, prepareDeclareRequest(commandId));
@@ -877,17 +871,6 @@ export const sessionRuntime = {
         toolCallId: string, toolName: string, result: { value: unknown; error: unknown }) {
         return execute(runtimeId, commandId,
             prepareExternalToolResult(commandId, turnId, toolIndex, toolCallId, toolName, result));
-    },
-    grantSandboxWrite(runtimeId: UInt64, commandId: UInt64, path: string) {
-        if (!isUInt64(runtimeId) || !isUInt64(commandId))
-            return Promise.resolve(failure(makeError("grant_sandbox_write", "validation_error",
-                "runtime_id and command_id must be uint64")));
-        return execute(runtimeId, commandId, prepareGrantSandboxWrite(commandId, path));
-    },
-    grantTerminalUnsandboxed(runtimeId: UInt64, commandId: UInt64, turnId: UInt64,
-        toolIndex: UInt64, childIndices: UInt64[]) {
-        return execute(runtimeId, commandId,
-            prepareGrantTerminalUnsandboxed(commandId, turnId, toolIndex, childIndices));
     },
     completeRequest(runtimeId: UInt64, commandId: UInt64, turnId: UInt64) {
         return execute(runtimeId, commandId, prepareCompleteRequest(commandId, turnId));
@@ -953,7 +936,7 @@ function isSessionConfig(value: unknown): value is SessionConfig {
         && typeof conversation.compaction_prompt === "string"
         && Array.isArray(tools.definitions) && typeof tools.result_timeout_ms === "number"
         && isUInt64(context.limit_tokens) && isUInt64(context.compact_threshold_tokens)
-        && typeof runtime.workspace_path === "string" && typeof runtime.runtime_path === "string"
+        && typeof runtime.runtime_path === "string"
         && typeof runtime.session_timeout_ms === "number"
         && (runtime.workspace_read_only === undefined || typeof runtime.workspace_read_only === "boolean")
         && (runtime.host_loopback === undefined || typeof runtime.host_loopback === "boolean")
@@ -978,7 +961,7 @@ function isBuildInput(value: unknown): value is BuildSessionConfigInput {
         && typeof value.model_id === "string"
         && Array.isArray(value.history)
         && isRecord(value.session_current)
-        && (value.terminal_owner_id === undefined || typeof value.terminal_owner_id === "string")
+        && (value.static_config === undefined || isRecord(value.static_config))
         && (value.conversation_db_path === undefined || typeof value.conversation_db_path === "string");
 }
 
@@ -1058,16 +1041,6 @@ export async function invokeSessionRuntime(name: string, input: unknown): Promis
                 return await sessionRuntime.externalToolResult(args.runtime_id, args.command_id,
                     args.turn_id, args.tool_index, args.tool_call_id, args.tool_name,
                     { value: args.result.value, error: args.result.error });
-            case "grant_sandbox_write":
-                if (!hasCommandId(args) || typeof args.path !== "string" || !args.path.trim())
-                    return invalidInput(name, "grant_sandbox_write requires runtime_id, command_id and path");
-                return await sessionRuntime.grantSandboxWrite(args.runtime_id, args.command_id, args.path);
-            case "grant_terminal_unsandboxed":
-                if (!hasCommandId(args) || !isUInt64(args.turn_id) || !isUInt64(args.tool_index)
-                    || !Array.isArray(args.child_indices))
-                    return invalidInput(name, "grant_terminal_unsandboxed requires uint64 IDs and child_indices array");
-                return await sessionRuntime.grantTerminalUnsandboxed(args.runtime_id, args.command_id,
-                    args.turn_id, args.tool_index, args.child_indices);
             case "complete_request":
                 if (!hasCommandId(args) || !isUInt64(args.turn_id))
                     return invalidInput(name, "complete_request requires uint64 runtime_id, command_id and turn_id");
@@ -1561,7 +1534,7 @@ export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Resu
                 limit_tokens: model.context_limit, compact_threshold_tokens: model.compact_threshold,
             },
             runtime: {
-                workspace_path: input.workspace_path, runtime_path: runtimeConfigPath,
+                runtime_path: runtimeConfigPath,
                 session_timeout_ms: integerValue(runtime.session_timeout_ms, "runtime.session_timeout_ms", true),
             },
         });
@@ -1573,22 +1546,79 @@ export async function mapStaticConfig(input: MapStaticConfigInput): Promise<Resu
     }
 }
 
+function isStaticSessionConfig(value: unknown): value is StaticSessionConfig {
+    if (!isRecord(value) || !isRecord(value.model) || !isRecord(value.protocol)
+        || !isRecord(value.conversation) || !isRecord(value.tools)
+        || !isRecord(value.context) || !isRecord(value.runtime)) return false;
+    return typeof value.model.id === "string" && typeof value.model.url === "string"
+        && typeof value.model.credential_signature === "string"
+        && typeof value.model.provider_id === "string"
+        && typeof value.model.protocol_id === "string"
+        && value.model.transport_id === "http_sse"
+        && (value.model.reasoning_effort === undefined || typeof value.model.reasoning_effort === "string")
+        && (value.model.transcript === undefined || typeof value.model.transcript === "boolean")
+        && (value.model.multimodal === undefined || Array.isArray(value.model.multimodal)
+            && value.model.multimodal.every(item => ["image", "video", "audio"].includes(item)))
+        && typeof value.protocol.registry_path === "string"
+        && (value.protocol.include_thinking_in_history === undefined
+            || typeof value.protocol.include_thinking_in_history === "boolean")
+        && typeof value.conversation.compaction_prompt === "string"
+        && (value.conversation.context_prompt === undefined || typeof value.conversation.context_prompt === "string")
+        && Array.isArray(value.tools.definitions) && typeof value.tools.result_timeout_ms === "number"
+        && (value.tools.groups === undefined || isRecord(value.tools.groups)
+            && Object.values(value.tools.groups).every(Array.isArray))
+        && isUInt64(value.context.limit_tokens) && isUInt64(value.context.compact_threshold_tokens)
+        && typeof value.runtime.runtime_path === "string"
+        && typeof value.runtime.session_timeout_ms === "number";
+}
+/** Check the supplied snapshot against the selected Send and the existing
+ * native registration schema. This does not access the filesystem or registry. */
+function trustedStaticConfig(input: BuildSessionConfigInput): Result<StaticSessionConfig> {
+    const value: unknown = input.static_config;
+    const invalid = (field: string, message: string) => failure(makeError(
+        "build_session_config", "validation_error", message, [{ field }]));
+    if (!isStaticSessionConfig(value))
+        return invalid("static_config", "Trusted static_config must contain all six Session groups");
+    if (Object.keys(value).some(key => !["model", "protocol", "conversation", "tools", "context", "runtime"].includes(key)))
+        return invalid("static_config", "Trusted static_config contains an unknown Session group");
+    if (value.model.id !== input.model_id)
+        return invalid("static_config.model.id", "Trusted static_config model does not match selected model_id");
+    if (value.runtime.runtime_path !== resolve(input.runtime_config_path))
+        return invalid("static_config.runtime.runtime_path", "Trusted static_config runtime policy does not match this Send");
+    if (Object.keys(value.runtime).some(field => !["runtime_path", "session_timeout_ms"].includes(field)))
+        return invalid("static_config.runtime", "Static config cannot contain executor or tool permission policy");
+    if (Object.hasOwn(value.conversation, "history") || Object.hasOwn(value.conversation, "current"))
+        return invalid("static_config.conversation", "Static configuration must not contain history or current input");
+    if (typeof value.conversation.compaction_prompt !== "string")
+        return invalid("static_config.conversation.compaction_prompt", "Static compaction_prompt must be a string");
+    if (!Number.isSafeInteger(value.runtime.session_timeout_ms)
+        || (value.runtime.session_timeout_ms !== -1 && value.runtime.session_timeout_ms <= 0))
+        return invalid("static_config.runtime.session_timeout_ms", "Static Session timeout is invalid");
+    // The real IPC endpoint is allocated by Chat for each Send *after* this
+    // static snapshot. Exercise the native schema with a validation-only route.
+    const candidate = { ...value, runtime: { ...value.runtime, tool_executor: {
+        endpoint: "\\\\.\\pipe\\hh-session-tool-static-check", address: "tool.execution",
+    } }, conversation: {
+        ...value.conversation, history: input.history, current: input.session_current,
+    } };
+    const checked = prepareRegisterSession(1n, candidate);
+    if (checked.error !== null)
+        return failure(makeError("build_session_config", "validation_error",
+            "Trusted static_config failed native registration validation",
+            [{ field: "static_config" }], [checked.error]));
+    return success(value);
+}
+
 export async function buildSessionConfig(input: BuildSessionConfigInput): Promise<Result<SessionConfig>> {
     const operation = "build_session_config";
     if (!Array.isArray(input.history)) {
         return failure(makeError(operation, "validation_error", "history must be an array"));
     }
-    if (typeof input.session_current !== "object" || input.session_current === null || Array.isArray(input.session_current)) {
+    if (!isRecord(input.session_current)) {
         return failure(makeError(operation, "validation_error", "session_current must be an object"));
     }
-    if (input.terminal_owner_id !== undefined
-        && (typeof input.terminal_owner_id !== "string"
-        || input.terminal_owner_id.length < 1
-        || input.terminal_owner_id.length > 160
-        || input.terminal_owner_id.split("").some(character => character.charCodeAt(0) < 32))) {
-        return failure(makeError(operation, "validation_error",
-            "terminal_owner_id must be a nonempty trusted conversation identifier"));
-    }
+    if (!Array.isArray(input.session_current.messages))
+        return failure(makeError(operation, "validation_error", "session_current.messages must be an array"));
     if (input.conversation_db_path !== undefined
         && (typeof input.conversation_db_path !== "string"
         || !isAbsolute(input.conversation_db_path)
@@ -1596,26 +1626,29 @@ export async function buildSessionConfig(input: BuildSessionConfigInput): Promis
         return failure(makeError(operation, "validation_error",
             "conversation_db_path must be an absolute path from the trusted Host"));
     }
-    const mapped = await mapStaticConfig(input);
+    const mapped = input.static_config === undefined
+        ? await mapStaticConfig(input)
+        : trustedStaticConfig(input);
     if (mapped.error !== null) return failure(mapped.error);
-    const includeThinking = mapped.value.protocol.include_thinking_in_history ?? true;
-    const projected = projectImageHistory(
-        projectThinkingHistory(input.history, includeThinking),
-        projectThinkingCurrent(objectValue(input.session_current, "session_current"), includeThinking),
-        mapped.value.model.multimodal?.includes("image") ?? false,
-    );
-    return success({
-        ...mapped.value,
-        conversation: {
-            ...mapped.value.conversation,
-            history: projected.history,
-            current: projected.current,
-            ...(input.terminal_owner_id === undefined
-                ? {}
-                : { terminal_owner_id: input.terminal_owner_id }),
-            ...(input.conversation_db_path === undefined
-                ? {}
-                : { conversation_db_path: input.conversation_db_path }),
-        },
-    });
+    try {
+        const includeThinking = mapped.value.protocol.include_thinking_in_history ?? true;
+        const projected = projectImageHistory(
+            projectThinkingHistory(input.history, includeThinking),
+            projectThinkingCurrent(objectValue(input.session_current, "session_current"), includeThinking),
+            mapped.value.model.multimodal?.includes("image") ?? false,
+        );
+        return success({
+            ...mapped.value,
+            conversation: {
+                ...mapped.value.conversation,
+                history: projected.history,
+                current: projected.current,
+                ...(input.conversation_db_path === undefined
+                    ? {}
+                    : { conversation_db_path: input.conversation_db_path }),
+            },
+        });
+    } catch (cause) {
+        return failure(normalizeError(cause, operation, "validation_error"));
+    }
 }

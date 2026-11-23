@@ -41,30 +41,21 @@ int wmain(int argc, wchar_t** argv)
     using sessions_v2::detail::terminal_unsandboxed_request;
     try
     {
-        const json grant{{"turn_id", 12}, {"tool_index", 4}, {"child_indices", json::array({0, 3})}};
-        const auto decoded = sessions_v2_runtime::decode_command(json::to_cbor(json::array({7, 23, grant})));
-        require(decoded.opcode == sessions_v2_runtime::CommandOpcode::grant_terminal_unsandboxed &&
-                    decoded.payload == grant,
-                "Trusted grant opcode 23 was not decoded");
-        for (const auto& bad : std::vector<json>{
-                 json{{"turn_id", 0}, {"tool_index", 4}, {"child_indices", json::array()}},
-                 json{{"turn_id", 12}, {"tool_index", 4}, {"child_indices", json::array({0, 0})}},
-                 json{{"turn_id", 12}, {"tool_index", "4"}, {"child_indices", json::array()}},
-                 json{{"turn_id", 12},
-                      {"tool_index", 4},
-                      {"child_indices", json::array()},
-                      {"sandbox", false}}})
+        // Chat owns terminal grants. Native Session must reject every legacy
+        // grant opcode before a provider tool can be elevated.
+        for (const auto& old_opcode : std::vector<int>{14, 23})
         {
             bool rejected = false;
             try
             {
-                (void)sessions_v2_runtime::decode_command(json::to_cbor(json::array({7, 23, bad})));
+                (void)sessions_v2_runtime::decode_command(json::to_cbor(json::array({7, old_opcode,
+                    {{"turn_id", 12}, {"tool_index", 4}, {"child_indices", json::array({0, 3})}}})));
             }
-            catch (const std::invalid_argument&)
+            catch (const sessions_v2::ErrorException& error)
             {
-                rejected = true;
+                rejected = error.error().type == "protocol_error";
             }
-            require(rejected, "Malformed trusted grant frame escaped validation");
+            require(rejected, "Native Session accepted a retired permission grant command");
         }
         const auto safe =
             terminal_unsandboxed_request(call("TerminalRun", {{"commands", json::array({"echo safe"})}}));

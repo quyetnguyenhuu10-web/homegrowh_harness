@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process"
-import { randomBytes } from "node:crypto"
 import type { ChildProcessWithoutNullStreams } from "node:child_process"
 import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, relative, resolve, sep } from "node:path"
@@ -71,8 +70,7 @@ function within(root: string, entry: string): boolean {
   const child = relative(root, entry)
   return !!child && child !== ".." && !child.startsWith(".." + sep) && !isAbsolute(child)
 }
-function selectEnvironment(spec: BackendSpawnSpec, root: string,
-  ownerToken: string): NodeJS.ProcessEnv {
+function selectEnvironment(spec: BackendSpawnSpec, root: string): NodeJS.ProcessEnv {
   // Do not leak server bearer, config file, OAuth secrets or LAN authorization
   // to a child. Electron/native dependencies need only OS runtime variables.
   const environment: NodeJS.ProcessEnv = {}
@@ -84,9 +82,6 @@ function selectEnvironment(spec: BackendSpawnSpec, root: string,
   environment.ELECTRON_RUN_AS_NODE = "1"
   environment.HH_WORKSPACE_HOST_STDIN = "1"
   environment.HH_DESKTOP_ROOT = root
-  // This capability is for the child Backend only. It must not appear in the
-  // readiness descriptor, published server config, URLs or emitted errors.
-  environment.HH_CHAT_GATEWAY_OWNER_TOKEN = ownerToken
   environment.HH_DESKTOP_WORKSPACE = spec.workspace ?? root
   environment.HH_DESKTOP_CONVERSATION = spec.conversationId ?? "auto"
   if (spec.runtimeConfig) environment.HH_DESKTOP_RUNTIME = spec.runtimeConfig
@@ -98,8 +93,8 @@ function selectEnvironment(spec: BackendSpawnSpec, root: string,
 
 /**
  * Only accepted readiness protocol:
- * {"type":"workspace_ready","url":"http://127.0.0.1:<port>/<48hex>/index.html"}
- * Converts URL to the actual backend POST /<bearer>/api; no synthetic token.
+ * {"type":"workspace_ready","url":"http://127.0.0.1:<port>/index.html"}
+ * Converts the direct Root URL to its POST /api endpoint.
  */
 export function parseWorkspaceReady(line: string): Readonly<{ url: string; apiUrl: string }> {
   if (typeof line !== "string" || Buffer.byteLength(line, "utf8") > 8192)
@@ -122,14 +117,13 @@ export function parseWorkspaceReady(line: string): Readonly<{ url: string; apiUr
   catch { return fail("readiness", "protocol_error", "Backend readiness URL is invalid") }
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1"
     || !url.port || url.username || url.password || url.search || url.hash
-    || !/^\/[a-f0-9]{48}\/index\.html$/.test(url.pathname))
-    return fail("readiness", "protocol_error", "Backend readiness is not a private bearer URL")
+    || url.pathname !== "/index.html")
+    return fail("readiness", "protocol_error", "Backend readiness is not a loopback URL")
   return { url: url.href, apiUrl: new URL("api", url).href }
 }
 
 async function verifyReadyEndpoint(url: string, timeoutMs: number): Promise<void> {
-  // Workspace reports a random bearer URL, but an unbound/stale token is not
-  // readiness. Perform a SAFE GET for the already existing index resource
+  // A stale URL is not readiness. Perform a SAFE GET for the index resource
   // rather than submitting any business request (even a dummy one).
   try {
     const response = await fetch(url, {
@@ -148,24 +142,16 @@ async function verifyReadyEndpoint(url: string, timeoutMs: number): Promise<void
 }
 
 /**
- * A build lacking the managed owner guard is NOT safe to admit to Gateway,
- * even if it serves a valid readiness HTML page. Both probes use malformed
- * JSON and cannot invoke native Session work:
- *  - without capability: 403 before parsing;
- *  - with capability: parser rejects, but the owner guard did accept it.
+ * Verify the direct loopback /api is an actual Root JSON endpoint without
+ * issuing a valid business request or invoking native Session work.
  */
-async function verifyManagedMutationGuard(apiUrl: string,
-  ownerToken: string, timeoutMs: number): Promise<void> {
+async function verifyDirectEndpoint(apiUrl: string, timeoutMs: number): Promise<void> {
   const endpoint = new URL(apiUrl)
-  for (const owned of [false, true]) {
     let response: Response
     try {
       response = await fetch(endpoint, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(owned ? { "X-HH-Gateway-Owner": ownerToken } : {}),
-        },
+        headers: { "Content-Type": "application/json" },
         body: "{",
         cache: "no-store",
         redirect: "error",
@@ -174,19 +160,13 @@ async function verifyManagedMutationGuard(apiUrl: string,
       })
     } catch {
       return fail("readiness", "dependency_unavailable",
-        "Managed Backend owner check could not be verified")
+        "Root Backend endpoint could not be verified")
     }
     await response.body?.cancel().catch(() => undefined)
-    // Only the known invalid-JSON parser responses (400 test fixture / 500
-    // canonical Backend) prove the second request passed the owner guard.
-    // A 2xx, 404 or 503 must not silently be treated as an authenticated
-    // readiness capability.
-    if (!owned && response.status !== 403
-      || owned && response.status !== 400 && response.status !== 500) {
-      return fail("readiness", "owner_guard_unavailable",
-        "Backend did not prove the required managed mutation boundary")
+    if (response.status !== 400 && response.status !== 500) {
+      return fail("readiness", "invalid_endpoint",
+        "Backend did not prove its direct JSON mutation route")
     }
-  }
 }
 
 /**
@@ -233,9 +213,6 @@ export async function startBackendProcess(
       || spec.modelGrant.includes("\0")))
     return fail("configure", "invalid_argument", "Model grant is invalid")
 
-  // Generated in server-owned memory for each child, never derived from a
-  // user-supplied config value or reused after a child exits.
-  const ownerToken = randomBytes(32).toString("hex")
   const file = jobOwner ?? executable
   const args = jobOwner
     ? ["--parent-pid", String(process.pid), "--", executable, entrypoint]
@@ -243,7 +220,7 @@ export async function startBackendProcess(
   let child: ChildProcessWithoutNullStreams
   try {
     child = spawn(file, args, {
-      cwd: canonicalRoot, env: selectEnvironment(spec, canonicalRoot, ownerToken),
+      cwd: canonicalRoot, env: selectEnvironment(spec, canonicalRoot),
       windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
     })
   } catch {
@@ -317,7 +294,7 @@ export async function startBackendProcess(
     if (failedStartup || closeSettled || status !== "starting")
       return fail("readiness", "dependency_unavailable", "Backend exited before handoff")
     await verifyReadyEndpoint(ready.url, startupTimeout)
-    await verifyManagedMutationGuard(ready.apiUrl, ownerToken, startupTimeout)
+    await verifyDirectEndpoint(ready.apiUrl, startupTimeout)
     if (failedStartup || closeSettled || status !== "starting")
       return fail("readiness", "dependency_unavailable", "Backend exited during health probe")
     status = "ready"
@@ -355,8 +332,6 @@ export async function startBackendProcess(
       pid: child.pid ?? 0,
       url: ready.url,
       apiUrl: ready.apiUrl,
-      /** Private capability consumed only by the Gateway backend HTTP port. */
-      ownerToken,
       get status() { return status },
       get lastExit() { return closeInfo },
       exited,

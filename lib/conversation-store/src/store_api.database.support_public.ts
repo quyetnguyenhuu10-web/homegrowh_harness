@@ -681,7 +681,7 @@ export async function appendSessionDeliveryBatch(
                 if (typeof id !== "string" || !id || id.length > 512)
                     deliveryFailure("append_session_delivery_batch", "validation_error", "Invalid event delivery ID");
                 const encoded = jsonText(event);
-                if (finalHandoff && event.source === "chat_workspace"
+                if (finalHandoff && (event.source === "root" || event.source === "chat_workspace")
                     && event.type === "send_handoff_ready") {
                     const sendIds = event.references.filter(reference =>
                         reference.type === "desktop_run_id").map(reference => reference.value);
@@ -1054,7 +1054,7 @@ function legacyProofs(database: Database, afterPosition = 0n): LegacySendProof[]
                 runState.scopeThroughPosition = position;
             const nativeEnd = (source === "sessions_v2" || source === "sessions" || source === "session_runtime")
                 && ["session_finished", "session_failed", "cancel_finished"].includes(type);
-            const durableHandoff = source === "chat_workspace" && type === "send_handoff_ready"
+            const durableHandoff = (source === "root" || source === "chat_workspace") && type === "send_handoff_ready"
                 && runId === runState.sendId;
             if (nativeEnd) runState.nativeEndAt = at;
             if (durableHandoff) runState.handoffAt = at;
@@ -1552,7 +1552,7 @@ export async function readSendRawPage(directory: string, file: string, sendId: s
             WHERE events.row_position ${charOffset > 0 ? ">=" : ">"} ?
               AND events.row_position >= ? AND events.row_position <= ?
               AND ${SEND_EVENT_MATCH}
-              AND NOT (events.source = 'chat_workspace' AND events.type = 'send_handoff_ready')
+              AND NOT (events.source IN ('root', 'chat_workspace') AND events.type = 'send_handoff_ready')
             ORDER BY events.row_position LIMIT ?`)).all(after, first, receipt.through_position,
                 sendId, sendId, sendId, limit + 1);
         const page: string[] = [];

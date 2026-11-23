@@ -145,7 +145,6 @@ json run(const json& command)
         config.endpoint = command.at("endpoint").get<std::string>();
         config.conversation_id = command.at("conversation_id").get<std::string>();
         config.terminal_owner_id = config.conversation_id;
-        config.workspace_path = root;
         config.runtime_path = root / "configs/runtimev2.toml";
         config.context_limit = 128000;
         config.compact_threshold = command.value("tools", false) ? 1 : 100000;

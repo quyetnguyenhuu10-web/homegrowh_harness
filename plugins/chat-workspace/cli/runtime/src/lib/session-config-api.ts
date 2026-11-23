@@ -34,7 +34,8 @@ function isPreparedSessionConfig(value: unknown): value is Omit<PreparedSessionC
     || (tools.groups !== undefined && !isJsonObject(tools.groups))
     || typeof context.limit_tokens !== "number"
     || typeof context.compact_threshold_tokens !== "number"
-    || typeof runtime.workspace_path !== "string" || typeof runtime.runtime_path !== "string"
+    || Object.hasOwn(runtime, "workspace_path")
+    || typeof runtime.runtime_path !== "string"
     || typeof runtime.session_timeout_ms !== "number"
     || (runtime.filesystem_permissions !== undefined
       && (!Array.isArray(runtime.filesystem_permissions)

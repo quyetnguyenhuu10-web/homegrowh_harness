@@ -1,13 +1,13 @@
-import type { ActiveModelSelection, ChatInput, ChatRenderItem, HostEvent,
-  ExtensionDeployApproval, TerminalUnsandboxedApproval, ExtensionModelRegistration, FilesystemMode, WorkspaceAccessApproval, Access, ImageAttachment,
+import { join } from "node:path"
+import type { ChatInput, ChatRenderItem, HostEvent,
+  ExtensionDeployApproval, TerminalUnsandboxedApproval, FilesystemMode, WorkspaceAccessApproval, Access, ImageAttachment,
   ProtocolError as HHError } from "@hh/desktop-protocol/types"
 import type { PluginRegistry, PluginHandle, SessionEvent, SessionSend,
-  SessionOptions, SessionEventBuffer, SessionControl } from "@hh/desktop-session/types"
-import { tokenProfile } from "./config.js";
+  SessionOptions, SessionEventBuffer, SessionControl, SessionToolExecution } from "@hh/desktop-session/types"
 import type { DesktopConfig } from "./config.contract.js";
-import type { ConversationOwner } from "./catalog.js"
-import type { createCatalog, SendPermissionSelection } from "./catalog.js"
+import type { ConversationOwner } from "./host.owner.contract.js"
 import { createTranscript, type TranscriptPorts } from "./transcript.js"
+import type { PresentationTransport } from "./session_event_forwarder.shared_leaf.js"
 import { userRowId, sessionDurationRowId } from "./transcript_identity.shared_leaf.js"
 import { createSendOutcome } from "./send_outcome.js"
 import type { createDisplayProjectionOwner } from "./display_projection.js"
@@ -16,10 +16,9 @@ import { sessionConfigEvent } from "./session_config.js"
 import { contextUsageFromEvent } from "./context_usage.js"
 import { previousContextCheckpoint } from "./previous_context.js"
 import { ownedSessionEvent } from "./session_event_owner.js"
-import type { OwnedModelLookup } from "./model_registry.contract.js"
 import type { createGeneratedImageProjector } from "./generated_image_output.js"
 import { extensionControl } from "./extension_control.js"
-import type { createInterventionQueue } from "./intervention_queue.js"
+import type { createInterventionQueue } from "@hh/chat-client/intervention"
 import { recoverInterruptedRequestHistory } from "./history_recovery.js"
 import { commitInterventionProof } from "./intervention_proof.js"
 import { invoke } from "./capability.js"
@@ -36,6 +35,17 @@ type DispatcherPort = {
   }
   checkpointSession(owner: string, sendId: string, options: { flush?: boolean }): Promise<void>
   flushSession(owner: string, sendId: string): Promise<void>
+}
+type SendPermissionSelection = {
+  access: Access
+  filesystemMode?: FilesystemMode
+  hostLoopback?: boolean
+  readOnlyFolders?: readonly string[]
+}
+type ChatPreparedModel = {
+  staticConfig: NonNullable<SessionOptions["prepared_static_config"]>
+  provider: string
+  profile: { vendor: string; endpoint: string }
 }
 /** Send consumes only the rows it publishes and the handle operations it calls.
  * The SDK factory implementation and its full public types stay with Host Public. */
@@ -74,6 +84,9 @@ type SendDependencies<Fragment> = {
   }
   /** Host Public creates concrete SDK instances per Send, not this support owner. */
   createTranscriptPorts(document: unknown): TranscriptPorts
+  /** Real Token DSL and transcript accumulation execute in the Chat Workspace
+   * process. Root may retain the legacy injected transcript only in tests. */
+  presentation?: PresentationTransport
   /** Public Host wires the actual headless SDK's canonical MCP serialization. */
   attachMcpReferences(text: string, mentions: ChatInput["mcpMentions"]): string
   protocol: {
@@ -85,25 +98,18 @@ type SendDependencies<Fragment> = {
     normalizeError(cause: unknown, options: { source: string; operation: string; data?: unknown[] }): HHError
     isError(value: unknown): value is HHError
   }
-  acquireAccess: ReturnType<typeof createCatalog>["acquireAccess"]
   /** Public host owns SDK composition; Send owns the row lifecycle and publisher. */
   createImageGenerationHandle(owner: string, run: string, itemId: string,
     publish: (row: ImageGenerationRow, initial: boolean) => void): ImageGenerationHandle
   createRetryHandle(id: string, publish: (row: RetryRow, initial: boolean) => void): RetryHandle
   uploadImage(directory: string, source: AsyncIterable<Uint8Array>): Promise<ImageAttachment>
-  createFileChangeRecorder(conversationId: string, sendId: string, repository: string): {
-    observe(event: SessionEvent): void
-    finish(directory: string): Promise<ChatRenderItem | null>
-  }
   config: DesktopConfig
   database: PluginHandle
   sessionPlugin: PluginHandle
   registryWithOwnership: PluginRegistry
   dispatcher: DispatcherPort
   choices: Access[]
-  protocols: unknown
   tokenDocument: unknown
-  extensionModels: OwnedModelLookup<ExtensionModelRegistration>
   projectGeneratedImages: ReturnType<typeof createGeneratedImageProjector>
   interventionQueue: ReturnType<typeof createInterventionQueue>
   controls: Map<string, ActiveControl>
@@ -119,14 +125,15 @@ type SendDependencies<Fragment> = {
     subscribe?(listener: (conversationId: string) => void): () => void
   }; endpoint: string; address: string }
   /** Send only needs the transport route; management stays with the host. */
-  mcp?: { readonly route: { endpoint: string; address: string } }
   closing(this: void): boolean
   emit(this: void, event: HostEvent): void
   locationFor(this: void, id: string): { directory: string; file: string }
   idsFor(this: void, owner: string): Set<string>
-  saveModel(this: void, owner: ConversationOwner, selection: ActiveModelSelection): Promise<void>
-  persistSendPermissions(this: void, owner: ConversationOwner,
-    selection: SendPermissionSelection): ReturnType<ReturnType<typeof createCatalog>["saveSendPermissions"]>
+  persistFirstTitle(this: void, owner: ConversationOwner, title: string): Promise<void>
+  /** Trusted reverse Send injected by the Root owner. Chat Workspace has
+   * already prepared and retained the executor and native lease for this Send. */
+  preparedToolExecution(this: void, owner: string, sendId: string): SessionToolExecution
+  preparedModel(this: void, owner: string, sendId: string): ChatPreparedModel
   nextInterventionEventSequence(this: void): bigint
   render(this: void, owner: string, row: ChatRenderItem, initial?: boolean): Promise<void>
   markFirstAiRow(this: void, owner: string, sendId: string, rowId: string,
@@ -153,21 +160,20 @@ type SendDependencies<Fragment> = {
 export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
   const { cancelRow, pendingCancelRow, summaryRow, retryRow, retryAttemptFailureRow, retryWaitingRow,
     retryRowId, retryEventRowId, retryModelConfirmed } = deps.display
-  const { durableSessionEvent, toolRowId, createSessionApi, acquireAccess } = deps
+  const { durableSessionEvent, toolRowId, createSessionApi } = deps
   const { normalize: normalizeRuntimeEvent, project: projectHistoryFromCanonicalEvents } = deps.history
-  const { attachMcpReferences, createTranscriptPorts } = deps
+  const { attachMcpReferences, createTranscriptPorts, presentation } = deps
   const { error, filesystemModes, object, normalizeError: normalize_error, isError: is_hh_error } = deps.protocol
-  const { createImageGenerationHandle, createRetryHandle, createFileChangeRecorder, uploadImage,
+  const { createImageGenerationHandle, createRetryHandle, uploadImage,
     config, database, sessionPlugin, registryWithOwnership, dispatcher, choices,
-    protocols, tokenDocument, extensionModels, projectGeneratedImages, interventionQueue,
+    tokenDocument, projectGeneratedImages, interventionQueue,
     controls, workspaceApprovals, extensionApprovals, terminalApprovals, runtimes, selectedNetworks, usages,
-    terminal, mcp, closing, emit, locationFor, idsFor, saveModel, persistSendPermissions,
+    terminal, closing, emit, locationFor, idsFor, persistFirstTitle, preparedToolExecution, preparedModel,
     nextInterventionEventSequence,
     render, markFirstAiRow, flushFirstAiRow, firstAiRowAtMs, report, finishWorkspaceApproval, finishExtensionApproval, finishTerminalApproval,
     rejectWorkspaceApprovals, rejectExtensionApprovals, rejectTerminalApprovals, catalog, publishPauseState, maxRequestRetries, sendMessage, listConversations } = deps
   const historyRAM = new Map<string, { events: SessionEvent[]; normalized: (Fragment | null)[]; seen: Set<string> }>()
   const notifiedInterruptedHistory = new Set<string>()
-  const streams = new Map<string, ReturnType<typeof createTranscript>>()
   const cancelRows = new Map<string, Extract<ChatRenderItem, { type: "tool" }>>()
   // A row is visible at native EOF but remains unsealed until the complete
   // SQLite/terminal transaction commits. Retain only one pending duration
@@ -176,6 +182,9 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
     owner: string; sendId: string; row: Extract<ChatRenderItem, { type: "session_duration" }>
   }>()
   const finalizingDurations = new Set<string>()
+  // Even a Send with no display duration may still be committing its final
+  // Session/terminal batch. Deletion must not race that SQLite writer.
+  const pendingSeals = new Set<string>()
   const durationKey = (owner: string, sendId: string) => JSON.stringify([owner, sendId])
   // One clock per Send; native register_session allocates its loop_id.
   // The latest event with that loop_id is the clock endpoint, even when
@@ -223,8 +232,7 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
   const cancelledInPreflight = Symbol("cancelled-before-native-session")
   const runSend = async (owner: ConversationOwner, input: ChatInput, control: ActiveControl) => {
     control.trace?.("preflight_started")
-    const fileChanges = createFileChangeRecorder(owner.id, input.id, owner.repositoryPath)
-    let fileChangesFailure: unknown
+    // Chat alone observes original native tool events and owns Undo manifest.
     // Renderer RAM writes never block the native event reader. Their failures
     // are nevertheless part of the Send outcome: wait only at terminal EOF,
     // then refuse a false "completed" if the answer could not reach UI RAM.
@@ -280,39 +288,25 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
     }
     const historyBootstrap = { messages: recovered.messages }
     control.trace?.("history_ready")
-    if (typeof input.items.model_id !== "string" || typeof input.items.access !== "string") throw error("send", "Missing selections")
-    const choice = choices.find(value => value.id === input.items.access)
-    if (!choice) throw error("send", "Unknown access selection")
+    if (typeof input.items.model_id !== "string") throw error("send", "Missing model selection")
+    if (["access", "filesystem_mode", "host_loopback", "read_only_folders",
+      "tool_definitions", "tools", "write_paths"].some(key => Object.hasOwn(input.items, key)))
+      throw error("send", "Composer must not send tool or permission policy to Root Backend")
     const modelSelection = { model_id: input.items.model_id,
       ...(typeof input.items.reasoning_effort === "string"
         ? { reasoning_effort: input.items.reasoning_effort } : {}) }
-    await preflight(saveModel(owner, modelSelection))
     control.modelSelection = Object.freeze(modelSelection)
-    if (input.items.filesystem_mode !== undefined
-      && !(filesystemModes as readonly unknown[]).includes(input.items.filesystem_mode))
-      throw error("send", "Unknown filesystem mode")
-    if (input.items.host_loopback !== undefined && typeof input.items.host_loopback !== "boolean")
-      throw error("send", "Invalid localhost permission")
-    // One native commit/close acknowledgement for the entire permission snapshot.
-    // Native registration still revalidates it under the long-lived access lease.
-    const { mode, hostLoopback, readOnlyFolders } = await preflight(persistSendPermissions(owner, {
-      access: choice, filesystemMode: input.items.filesystem_mode as FilesystemMode | undefined,
-      hostLoopback: input.items.host_loopback,
-      readOnlyFolders: input.items.read_only_folders as string[] | undefined,
-    }))
-    control.trace?.("model_and_permissions_persisted")
-    selectedNetworks.set(owner.id, choice.network_access)
-    const provided = extensionModels.get(input.items.model_id)
-    if (extensionModels.owns(input.items.model_id) && !provided)
-      throw error("send", "Extension owning the selected model is not installed")
-    const override = provided && { ...provided, compaction_prompt_path: `${config.root}/COMPACTION.md` }
-    const mapped = await preflight(invoke(sessionPlugin, "map_static_config", { workspace_path: owner.repositoryPath,
-      runtime_config_path: config.runtimePath, model_id: input.items.model_id,
-      ...(override ? { model_override: override } : {}) }))
-    if (!object(mapped) || !object(mapped.model) || typeof mapped.model.url !== "string") throw error("send", "Session model has no URL")
-    const profile = tokenProfile(protocols, String(mapped.model.protocol_id), deps.protocol)
+    // Chat's resident Tool Dispatcher already acquired the authoritative
+    // locked policy and executor; Root receives this trusted Send route only.
+    const toolExecution = preparedToolExecution(owner.id, input.id)
+    // The network snapshot serves only the pre-Workspace standalone terminal
+    // path. In production Chat owns terminal policy and Root never uses its
+    // network selection to find or control a Chat-local terminal daemon.
+    control.trace?.("model_selected_workspace_executor_ready")
+    const selected = preparedModel(owner.id, input.id)
+    const profile = selected.profile
     const current = sessionCurrentFromInput(input, profile.vendor, attachMcpReferences)
-    const transcript = createTranscript(createTranscriptPorts(tokenDocument))
+    const transcript = presentation ? null : createTranscript(createTranscriptPorts(tokenDocument))
     const outcome = createSendOutcome(owner.id, input.id, is_hh_error)
     const imageJobs = new Set<Promise<void>>()
     const seenOutputImages = new Set<string>()
@@ -321,9 +315,14 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
     let imageFailure: unknown
     const sendStartedAtMs = control.sendStartedAtMs ?? Date.now()
     loopClocks.set(durationKey(owner.id, input.id), { startedAtMs: sendStartedAtMs })
-    transcript.validateProfile(profile)
-    streams.set(`${owner.id}\0${input.id}`, transcript)
+    if (transcript) transcript.validateProfile(profile)
+    // Chat starts its Token DSL from the prepared profile before it posts this
+    // Send to Root. Root never makes a reverse presentation.begin call.
     const buffer = dispatcher.sessionBuffer(owner.id, input.id)
+    // Session C++ alone emits the original tool_snapshot/tool_call and, after
+    // consuming Chat's raw Tool Result, the canonical tool_result EventPort.
+    // Root transports these events unchanged over authenticated SSE; Chat
+    // unwraps and feeds its original Tool Status DSL/DB event dispatcher.
     // Render the user row at Send start. All Session events are held in RAM
     // until EOF checkpoint; the UI owns retraction on terminal failure.
     present(render(owner.id, {
@@ -468,9 +467,12 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
       on_pause_state: state => publishPauseState(owner.id, input.id, state),
       preflight_cancel_signal: control.cancelBeforeNative.signal,
       runtime_config_path: config.runtimePath, conversation_db_directory: config.databaseRoot,
+      ...(owner.directory === join(config.databaseRoot, owner.id) ? {
+        conversation_directory: owner.directory, repository_file: owner.repositoryFile,
+      } : {}),
       history_bootstrap: historyBootstrap,
       previous_context_checkpoint: previousContextCheckpoint(historical.events),
-      protocol_registry_path: config.protocolPath, access_options: choices,
+      protocol_registry_path: config.protocolPath,
       session_current: current,
       on_session_config: async nativeConfig => {
         // Session configuration is a pre-native diagnostic receipt, NOT a
@@ -490,9 +492,6 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
           { ...event, references: [...event.references] }, config.protocolPath))
         control.trace?.("session_config_stored")
       },
-      filesystem_mode: mode,
-      read_only_folders: readOnlyFolders,
-      host_loopback: hostLoopback,
       on_user_message_request_accepted: proof => commitInterventionProof(interventionQueue, proof,
         { conversationId: owner.id, sendId: input.id, modelId: input.items.model_id as string,
           provider: profile.vendor }, {
@@ -507,11 +506,23 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
         const approvalControl = controls.get(owner.id)
         if (closing() || !approvalControl || approvalControl.sendId !== input.id || approvalControl.requested || request.signal.aborted)
           return false
+        // Chat owns the persisted filesystem mode and the active permission
+        // lease. Root sees only the resulting action, never the mode/policy.
+        const decision = presentation
+          ? await presentation.call("permission.workspace_decision", {
+            conversationId: owner.id, sendId: input.id, path: request.path,
+          }) : { action: "prompt", path: request.path }
+        if (!object(decision) || !["deny", "grant", "prompt"].includes(String(decision.action))
+          || decision.action !== "deny" && (typeof decision.path !== "string" || !decision.path))
+          throw error("workspace_access", "Chat returned an invalid access decision")
+        if (decision.action === "deny") return false
+        const canonicalPath = decision.path as string
+        if (decision.action === "grant") return canonicalPath
         if (workspaceApprovals.has(request.requestId))
           throw error("workspace_access", "Duplicate workspace approval identity")
         const approval: WorkspaceAccessApproval = {
           requestId: request.requestId, conversationId: owner.id,
-          sendId: input.id, toolCallId: request.toolCallId, path: request.path,
+          sendId: input.id, toolCallId: request.toolCallId, path: canonicalPath,
           ...(request.reason ? { reason: request.reason } : {}),
         }
         // approve_tool has not run yet, so native tool_snapshot is not emitted.
@@ -520,16 +531,26 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
         const rowId = toolRowId(owner.id, input.id, String(request.turnId), request.toolCallId)
         if (!idsFor(owner.id).has(rowId)) void render(owner.id, {
           id: rowId, type: "tool", name: "RequestWorkspaceAccess", callId: request.toolCallId,
-          payload: { status: "running", path: request.path },
+          payload: { status: "running", path: canonicalPath },
           lifecycle: { status: "running", startedAtMs: Date.now() },
         }, true)
-        return new Promise<boolean>(resolve => {
+        return new Promise<string | false>(resolve => {
           const abort = () => { finishWorkspaceApproval(request.requestId, false) }
-          workspaceApprovals.set(request.requestId, { approval, rowId, resolve, signal: request.signal, abort })
+          workspaceApprovals.set(request.requestId, { approval, rowId,
+            resolve: accepted => resolve(accepted ? canonicalPath : false),
+            signal: request.signal, abort })
           request.signal.addEventListener("abort", abort, { once: true })
           if (request.signal.aborted || closing() || controls.get(owner.id)?.requested) abort()
           else emit({ type: "workspace_access_requested", approval })
         })
+      },
+      authorize_workspace_write: async path => {
+        if (!presentation) throw error("workspace_access", "Chat executor transport is unavailable")
+        const result = await presentation.call("executor.grant_workspace", {
+          conversationId: owner.id, sendId: input.id, path,
+        })
+        if (!object(result) || result.granted !== true)
+          throw error("workspace_access", "Chat Backend did not confirm the executor grant")
       },
       request_extension_deploy: async request => {
         const approvalControl = controls.get(owner.id)
@@ -570,17 +591,26 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
           else emit({ type: "terminal_unsandboxed_requested", approval })
         })
       },
+      authorize_terminal_unsandboxed: async request => {
+        if (!presentation) throw error("terminal_unsandboxed", "Chat executor transport is unavailable")
+        const result = await presentation.call("executor.grant_terminal", {
+          conversationId: owner.id, sendId: input.id,
+          turnId: String(request.turnId), toolIndex: String(request.toolIndex),
+          toolCallId: request.toolCallId, commands: [...request.commands],
+          ...(request.childIndex === undefined ? {} : { childIndex: request.childIndex }),
+        })
+        if (!object(result) || result.granted !== true)
+          throw error("terminal_unsandboxed", "Chat Backend did not confirm the one-call terminal grant")
+      },
       extension_control: (request, signal) => extensionControl(request, signal,
         { error, object, normalizeError: normalize_error }),
       send_message: message => sendMessage(owner.id, input.id, message),
       list_conversations: () => listConversations(owner.id, input.id),
       terminal_delta: terminal && { endpoint: terminal.endpoint, address: terminal.address },
-      mcp: mcp?.route,
-      acquire_access: ({ repository_file, selected_host_loopback }) => acquireAccess(repository_file,
-        owner.repositoryPath, choice, config.nativeExecutable, selected_host_loopback),
+      tool_execution: toolExecution,
+      prepared_static_config: selected.staticConfig,
+      prepared_model_provider: selected.provider,
       context_prompt: config.context(owner.repositoryPath),
-      ...(override ? { model_override: { ...override,
-        provider: tokenProfile(protocols, provided.protocol_id, deps.protocol).vendor } } : {}),
     })
     const summaryRows = new Map<string, ChatRenderItem>()
     let failure: unknown
@@ -590,7 +620,7 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
       if (control.cancelBeforeNative.signal.aborted) throw cancelledInPreflight
       await api.send({ type: "send", id: input.id, text: attachMcpReferences(input.text, input.mcpMentions), images: input.images,
         conversation_id: owner.id,
-        items: { model_id: input.items.model_id, access: input.items.access,
+        items: { model_id: input.items.model_id,
           ...(typeof input.items.reasoning_effort === "string" ? { reasoning_effort: input.items.reasoning_effort } : {}) } }, {
         push(...events: SessionEvent[]) {
           // A presentation/parser failure must not lose the raw event: this
@@ -603,13 +633,6 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
           const cursor = acceptEvents(...events)
           for (const event of events) {
             outcome.observe(event)
-            // Diff aggregation is an independent projection, never an authority
-            // over native Session progression. A schema mismatch can suppress
-            // the diff, but must not interrupt the tool/result lifecycle.
-            if (fileChangesFailure === undefined) {
-              try { fileChanges.observe(event) }
-              catch (cause) { fileChangesFailure = cause; report(cause, owner.id) }
-            }
             if (event.source === "provider" && event.type === "image_generation_activity"
               && object(event.data) && event.data.phase === "request"
               && typeof event.data.id === "string" && event.data.id
@@ -675,7 +698,7 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
               emit({ type: "context_usage", conversationId: owner.id, usage })
             }
             // Presentation is delivered before awaiting SQLite writes.
-            for (const row of transcript.consume(owner.id, input.id, event, profile)) {
+            for (const row of transcript?.consume(owner.id, input.id, event, profile) ?? []) {
               if (row.id && row.content.trim().length > 0)
                 markFirstAiRow(owner.id, input.id, row.id, row.type, Number(event.timestamp_ms))
               flushFirstAiRow(owner.id, input.id)
@@ -718,7 +741,17 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
       if (imageFailure !== undefined) throw imageFailure
       // A native runtime may reach EOF while its provider emitted no final
       // content. That is NOT a successful Send, even if Session returned.
-      outcome.verify([...transcript.rows(), ...generatedRows])
+      const remoteTextRows = presentation
+        ? await presentation.call("presentation.finish", {
+          conversationId: owner.id, sendId: input.id,
+          through: buffer.push(),
+        }) : null
+      if (remoteTextRows !== null && (!Array.isArray(remoteTextRows)
+        || remoteTextRows.some(row => !object(row) || row.type !== "reply" && row.type !== "thinking"
+          || typeof row.content !== "string")))
+        throw error("presentation_finish", "Workspace Token DSL returned invalid transcript rows")
+      outcome.verify([...(remoteTextRows === null ? transcript?.rows() ?? []
+        : remoteTextRows as ChatRenderItem[]), ...generatedRows])
     } catch (cause) { for (const handle of imageHandles.values()) handle.fail(); failure = cause }
     finally {
       // An interrupted backoff (notably Cancel before retry_request reaches
@@ -730,8 +763,14 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
       // Include actual successful edits even when the provider later failed or
       // the user cancelled. No guessed or unpaired tool result enters the diff.
       try {
-        const changeRow = fileChangesFailure === undefined
-          ? await fileChanges.finish(owner.directory) : null
+        const changeRow = presentation
+          ? await presentation.call("file_changes.finish", {
+            conversationId: owner.id, sendId: input.id, through: buffer.push(),
+          }) as ChatRenderItem | null
+          : null
+        if (changeRow && (!object(changeRow) || changeRow.type !== "file_changes"
+          || changeRow.id !== `file-changes:${owner.id}:${input.id}`))
+          throw error("file_changes", "Workspace returned an invalid File Changes row")
         if (changeRow) {
           const changeEvent: SessionEvent = { kind: "event", sequence: nextInterventionEventSequence(),
             timestamp_ms: Date.now(), source: "chat_workspace", level: 2, type: "file_changes",
@@ -752,7 +791,7 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
     // persistence problems without altering the active Send's lifecycle.
     // An API error is not proof that native actually closed. Only seal when
     // the Send completed or the native close_runtime callback cleared owner.
-    for (const row of transcript.finish()) present(render(owner.id, row))
+    for (const row of transcript?.finish() ?? []) present(render(owner.id, row))
     await Promise.allSettled([...presentationWrites])
     control.trace?.("presentation_flushed")
     if (failure === undefined && presentationFailure !== undefined)
@@ -771,15 +810,27 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
     }
     // Durable checkpoint belongs to the lifecycle handoff, AFTER native/access
     // release proof. SQLite staging starts only AFTER terminal activity.
-    streams.delete(`${owner.id}\0${input.id}`)
     if (failure !== undefined) throw failure
-    if (owner.title === "Cuộc trò chuyện mới") owner.title = input.text.trim().slice(0, 100)
+    if (owner.title === "Cuộc trò chuyện mới") {
+      const title = input.text.trim().slice(0, 100)
+      // The root catalog is the authority for the title after restart. A
+      // successful native Send must not become failed just because its sidebar
+      // title update cannot be persisted; retain the original default and
+      // report the failed preference write instead.
+      if (title) {
+        try {
+          await persistFirstTitle(owner, title)
+          owner.title = title
+        } catch (cause) { report(cause, owner.id) }
+      }
+    }
     emit({ type: "catalog", conversations: catalog() })
   }
   return {
     runSend, cancelledInPreflight, refreshFinalized,
     hasPendingDuration(owner: string) {
       for (const pending of pendingDurations.values()) if (pending.owner === owner) return true
+      for (const key of pendingSeals) if (key.startsWith("[" + JSON.stringify(owner) + ",")) return true
       return false
     },
     checkpointHandoff: async (owner: string, sendId: string, nativeClosed: boolean) => {
@@ -809,13 +860,17 @@ export function createHostSend<Fragment>(deps: SendDependencies<Fragment>) {
       // becomes available only after the real SQLite Session/PTY commit ACK,
       // followed by a second durable receipt in the same DB. A failed flush
       // never grants completion; the dispatcher retains its replay journal.
+      const key = durationKey(owner, sendId)
+      pendingSeals.add(key)
       void (async () => {
         await dispatcher.flushSession(owner, sendId)
         const receipt = await invoke(database, "seal_send", { ...locationFor(owner), send_id: sendId })
         if (!object(receipt) || typeof receipt.sealed !== "boolean"
           || receipt.through_position !== null && typeof receipt.through_position !== "string")
           throw error("seal_send", "Invalid persisted Send receipt")
-        if (receipt.sealed) await publishFinalized(owner, sendId)
+        if (!receipt.sealed) throw error("seal_send", "Final Session SQLite receipt was not sealed")
+        await publishFinalized(owner, sendId)
+        pendingSeals.delete(key)
       })().catch(cause => { report(cause, owner) })
     },
     /** Called only after native close proof when execution exited early. */

@@ -5,6 +5,12 @@ import type { SessionConfigV2 } from "./commands.contract.js";
 import type { ModelModality } from "./model_multimodal.contract.js";
 
 export type StaticSessionConfig = Omit<SessionConfigV2, "conversation"> & {
+  /** Tool Dispatcher ownership: returned separately, never sent to Session. */
+  tools: {
+    definitions: unknown[];
+    groups?: Record<string, unknown[]>;
+    result_timeout_ms: number;
+  };
   conversation: Omit<SessionConfigV2["conversation"], "history" | "current">;
 };
 
@@ -17,11 +23,12 @@ export type MapStaticConfigInput = {
 };
 
 export type BuildSessionConfigInput = MapStaticConfigInput & {
+  /** Trusted snapshot resolved for this selected model/workspace before Session
+   * admission. When present, buildSessionConfig only projects current/history:
+   * it does not read runtimev2.toml, settings.toml or model definitions. */
+  static_config?: StaticSessionConfig;
   history: unknown[];
   session_current: unknown;
-  // Trusted Host conversation identity. This is never derived from model
-  // content and is used only to retain Terminal ownership across Sends.
-  terminal_owner_id?: string;
   conversation_db_path?: string;
 };
 

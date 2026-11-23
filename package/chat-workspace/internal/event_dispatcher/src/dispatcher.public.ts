@@ -26,6 +26,9 @@ export type DispatcherOptions = {
   database: DatabaseHandle
   /** Trusted Host metadata lookup, always called with the event's owner. */
   locateConversation(conversationId: string): { directory: string; file: string }
+  /** Independent Chat spool owner; never stage a local commit journal under
+   * Root's remote conversation DB directory. Defaults to legacy Host path. */
+  journalDirectory?(conversationId: string): string
   protocolRegistryPath?: string
   ui?: {
     /** Return null for an unopened conversation. Never infer the owner from selection. */
@@ -45,8 +48,11 @@ export type DispatcherOptions = {
   now?(): number
   /** Disable wake-driven processing when a caller explicitly owns the pump. */
   autoDispatch?: boolean
+  /** A projection consumer of a Root-managed stream leaves durable writes to Root. */
+  projectionOnly?: boolean
 }
 type Call = { conversationId: string; runId: string; snapshot: ToolSnapshot; sourceSequence: bigint;
+  snapshotAtMs: number;
   row: ToolRow | null; life: LifecycleRow; result?: ResultView; native: NativeCommand | null;
   /** The native Session, not the model arguments or a result snapshot, proves
    * which processes started in PTY=false mode before tool_result exists. */
@@ -160,6 +166,12 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     const value = options.locateConversation(owner)
     if (!value?.directory || !value.file) reject("Missing conversation database location", [owner])
     return value
+  }
+  const journalDirectory = (owner: string): string => {
+    const directory = options.journalDirectory?.(owner) ?? location(owner).directory
+    if (typeof directory !== "string" || !directory)
+      reject("Missing local Session journal directory")
+    return directory
   }
   const invoke = async (name: string, owner: string, input: ObjectValue = {}) => {
     const result = await options.database.invoke(name, { ...location(owner), ...input })
@@ -421,6 +433,22 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
           && stable(parsed.origin) !== stable(call.snapshot.origin))
           reject("MCP result origin changed after tool snapshot", [parsed.callId])
         if (parsed.origin && !call.snapshot.origin) call.snapshot.origin = parsed.origin
+        // The native provider snapshot cannot know Workspace's MCP route.
+        // When the ORIGINAL result includes its existing origin field, create
+        // the same renderer row as a snapshot with origin would have created.
+        // Do not invent a new event type, payload or independent UI preview.
+        if (!call.row && call.snapshot.origin
+          && parser.hasTool(call.snapshot.name, call.snapshot.origin)) {
+          const projection = parser.project(call.snapshot.name,
+            call.snapshot.arguments, undefined, undefined, call.snapshot.origin)
+          call.life = { ...call.life, kind: projection.lifecycle }
+          call.row = { type: "tool",
+            id: toolRowId(owner, runId, call.snapshot.turnId, call.snapshot.callId),
+            name: projection.renderer, callId: call.snapshot.callId, sendId: runId,
+            payload: projection.payload,
+            lifecycle: { status: "running", startedAtMs: call.snapshotAtMs } }
+          update(call, !restored)
+        }
         finishResult(call, parsed.result, Number(uint64(event.timestamp_ms)))
       }
       else {
@@ -439,6 +467,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     const projected = parser.hasTool(parsed.name, parsed.origin)
       ? parser.project(parsed.name, parsed.arguments, undefined, undefined, parsed.origin) : null
     const call: Call = { conversationId: owner, runId, snapshot: parsed, sourceSequence: BigInt(uint64(event.sequence)),
+      snapshotAtMs: Number(uint64(event.timestamp_ms)),
       result: undefined, native: null, natives: [], batch: false,
       earlyPipeTerminals: new Set(), earlyPipeStartedAtMs: new Map(),
       life: { conversationId: owner, turnId: parsed.turnId, callId: parsed.callId, kind: projected?.lifecycle ?? "ordinary",
@@ -483,7 +512,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
     lastJournalTime.set(owner, createdAtMs)
     const snapshot: SessionCommitJournal = { version: 1, owner, runId: entry.runId, createdAtMs,
       events, terminalFrames: structuredClone(entry.terminalFrames) }
-    const directory = location(owner).directory
+    const directory = journalDirectory(owner)
     if (typeof directory !== "string") return Promise.reject(Error("Missing Session journal directory"))
     const pending = writeSessionJournal(directory, snapshot, normalize_error).then(() => {
       entry.journal = snapshot
@@ -519,7 +548,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
       if (queue.pending()) queue.ack(queue.stageChunk(0, 1).after + queue.pending())
       entry.terminalFrames.length = 0
     }
-    const directory = location(owner).directory
+    const directory = journalDirectory(owner)
     if (typeof directory !== "string") reject("Missing Session journal directory")
     // A failed unlink retains a replayable, idempotent receipt. Never discard
     // this journal on an unsuccessful DB transaction.
@@ -657,16 +686,24 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
               else for (const call of calls.values())
                 if (call.native && nativeKey(call.native) === id
                   || call.natives.some(item => nativeKey(item) === id)) update(call)
-              const pending = terminalPending.get(conversationId) ?? []
-              pending.push({ streamId: batch.streamId, cursor, frame })
-              terminalPending.set(conversationId, pending)
+              if (!options.projectionOnly) {
+                const pending = terminalPending.get(conversationId) ?? []
+                pending.push({ streamId: batch.streamId, cursor, frame })
+                terminalPending.set(conversationId, pending)
+              }
               processedTerminalCursors.set(streamKey, cursor)
             }
-            // ACK is worker-buffer ownership only. The output and finish have
-            // already reached RAM/UI and their separate persistence queue.
+            if (options.projectionOnly) {
+              const receipt = await invoke("append_terminal_delta", conversationId, {
+                stream_id: batch.streamId, cursor, terminal_id: frame.terminalId,
+                command_id: 1, bytes_base64: frame.bytesBase64, completed: frame.kind === "completed",
+              })
+              if (!object(receipt) || typeof receipt.duplicate !== "boolean")
+                reject("Invalid terminal frame persistence receipt")
+            }
             await inbox.ack(conversationId, cursor)
           }
-          if (batch.frames.some(frame => frame.kind === "completed"))
+          if (!options.projectionOnly && batch.frames.some(frame => frame.kind === "completed"))
             completedResidentTerminal(conversationId, batch.streamId, batch.through)
         } finally {
           // Terminal frames are RAM-only until native Session/command completion.
@@ -716,6 +753,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
         // Incremental provider fragments have already updated live transcript
         // RAM; only their canonical snapshots are durable. Do not clone,
         // stage or write thousands of throwaway SSE deltas into SQLite.
+        if (options.projectionOnly) return 0
         const durable = events.filter(durableSessionEvent)
         const cursor = queue.push(...durable)
         // A new user input can be confirmed by a later Request. Do not
@@ -749,7 +787,7 @@ export function createToolEventDispatcher(options: DispatcherOptions) {
       return flush(owner)
     },
     async recover(owner: string): Promise<void> {
-      const directory = location(owner).directory
+      const directory = journalDirectory(owner)
       if (typeof directory !== "string") reject("Missing Session journal directory")
       for (const journal of await readSessionJournals(directory, owner, (cause, filename) => {
         const identifier = key(owner, filename)

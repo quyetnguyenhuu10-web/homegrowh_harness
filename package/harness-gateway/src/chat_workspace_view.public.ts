@@ -33,8 +33,6 @@ export type NativeViewResync = Readonly<NativeViewIdentity & {
 }>
 export type NativeViewOptions = Readonly<{
   apiUrl: string
-  /** Required: no presentation mutation against legacy unguarded Backend. */
-  ownerToken: string
   timeoutMs?: number
   fetchImpl?: typeof fetch
   signal?: AbortSignal
@@ -108,11 +106,10 @@ function config(options: NativeViewOptions) {
   try { url = new URL(options.apiUrl) }
   catch { return failure("configure", "invalid_argument", "Invalid Backend URL") }
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port
-    || !/^\/[0-9a-f]{48}\/api$/.test(url.pathname)
-    || url.username || url.password || url.search || url.hash
-    || !/^[0-9a-f]{64}$/.test(options.ownerToken))
+    || url.pathname !== "/api"
+    || url.username || url.password || url.search || url.hash)
     return failure("configure", "invalid_argument",
-      "Native View Backend must be server-managed 127.0.0.1 with owner capability")
+      "Native View Backend must use loopback 127.0.0.1 /api")
   const timeoutMs = options.timeoutMs ?? 10_000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000
     || options.fetchImpl !== undefined && typeof options.fetchImpl !== "function"
@@ -121,7 +118,7 @@ function config(options: NativeViewOptions) {
       || typeof options.signal.removeEventListener !== "function"
       || typeof options.signal.aborted !== "boolean"))
     return failure("configure", "invalid_argument", "Invalid timeout, signal or fetch port")
-  return { apiUrl: url.href, token: options.ownerToken, timeoutMs,
+  return { apiUrl: url.href, timeoutMs,
     fetchImpl: options.fetchImpl ?? fetch, signal: options.signal }
 }
 type NativeRequest = (NativeViewIdentity &
@@ -266,7 +263,7 @@ export function createChatWorkspaceViewPort(options: NativeViewOptions) {
         const result = await selected.fetchImpl(selected.apiUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json",
-            Accept: "application/json", "X-HH-Gateway-Owner": selected.token },
+            Accept: "application/json" },
           body: JSON.stringify({ request }), signal: abort.signal,
           cache: "no-store", credentials: "omit", redirect: "error",
         })

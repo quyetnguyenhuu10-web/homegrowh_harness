@@ -99,12 +99,6 @@ bool Runtime::execute(Command&& command)
         case CommandOpcode::external_tool_result:
             result = external_tool_result(command.payload);
             break;
-        case CommandOpcode::grant_sandbox_write:
-            result = grant_sandbox_write(command.payload);
-            break;
-        case CommandOpcode::grant_terminal_unsandboxed:
-            result = grant_terminal_unsandboxed(command.payload);
-            break;
         case CommandOpcode::complete_request:
             result = complete_request(command.payload);
             break;

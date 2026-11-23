@@ -2,7 +2,6 @@
 
 #include <session_v2>
 #include <stdexcept>
-#include <set>
 
 namespace sessions_v2_runtime
 {
@@ -35,14 +34,12 @@ CommandOpcode opcode_from_integer(std::uint64_t value)
     case 11:
     case 12:
     case 13:
-    case 14:
     case 17:
     case 18:
     case 19:
     case 20:
     case 21:
     case 22:
-    case 23:
         return static_cast<CommandOpcode>(value);
     default:
         throw sessions_v2::ErrorException(sessions_v2::Error{"session_runtime",
@@ -77,8 +74,6 @@ Command decode_command(const std::vector<std::uint8_t>& bytes)
 
     if (command.opcode == CommandOpcode::register_session || command.opcode == CommandOpcode::approve_tool ||
         command.opcode == CommandOpcode::approve_tools ||
-        command.opcode == CommandOpcode::grant_sandbox_write ||
-        command.opcode == CommandOpcode::grant_terminal_unsandboxed ||
         command.opcode == CommandOpcode::external_tool_result ||
         command.opcode == CommandOpcode::enqueue_user_message ||
         command.opcode == CommandOpcode::complete_request || command.opcode == CommandOpcode::retry_request)
@@ -88,23 +83,7 @@ Command decode_command(const std::vector<std::uint8_t>& bytes)
             throw std::invalid_argument("command requires a payload");
         }
         command.payload = std::move(decoded.at(2));
-        if (command.opcode == CommandOpcode::grant_terminal_unsandboxed)
-        {
-            const auto& payload = command.payload;
-            if (!payload.is_object() || payload.size() != 3 || !payload.contains("turn_id") ||
-                !payload.contains("tool_index") || !payload.contains("child_indices") ||
-                !payload.at("child_indices").is_array() || payload.at("child_indices").size() > 64)
-                throw std::invalid_argument(
-                    "grant_terminal_unsandboxed requires turn_id, tool_index, child_indices array");
-            if (unsigned_integer(payload.at("turn_id"), "turn_id") == 0)
-                throw std::invalid_argument("turn_id must be positive");
-            (void)unsigned_integer(payload.at("tool_index"), "tool_index");
-            std::set<std::uint64_t> distinct;
-            for (const auto& index : payload.at("child_indices"))
-                if (!distinct.insert(unsigned_integer(index, "child_index")).second)
-                    throw std::invalid_argument("child_indices must be distinct");
-        }
-        else if (command.opcode == CommandOpcode::retry_request)
+        if (command.opcode == CommandOpcode::retry_request)
         {
             const auto& payload = command.payload;
             if (!payload.is_object() || payload.size() != 4 || !payload.contains("failed_turn_id") ||
@@ -120,14 +99,6 @@ Command decode_command(const std::vector<std::uint8_t>& bytes)
             const auto maximum = unsigned_integer(payload.at("maximum"), "maximum");
             if (maximum == 0 || maximum > 100 || attempt == 0 || attempt > maximum)
                 throw std::invalid_argument("retry_request attempt/maximum are out of range");
-        }
-        else if (command.opcode == CommandOpcode::grant_sandbox_write)
-        {
-            const auto& payload = command.payload;
-            if (!payload.is_object() || payload.size() != 1 || !payload.contains("path") ||
-                !payload.at("path").is_string() || payload.at("path").get_ref<const std::string&>().empty() ||
-                payload.at("path").get_ref<const std::string&>().find('\0') != std::string::npos)
-                throw std::invalid_argument("grant_sandbox_write requires an explicit path");
         }
         else if (command.opcode == CommandOpcode::enqueue_user_message)
         {
@@ -208,8 +179,6 @@ const char* command_name(CommandOpcode opcode) noexcept
         return "approve_tool";
     case CommandOpcode::approve_tools:
         return "approve_tools";
-    case CommandOpcode::grant_sandbox_write:
-        return "grant_sandbox_write";
     case CommandOpcode::complete_request:
         return "complete_request";
     case CommandOpcode::external_tool_result:
@@ -224,8 +193,6 @@ const char* command_name(CommandOpcode opcode) noexcept
         return "resume_session";
     case CommandOpcode::retry_request:
         return "retry_request";
-    case CommandOpcode::grant_terminal_unsandboxed:
-        return "grant_terminal_unsandboxed";
     }
     return "unknown";
 }

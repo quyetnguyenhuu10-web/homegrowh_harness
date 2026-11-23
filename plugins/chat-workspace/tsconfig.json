@@ -4,6 +4,10 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
+    "paths": {
+      "@hh/desktop-protocol": ["../../package/desktop_protocol/src/protocol.public.ts"],
+      "@hh/desktop-protocol/types": ["../../package/desktop_protocol/src/protocol.contract.ts"]
+    },
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,

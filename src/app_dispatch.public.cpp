@@ -28,6 +28,7 @@ int homegrowth_edit_file_entry(int argc, char** const argv);
 int homegrowth_message_hub_server_entry(int argc, char** argv);
 int homegrowth_message_hub_client_entry(int argc, char** argv);
 int homegrowth_session_runtime_v2_entry(int argc, char** argv);
+int homegrowth_session_tool_executor_v2_entry();
 int homegrowth_shell_tool_entry(int argc, char** argv);
 int homegrowth_terminal_session_entry(int argc, char** argv);
 int homegrowth_terminal_runtime_v2_entry(int argc, char** argv);
@@ -166,6 +167,14 @@ namespace homegrowth
         runtime_argv arguments(argc, argv, "session_runtime_v2_arguments");
         return arguments.invoke(homegrowth_session_runtime_v2_entry);
     }
+
+    int session_tool_executor_v2_main(int argc, wchar_t**)
+    {
+        if (argc != 1)
+            invalid_argument("session_tool_executor_v2_arguments",
+                "session_tool_executor_v2 accepts no arguments; requests arrive on private stdin");
+        return homegrowth_session_tool_executor_v2_entry();
+    }
 }
 
 namespace
@@ -188,6 +197,7 @@ namespace
             << "  tool_runtime       Original one-shot JSON and stream JSONL tool protocols\n"
             << "  terminal_runtime_v2  Original resident terminal IPC/CBOR protocol\n"
             << "  session_runtime_v2  Original Session V2 IPC runtime\n"
+            << "  session_tool_executor_v2  Native executor for approved Session operations\n"
             << "  mcp_client_runtime  MCP connection and tool service over Message Hub\n"
             << "  edit_file           Original batch edit toolcall protocol\n"
             << "  message_hub_server  Addressed IPC server: <endpoint> <workers> [limits]\n"
@@ -201,6 +211,7 @@ namespace
             << "Run 'homegrowth_harness.exe -- tool_runtime' with tool JSON on stdin.\n"
             << "Run 'homegrowth_harness.exe -- terminal_runtime_v2 <ipc-name>' for the resident terminal owner.\n"
             << "Run 'homegrowth_harness.exe -- session_runtime_v2 <ipc-name>' for Session V2.\n"
+            << "Run 'homegrowth_harness.exe -- session_tool_executor_v2' for resident tool execution.\n"
             << "Run 'homegrowth_harness.exe -- edit_file --toolcall-stdin' for batch edits.\n"
             << "Run 'homegrowth_harness.exe -- message_hub_server <endpoint> <workers>' for IPC.\n"
             << "Run 'homegrowth_harness.exe -- message_hub_client <endpoint>' for binary frames on stdin/stdout.\n"
@@ -226,6 +237,8 @@ namespace
             return homegrowth::terminal_runtime_v2_main(argc, argv);
         if (module == L"session_runtime_v2")
             return homegrowth::session_runtime_v2_main(argc, argv);
+        if (module == L"session_tool_executor_v2")
+            return homegrowth::session_tool_executor_v2_main(argc, argv);
         if (module == L"mcp_client_runtime")
             return homegrowth::mcp_client_runtime_main(argc, argv);
         if (module == L"edit_file")

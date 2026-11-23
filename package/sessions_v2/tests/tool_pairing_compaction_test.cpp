@@ -88,7 +88,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                          std::string_view, std::string_view, const json& current, const json&, bool compact,
                          const json& history, EventSink sink, EventSink, CompactionResponse*,
                          const std::function<void(const json&)>& on_messages, const json&, const json&,
-                         const std::filesystem::path&, bool, std::string_view, bool, detail::RequestDispatch*)
+                         bool, std::string_view, bool, detail::RequestDispatch*)
 {
     const auto index = request_count.fetch_add(1);
     // Match the production request loop: compact PREVIOUS history only,
@@ -252,7 +252,6 @@ int main()
         config.credential_signature = "offline";
         config.model_id = "offline";
         config.endpoint = "https://api.openai.com/v1/chat/completions";
-        config.workspace_path = std::filesystem::temp_directory_path();
         config.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
         config.context_limit = 128000;
         config.compact_threshold = 1; // Always cross it when appending a tool.
@@ -295,7 +294,6 @@ int main()
         fallback.credential_signature = "offline";
         fallback.model_id = "offline";
         fallback.endpoint = "https://api.openai.com/v1/chat/completions";
-        fallback.workspace_path = std::filesystem::temp_directory_path();
         fallback.runtime_path = HH_NATIVE_RUNTIME_CONFIG;
         fallback.context_limit = 128000;
         fallback.compact_threshold = 128000;

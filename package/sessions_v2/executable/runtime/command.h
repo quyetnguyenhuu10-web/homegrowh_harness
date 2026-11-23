@@ -18,14 +18,12 @@ enum class CommandOpcode : std::uint8_t
     approve_tool = 11,
     complete_request = 12,
     cancel_session = 13,
-    grant_sandbox_write = 14,
     external_tool_result = 17,
     enqueue_user_message = 18,
     approve_tools = 19,
     pause_session = 20,
     resume_session = 21,
     retry_request = 22,
-    grant_terminal_unsandboxed = 23,
 };
 
 struct Command final

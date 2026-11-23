@@ -53,8 +53,6 @@ add_library(sessions_v2
     src/session/approve_tool.public.cpp
     src/session/approve_tool.execute.support_public.cpp
     src/session/external_tool_result.public.cpp
-    src/session/grant_sandbox_write.public.cpp
-    src/session/grant_terminal_unsandboxed.public.cpp
     src/session/complete_request.public.cpp
     src/session/enqueue_user_message.public.cpp
     src/session/streaming_turn.cpp
@@ -74,6 +72,8 @@ add_library(sessions_v2
     src/tool/terminal/scan_command_logs.cpp
     src/tool/terminal/broker.cpp
     src/tool/tool_call.public.cpp
+    src/tool/remote_tool_executor.public.cpp
+    src/tool/remote_tool_executor.cpp
     src/tool/tool_call.cpp
     src/tool/tool_call.publish.support_public.cpp
     src/tool/tool_call.publish.support_public.h
@@ -148,6 +148,17 @@ target_link_libraries(terminal_runtime_v2 PRIVATE sessions_v2 message_hub::messa
 add_dependencies(terminal_runtime_v2 account_sandbox_native_terminal_deploy)
 add_dependencies(session_runtime_v2 terminal_runtime_v2)
 
+add_executable(session_tool_executor_v2
+    executable/tool_executor/main.public.cpp
+    src/tool/native_tool_executor.public.cpp
+    src/tool/native_tool_executor.cpp)
+target_include_directories(session_tool_executor_v2 PRIVATE src)
+target_link_libraries(session_tool_executor_v2 PRIVATE sessions_v2)
+if(WIN32)
+    target_compile_definitions(session_tool_executor_v2 PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
+add_dependencies(session_tool_executor_v2 tool_runtime account_sandbox_native_terminal_deploy)
+
 option(SESSIONS_V2_BUILD_TESTS "Build Session V2 owner tests" OFF)
 if(SESSIONS_V2_BUILD_TESTS)
     add_executable(sessions_v2_loop_gateway_probe tests/loop_gateway_probe.cpp)
@@ -193,6 +204,13 @@ if(SESSIONS_V2_BUILD_TESTS)
         HH_TOOL_RESULT_RULES="${CMAKE_SOURCE_DIR}/configs/tool_results.json")
     add_test(NAME sessions_v2_execute_batch_session COMMAND sessions_v2_execute_batch_session_test)
     set_tests_properties(sessions_v2_execute_batch_session PROPERTIES TIMEOUT 70 LABELS "native;session;batch")
+    add_test(NAME sessions_v2_workspace_tool_executor
+        COMMAND "${HH_NODE_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/session-tool-executor.test.mjs"
+            "$<TARGET_FILE:session_tool_executor_v2>"
+            "$<TARGET_FILE:sessions_v2_execute_batch_session_test>")
+    set_tests_properties(sessions_v2_workspace_tool_executor PROPERTIES TIMEOUT 55
+        LABELS "native;session;tool_executor")
     add_executable(sessions_v2_request_pause_test tests/request_pause_test.cpp)
     target_include_directories(sessions_v2_request_pause_test PRIVATE src)
     target_link_libraries(sessions_v2_request_pause_test PRIVATE sessions_v2 model_protocol)
@@ -428,50 +446,11 @@ if(SESSIONS_V2_BUILD_TESTS)
     set_tests_properties(sessions_v2_terminal_stream_buffer PROPERTIES
         TIMEOUT 20 LABELS "native;terminal;message_hub")
 
-    # Native integration needs no Windows accounts, elevation or ACL setup.
-    add_executable(sessions_v2_native_integration
-        tests/native_integration.cpp
-        executable/runtime/config_parser.cpp)
-    target_include_directories(sessions_v2_native_integration PRIVATE src executable/runtime)
-    target_compile_definitions(sessions_v2_native_integration PRIVATE
-        NOMINMAX
-        HH_TOOL_RUNTIME_FILE="$<TARGET_FILE:homegrowth_harness_cli>"
-        HH_SHELL_FILE="$<TARGET_FILE:homegrowth_harness_cli>"
-        HH_EDIT_FILE="$<TARGET_FILE:homegrowth_harness_cli>"
-        HH_TERMINAL_LAUNCHER_FIXTURE="$<TARGET_FILE:account_sandbox_native_terminal_launcher>"
-        HH_NODE_FILE="${CMAKE_SOURCE_DIR}/executable/node/node.exe"
-        HH_TOOL_HOST="${CMAKE_SOURCE_DIR}/executable/tool_runtime_tools/src/_runtime/tool_host_operation.public.js"
-        HH_TOOL_DEFINITIONS="${CMAKE_SOURCE_DIR}/package/tools/src/tool_groups/standard.json"
-        HH_PROTOCOL_REGISTRY="${CMAKE_SOURCE_DIR}/configs/model_protocol.json")
-    target_link_libraries(sessions_v2_native_integration PRIVATE sessions_v2 terminal)
-    add_dependencies(sessions_v2_native_integration tool_runtime_package
-        homegrowth_harness_cli)
-    # The fixture selects the aggregate's private --native-terminal entrypoint,
-    # so it no longer needs a separately copied legacy ConPTY launcher.
-    add_test(NAME sessions_v2_native_multicall
-        COMMAND "$<TARGET_FILE:sessions_v2_native_integration>")
-    add_test(NAME sessions_v2_runtime_permissions_parser
-        COMMAND "$<TARGET_FILE:sessions_v2_native_integration>")
-    set_tests_properties(sessions_v2_runtime_permissions_parser PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        ENVIRONMENT "HH_SESSION_CONFIG_PARSER_ONLY=1"
-        TIMEOUT 30 LABELS "native;config;filesystem_permissions")
-    add_test(NAME sessions_v2_dynamic_write
-        COMMAND "$<TARGET_FILE:sessions_v2_native_integration>")
-    add_test(NAME sessions_v2_workspace_access_tool_order
-        COMMAND "$<TARGET_FILE:sessions_v2_native_integration>")
-    set_tests_properties(sessions_v2_workspace_access_tool_order PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        ENVIRONMENT "HH_SESSION_ACCESS_TOOL_TEST=1"
-        TIMEOUT 90 LABELS "native;psec;access_tool_order")
-    set_tests_properties(sessions_v2_dynamic_write PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        ENVIRONMENT "HH_SESSION_GRANT_ONLY=1"
-        TIMEOUT 90 LABELS "native;psec;sandbox_write")
-    set_tests_properties(sessions_v2_native_multicall PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        TIMEOUT 180
-        LABELS "native;multicall;psec")
+    # The retired native_integration.cpp fixture exercised the removed direct
+    # NativeToolExecutor and in-Session grant API. Keep it out of CMake instead
+    # of compiling an invalid security owner. Its live replacement is
+    # sessions_v2_workspace_tool_executor (Chat IPC -> native executor), with
+    # sessions_v2_terminal_unsandboxed checking native grant-opcode rejection.
 endif()
 
 if(SESSIONS_V2_BUILD_TESTS)

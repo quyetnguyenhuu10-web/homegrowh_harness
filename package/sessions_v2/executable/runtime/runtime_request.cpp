@@ -88,30 +88,6 @@ nlohmann::json Runtime::external_tool_result(const nlohmann::json& payload)
             {"tool_call_id", payload.at("tool_call_id")}};
 }
 
-nlohmann::json Runtime::grant_sandbox_write(const nlohmann::json& payload)
-{
-    require_session();
-    sessions_v2::grant_sandbox_write(*session_,
-                                     std::filesystem::u8path(payload.at("path").get<std::string>()));
-    return {{"access", "read_write"}, {"applies_to", "next_process_launch"}, {"path", payload.at("path")}};
-}
-
-nlohmann::json Runtime::grant_terminal_unsandboxed(const nlohmann::json& payload)
-{
-    require_session();
-    const auto turn_id = payload.at("turn_id").get<std::uint64_t>();
-    const auto tool_index = payload.at("tool_index").get<std::uint64_t>();
-    std::vector<std::uint64_t> children;
-    for (const auto& index : payload.at("child_indices"))
-        children.push_back(index.get<std::uint64_t>());
-    sessions_v2::grant_terminal_unsandboxed(*session_, turn_id, tool_index, children);
-    return {{"status", "granted"},
-            {"turn_id", turn_id},
-            {"tool_index", tool_index},
-            {"child_indices", children},
-            {"applies_to", "one_tool_call"}};
-}
-
 nlohmann::json Runtime::complete_request(const nlohmann::json& payload)
 {
     require_session();

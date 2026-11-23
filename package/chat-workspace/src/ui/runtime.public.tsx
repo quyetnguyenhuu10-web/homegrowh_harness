@@ -371,23 +371,34 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     const snapshot = await call({ method: "activity_snapshot" })
     // This is a Host-owned activity receipt, not a viewport history resync.
     // Never select/open another chat to reconcile its navigation spinner.
+    let recoveredGuestTerminal = false
     applyActivitySnapshot(snapshot, receipt => {
+      // An isolated WebContentsView owns only its mounted conversation. It
+      // must recover a missed terminal receipt without changing other views.
+      if (secondaryConversationId && receipt.conversationId !== secondaryConversationId) return
+      if (secondaryConversationId && receipt.status !== "running"
+        && ui.activity.isRunning(secondaryConversationId)) recoveredGuestTerminal = true
       ui.receive({ type: "activity", activity: receipt })
       if (receipt.status !== "running")
         sendOwner.terminal(receipt.conversationId, receipt.sendId,
           receipt.status, receipt.retractUserMessage === true)
     }, { error, object })
+    // An SSE gap can also drop send_persisted and its completed duration row.
+    // Chat's resync restores the backend's durable seal and exact timeline row.
+    if (recoveredGuestTerminal) resyncCurrent.current()
   }
   useEffect(() => {
-    if (secondary) return
     let disposed = false, timer: number | undefined
+    const hasRunningSend = () => secondaryConversationId
+      ? ui.activity.isRunning(secondaryConversationId)
+      : conversations.some(conversation => ui.activity.isRunning(conversation.id))
     const schedule = () => {
       if (timer !== undefined) window.clearTimeout(timer)
       timer = undefined
-      if (disposed || !conversations.some(conversation => ui.activity.isRunning(conversation.id))) return
+      if (disposed || !hasRunningSend()) return
       // Native SSE events remain the immediate authority. This bounded check
-      // runs only while navigation has a running Session and repairs missed
-      // terminal receipts even if the user never opens that conversation.
+      // runs only while this viewport has a running Session and repairs missed
+      // terminal receipts, including in isolated WebContentsView guests.
       timer = window.setTimeout(() => {
         timer = undefined
         void refreshNavigationActivities().catch(report).finally(() => {
@@ -402,7 +413,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       unsubscribe()
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [ui, secondary, conversations])
+  }, [ui, secondaryConversationId, conversations])
   useEffect(() => {
     // WebContentsView has a separate document.fonts; its ChatContainer must
     // restore uploaded faces independently of the Host renderer. Legacy
@@ -1348,19 +1359,13 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     }}
     // Model/reasoning stay local to this composer until Send. Opening another
     // conversation restores its durable selection via the read-only open request.
-    onAccessSelectionChange={access => {
-      if (access === "workspace_rw_deny" || access === "workspace_rw_ask"
-        || access === "workspace_rw_auto" || access === "workspace_ro_ask") {
-        void call({ method: "set_filesystem_mode", conversationId: view.owner, mode: access })
-          .catch(report)
-        return
-      }
+    onPermissionSelectionChange={(field, value) => {
       const owner = view.owner
       const previous = accessWrites.current.get(owner)
       const write = (previous ?? Promise.resolve()).catch(() => undefined)
         .then(async () => {
-          const saved = await call({ method: "set_access", conversationId: owner, access })
-          if (saved !== true) throw error("set_access", "Desktop did not confirm saved repository permission")
+          const saved = await call({ method: "set_permission", conversationId: owner, field, value })
+          if (saved !== true) throw error("set_permission", "Chat Workspace did not confirm saved permission")
           return undefined
         })
       accessWrites.current.set(owner, write)
@@ -1393,19 +1398,6 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         setOpenedReadOnlyFolders(current => current?.viewId === viewId && current.paths === paths
           ? { viewId, paths: previousPaths } : current)
         throw cause
-      })
-    }} onHostLoopbackSelectionChange={enabled => {
-      const owner = view.owner
-      const previous = accessWrites.current.get(owner)
-      const write = (previous ?? Promise.resolve()).catch(() => undefined)
-        .then(async () => {
-          const saved = await call({ method: "set_host_loopback", conversationId: owner, enabled })
-          if (saved !== true) throw error("set_host_loopback", "Desktop did not confirm localhost permission")
-          return undefined
-        })
-      accessWrites.current.set(owner, write)
-      void write.catch(report).finally(() => {
-        if (accessWrites.current.get(owner) === write) accessWrites.current.delete(owner)
       })
     }} requestBuffer={{ push: page => {
       const current = ui.current()

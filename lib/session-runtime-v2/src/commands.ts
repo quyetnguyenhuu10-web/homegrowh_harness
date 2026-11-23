@@ -103,22 +103,17 @@ export function registerSession(commandId: CommandId, config: SessionConfig): Re
         || Object.entries(config.tools.groups).some(([name, definitions]) =>
             !/^[a-z][a-z0-9_]*$/.test(name) || !Array.isArray(definitions))))
         return invalid("tools.groups", config.tools.groups, "Tool groups must map names to definitions arrays");
-    if (!config.runtime || !validPath(config.runtime.workspace_path)
-        || !validPath(config.runtime.runtime_path))
+    if (!config.runtime || !validPath(config.runtime.runtime_path))
         return invalid("runtime", config.runtime, "runtime configuration is invalid");
-    if (config.runtime.filesystem_permissions !== undefined
-        && (!Array.isArray(config.runtime.filesystem_permissions)
-        || config.runtime.filesystem_permissions.some(entry => !entry || typeof entry !== "object"
-            || Array.isArray(entry) || Object.keys(entry).sort().join(",") !== "access,path"
-            || !validPath(entry.path)
-            || !((/^[a-zA-Z]:/.test(entry.path) && (entry.path[2] === "\\" || entry.path[2] === "/"))
-                || entry.path.startsWith("\\\\"))
-            || (entry.access !== "read_only" && entry.access !== "read_write"))))
-        return invalid("runtime.filesystem_permissions", config.runtime.filesystem_permissions,
-            "filesystem_permissions must contain absolute directory paths and read_only/read_write modes");
-    if (config.runtime.host_loopback !== undefined && typeof config.runtime.host_loopback !== "boolean")
-        return invalid("runtime.host_loopback", config.runtime.host_loopback,
-            "host_loopback must be a boolean");
+    if (!config.runtime.tool_executor
+        || !validPath(config.runtime.tool_executor.endpoint)
+        || !validPath(config.runtime.tool_executor.address))
+        return invalid("runtime.tool_executor", config.runtime.tool_executor,
+            "Native Session requires Chat Tool Executor IPC endpoint and address");
+    if (Object.keys(config.runtime).some(field => !["runtime_path",
+        "session_timeout_ms", "tool_executor"].includes(field)))
+        return invalid("runtime", config.runtime,
+            "Native Session cannot receive tool permission policy or unknown runtime fields");
     const limit = uint64(config.context?.limit_tokens, "register_session", "context.limit_tokens", true);
     if (limit.error !== null) return failure(limit.error);
     const threshold = uint64(config.context?.compact_threshold_tokens, "register_session", "context.compact_threshold_tokens");
@@ -227,36 +222,6 @@ export function approveTools(id: CommandId, turnId: UInt64, indices: UInt64[]): 
     return success([commandId.value, 19, { turn_id: turn.value, tool_indices: toolIndices }]);
 }
 
-/** A trusted Host approval for one ready TerminalRun or a subset of Execute's
- * sandbox:false children. An empty child list means a direct TerminalRun.
- * Native rechecks the exact ready call and consumes this grant once. */
-export function grantTerminalUnsandboxed(id: CommandId, turnId: UInt64,
-    toolIndex: UInt64, childIndices: UInt64[]): Result<SessionCommand> {
-    const commandId = uint64(id, "grant_terminal_unsandboxed", "command_id", true);
-    if (commandId.error !== null) return failure(commandId.error);
-    const turn = uint64(turnId, "grant_terminal_unsandboxed", "turn_id", true);
-    if (turn.error !== null) return failure(turn.error);
-    const index = uint64(toolIndex, "grant_terminal_unsandboxed", "tool_index");
-    if (index.error !== null) return failure(index.error);
-    if (!Array.isArray(childIndices) || childIndices.length > 64)
-        return failure(makeError("grant_terminal_unsandboxed", "validation_error",
-            "child_indices must be an array of at most 64 unique uint64 indices"));
-    const children: bigint[] = [];
-    const seen = new Set<bigint>();
-    for (const child of childIndices) {
-        const converted = uint64(child, "grant_terminal_unsandboxed", "child_index");
-        if (converted.error !== null) return failure(converted.error);
-        if (seen.has(converted.value))
-            return failure(makeError("grant_terminal_unsandboxed", "validation_error",
-                "child_indices must be distinct"));
-        seen.add(converted.value);
-        children.push(converted.value);
-    }
-    return success([commandId.value, 23, {
-        turn_id: turn.value, tool_index: index.value, child_indices: children,
-    }]);
-}
-
 /** Trusted external result staging; only the native Session pairs it with
  * an already-ready provider tool call upon approve_tool. This is never a
  * provider message written by a renderer or by the model itself.
@@ -273,7 +238,7 @@ export function externalToolResult(id: CommandId, turnId: UInt64, toolIndex: UIn
         // Execute is the provider-facing parent of Extension* child calls.
         // The native Session checks that this exact ready Execute contains
         // extension children before it accepts the staged Host result.
-        || !["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "Execute"].includes(name)
+        || !["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "SendMessage", "ListConversations", "Execute"].includes(name)
         || !result || typeof result !== "object" || Array.isArray(result)
         || !Object.hasOwn(result, "value") || !Object.hasOwn(result, "error")
         || ((result.value === null) === (result.error === null))) {
@@ -285,17 +250,6 @@ export function externalToolResult(id: CommandId, turnId: UInt64, toolIndex: UIn
         tool_call_id: callId, tool_name: name,
         result: { value: result.value, error: result.error },
     }]);
-}
-
-/** Invoke Session's pre-existing native dynamic write grant; never carries
- * the model's tool ID/index (the host alone is responsible for user consent). */
-export function grantSandboxWrite(id: CommandId, path: string): Result<SessionCommand> {
-    const commandId = uint64(id, "grant_sandbox_write", "command_id", true);
-    if (commandId.error !== null) return failure(commandId.error);
-    if (typeof path !== "string" || !path.trim() || path.includes("\0"))
-        return failure(makeError("grant_sandbox_write", "validation_error",
-            "A nonempty filesystem path without NUL is required"));
-    return success([commandId.value, 14, { path }]);
 }
 
 export function completeRequest(id: CommandId, turnId: UInt64): Result<SessionCommand> {

@@ -123,7 +123,6 @@ export function isRequest(value: unknown): value is DesktopRequest {
   if (value.method === "shutdown") return true
   if (value.method === "vendor_conversation") return typeof value.extensionId === "string"
     && /^[a-z][a-z0-9-]{0,79}$/.test(value.extensionId)
-    && typeof value.hostAuthorization === "string" && /^[a-f0-9-]{72}$/.test(value.hostAuthorization)
     && (value.action === "authorize" || value.action === "title"
       ? typeof value.conversationId === "string"
         && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(value.conversationId)
@@ -143,20 +142,15 @@ export function isRequest(value: unknown): value is DesktopRequest {
     && (value.preferences.maxRequestRetries === undefined
       || Number.isInteger(value.preferences.maxRequestRetries)
         && Number(value.preferences.maxRequestRetries) >= 0 && Number(value.preferences.maxRequestRetries) <= 5)
-  if (value.method === "models_reserve") return typeof value.hostAuthorization === "string"
-    && /^[a-f0-9-]{72}$/.test(value.hostAuthorization)
-    && Array.isArray(value.namespaces) && value.namespaces.length <= 128
+  if (value.method === "models_reserve") return Array.isArray(value.namespaces) && value.namespaces.length <= 128
     && value.namespaces.every((namespace: unknown) => object(namespace)
       && typeof namespace.extensionId === "string" && Array.isArray(namespace.prefixes)
       && namespace.prefixes.every((prefix: unknown) => typeof prefix === "string"))
-  if (value.method === "models_refresh") return typeof value.hostAuthorization === "string"
-    && /^[a-f0-9-]{72}$/.test(value.hostAuthorization)
+  if (value.method === "models_refresh") return true
   if (value.method === "models_unregister") return typeof value.extensionId === "string"
     && /^[a-z][a-z0-9-]{0,79}$/.test(value.extensionId)
-    && typeof value.hostAuthorization === "string" && /^[a-f0-9-]{72}$/.test(value.hostAuthorization)
   if (value.method === "models_register") return typeof value.extensionId === "string"
     && /^[a-z][a-z0-9-]{0,79}$/.test(value.extensionId)
-    && typeof value.hostAuthorization === "string" && /^[a-f0-9-]{72}$/.test(value.hostAuthorization)
     && (value.prefixes === undefined || Array.isArray(value.prefixes) && value.prefixes.length > 0
       && value.prefixes.length <= 16 && value.prefixes.every((prefix: unknown) =>
         typeof prefix === "string" && /^[a-z0-9-]+\/$/.test(prefix)))
@@ -190,6 +184,11 @@ export function isRequest(value: unknown): value is DesktopRequest {
     && !!value.conversationId && typeof value.requestId === "string" && !!value.requestId
     && typeof value.allow === "boolean"
   if (value.method === "panel_context") return typeof value.conversationId === "string" && !!value.conversationId
+  if (value.method === "list_directory")
+    return typeof value.conversationId === "string"
+      && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(value.conversationId)
+      && typeof value.path === "string" && !!value.path
+      && value.path.length <= 32767 && !value.path.includes("\0")
   if (value.method === "mcp_connect") return typeof value.mcpId === "string" && !!value.mcpId
     && typeof value.connected === "boolean"
   if (value.method === "mcp_create") {
@@ -223,6 +222,37 @@ export function isRequest(value: unknown): value is DesktopRequest {
       && (server.protocolVersion === "2025-11-25" || server.protocolVersion === "2026-07-28")
   }
   if (value.method === "create") return typeof value.repositoryPath === "string" && !!value.repositoryPath
+  if (value.method === "tool_dispatch_next") return Object.keys(value).length === 1
+  if (value.method === "tool_dispatch_started") return Object.keys(value).length === 3
+    && typeof value.id === "string" && /^[a-f0-9-]{36}$/.test(value.id)
+    && object(value.result) && Object.keys(value.result).length === 2
+    && (value.result.value === true && value.result.error === null
+      || value.result.value === null && object(value.result.error)
+        && typeof value.result.error.source === "string"
+        && typeof value.result.error.operation === "string"
+        && typeof value.result.error.type === "string"
+        && typeof value.result.error.message === "string"
+        && Array.isArray(value.result.error.data) && Array.isArray(value.result.error.causes))
+  if (value.method === "tool_dispatch_result") return Object.keys(value).length === 3
+    && typeof value.id === "string" && /^[a-f0-9-]{36}$/.test(value.id)
+    && object(value.result) && Object.keys(value.result).length === 2
+    && (value.result.error === null && object(value.result.value)
+      && object(value.result.value.tool_call) && object(value.result.value.result_message)
+      || value.result.value === null && object(value.result.error)
+        && typeof value.result.error.source === "string"
+        && typeof value.result.error.operation === "string"
+        && typeof value.result.error.type === "string"
+        && typeof value.result.error.message === "string"
+        && Array.isArray(value.result.error.data) && Array.isArray(value.result.error.causes))
+  if (value.method === "tool_dispatch_event") return Object.keys(value).length === 3
+    && typeof value.id === "string" && /^[a-f0-9-]{36}$/.test(value.id)
+    && object(value.event) && typeof value.event.package === "string"
+    && typeof value.event.type === "string"
+    && ["trace", "debug", "info", "warning", "error", "critical"].includes(String(value.event.level))
+    && Array.isArray(value.event.references) && value.event.references.length <= 128
+    && value.event.references.every((item: unknown) => object(item)
+      && typeof item.type === "string" && typeof item.value === "string")
+    && Object.hasOwn(value.event, "data")
   if (value.method === "rename_conversation") return typeof value.conversationId === "string"
     && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(value.conversationId)
     && typeof value.title === "string" && !!value.title.trim() && value.title.length <= 100
@@ -271,6 +301,11 @@ export function isRequest(value: unknown): value is DesktopRequest {
   if (value.method === "get_access") return typeof value.conversationId === "string" && !!value.conversationId
   if (value.method === "set_access") return typeof value.conversationId === "string" && !!value.conversationId
     && typeof value.access === "string" && !!value.access
+  if (value.method === "set_permission") return typeof value.conversationId === "string" && !!value.conversationId
+    && (value.field === "access" ? typeof value.value === "string" && !!value.value
+      : value.field === "filesystem_mode" ? typeof value.value === "string"
+        && (filesystemModes as readonly string[]).includes(value.value)
+      : value.field === "host_loopback" && typeof value.value === "boolean")
   if (value.method === "get_filesystem_mode") return typeof value.conversationId === "string" && !!value.conversationId
   if (value.method === "set_filesystem_mode") return typeof value.conversationId === "string" && !!value.conversationId
     && typeof value.mode === "string" && (filesystemModes as readonly string[]).includes(value.mode)
@@ -306,29 +341,17 @@ export function isRequest(value: unknown): value is DesktopRequest {
           && typeof item.mime === "string" && /^image\/(png|jpeg|webp|gif)$/.test(item.mime)
           && (item.kind === undefined || item.kind === "image")
           && Number.isSafeInteger(item.size) && (item.size as number) > 0))
-      && typeof input.items.model_id === "string" && typeof input.items.access === "string"
-      && (input.items.filesystem_mode === undefined || typeof input.items.filesystem_mode === "string"
-        && (filesystemModes as readonly string[]).includes(input.items.filesystem_mode))
-      && (input.items.host_loopback === undefined || typeof input.items.host_loopback === "boolean")
-      && (input.items.read_only_folders === undefined || Array.isArray(input.items.read_only_folders)
-        && input.items.read_only_folders.length <= 256
-        && input.items.read_only_folders.every((path: unknown) => typeof path === "string" && !!path.trim() && !path.includes("\0")))
+      && typeof input.items.model_id === "string" && !!input.items.model_id
+      && (input.items.reasoning_effort === undefined || typeof input.items.reasoning_effort === "string")
+      && Object.keys(input.items).every(key => key === "model_id" || key === "reasoning_effort")
   }
   if (value.method === "composer_snapshot") {
     const items = value.items
     return typeof value.conversationId === "string" && !!value.conversationId
       && typeof value.viewId === "string" && !!value.viewId
       && object(items) && typeof items.model_id === "string" && !!items.model_id
-      && typeof items.access === "string" && !!items.access
       && (items.reasoning_effort === undefined || typeof items.reasoning_effort === "string")
-      && (items.filesystem_mode === undefined || typeof items.filesystem_mode === "string"
-        && (filesystemModes as readonly string[]).includes(items.filesystem_mode))
-      && (items.host_loopback === undefined || typeof items.host_loopback === "boolean")
-      && (items.read_only_folders === undefined || Array.isArray(items.read_only_folders)
-        && items.read_only_folders.length <= 256
-        && items.read_only_folders.every((path: unknown) => typeof path === "string" && !!path.trim() && !path.includes("\0")))
-      && Object.keys(items).every(key => ["model_id", "reasoning_effort", "access", "filesystem_mode",
-        "host_loopback", "read_only_folders"].includes(key))
+      && Object.keys(items).every(key => key === "model_id" || key === "reasoning_effort")
   }
   if (typeof value.conversationId !== "string" || !value.conversationId) return false
   if (typeof value.viewId !== "string" || !value.viewId) return false

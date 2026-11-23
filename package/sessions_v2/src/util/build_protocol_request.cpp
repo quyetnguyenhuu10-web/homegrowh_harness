@@ -163,7 +163,7 @@ nlohmann::json build_protocol_request(const nlohmann::json& protocol, HistoryCon
                                       const std::string& model_id,
                                       const nlohmann::json& transcript, const nlohmann::json& tools,
                                       std::string_view context_prompt, const nlohmann::json& request_options,
-                                      const std::filesystem::path& workspace_path, bool image_enabled)
+                                      bool image_enabled)
 {
     using json = nlohmann::json;
     if (!convert_history)
@@ -193,7 +193,6 @@ nlohmann::json build_protocol_request(const nlohmann::json& protocol, HistoryCon
         throw ErrorException(convert_error<Error>(std::move(*converted.error)));
     json input = std::move(*converted.value);
     require_complete_tool_results(input);
-    (void)workspace_path;
     json body = {{"model", model_id}, {"stream", true}};
     if (!context_prompt.empty())
     {

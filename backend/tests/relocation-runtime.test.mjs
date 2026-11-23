@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { Worker } from "node:worker_threads"
 import { test } from "node:test"
@@ -10,24 +9,56 @@ import { resolve } from "node:path"
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const installed = resolve(root, "backend/dist")
 const legacy = resolve(root, "plugins/chat-workspace/dist/backend")
-const digest = path => createHash("sha256").update(readFileSync(path)).digest("hex")
 
-test("one canonical backend bundle and compatibility compiled workers stay byte-identical", () => {
+test("Root and Workspace are independent packaged backend artifacts, not copied runtime bundles", () => {
   for (const name of [
     "runtime.mjs", "database_service.worker.mjs",
     "session_row_ram.worker.js", "terminal_delta.worker.js",
   ]) {
     assert.ok(existsSync(resolve(installed, name)), name)
-    assert.ok(existsSync(resolve(legacy, name)), name)
-    assert.equal(digest(resolve(installed, name)), digest(resolve(legacy, name)), name)
+    assert.equal(existsSync(resolve(legacy, name)), false,
+      `Chat Workspace must not duplicate Root runtime/worker: ${name}`)
   }
   assert.ok(existsSync(resolve(installed, "main.mjs")))
+  assert.equal(existsSync(resolve(legacy, "main.mjs")), false,
+    "Workspace must not ship a second in-process Root entrypoint")
+  assert.ok(existsSync(resolve(legacy, "workspace_service.mjs")))
+  assert.ok(existsSync(resolve(legacy, "tool_dispatch_cli.mjs")))
+  const rootBundle = readFileSync(resolve(installed, "runtime.mjs"), "utf8")
+  const workspaceBundle = readFileSync(resolve(legacy, "workspace_service.mjs"), "utf8")
+  assert.match(rootBundle, /async function openWorkspaceBackendRpc\(/)
+  assert.match(rootBundle, /workspace_service\.mjs/)
+  assert.match(workspaceBundle, /function createWorkspaceBackendService\(/)
+  for (const item of ["openWorkspaceRepositoryStore", "createHostModels", "createWorkspacePermissionOwner"])
+    assert.doesNotMatch(rootBundle, new RegExp(`function ${item}\\(`), item)
   assert.equal(existsSync(resolve(root, "package/chat-workspace/src/backend/config.ts")), false)
   assert.equal(existsSync(resolve(root, "package/chat-workspace/src/server.shared_leaf.ts")), false)
   assert.equal(existsSync(resolve(root, "package/chat-workspace/src/database_service.worker.ts")), false)
   assert.equal(existsSync(resolve(root, "package/chat-workspace/src/backend/session_row_ram.ts")), false)
-  assert.match(readFileSync(resolve(root, "package/chat-workspace/src/backend/host.public.ts"), "utf8"),
-    /@hh\/chat-workspace-backend\/host/)
+  assert.equal(existsSync(resolve(root, "package/chat-workspace/src/runtime.public.ts")), false)
+  assert.equal(existsSync(resolve(root, "package/chat-workspace/src/server.public.ts")), false)
+  assert.equal(existsSync(resolve(root, "package/chat-workspace/src/backend/host.public.ts")), false)
+  assert.ok(existsSync(resolve(root, "backend/src/backend/host.public.ts")))
+})
+
+test("Chat Workspace production code cannot import the Root Backend implementation", () => {
+  const productionRoots = [
+    "package/chat-workspace/src", "package/chat-workspace/internal",
+    "package/chat-workspace/lib", "plugins/chat-workspace/src",
+  ]
+  const forbidden = /(?:from\s*|import\s*\(|require\s*\()\s*["'][^"']*(?:@hh\/chat-workspace-backend|(?:\.\.\/)+backend\/)/g
+  const inspect = directory => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (["dist", "node_modules", "build"].includes(entry.name)) continue
+      const path = resolve(directory, entry.name)
+      if (entry.isDirectory()) inspect(path)
+      else if (/\.(?:[cm]?js|tsx?)$/.test(entry.name)) {
+        const matches = [...readFileSync(path, "utf8").matchAll(forbidden)]
+        assert.deepEqual(matches, [], `Root Backend import in Chat Workspace production: ${path}`)
+      }
+    }
+  }
+  for (const directory of productionRoots) inspect(resolve(root, directory))
 })
 
 test("canonical compiled runtime retains original ready/finalize/wire protocol and independent DB worker", async () => {
@@ -93,13 +124,21 @@ test("root row worker answers real native Worker message and preserves isolation
   }
 })
 
-test("canonical Electron-only guard refuses plain Node without spawning any Session", () => {
+test("canonical backend entry starts under plain Node and reports bootstrap failures as structured errors", () => {
+  const env = { ...process.env }
+  delete env.HH_DESKTOP_ROOT
+  delete env.HH_CHAT_GATEWAY_OWNER_TOKEN
+  delete env.ELECTRON_RUN_AS_NODE
   const result = spawnSync(process.execPath, [resolve(installed, "main.mjs")], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    env,
     encoding: "utf8", timeout: 5000,
   })
   assert.equal(result.status, 1)
-  assert.match(result.stderr, /Chat Workspace requires the Electron Node runtime/)
+  const issue = JSON.parse(result.stderr.trim())
+  assert.equal(issue.source, "desktop")
+  assert.equal(issue.operation, "bootstrap")
+  assert.match(issue.message, /Missing Chat Workspace root/)
+  assert.deepEqual(Object.keys(issue).sort(), ["causes", "data", "message", "operation", "source", "type"])
   assert.doesNotMatch(result.stdout, /workspace_ready/)
 })
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { loadLatestPage, loadPage, HistoryPagerError } from "../dist/index.js";
@@ -111,5 +111,52 @@ test("invalidated cache fails; valid but lagging prefix exposes caughtUp false",
     other.close();
     await assert.rejects(loadLatestPage(f.conversationId, f.repo, f.root),
       cause => cause instanceof HistoryPagerError && cause.code === "CACHE_NOT_MATERIALIZED");
+  } finally { await f.close(); }
+});
+
+test("flat root catalog paginates by conversation ID without repository metadata", async () => {
+  const f = await fixture(245);
+  try {
+    const flat = join(f.root, f.conversationId);
+    await rename(f.directory, flat);
+    await rm(join(flat, "repo.json"));
+    const catalog = new DatabaseSync(join(f.root, "catalog.sqlite"));
+    catalog.exec("CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, database_file TEXT NOT NULL)");
+    catalog.prepare("INSERT INTO conversations VALUES (?,?,?)")
+      .run(f.conversationId, "A flat conversation", "conversation.db");
+    catalog.close();
+    const latest = await loadLatestPage(f.conversationId, "", f.root);
+    assert.deepEqual(latest.currentPage, { firstRowId: "row-126", lastRowId: "row-245" });
+    const previous = await loadPage(f.conversationId, "", latest.currentPage, "old", f.root);
+    assert.deepEqual(previous.currentPage, { firstRowId: "row-6", lastRowId: "row-125" });
+    assert.equal(previous.hasOld, true);
+    assert.equal((await loadPage(f.conversationId, "", previous.currentPage, "old", f.root)).rows.length, 5);
+    assert.deepEqual((await readdir(flat)), ["conversation.db"]);
+  } finally { await f.close(); }
+});
+
+test("flat pages follow an explicitly configured root catalog path", async () => {
+  const f = await fixture(130);
+  try {
+    const flat = join(f.root, f.conversationId);
+    await rename(f.directory, flat);
+    await rm(join(flat, "repo.json"));
+    const indexDirectory = join(f.root, "index");
+    await mkdir(indexDirectory);
+    const catalogPath = join(indexDirectory, "root-index.sqlite");
+    const catalog = new DatabaseSync(catalogPath);
+    try {
+      catalog.exec("CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, database_file TEXT NOT NULL)");
+      catalog.prepare("INSERT INTO conversations VALUES(?,?,?)")
+        .run(f.conversationId, "Custom index", "conversation.db");
+    } finally { catalog.close(); }
+    // The default path does not exist: reading the custom catalog is required.
+    await assert.rejects(loadLatestPage(f.conversationId, "", f.root));
+    const latest = await loadLatestPage(f.conversationId, "", f.root, catalogPath);
+    assert.equal(latest.rows.length, 120);
+    const older = await loadPage(f.conversationId, "", latest.currentPage, "old", f.root, catalogPath);
+    assert.equal(older.rows.length, 10);
+    await assert.rejects(loadLatestPage(f.conversationId, "", f.root, join(f.root, "..", "outside.sqlite")),
+      cause => cause instanceof HistoryPagerError && cause.code === "INVALID_STORAGE");
   } finally { await f.close(); }
 });

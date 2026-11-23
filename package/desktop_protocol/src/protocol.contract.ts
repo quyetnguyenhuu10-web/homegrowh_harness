@@ -200,6 +200,8 @@ export type ChatInput = {
   type: "send";
   id: string;
   text: string;
+  /** Send carries model selection only; Workspace persists tool policy and
+   * permissions using its own APIs before the Root request. */
   items: Record<string, unknown>;
   images?: ImageAttachment[];
   mcpMentions?: McpMention[];
@@ -473,6 +475,13 @@ export type DesktopRequest = {
   conversationId: string;
   access: string;
 } | {
+  /** Generic Composer permission intent. Workspace Backend validates and
+   * persists the field; the renderer does not classify permission values. */
+  method: "set_permission";
+  conversationId: string;
+  field: "access" | "filesystem_mode" | "host_loopback";
+  value: string | boolean;
+} | {
   method: "get_filesystem_mode";
   conversationId: string;
 } | {
@@ -482,6 +491,11 @@ export type DesktopRequest = {
 } | {
   method: "get_read_only_folders";
   conversationId: string;
+} | {
+  /** Chat owns File Explorer directory listing, not Root's native Session/DB. */
+  method: "list_directory";
+  conversationId: string;
+  path: string;
 } | {
   method: "set_read_only_folders";
   conversationId: string;
@@ -534,9 +548,49 @@ export type DesktopRequest = {
   method: "send";
   input: ChatInput;
 } | {
+  /** Private localhost-only pull: Workspace Backend executes the next
+   * provider-authored ready tool; Root Backend never invokes Tool Dispatcher. */
+  method: "tool_dispatch_next";
+} | {
+  /** Exact unmodified native Tool Dispatcher response for one issued call. */
+  method: "tool_dispatch_result";
+  id: string;
+  result: {
+    value: { tool_call: unknown; result_message: unknown };
+    error: null;
+  } | {
+    value: null;
+    error: { source: string; operation: string; type: string; message: string;
+      data: unknown[]; causes: unknown[] };
+  };
+} | {
+  /** Chat Workspace acknowledges resident init BEFORE Root starts model HTTP. */
+  method: "tool_dispatch_started";
+  id: string;
+  result: {
+    value: true;
+    error: null;
+  } | {
+    value: null;
+    error: { source: string; operation: string; type: string; message: string;
+      data: unknown[]; causes: unknown[] };
+  };
+} | {
+  /** Native dispatcher event, separate from and never modifying tool_result. */
+  method: "tool_dispatch_event";
+  id: string;
+  event: {
+    package: string;
+    level: "trace" | "debug" | "info" | "warning" | "error" | "critical";
+    type: string;
+    references: { type: string; value: string }[];
+    data: unknown;
+  };
+} | {
   method: "composer_snapshot";
   conversationId: string;
   viewId: string;
+  /** Unsent model choice only; no permission or tool policy fields. */
   items: Record<string, unknown>;
 } | {
   method: "queue_draft";

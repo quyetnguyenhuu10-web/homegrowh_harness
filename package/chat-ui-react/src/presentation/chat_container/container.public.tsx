@@ -74,6 +74,35 @@ import "./text_appearance.css"
 
 export type * from "./types.js"
 
+/** A duration is a Send footer. An older native EOF snapshot may be inserted
+ * before the last uncorrelated reply fragment; keep the footer after that
+ * content but stop at the first row explicitly owned by a different Send. */
+function placeDurationFooters(rows: readonly ChatRenderItem[]): ChatRenderItem[] {
+  const ordered = [...rows]
+  for (const duration of rows) {
+    if (duration.type !== "session_duration") continue
+    const start = ordered.findIndex(row => row.type === "user"
+      && (row.inputId === duration.sendId || row.id === duration.sendId))
+    const index = ordered.indexOf(duration)
+    if (start < 0 || index < start) continue
+    let end = index
+    for (let at = index + 1; at < ordered.length; at++) {
+      const next = ordered[at]!
+      if (next.type === "session_duration" && next.sendId !== duration.sendId
+        || next.type === "user" && next.inputId !== duration.sendId && next.id !== duration.sendId
+          && next.activeSessionId !== duration.sendId && next.sendId !== duration.sendId
+        || next.sendId !== undefined && next.sendId !== duration.sendId
+        || next.activeSessionId !== undefined && next.activeSessionId !== duration.sendId) break
+      end = at
+    }
+    if (end > index) {
+      ordered.splice(index, 1)
+      ordered.splice(end, 0, duration)
+    }
+  }
+  return ordered
+}
+
 
 /** Loading overlays either boundary without displacing retained messages,
  * including empty pages and pages extending an internally bounded tool run. */
@@ -353,7 +382,7 @@ export function ChatContainer(options: ChatContainerOptions) {
   const previousRuns = useRef<readonly (readonly ChatRenderItem[])[]>([])
   const { toolRuns, statisticsSweeps } = useMemo(() => {
     const boundary = pageGroupBoundaries.current.get(transcript.activePane)
-    const groups = groupToolRuns(placeFileChanges(transcript.rows),
+    const groups = groupToolRuns(placeDurationFooters(placeFileChanges(transcript.rows)),
       boundary?.starts, boundary?.ends, renderRowId)
     const toolRuns = groups.map((items, index) => {
       const previous = previousRuns.current[index]
@@ -385,8 +414,21 @@ export function ChatContainer(options: ChatContainerOptions) {
   // it owns the *approximate* clock before Host/Session assigns an active ID.
   const pendingUser = [...transcript.rows].reverse().find(row => row.type === "user"
     && row.activeSessionId && (row.inputId === row.activeSessionId || row.id === row.activeSessionId))
-  const workSendId = options.activeSession?.sendId ?? (pendingUser?.type === "user"
+  const activeWorkSendId = options.activeSession?.sendId ?? (pendingUser?.type === "user"
     ? pendingUser.activeSessionId : undefined)
+  // Native EOF may settle the active Session/user marker before its precise
+  // session_duration row reaches the viewport. Keep the already mounted clock
+  // for that SAME Send during this transport gap. A duration row is native EOF
+  // proof and wins immediately, even if reply fading or tool animation persists.
+  const lastSeenWork = useRef<{ conversationId?: string; sendId: string; startedAtMs: number } | null>(null)
+  const latestUser = [...transcript.rows].reverse().find(row => row.type === "user")
+  const remembered = lastSeenWork.current
+  const waitingForNativeDuration = !activeWorkSendId && remembered !== null
+    && remembered.conversationId === options.conversationId
+    && latestUser?.type === "user"
+    && (latestUser.inputId === remembered.sendId || latestUser.id === remembered.sendId)
+    && !transcript.rows.some(row => row.type === "session_duration" && row.sendId === remembered.sendId)
+  const workSendId = activeWorkSendId ?? (waitingForNativeDuration ? remembered?.sendId : undefined)
   const workUser = workSendId ? transcript.rows.find(row => row.type === "user"
     && (row.inputId === workSendId || row.id === workSendId)) : undefined
   const candidateWorkStart = workUser?.type === "user" && typeof workUser.timestampMs === "number"
@@ -395,16 +437,16 @@ export function ChatContainer(options: ChatContainerOptions) {
   // user echo may be delayed by preflight. Never move a running approximate
   // clock forwards just because that authoritative row replaces the pending
   // object under the same ID.
-  const liveWorkStart = useRef<{ sendId: string; startedAtMs: number } | null>(null)
-  if (workSendId && typeof candidateWorkStart === "number"
+  if (activeWorkSendId && typeof candidateWorkStart === "number"
     && Number.isSafeInteger(candidateWorkStart) && candidateWorkStart >= 0) {
-    const previously = liveWorkStart.current
-    if (previously?.sendId !== workSendId)
-      liveWorkStart.current = { sendId: workSendId, startedAtMs: candidateWorkStart }
+    const previously = lastSeenWork.current
+    if (previously?.sendId !== activeWorkSendId || previously.conversationId !== options.conversationId)
+      lastSeenWork.current = { conversationId: options.conversationId,
+        sendId: activeWorkSendId, startedAtMs: candidateWorkStart }
     else if (candidateWorkStart < previously.startedAtMs)
       previously.startedAtMs = candidateWorkStart
-  } else if (!workSendId) liveWorkStart.current = null
-  const retainedWorkStart = liveWorkStart.current
+  } else if (!waitingForNativeDuration) lastSeenWork.current = null
+  const retainedWorkStart = lastSeenWork.current
   const workStartedAtMs = retainedWorkStart !== null && workSendId !== undefined
     && retainedWorkStart.sendId === workSendId
     ? retainedWorkStart.startedAtMs : candidateWorkStart
@@ -412,10 +454,10 @@ export function ChatContainer(options: ChatContainerOptions) {
     row.type === "session_duration" && row.sendId === workSendId)
   const showLiveWorkDuration = !!workSendId && !hasExactWorkDuration
     && typeof workStartedAtMs === "number" && Number.isSafeInteger(workStartedAtMs)
-  const workAfterGroup = !showLiveWorkDuration ? -1 : toolRuns.reduce((last, group, index) =>
-    group.some(row => row.sendId === workSendId || row.activeSessionId === workSendId
-      || row.type === "user" && (row.inputId === workSendId || row.id === workSendId))
-      ? index : last, -1)
+  // Until native EOF, this selected conversation's active Send owns its live
+  // tail. Reply/tool fragments can arrive without sendId; never pin the timer
+  // beside an earlier correlated tool while new content is still appended.
+  const workAfterGroup = showLiveWorkDuration ? toolRuns.length - 1 : -1
   useLayoutEffect(() => { previousRuns.current = toolRuns }, [toolRuns])
   // The scroll owner recreates the source callback during render. The stable
   // ref-backed forwarding callback above lets memoized groups reuse the same
@@ -440,7 +482,7 @@ export function ChatContainer(options: ChatContainerOptions) {
     const retainedGroupEnds = new Set(toolRuns
       .filter(group => group[0]?.type === "tool")
       .map(group => renderRowId(group[group.length - 1]!)))
-    const groups = groupToolRuns(placeFileChanges(transcript.stagedPage.rows),
+    const groups = groupToolRuns(placeDurationFooters(placeFileChanges(transcript.stagedPage.rows)),
       retainedGroupStarts, retainedGroupEnds, renderRowId)
     return { groups, sweeps: statisticsSweepStates(groups),
       boundary: { starts: retainedGroupStarts, ends: retainedGroupEnds } }
@@ -555,6 +597,7 @@ export function ChatContainer(options: ChatContainerOptions) {
       onModelSelectionChange={options.onModelSelectionChange}
       onComposerSelectionSnapshot={options.onComposerSelectionSnapshot}
       onAccessSelectionChange={options.onAccessSelectionChange}
+      onPermissionSelectionChange={options.onPermissionSelectionChange}
       onHostLoopbackSelectionChange={options.onHostLoopbackSelectionChange}
       readOnlyFolders={options.readOnlyFolders} listDirectory={options.listDirectory}
       resolveFileIcon={options.resolveFileIcon}

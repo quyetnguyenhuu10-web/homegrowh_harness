@@ -97,6 +97,9 @@ contextBridge.exposeInMainWorld("hhChatSurface", {
 /** The child ChatContainer may use the same non-domain OS operations as the
  * original parent. Host controls the allowlist and authenticates each view. */
 contextBridge.exposeInMainWorld("desktopNative", {
+  async requestChat(request: import("@hh/desktop-protocol/types").DesktopRequest): Promise<Result> {
+    return ipcRenderer.invoke("desktop:chat-request", request)
+  },
   async copyText(value: string): Promise<Result<true>> {
     return value.length <= INLINE_CLIPBOARD_CHARS
       ? ipcRenderer.invoke("desktop:chat-surface-system", "copyText", value)

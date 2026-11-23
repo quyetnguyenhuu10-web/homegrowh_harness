@@ -15,10 +15,8 @@
 #include <event_port>
 #include <tool/tool_groups.h>
 #include <tool/execute_extensions.shared_leaf.h>
-#include <tool/terminal/unsandboxed_request.h>
 #include <algorithm>
 #include <string_view>
-#include <filesystem>
 #include <future>
 #include <vector>
 
@@ -96,21 +94,6 @@ void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_in
     auto call = control_check(data, [&] { return data.streaming_turn->reserve(turn_id, tool_index); });
     try
     {
-        // Only the trusted Host's prior one-call grant can authorize a
-        // sandbox:false request. A missing grant yields an ordinary paired
-        // tool result; no terminal child is launched.
-        const auto unrestricted = detail::terminal_unsandboxed_request(call);
-        const auto grant_key = std::make_pair(turn_id, tool_index);
-        const auto grant = data.terminal_unsandboxed_grants.find(grant_key);
-        const bool identity_matches =
-            grant != data.terminal_unsandboxed_grants.end() && grant->second.canonical_call == call;
-        const bool trusted_unsandboxed =
-            unrestricted.direct && identity_matches && grant->second.child_indices.empty();
-        std::set<std::uint64_t> permitted_children;
-        if (!unrestricted.direct && identity_matches)
-            permitted_children = grant->second.child_indices;
-        if (grant != data.terminal_unsandboxed_grants.end())
-            data.terminal_unsandboxed_grants.erase(grant);
         begin_tool_context(data);
         detail::append_tool_call(data.session_current, nlohmann::json(call));
 
@@ -122,16 +105,7 @@ void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_in
         detail::require_not_cancelled(data, "approve_tool");
         detail::HandledToolCall handled;
         const auto& name = call.at("function").at("name").get_ref<const std::string&>();
-        if (unrestricted.direct && !trusted_unsandboxed)
-            handled = data.tool_handler.group_result(
-                call, nullptr,
-                Error{"sessions_v2",
-                      "terminal_unsandboxed",
-                      "permission_denied",
-                      "TerminalRun sandbox:false requires explicit trusted user approval",
-                      {{{"turn_id", turn_id}, {"tool_index", tool_index}}},
-                      {}});
-        else if (!detail::advertised_tool(data.tool_definitions, name))
+        if (!detail::advertised_tool(data.tool_definitions, name))
             handled = data.tool_handler.group_result(
                 call, nullptr,
                 Error{"sessions_v2",
@@ -151,54 +125,8 @@ void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_in
                 error = external_error(external.at("error"));
             handled = data.tool_handler.group_result(call, external.at("value"), error);
         }
-        else if (name == "RequestWorkspaceAccess")
-        {
-            // Grant is made only by the separate trusted Session API
-            // *before* approve_tool. Model arguments never grant access.
-            auto args =
-                nlohmann::json::parse(call.at("function").value("arguments", std::string()), nullptr, false);
-            std::string path;
-            bool approved = false;
-            if (args.is_object() && args.contains("path") && args.at("path").is_string() &&
-                args.at("path").get_ref<const std::string&>().find('\0') == std::string::npos)
-            {
-                path = args.at("path").get<std::string>();
-                std::error_code ec;
-                const auto requested = std::filesystem::canonical(std::filesystem::u8path(path), ec);
-                if (!ec && std::filesystem::is_directory(requested))
-                {
-                    for (const auto& granted : data.runtime.write_paths)
-                    {
-                        std::error_code equivalent_error;
-                        if (std::filesystem::equivalent(requested, granted, equivalent_error) &&
-                            !equivalent_error)
-                        {
-                            approved = true;
-                            break;
-                        }
-                    }
-                    if (!approved)
-                        for (const auto& granted : data.approved_workspace_write_paths)
-                        {
-                            std::error_code equivalent_error;
-                            if (std::filesystem::equivalent(requested, granted, equivalent_error) &&
-                                !equivalent_error)
-                            {
-                                approved = true;
-                                break;
-                            }
-                        }
-                }
-            }
-            handled = data.tool_handler.group_result(call,
-                                                     {{"status", approved ? "approved" : "denied"},
-                                                      {"access", approved ? "read_write" : "none"},
-                                                      {"path", path},
-                                                      {"applies_to", approved ? "following_tools" : "none"}},
-                                                     std::nullopt);
-        }
         else if (name == "Execute")
-            handled = detail::execute_batch(data, call, turn_id, tool_index, permitted_children,
+            handled = detail::execute_batch(data, call, turn_id, tool_index,
                                             &model_text::for_tool, &model_protocol::tool_results::project);
         else if (name == "ToolCatalog")
         {
@@ -283,7 +211,7 @@ void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_in
             }
         }
         else
-            handled = data.tool_handler.execute(call, trusted_unsandboxed);
+            handled = data.tool_handler.execute(call, turn_id, tool_index);
         detail::require_not_cancelled(data, "approve_tool");
         // The full tool_result event was emitted before execute() returned.
         // Only the model-context copy and its usage estimate are filtered.
@@ -360,14 +288,14 @@ void approve_tools(Session& session, std::uint64_t turn_id, const std::vector<st
                 const auto call = calls[pos].second;
                 pending.push_back(
                     std::async(std::launch::async,
-                               [&data, call]
+                               [&data, call, turn_id, tool_index = calls[pos].first]
                                {
                                    detail::ToolCallHandler worker(
-                                       data.port, data.workspace_path, data.runtime, data.execution_tool_definitions,
+                                       data.port, data.runtime, data.execution_tool_definitions,
                                        data.tool_result_timeout_ms, data.close_token, data.terminal_owner_id,
                                        data.conversation_db_path, data.conversation_id,
-                                       data.terminal_delta_endpoint, data.terminal_delta_address, false);
-                                   auto result = worker.execute(call);
+                                       data.terminal_delta_endpoint, data.terminal_delta_address, false, true);
+                                   auto result = worker.execute(call, turn_id, tool_index);
                                    worker.finish_worker();
                                    return result;
                                }));

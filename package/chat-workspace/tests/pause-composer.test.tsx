@@ -1,4 +1,3 @@
-import { isTextAppearance } from "@hh/desktop-protocol"
 import { selectionCore } from '../src/ui/presentation.public.js'
 import { expect, test } from "bun:test"
 import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises"
@@ -7,7 +6,6 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ChatComposer } from "@hh/chat-ui-react/composer"
 import { PersonalizationWorkspace } from "@hh/chat-ui-react/personalization"
-import { createUiState } from "../../../backend/src/backend/ui_state.js"
 import { createConversationActivityState } from "@hh/chat-presentation-core"
 
 const markup = (pauseState?: "pausing" | "paused" | "resuming") => renderToStaticMarkup(createElement(ChatComposer, { selectionCore,
@@ -72,25 +70,13 @@ test("activity carries native pause metadata through navigation and does not res
   expect(state.isRunning("owner")).toBe(false)
 })
 
-test("the retired Stop preference is ignored on loading and removed when saving", async () => {
-  const directory = await mkdtemp(join(import.meta.dir, "../../../.verify-audit/pause-preferences-"))
-  try {
-    await mkdir(join(directory, "tmp"), { recursive: true })
-    await writeFile(join(directory, "tmp", "chat-workspace-ui.json"), JSON.stringify({
-      preferences: { locale: "en", showTodoList: true, userBubbleColor: "#212225",
-        stopBehavior: "pause" },
-    }))
-    const state = await createUiState(directory, isTextAppearance)
-    expect(state.preferences()).not.toHaveProperty("stopBehavior")
-    await state.setPreferences(state.preferences())
-    expect((await createUiState(directory, isTextAppearance)).preferences()).not.toHaveProperty("stopBehavior")
-    const html = renderToStaticMarkup(createElement(PersonalizationWorkspace, {
-      initialTab: "session",
-    }))
-    expect(html).not.toContain('data-stop-behavior')
-    expect(html).not.toContain('hh-personalization__stop-picker')
-    expect(html).toContain("Số lần thử lại Request tối đa")
-    expect(html).not.toContain('<select')
-    expect(html).not.toContain('<option')
-  } finally { await rm(directory, { recursive: true, force: true }) }
+test("retired Stop preference is absent from the personalization session view", () => {
+  const html = renderToStaticMarkup(createElement(PersonalizationWorkspace, {
+    initialTab: "session",
+  }))
+  expect(html).not.toContain('data-stop-behavior')
+  expect(html).not.toContain('hh-personalization__stop-picker')
+  expect(html).toContain("Số lần thử lại Request tối đa")
+  expect(html).not.toContain('<select')
+  expect(html).not.toContain('<option')
 })

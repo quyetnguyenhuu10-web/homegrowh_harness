@@ -49,12 +49,15 @@ test("only Public composition imports support groups; support groups never impor
   expect(publicHost).not.toContain("let repositoryDispatch")
 })
 
-test("Public resolves the Job executable and passes its value to workspace lifecycle", () => {
+test("Desktop connects to external Root and Chat instead of owning their process lifecycle", () => {
   const publicHost = source("desktop_host.public.ts")
   const workspace = source("desktop_host.workspace_runtime.support_public.ts")
-  expect(publicHost).toContain("await launchWorkspace(desktopJobOwner(root))")
-  expect(workspace).toContain("launchWorkspace(jobOwnerExecutable: string)")
-  expect(workspace).toContain("spawn(jobOwnerExecutable,")
+  expect(publicHost).toContain("await launchWorkspace()")
+  expect(workspace).toContain("async function launchWorkspace()")
+  expect(workspace).toContain('argument("--backend-url")')
+  expect(workspace).toContain('argument("--chat-model-url")')
+  expect(workspace).not.toContain("spawn(")
+  expect(workspace).not.toContain("node:child_process")
   expect(workspace).not.toContain("desktopJobOwner(")
   expect(workspace).not.toContain("job_owner.support_public")
 })

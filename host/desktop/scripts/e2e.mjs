@@ -1,4 +1,3 @@
-import { normalize_error } from "@hh/error-contract"
 import { createServer } from "node:http"
 import { randomUUID } from "node:crypto"
 import { spawn, spawnSync } from "node:child_process"
@@ -8,6 +7,8 @@ import { fileURLToPath } from "node:url"
 import { DatabaseSync } from "node:sqlite"
 import { parse, stringify } from "smol-toml"
 import { installedExecutable, installedRuntimeConfig } from "../../../scripts/runtime-install.mjs"
+import { splitConversationStorage } from "../../../scripts/migrations/split_conversations.mjs"
+import { startIndependentBackendFixture } from "./independent-backend-fixture.mjs"
 
 const desktop = fileURLToPath(new URL("..", import.meta.url))
 const terminalMode = process.argv.includes("--terminal")
@@ -15,6 +16,8 @@ const root = resolve(desktop, "../.."), executable = installedExecutable("homegr
 const audit = resolve(root, ".verify-audit"); await mkdir(audit, { recursive: true })
 const temporary = await mkdtemp(resolve(audit, "desktop-native-"))
 const workspace = resolve(temporary, "workspace"); await mkdir(workspace)
+await splitConversationStorage({ legacyRoot: resolve(temporary, "no-legacy-source"),
+  conversationRoot: resolve(temporary, "db"), workspaceRoot: resolve(temporary, "db-workspace"), apply: true })
 const signature = `hh/test/desktop-${randomUUID()}`
 const credential = (operation, value) => {
   const child = spawnSync(executable, ["--", "credential"], { input: JSON.stringify({ operation, signature, ...(value ? { value } : {}) }),
@@ -62,6 +65,7 @@ const server = createServer(async (request, response) => {
 await new Promise(done => server.listen(0, "127.0.0.1", done))
 const address = server.address()
 const base = `http://127.0.0.1:${address.port}`
+let backendFixture
 try {
   credential("set", "desktop-synthetic-fixture-only")
   if (terminalMode) await writeFile(resolve(workspace, "terminal-fixture.cjs"), `
@@ -83,16 +87,37 @@ try {
   await writeFile(resolve(temporary, "runtimev2.toml"), stringify(runtime))
   await writeFile(resolve(temporary, "providers.toml"),
     await readFile(resolve(root, "configs/providers.toml"), "utf8"))
+  // The Session model API resolves its protocol registry alongside the
+  // supplied runtimev2.toml. Retain the real DSL documents, rebasing only
+  // this isolated fixture's relative file locators to their source paths.
+  const protocolRoot = resolve(root, "configs")
+  const registry = JSON.parse(await readFile(resolve(protocolRoot, "model_protocol.json"), "utf8"))
+  for (const field of ["database_events", "tool_results", "output_images"])
+    if (typeof registry[field] === "string") registry[field] = resolve(protocolRoot, registry[field])
+  for (const protocol of Object.values(registry.protocols))
+    for (const field of ["history", "usage", "tools_use"])
+      if (typeof protocol[field] === "string") protocol[field] = resolve(protocolRoot, protocol[field])
+  await writeFile(resolve(temporary, "model_protocol.json"), JSON.stringify(registry))
   await writeFile(resolve(temporary, "settings.toml"), stringify({ active_model: "desktop-fixture", model: [{
     model_id: "desktop-fixture", name: "Desktop fixture", active_endpoint: `${base}/v1/responses`,
     provider_id: "hh-stress", protocol_id: "mock_responses",
     credential_id: signature, context_limit: 100000, compact_threshold: 80000,
     compaction_prompt_path: resolve(root, "COMPACTION.md"), reasoning_efforts: [], include_thinking_in_history: true,
   }] }))
-  const env = { ...process.env, HH_DESKTOP_FIXTURE_CONTROL: base }; delete env.ELECTRON_RUN_AS_NODE
+  backendFixture = await startIndependentBackendFixture({
+    root, repository: workspace, databaseRoot: resolve(temporary, "db"),
+    workspaceRoot: resolve(temporary, "db-workspace"),
+    runtimePath: resolve(temporary, "runtimev2.toml"),
+    protocolPath: resolve(temporary, "model_protocol.json"), providerOrigins: [base],
+  })
+  const env = { ...process.env, HH_DESKTOP_FIXTURE_CONTROL: base }
+  delete env.HH_CHAT_HOST_GRANT
+  delete env.HH_ROOT_API_TOKEN
+  delete env.ELECTRON_RUN_AS_NODE
   const child = spawn(process.execPath, [resolve(desktop, "scripts/start.mjs"),
     terminalMode ? "--smoke-terminal" : "--smoke-stream", "--profile", resolve(temporary, "profile"),
-    "--workspace", workspace, "--db-root", resolve(temporary, "db"), "--runtime-config", resolve(temporary, "runtimev2.toml")],
+    "--chat-model-url", backendFixture.chatModelUrl,
+    "--runtime-config", resolve(temporary, "runtimev2.toml")],
     { cwd: desktop, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
   let diagnostics = ""
   child.stdout.on("data", bytes => { process.stdout.write(bytes); diagnostics = (diagnostics + bytes.toString()).slice(-16000) })
@@ -100,12 +125,20 @@ try {
   const code = await new Promise((done, reject) => { child.once("error", reject); child.once("exit", done) })
   if (code !== 0) throw Error(`Electron streaming test exited ${code}: ${diagnostics}`)
   if (requests !== (terminalMode ? 3 : 1) || body?.model !== "desktop-fixture") throw Error("Unexpected native fixture model request count")
-  const { listConversations } = await import("../lib/conversation_list/dist/conversation_list.public.js")
-  const conversations = await listConversations(resolve(temporary, "db"), normalize_error)
-  if (conversations[0]?.first_user_messages[conversations[0].conversation_ids[0]] !== (terminalMode ? "Desktop native terminal fixture" : "Desktop streaming fixture")) throw Error("User Send was not persisted")
+  const index = new DatabaseSync(resolve(temporary, "db", "catalog.sqlite"), { readOnly: true })
+  const owners = index.prepare("SELECT id FROM conversations ORDER BY rowid").all()
+  index.close()
+  if (owners.length !== 1) throw Error("Expected one conversation in the migrated root index")
+  const conversationId = owners[0].id
+  const transcript = new DatabaseSync(resolve(temporary, "db", conversationId, "conversation.db"), { readOnly: true })
+  try {
+    const expected = terminalMode ? "Desktop native terminal fixture" : "Desktop streaming fixture"
+    const initial = transcript.prepare("SELECT data_json FROM events WHERE type='user_message' ORDER BY row_position LIMIT 1").get()
+    if (typeof initial?.data_json !== "string" || !initial.data_json.includes(expected))
+      throw Error("User Send was not persisted")
+  } finally { transcript.close() }
   if (terminalMode) {
-    const owner = conversations[0], conversationId = owner.conversation_ids[0]
-    const database = new DatabaseSync(resolve(temporary, "db", owner.repo, conversationId, "conversation.db"), { readOnly: true })
+    const database = new DatabaseSync(resolve(temporary, "db", conversationId, "conversation.db"), { readOnly: true })
     try {
       const commands = database.prepare("SELECT terminal_id, command_id, completed FROM terminal_command_streams").all()
       if (commands.length !== 1 || commands[0].completed !== 1) throw Error("Native command finish was not persisted in its conversation")
@@ -118,6 +151,7 @@ try {
   }
   console.log(JSON.stringify({ nativeSession: true, terminal: terminalMode, modelRequests: requests, database: true, artifacts: temporary }))
 } finally {
+  await backendFixture?.close()
   stream?.end(); server.closeAllConnections(); await new Promise(done => server.close(done))
   credential("erase")
 }

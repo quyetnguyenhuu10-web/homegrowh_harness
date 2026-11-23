@@ -1,5 +1,5 @@
 import { lstat, readFile } from "node:fs/promises";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { serialize } from "node:v8";
 
@@ -55,29 +55,56 @@ async function existingDirectory(path: string): Promise<void> {
     throw new HistoryPagerError("INVALID_STORAGE", `Expected a real directory: ${path}`);
 }
 
-async function locate(conversationId: string, repo: string, dbPath: string): Promise<string> {
+async function locate(conversationId: string, repo: string, dbPath: string,
+  catalogDbPath?: string): Promise<string> {
   component(conversationId, "conversationId");
-  if (typeof repo !== "string" || !repo.trim())
-    throw new HistoryPagerError("INVALID_ARGUMENT", "repo must be nonempty");
+  // A blank repo selects the new root-backend flat catalog. The repository
+  // link is independently owned by Chat Workspace and must not participate in
+  // conversation history file lookup.
+  if (typeof repo !== "string")
+    throw new HistoryPagerError("INVALID_ARGUMENT", "repo must be a string");
   if (typeof dbPath !== "string" || !dbPath.trim())
     throw new HistoryPagerError("INVALID_ARGUMENT", "dbPath must be a nonempty directory");
 
   // repo is either the directory name stored under dbPath or the full repository
   // path, which resolves to its basename. No file path can escape dbPath.
-  const repoName = component(isAbsolute(repo) ? basename(resolve(repo)) : repo, "repo");
+  const flat = repo === "";
+  const repoName = flat ? "" : component(isAbsolute(repo) ? basename(resolve(repo)) : repo, "repo");
   const root = resolve(dbPath);
-  const repoDirectory = join(root, repoName);
+  const repoDirectory = flat ? root : join(root, repoName);
   const conversationDirectory = join(repoDirectory, conversationId);
   await existingDirectory(root);
   await existingDirectory(repoDirectory);
   await existingDirectory(conversationDirectory);
 
-  const metadata: unknown = JSON.parse(await readFile(join(conversationDirectory, "repo.json"), "utf8"));
-  if (!record(metadata) || metadata.conversation_id !== conversationId || !record(metadata.repository) ||
-      typeof metadata.repository.path !== "string") {
-    throw new HistoryPagerError("INVALID_STORAGE", "Conversation metadata does not match the requested ID");
+  let metadata: Record<string, unknown>;
+  if (flat) {
+    // Root backend owns this catalog; neither repo.json nor a workspace link
+    // is needed to identify a persisted conversation or its database filename.
+    const indexPath = resolve(catalogDbPath ?? join(root, "catalog.sqlite"));
+    const indexRelative = relative(root, indexPath);
+    if (!indexRelative || indexRelative === ".." || indexRelative.startsWith(`..${sep}`)
+      || isAbsolute(indexRelative))
+      throw new HistoryPagerError("INVALID_STORAGE", "Root catalog must remain inside the conversation root");
+    const info = await lstat(indexPath);
+    if (!info.isFile() || info.isSymbolicLink())
+      throw new HistoryPagerError("INVALID_STORAGE", "Root catalog must be a regular SQLite file");
+    const catalog = new DatabaseSync(indexPath, { readOnly: true });
+    try {
+      const entry = catalog.prepare("SELECT database_file FROM conversations WHERE id = ?").get(conversationId);
+      if (!entry || typeof entry.database_file !== "string")
+        throw new HistoryPagerError("INVALID_STORAGE", "Conversation is missing from the root catalog");
+      metadata = { conversation_id: conversationId, database_file: entry.database_file };
+    } finally { catalog.close(); }
+  } else {
+    const candidate: unknown = JSON.parse(await readFile(join(conversationDirectory, "repo.json"), "utf8"));
+    if (!record(candidate) || candidate.conversation_id !== conversationId
+      || !record(candidate.repository) || typeof candidate.repository.path !== "string") {
+      throw new HistoryPagerError("INVALID_STORAGE", "Conversation metadata does not match the requested ID");
+    }
+    metadata = candidate;
   }
-  if (isAbsolute(repo) && resolve(metadata.repository.path) !== resolve(repo))
+  if (!flat && isAbsolute(repo) && resolve((metadata.repository as { path: string }).path) !== resolve(repo))
     throw new HistoryPagerError("INVALID_STORAGE", "Conversation does not belong to the requested repository");
 
   let file: unknown = metadata.database_file ?? "conversation.db";
@@ -154,8 +181,9 @@ function bounded(rows: DbRow[]): HistoryRow[] {
 }
 
 async function query(conversationId: string, repo: string, dbPath: string,
-  direction: "latest" | "old" | "new", cursor?: PageCursor): Promise<HistoryPage> {
-  const filename = await locate(conversationId, repo, dbPath);
+  direction: "latest" | "old" | "new", cursor?: PageCursor,
+  catalogDbPath?: string): Promise<HistoryPage> {
+  const filename = await locate(conversationId, repo, dbPath, catalogDbPath);
   // Strict read-only open: no cache sync, implicit schema creation, Session or RAM.
   const db = openReadOnlyDatabase(filename);
   const statements: SqliteStatement[] = [];
@@ -236,17 +264,17 @@ async function query(conversationId: string, repo: string, dbPath: string,
 
 /** Read exactly one adjacent page from an already materialized DB cache. */
 export async function loadPage(conversationId: string, repo: string, currentPage: PageCursor,
-  direction: "new" | "old", dbPath: string): Promise<HistoryPage> {
+  direction: "new" | "old", dbPath: string, catalogDbPath?: string): Promise<HistoryPage> {
   if (direction !== "old" && direction !== "new")
     throw new HistoryPagerError("INVALID_ARGUMENT", "Direction must be new or old");
   if (!currentPage || typeof currentPage.firstRowId !== "string" ||
       !currentPage.firstRowId || typeof currentPage.lastRowId !== "string" || !currentPage.lastRowId)
     throw new HistoryPagerError("INVALID_ARGUMENT", "currentPage requires firstRowId and lastRowId");
-  return query(conversationId, repo, dbPath, direction, currentPage);
+  return query(conversationId, repo, dbPath, direction, currentPage, catalogDbPath);
 }
 
 /** Initial durable page; independent of a running Session. */
 export async function loadLatestPage(conversationId: string, repo: string,
-  dbPath: string): Promise<HistoryPage> {
-  return query(conversationId, repo, dbPath, "latest");
+  dbPath: string, catalogDbPath?: string): Promise<HistoryPage> {
+  return query(conversationId, repo, dbPath, "latest", undefined, catalogDbPath);
 }

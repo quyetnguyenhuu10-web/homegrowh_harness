@@ -10,7 +10,6 @@ import { mapStaticConfig } from "../../../lib/session-runtime-v2/src/static_conf
 
 const root = resolve(import.meta.dir, "../../..")
 const settings = join(root, "configs/settings.toml")
-const grant = "a".repeat(72)
 const namespaces = [{ extensionId: "fixture", prefixes: ["fixture/"] }]
 const model = {
   model_id: "fixture/native-mcp",
@@ -89,20 +88,16 @@ test("Host-authenticated late extension registration atomically claims a fresh n
   expect(store.get(model.model_id)).toMatchObject(model)
 })
 
-test("Host-authenticated cross-process request cannot be spoofed without its capability", () => {
-  expect(isRequest({ method: "models_reserve", namespaces })).toBe(false)
-  expect(isRequest({ method: "models_reserve", namespaces, hostAuthorization: grant })).toBe(true)
-  expect(isRequest({ method: "models_register", extensionId: "fixture", models: [model] })).toBe(false)
-  expect(isRequest({ method: "models_register", extensionId: "fixture", models: [model],
-    hostAuthorization: grant })).toBe(true)
+test("model request wire validates namespace and model fields without a Host token", () => {
+  expect(isRequest({ method: "models_reserve", namespaces })).toBe(true)
+  expect(isRequest({ method: "models_register", extensionId: "fixture", models: [model] })).toBe(true)
   expect(isRequest({ method: "models_register", extensionId: "additional", models: [model],
-    prefixes: ["additional/"], hostAuthorization: grant })).toBe(true)
+    prefixes: ["additional/"] })).toBe(true)
   expect(isRequest({ method: "models_register", extensionId: "additional", models: [model],
-    prefixes: ["additional/"], hostAuthorization: "invalid" })).toBe(false)
+    prefixes: ["../"] })).toBe(false)
   expect(isRequest({ method: "models_register", extensionId: "additional", models: [model],
-    prefixes: ["../"], hostAuthorization: grant })).toBe(false)
-  expect(isRequest({ method: "models_refresh" })).toBe(false)
-  expect(isRequest({ method: "models_refresh", hostAuthorization: grant })).toBe(true)
+    prefixes: ["additional/"], models: [] })).toBe(false)
+  expect(isRequest({ method: "models_refresh" })).toBe(true)
 })
 
 test("extension.toml declares reusable API permissions and namespaces, not individual models", async () => {

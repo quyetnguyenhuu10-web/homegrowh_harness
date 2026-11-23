@@ -51,6 +51,53 @@ test("authoritative user echo confirms optimistic Send even if HTTP acknowledgem
   assert.equal(view.buffer.snapshot().length, 2)
 })
 
+test("late native user echo and resync keep Send first as tool and reply fragments stream", () => {
+  const ui = state(20), view = ui.open("a", "v")
+  ui.optimistic("a", { id: "send", text: "run" })
+  const thinking = { id: "thinking", type: "thinking", sendId: "send", content: "working" }
+  const tool = { id: "tool", type: "tool", sendId: "send", name: "read", payload: {} }
+  const reply = { id: "reply", type: "reply", sendId: "send", content: "result" }
+  const echoed = { id: "send", inputId: "send", type: "user", content: "run", timestampMs: 101 }
+  for (const row of [thinking, tool, reply]) ui.receive(render([row]))
+  ui.receive(render([echoed]))
+  assert.deepEqual(view.buffer.snapshot().map(row => row.id), ["send", "thinking", "tool", "reply"])
+  // A snapshot produced during the native echo race can contain the user row
+  // last even though it has the same immutable Send identity.
+  ui.resync(snapshot([thinking, tool, reply, echoed]))
+  assert.deepEqual(view.buffer.snapshot().map(row => row.id), ["send", "thinking", "tool", "reply"])
+  ui.receive(render([{ id: "reply-next", type: "reply", sendId: "send", content: "next" }]))
+  assert.deepEqual(view.buffer.snapshot().map(row => row.id), ["send", "thinking", "tool", "reply", "reply-next"])
+})
+
+test("full native replacement and cold resync place a late user before its Send rows", () => {
+  const ui = state(20), view = ui.open("a", "v")
+  const tool = { id: "tool", type: "tool", sendId: "send", name: "read", payload: {} }
+  const reply = { id: "reply", type: "reply", sendId: "send", content: "answer" }
+  const user = { id: "send", inputId: "send", type: "user", content: "question" }
+  ui.receive({ ...render([]), change: { type: "batch", mutations: [
+    { type: "clear" }, { type: "append", items: [tool, reply, user] },
+  ] } })
+  assert.deepEqual(view.buffer.snapshot().map(row => row.id), ["send", "tool", "reply"])
+  ui.resync(snapshot([tool, reply, user]))
+  assert.deepEqual(view.buffer.snapshot().map(row => row.id), ["send", "tool", "reply"])
+})
+
+test("uncorrelated legacy stream rows cannot push a mounted native user to resync tail", () => {
+  const ui = state(20), view = ui.open("a", "v")
+  ui.optimistic("a", { id: "send", text: "run" })
+  const thinking = { id: "thinking", type: "thinking", content: "working" }
+  const reply = { id: "reply", type: "reply", content: "answer" }
+  const echoed = { id: "send", inputId: "send", type: "user", content: "run" }
+  ui.receive(render([thinking, reply]))
+  ui.receive(render([echoed]))
+  ui.resync(snapshot([thinking, reply, echoed]))
+  assert.deepEqual(view.buffer.snapshot().map(row => row.id), ["send", "thinking", "reply"])
+  ui.receive({ ...render([]), change: { type: "batch", mutations: [
+    { type: "clear" }, { type: "append", items: [thinking, reply, echoed] },
+  ] } })
+  assert.deepEqual(view.buffer.snapshot().map(row => row.id), ["send", "thinking", "reply"])
+})
+
 test("late snapshots retain protected live rows and never reset a historical page", () => {
   const ui = state(), view = ui.open("a", "v")
   ui.receive(render([reply("r", "new")]))

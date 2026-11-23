@@ -344,67 +344,21 @@ sessions_v2::SessionConfig parse_session_config(nlohmann::json&& input)
         if (context.contains("previous_history_fingerprint"))
             config.previous_history_fingerprint = required_string(context, "previous_history_fingerprint");
         config.session_timeout_ms = required_int(runtime, "session_timeout_ms");
-        config.workspace_path = required_string(runtime, "workspace_path");
-        if (runtime.contains("host_loopback"))
-        {
-            if (!runtime.at("host_loopback").is_boolean())
-                throw std::invalid_argument("runtime.host_loopback must be boolean");
-            config.host_loopback = runtime.at("host_loopback").get<bool>();
-        }
-        if (runtime.contains("workspace_read_only"))
-        {
-            if (!runtime.at("workspace_read_only").is_boolean())
-                throw std::invalid_argument("runtime.workspace_read_only must be boolean");
-            config.workspace_read_only = runtime.at("workspace_read_only").get<bool>();
-        }
-        if (runtime.contains("filesystem_permissions"))
-        {
-            const auto& entries = runtime.at("filesystem_permissions");
-            if (!entries.is_array())
-                throw std::invalid_argument("runtime.filesystem_permissions must be an array");
-            for (const auto& entry : entries)
-            {
-                if (!entry.is_object() || entry.size() != 2 || !entry.contains("path") ||
-                    !entry.contains("access"))
-                    throw std::invalid_argument(
-                        "Each runtime.filesystem_permissions entry needs path and access only");
-                const auto path_text = required_string(entry, "path");
-                auto path = std::filesystem::u8path(path_text);
-                if (!path.is_absolute() || path_text.find('\0') != std::string::npos)
-                    throw std::invalid_argument("runtime.filesystem_permissions.path must be absolute");
-                const auto access = required_string(entry, "access");
-                account_sandbox::filesystem_access mode;
-                if (access == "read_only")
-                    mode = account_sandbox::filesystem_access::read_only;
-                else if (access == "read_write")
-                    mode = account_sandbox::filesystem_access::read_write;
-                else
-                    throw std::invalid_argument("Unknown runtime.filesystem_permissions.access");
-                config.filesystem_permissions.push_back({std::move(path), mode});
-            }
-        }
-        const auto network = required_string(runtime, "network_access");
-        if (network == "none")
-            config.network = account_sandbox::network_access::none;
-        else if (network == "internet_client")
-            config.network = account_sandbox::network_access::internet_client;
-        else
-            throw sessions_v2::ErrorException(
-                sessions_v2::Error{"sessions_v2",
-                                   "parse_session_config",
-                                   "configuration_error",
-                                   "Unknown runtime network access",
-                                   {{{"field", "runtime.network_access"}, {"value", network}}},
-                                   {}});
+        const auto& executor = required_field(runtime, "tool_executor");
+        if (!executor.is_object() || executor.size() != 2)
+            throw std::invalid_argument("Invalid native tool executor route");
+        config.tool_executor_endpoint = required_string(executor, "endpoint");
+        config.tool_executor_address = required_string(executor, "address");
+        if (!config.tool_executor_endpoint.starts_with(R"(\\.\pipe\hh-session-tool-)") ||
+            config.tool_executor_address != "tool.execution")
+            throw std::invalid_argument("Invalid private native tool executor route");
         for (const auto& field : runtime.items())
-            if (field.key() != "workspace_path" && field.key() != "runtime_path" &&
-                field.key() != "session_timeout_ms" && field.key() != "network_access" &&
-                field.key() != "workspace_read_only" && field.key() != "host_loopback" &&
-                field.key() != "filesystem_permissions")
+            if (field.key() != "runtime_path" &&
+                field.key() != "session_timeout_ms" && field.key() != "tool_executor")
                 throw sessions_v2::ErrorException(sessions_v2::Error{"sessions_v2",
                                                                      "parse_session_config",
                                                                      "configuration_error",
-                                                                     "Unsupported runtime permission field",
+                                                                     "Unsupported native Session runtime field",
                                                                      {{{"field", field.key()}}},
                                                                      {}});
         config.runtime_path = required_string(runtime, "runtime_path");

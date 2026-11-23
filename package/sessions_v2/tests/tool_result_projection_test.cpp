@@ -1055,7 +1055,7 @@ int main()
                             {{"type", "input_image"}, {"image_url", "hhasset:" + asset_id + ".png"}}})}}});
         const auto user_responses =
             sessions_v2::detail::build_protocol_request(asset_protocol, &model_protocol::history::convert, "vision-fixture", user_asset_history,
-                                                        json::array(), "", json::object(), {}, true);
+                                                        json::array(), "", json::object(), true);
         require(user_responses.at("input")
                     .at(0)
                     .at("content")
@@ -1073,7 +1073,7 @@ int main()
                json::array({{{"type", "input_image"}, {"image_url", "hhasset:" + asset_id + ".png"}}})}}});
         const auto model_responses =
             sessions_v2::detail::build_protocol_request(asset_protocol, &model_protocol::history::convert, "vision-fixture", model_asset_history,
-                                                        json::array(), "", json::object(), {}, true);
+                                                        json::array(), "", json::object(), true);
         // Responses replays a generated assistant image as a provider-native
         // image_generation_call, NOT an assistant input_image message.
         const auto& generated = model_responses.at("input").at(0);
@@ -1091,7 +1091,7 @@ int main()
         asset_protocol["request"] = chat_compaction_protocol["request"];
         const auto user_chat =
             sessions_v2::detail::build_protocol_request(asset_protocol, &model_protocol::history::convert, "vision-fixture", user_asset_history,
-                                                        json::array(), "", json::object(), {}, true);
+                                                        json::array(), "", json::object(), true);
         require(user_chat.at("messages").at(0).at("content").at(1).at("type") == "image_url" &&
                     user_chat.at("messages")
                         .at(0)
@@ -1104,7 +1104,7 @@ int main()
                 "Chat Completions must materialize images then map them via DSL");
         const auto model_chat =
             sessions_v2::detail::build_protocol_request(asset_protocol, &model_protocol::history::convert, "vision-fixture", model_asset_history,
-                                                        json::array(), "", json::object(), {}, true);
+                                                        json::array(), "", json::object(), true);
         require(model_chat.at("messages").at(0).at("role") == "assistant" &&
                     model_chat.at("messages").at(0).at("content").at(0).at("type") == "image_url" &&
                     model_chat.at("messages")
@@ -1117,7 +1117,7 @@ int main()
                         .starts_with("data:image/png;base64,"),
                 "Chat DSL must map restored model image to an assistant image_url");
         const auto text_only = sessions_v2::detail::build_protocol_request(
-            asset_protocol, &model_protocol::history::convert, "text-fixture", user_asset_history, json::array(), "", json::object(), {}, false);
+            asset_protocol, &model_protocol::history::convert, "text-fixture", user_asset_history, json::array(), "", json::object(), false);
         require(text_only.at("messages").at(0).at("content").at(1).at("type") == "text",
                 "Text-only models must not receive bytes from old image history");
         std::filesystem::remove_all(image_root);

@@ -11,4 +11,3 @@ import type { ReadonlyFolderEvent } from "./readonly_folder_event.js"
 export const { openChatWorkspaceServer } =
   createWorkspaceServerOwner({ createServer, normalize_error, isRequest })
 export type ChatWorkspaceServer = ServerPort<HostEvent | ReadonlyFolderEvent>
-export type { CustomFont, CustomFontsPort } from "./backend/custom_fonts.contract.js"

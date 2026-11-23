@@ -214,7 +214,7 @@ CompactionResult request(const std::string&, TransportProvider, const std::strin
                          std::string_view, std::string_view, const nlohmann::json&, const nlohmann::json&,
                          bool, const nlohmann::json&, EventSink response, EventSink, CompactionResponse*,
                          const std::function<void(const nlohmann::json&)>& on_messages, const nlohmann::json&,
-                         const nlohmann::json&, const std::filesystem::path&, bool, std::string_view, bool,
+                         const nlohmann::json&, bool, std::string_view, bool,
                          detail::RequestDispatch*)
 {
     if (on_messages)
@@ -402,8 +402,7 @@ fs.writeFileSync('after-pass.txt','AFTER_GRANTED');)JS";
                    {"tools", {{"definitions", definitions}, {"result_timeout_ms", fixture_timeout_ms}}},
                    {"context", {{"limit_tokens", 1000000}, {"compact_threshold_tokens", 1000000}}},
                    {"runtime",
-                    {{"workspace_path", utf8(workspace)},
-                     {"runtime_path", utf8(policy)},
+                    {{"runtime_path", utf8(policy)},
                      {"session_timeout_ms", -1},
                      {"network_access", "none"}}}};
         // The renderer always supplies workspace_read_only (false in RW modes).

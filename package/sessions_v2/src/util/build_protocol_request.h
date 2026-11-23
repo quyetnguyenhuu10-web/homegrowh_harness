@@ -2,7 +2,6 @@
 
 #include <nlohmann/json.hpp>
 #include <model_protocol>
-#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -22,6 +21,5 @@ namespace sessions_v2::detail
         const nlohmann::json& tools,
         std::string_view context_prompt,
         const nlohmann::json& request_options,
-        const std::filesystem::path& workspace_path = {},
         bool image_enabled = false);
 }

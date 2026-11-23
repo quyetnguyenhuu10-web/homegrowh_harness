@@ -1,6 +1,9 @@
 /** Declaration-only contract extracted from ui_state.ts. Runtime APIs remain in their original owner. */
 
-import type { SavedTextAppearance } from "../fonts/font_metadata.contract.js";
+export type SavedTextAppearance = Record<
+  "ai" | "user" | "tool" | "repository" | "conversation",
+  { fontFamily: string; color: string }
+>;
 
 export type UiPreferences = {
   locale: "vi" | "en";

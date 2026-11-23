@@ -315,7 +315,7 @@ The following definitions are copied verbatim from `package/tools/src/tool_group
     "type": "function",
     "function": {
       "name": "TerminalManager",
-      "description": "Inspect individual native terminalId statuses, exit codes and log paths. One terminalId owns one command. Supply terminalId, terminalIds, or {} to inspect ALL conversation-owned terminals. Uses native completion state, not log headers; logs live under conversation DB terminal_logs/<terminalId>/terminal.log.",
+      "description": "Inspect individual native terminalId statuses, exit codes and log paths. One terminalId owns one command. Supply terminalId, terminalIds, or {} to inspect ALL conversation-owned terminals. Uses native completion state, not log headers; logs live under Chat Workspace conversation storage terminal_logs/<terminalId>/terminal.log.",
       "strict": false,
       "parameters": {
         "type": "object",

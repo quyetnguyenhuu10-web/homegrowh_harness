@@ -70,7 +70,7 @@ CompactionResult request(const std::string& credential_signature,
                          CompactionResponse* compaction_response,
                          const std::function<void(const nlohmann::json&)>& on_messages,
                          const nlohmann::json& request_options, const nlohmann::json& request_protocol,
-                         const std::filesystem::path& workspace_path, bool image_enabled,
+                         bool image_enabled,
                          std::string_view loop_id, bool transcript, detail::RequestDispatch* dispatch)
 {
     secrets::SecureSecretResult api_key = secrets::resolve_secure(credential_signature);
@@ -88,7 +88,7 @@ CompactionResult request(const std::string& credential_signature,
                                              compaction_prompt, session_current, tool_definitions, history,
                                              response_sink, compact, summary_sink, compaction_response,
                                              on_messages, context_prompt, request_options, request_protocol,
-                                             workspace_path, image_enabled, loop_id, transcript, dispatch);
+                                             image_enabled, loop_id, transcript, dispatch);
     if (response.error)
     {
         throw ErrorException(
@@ -755,7 +755,7 @@ TurnResult run_turn(EventPortCapabilities port, const std::string& credential_si
                     const std::function<void(const nlohmann::json&)>& on_tools,
                     const std::function<void(const nlohmann::json&)>& on_messages, std::stop_token stop,
                     const nlohmann::json& request_options, const nlohmann::json& request_protocol,
-                    const std::filesystem::path& workspace_path, bool image_enabled,
+                    bool image_enabled,
                     const std::function<void()>& on_provider_response, std::string_view loop_id,
                     bool transcript, RequestDispatch* dispatch, RequestRunner request_runner)
 {
@@ -848,7 +848,7 @@ TurnResult run_turn(EventPortCapabilities port, const std::string& credential_si
                                         has_summary ? provider_sink(&summary_context, stop)
                                                     : sessions_v2::EventSink{},
                                         nullptr, on_messages, request_options, request_protocol,
-                                        workspace_path, image_enabled, loop_id, transcript, dispatch);
+                                        image_enabled, loop_id, transcript, dispatch);
         }
         catch (const ErrorException&)
         {
@@ -928,7 +928,7 @@ detail::TurnResult execute_request_turn(
         input.event_port, input.credential_signature, input.endpoint, input.model_id, input.selected_provider,
         input.compaction_prompt, input.context_prompt, input.session_current, input.tool_definitions,
         input.compact, input.history, on_tools, on_messages, stop, input.request_options,
-        input.request_protocol, input.workspace_path, input.image_enabled, on_provider_response,
+        input.request_protocol, input.image_enabled, on_provider_response,
         input.loop_id, input.transcript, input.dispatch, input.request_runner);
 }
 } // namespace
@@ -970,7 +970,6 @@ std::uint64_t start_request(Session& session, RequestStage&& stage)
     {
         detail::require_not_cancelled(data, "start_request");
         const auto id = stage.token_;
-        data.terminal_unsandboxed_grants.clear();
         detail::emit_request_payload(id, data.loop_id, data.session_current.at("messages"),
                                      !data.request_payload_started,
                                      data.port.emit_operation);
@@ -995,7 +994,6 @@ std::uint64_t start_request(Session& session, RequestStage&& stage)
                               data.tool_definitions,
                               data.history,
                               stage.compact_,
-                              data.workspace_path,
                               data.image_enabled,
                               detail::mcp_event_origins(data.mcp_tools),
                               data.execution_tool_definitions,

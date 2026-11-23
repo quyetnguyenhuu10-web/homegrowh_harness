@@ -4,7 +4,7 @@ import type {
   PluginHandle, PluginRegistry, SessionEvent, SessionEventBuffer, SessionOptions, SessionSend,
   SessionControl, SessionInterventionReceipt, HHError,
 } from "./session.types.js"
-import { checkAccess, error, validateInput } from "./session.validate.js"
+import { resolveConversationDatabaseFile, error, validateInput } from "./session.validate.js"
 import { bindCodexEndpoint } from "./session.codex_endpoint.js"
 import { externalWorkspaceDirectory } from "./session.workspace_access.js"
 import { nextRetry } from "./retry_backoff.js"
@@ -25,7 +25,7 @@ export function createTerminalDeltaInbox(hub: TerminalDeltaHub, options: {
 }
 export type { TerminalDeltaHub, TerminalDeltaFrame, TerminalDeltaBatch } from "./terminal_delta.contract.js";
 
-export type { SessionOptions, SessionSend, SessionEvent, SessionEventBuffer, PluginRegistry, PluginHandle, AccessSelection, AccessLease, FilesystemMode, WorkspaceAccessRequest, ExtensionDeployRequest, TerminalUnsandboxedRequest, ExtensionControlRequest, SessionControl, SessionInterventionReceipt } from "./session.types.js";
+export type { SessionOptions, SessionSend, SessionEvent, SessionEventBuffer, PluginRegistry, PluginHandle, AccessSelection, AccessLease, FilesystemMode, SessionToolExecution, WorkspaceAccessRequest, ExtensionDeployRequest, TerminalUnsandboxedRequest, ExtensionControlRequest, SessionControl, SessionInterventionReceipt } from "./session.types.js";
 export type { PreviousContextCheckpoint } from "./session.types.js";
 
 type ObjectValue = Record<string, unknown>
@@ -110,17 +110,6 @@ export function createSessionApi(options: SessionOptions) {
     throw error("create_session", "configuration_error", "Canonical Session error normalizer is required")
   if (!options || !options.registry || typeof options.registry.resolve !== "function")
     throw error("create_session", "configuration_error", "An active Plugin Service registry is required")
-  if (typeof options.acquire_access !== "function")
-    throw error("create_session", "configuration_error", "Native repository access lease is required")
-  if (options.filesystem_mode !== undefined && ![
-    "workspace_rw_deny", "workspace_rw_ask", "workspace_rw_auto", "workspace_ro_ask",
-  ].includes(options.filesystem_mode))
-    throw error("create_session", "configuration_error", "Invalid filesystem mode")
-  if (options.read_only_folders !== undefined && (!Array.isArray(options.read_only_folders)
-    || options.read_only_folders.some(path => typeof path !== "string" || !path)))
-    throw error("create_session", "configuration_error", "Invalid read-only directory list")
-  if (options.host_loopback !== undefined && typeof options.host_loopback !== "boolean")
-    throw error("create_session", "configuration_error", "Invalid localhost permission")
   if (options.terminal_delta !== undefined
     && (typeof options.terminal_delta.endpoint !== "string" || !options.terminal_delta.endpoint
       || typeof options.terminal_delta.address !== "string" || !options.terminal_delta.address
@@ -163,40 +152,55 @@ export function createSessionApi(options: SessionOptions) {
         }
         // Resolve only when Send actually starts. Merely constructing a Host
         // facade must never connect to a plugin that is not ready yet.
-        const [session, modelPlugin, database] = await preflight(Promise.all([
+        const [session, database] = await preflight(Promise.all([
           resolvePlugin(options.registry, "session.runtime"),
-          resolvePlugin(options.registry, "session.model"),
           resolvePlugin(options.registry, "database.events"),
         ]))
-        // Model and permission must be selected by THIS Send, not a mutable
-        // global active-model setting shared by unrelated conversations.
-        const models = options.model_override === undefined ? await preflight(invoke(modelPlugin, "list_models", {
-          runtime_config_path: options.runtime_config_path,
-        })) : [{
-          model_id: options.model_override.model_id,
-          provider: options.model_override.provider,
-          reasoning_efforts: options.model_override.reasoning_efforts,
-        }]
-        if (!Array.isArray(models))
-          throw error("list_models", "protocol_error", "Session model list is invalid")
-        const found = models.filter(item => object(item) && item.model_id === input.items.model_id)
-        if (found.length !== 1 || !object(found[0]) || typeof found[0].provider !== "string")
-          throw error("send", "validation_error", "Selected model is not registered",
-            [{ model_id: input.items.model_id }])
-        const model = found[0]
-        const efforts = model.reasoning_efforts
-        if (!Array.isArray(efforts) || efforts.some(item => typeof item !== "string"))
-          throw error("list_models", "protocol_error", "Invalid model reasoning options")
-        if (efforts.length > 0
-          ? typeof input.items.reasoning_effort !== "string"
-            || !efforts.includes(input.items.reasoning_effort)
-          : input.items.reasoning_effort !== undefined)
-          throw error("send", "validation_error", "Reasoning effort is not supported by the selected model")
+        // Model must be selected by THIS Send, not a mutable global active
+        // model setting shared by unrelated conversations. Permission is
+        // resolved and held by Chat Workspace's resident Tool Dispatcher.
+        let modelProvider: string
+        if (options.prepared_static_config) {
+          const selected = options.prepared_static_config.model
+          if (selected.id !== input.items.model_id
+            || typeof options.prepared_model_provider !== "string" || !options.prepared_model_provider
+            || (selected.reasoning_effort !== undefined
+              && selected.reasoning_effort !== input.items.reasoning_effort))
+            throw error("send", "validation_error", "Chat-prepared Session model does not match this Send")
+          modelProvider = options.prepared_model_provider
+        } else {
+          // Retained only for standalone Session SDK callers. Production Root
+          // receives its resolved per-Send configuration from Chat over HTTP.
+          const modelPlugin = await preflight(resolvePlugin(options.registry, "session.model"))
+          const models = options.model_override === undefined ? await preflight(invoke(modelPlugin, "list_models", {
+            runtime_config_path: options.runtime_config_path,
+          })) : [{
+            model_id: options.model_override.model_id,
+            provider: options.model_override.provider,
+            reasoning_efforts: options.model_override.reasoning_efforts,
+          }]
+          if (!Array.isArray(models))
+            throw error("list_models", "protocol_error", "Session model list is invalid")
+          const found = models.filter(item => object(item) && item.model_id === input.items.model_id)
+          if (found.length !== 1 || !object(found[0]) || typeof found[0].provider !== "string")
+            throw error("send", "validation_error", "Selected model is not registered",
+              [{ model_id: input.items.model_id }])
+          const model = found[0]
+          const efforts = model.reasoning_efforts
+          if (!Array.isArray(efforts) || efforts.some(item => typeof item !== "string"))
+            throw error("list_models", "protocol_error", "Invalid model reasoning options")
+          if (efforts.length > 0
+            ? typeof input.items.reasoning_effort !== "string"
+              || !efforts.includes(input.items.reasoning_effort)
+            : input.items.reasoning_effort !== undefined)
+            throw error("send", "validation_error", "Reasoning effort is not supported by the selected model")
+          modelProvider = String(model.provider)
+        }
 
         // The current user input enters Session RAM before native starts.
         // SQLite only receives the Session's checkpoint at EOF.
-        const databaseFile = await preflight(checkAccess(validated.repositoryFile, options.workspace_path,
-          validated.access, normalize_error))
+        const databaseFile = await preflight(resolveConversationDatabaseFile(
+          validated.directory, normalize_error))
         const dbArgs = {
           directory: validated.directory,
           file: databaseFile,
@@ -214,7 +218,7 @@ export function createSessionApi(options: SessionOptions) {
           references: [{ type: "conversation_id", value: owner }],
           data: { content: input.text, input_id: input.id,
             ...(input.images?.length ? { images: input.images } : {}),
-            provider: model.provider, model_id: input.items.model_id },
+            provider: modelProvider, model_id: input.items.model_id },
         }
         buffer.push(userMessage)
         // The canonical history is DB-owned. The current user input is NOT:
@@ -232,9 +236,9 @@ export function createSessionApi(options: SessionOptions) {
           runtime_config_path: options.runtime_config_path,
           model_id: input.items.model_id,
           ...(options.model_override ? { model_override: options.model_override } : {}),
+          ...(options.prepared_static_config ? { static_config: options.prepared_static_config } : {}),
           history: history.messages,
           session_current: current,
-          terminal_owner_id: owner,
           conversation_db_path: validated.directory,
         }))
         if (!object(config) || !object(config.model) || typeof config.model.url !== "string"
@@ -243,80 +247,44 @@ export function createSessionApi(options: SessionOptions) {
           throw error("build_session_config", "protocol_error", "Session plugin returned invalid config")
         // build_session_config intentionally selects the model without editing
         // global settings.toml. The per-Send reasoning choice is local.
-        const baseNativeConfig = {
-          ...config,
-          protocol: config.protocol,
-          tools: config.tools,
-          context: config.context,
-          model: { ...config.model,
-            url: bindCodexEndpoint(config.model.url, input.items.model_id, owner),
-            ...(input.items.reasoning_effort === undefined
-              ? {} : { reasoning_effort: input.items.reasoning_effort }) },
-          conversation: { ...config.conversation, terminal_owner_id: owner,
-            conversation_id: owner,
-            ...(options.mcp === undefined ? {} : { mcp_endpoint: options.mcp.endpoint, mcp_address: options.mcp.address }),
-            ...(options.terminal_delta === undefined ? {} : {
-              terminal_delta_endpoint: options.terminal_delta.endpoint,
-              terminal_delta_address: options.terminal_delta.address,
-            }),
-            conversation_db_path: validated.directory,
-            ...(options.context_prompt === undefined ? {}
-              : { context_prompt: options.context_prompt }) },
-          runtime: { ...config.runtime, network_access: validated.access.network_access,
-            host_loopback: options.host_loopback === true,
-            workspace_read_only: options.filesystem_mode === "workspace_ro_ask",
-            ...(options.read_only_folders?.length || Array.isArray(config.runtime.filesystem_permissions)
-              && config.runtime.filesystem_permissions.length ? { filesystem_permissions: [
-                ...(Array.isArray(config.runtime.filesystem_permissions) ? config.runtime.filesystem_permissions : []),
-                ...(options.read_only_folders ?? []).map(path => ({ path, access: "read_only" as const })),
-              ] } : {}) },
-        }
-        const carried = reusablePreviousContext(options.previous_context_checkpoint, baseNativeConfig)
-        const nativeConfig = carried === undefined ? baseNativeConfig
-          : { ...baseNativeConfig, context: { ...baseNativeConfig.context,
-              previous_request_context_usage: carried.used,
-              previous_history_message_count: carried.historyMessageCount,
-              previous_history_fingerprint: carried.historyFingerprint } }
-        // TUI holds an exclusive repo.json lock through the entire native
-        // Session. The read in checkAccess is not sufficient by itself:
-        // acquire/revalidate a Host-native lease before registering native.
-        // A successfully acquired repository lock must always be released,
-        // including when cancellation arrives while lock acquisition waits.
-        const lease = await options.acquire_access({
-          repository_file: validated.repositoryFile,
-          runtime_config_path: options.runtime_config_path,
-          selected_access: validated.access,
-          selected_host_loopback: options.host_loopback === true,
-        })
-        let failed: unknown = null
-        try {
-          if (!lease || typeof lease.close !== "function"
-            || lease.network_access !== validated.access.network_access
-            || (lease.host_loopback ?? false) !== (options.host_loopback === true))
-            throw error("acquire_access", "permission_denied",
-              "Repository lock did not confirm the selected network permission")
-          if (signal?.aborted) throw preflightCancelled()
-          // Diagnostic config must be durable before opening the native
-          // runtime. Delaying the user's chat bubble does not change this.
+        // The Chat Backend has already prepared and leased this Send's tool
+        // executor before it asked Root to run the native Session.
+        const prepared: unknown = options.tool_execution
+        if (!object(prepared) || typeof prepared.endpoint !== "string" || !prepared.endpoint
+          || typeof prepared.address !== "string" || !prepared.address)
+          throw error("tool_executor_start", "protocol_error", "Invalid Root-local Session IPC route")
+          const nativeModel = { ...config.model }
+          delete nativeModel.provider_tools
+          const baseNativeConfig = {
+            protocol: config.protocol,
+            context: config.context,
+            model: { ...nativeModel,
+              url: bindCodexEndpoint(config.model.url, input.items.model_id, owner),
+              ...(input.items.reasoning_effort === undefined
+                ? {} : { reasoning_effort: input.items.reasoning_effort }) },
+            conversation: { ...config.conversation, terminal_owner_id: owner, conversation_id: owner,
+              conversation_db_path: validated.directory,
+              ...(options.mcp ? { mcp_endpoint: options.mcp.endpoint, mcp_address: options.mcp.address } : {}),
+              ...(options.context_prompt === undefined ? {}
+                : { context_prompt: options.context_prompt }) },
+            tools: config.tools,
+            runtime: {
+              runtime_path: options.runtime_config_path,
+              session_timeout_ms: config.runtime.session_timeout_ms,
+            },
+          }
+          const carried = reusablePreviousContext(options.previous_context_checkpoint, baseNativeConfig)
+          const nativeConfig = carried === undefined ? baseNativeConfig
+            : { ...baseNativeConfig, context: { ...baseNativeConfig.context,
+                previous_request_context_usage: carried.used,
+                previous_history_message_count: carried.historyMessageCount,
+                previous_history_fingerprint: carried.historyFingerprint } }
           if (options.on_session_config)
             await preflight(options.on_session_config(structuredClone(nativeConfig)))
-          await runSession(session, owner, input.id, options, nativeConfig, buffer, onControl)
-        } catch (cause) { failed = cause }
-        try { await lease?.close?.() }
-        catch (cause) {
-          throw {
-            source: "desktop_session", operation: "release_access", type: "cleanup_error",
-            message: "Failed to release the conversation repository lock",
-            data: [{ conversation_id: owner }],
-            causes: [
-              ...(failed === null ? [] : [normalize_error(failed, {
-                source: "desktop_session", operation: "run_session",
-              })]),
-              normalize_error(cause, { source: "desktop_session", operation: "release_access" }),
-            ],
-          } satisfies HHError
-        }
-        if (failed !== null) throw failed
+          await runSession(session, owner, input.id, options, {
+            ...nativeConfig, runtime: { ...nativeConfig.runtime,
+              tool_executor: { endpoint: prepared.endpoint, address: prepared.address } },
+          }, buffer, onControl)
       } catch (cause) {
         throw normalize_error(cause, { source: "desktop_session", operation: "send",
           data: [{ conversation_id: owner, input_id: input.id }] })
@@ -808,28 +776,30 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
           for (const [accessIndex, access] of [...directAccess, ...nestedAccess].entries()) {
             if (!object(toolCall) || typeof toolCall.id !== "string") break
             const toolArgs = access.args
-            const mode = options.filesystem_mode ?? "workspace_rw_deny"
-            const path = toolArgs === null ? null
-              : await externalWorkspaceDirectory(toolArgs.path, options.workspace_path, normalize_error)
-            if (path !== null && !cancelIssued && !approvalAbort.signal.aborted
-              && (mode === "workspace_rw_auto" || mode === "workspace_rw_ask" || mode === "workspace_ro_ask")) {
-              const requested = mode === "workspace_rw_auto" || !!options.request_workspace_access
-                && typeof toolCall.id === "string" && !!toolCall.id
-                && await options.request_workspace_access({
+            const requestedPath = toolArgs === null || typeof toolArgs.path !== "string"
+              ? null : toolArgs.path
+            if (requestedPath !== null && !cancelIssued && !approvalAbort.signal.aborted
+              && options.request_workspace_access) {
+              const consent = await options.request_workspace_access({
                   requestId: `${owner}:${sendId}:${status.turn_id}:${status.next_tool.tool_index}:${accessIndex}`,
                   conversationId: owner, sendId, turnId: BigInt(status.turn_id),
                   toolIndex: BigInt(status.next_tool.tool_index), toolCallId: access.callId,
-                  path, ...(toolArgs && typeof toolArgs.reason === "string" && toolArgs.reason.trim()
+                  path: requestedPath, ...(toolArgs && typeof toolArgs.reason === "string" && toolArgs.reason.trim()
                     ? { reason: toolArgs.reason.slice(0, 500) } : {}),
                   signal: approvalAbort.signal,
                 })
-              if (requested && !cancelIssued && !approvalAbort.signal.aborted) {
-                // Grant is a native runtime command and intentionally has NO
-                // turn/tool-index coupling. It affects only workers spawned
-                // after this command returns, never previously executed tools.
-                // A failed grant is a native/transport failure, not a denial.
-                // Fail closed and preserve it through normal Session cleanup.
-                await command("grant_sandbox_write", { path })
+              // Split mode: Chat already validated/canonicalized the path.
+              // Legacy standalone boolean callbacks use the old local guard.
+              const path = typeof consent === "string" ? consent
+                : consent === true ? await externalWorkspaceDirectory(
+                  requestedPath, options.workspace_path, normalize_error) : null
+              if (path && !cancelIssued && !approvalAbort.signal.aborted) {
+                if (!options.authorize_workspace_write)
+                  throw error("workspace_access", "dependency_error",
+                    "Chat Backend has no executor workspace-grant capability")
+                // Grant is committed to Chat's live Tool Executor policy,
+                // not to a separate Native Session permission snapshot.
+                await options.authorize_workspace_write(path)
               }
             }
           }
@@ -846,8 +816,6 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
                 terminalRequests.push({ args: item.data, childIndex, childId: item.id })
             })
           }
-          const allowedChildren: number[] = []
-          let directAllowed = false
           for (const terminal of terminalRequests) {
             if (cancelIssued || approvalAbort.signal.aborted) break
             if (!object(toolCall) || typeof toolCall.id !== "string") break
@@ -867,13 +835,13 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
               signal: approvalAbort.signal,
             })
             if (!allowed || cancelIssued || approvalAbort.signal.aborted) continue
-            if (terminal.childIndex === undefined) directAllowed = true
-            else allowedChildren.push(terminal.childIndex)
-          }
-          if (!cancelIssued && !approvalAbort.signal.aborted && (directAllowed || allowedChildren.length > 0)) {
-            await command("grant_terminal_unsandboxed", {
-              turn_id: status.turn_id, tool_index: status.next_tool.tool_index,
-              child_indices: routedName === "Execute" ? allowedChildren : [],
+            if (!options.authorize_terminal_unsandboxed)
+              throw error("terminal_unsandboxed", "dependency_error",
+                "Chat Backend has no executor terminal-grant capability")
+            await options.authorize_terminal_unsandboxed({
+              turnId: BigInt(status.turn_id), toolIndex: BigInt(status.next_tool.tool_index),
+              toolCallId: toolCall.id, commands: [...commands],
+              ...(terminal.childIndex === undefined ? {} : { childIndex: terminal.childIndex }),
             })
           }
           if (cancelIssued) continue

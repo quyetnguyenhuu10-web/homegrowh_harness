@@ -33,21 +33,21 @@ namespace sessions_v2::detail
 {
 struct RuntimeRequirements;
 struct HandledToolCall;
-class ToolWorker;
-class ComputerResident;
-class TerminalBroker;
+class RemoteToolExecutor;
 HandledToolCall timeout_tool_result(const nlohmann::json& call, const Error& error);
 class ToolCallHandler final
 {
   public:
-    ToolCallHandler(EventPortCapabilities port, const std::filesystem::path& workspace_path, const RuntimeRequirements& runtime,
+    ToolCallHandler(EventPortCapabilities port, const RuntimeRequirements& runtime,
                     const nlohmann::json& tool_definitions, std::uint32_t tool_result_timeout_ms,
                     std::stop_token close_token = {}, const std::string& terminal_owner_id = {},
                     const std::filesystem::path& conversation_db_path = {},
                     const std::string& conversation_id = {}, const std::string& terminal_delta_endpoint = {},
-                    const std::string& terminal_delta_address = {}, bool publish_results = true);
+                    const std::string& terminal_delta_address = {}, bool publish_results = true,
+                    bool isolated = false);
     ~ToolCallHandler();
-    HandledToolCall execute(const nlohmann::json& raw_tool_call, bool trusted_unsandboxed = false);
+    HandledToolCall execute(const nlohmann::json& raw_tool_call,
+                            std::uint64_t turn_id = 0, std::uint64_t tool_index = 0);
     // Publish a completed isolated batch worker's result through the
     // Session's single event ledger and cancellation reconciliation.
     HandledToolCall publish(HandledToolCall&& handled);
@@ -63,18 +63,9 @@ class ToolCallHandler final
   private:
     const EventPortCapabilities port_;
     HandledToolCall finish(HandledToolCall&& handled, const nlohmann::json& origin = nullptr);
-    account_sandbox::native_request worker_request();
-    const std::filesystem::path& workspace_path_;
-    const RuntimeRequirements& runtime_;
-    const nlohmann::json& tool_definitions_;
-    std::uint32_t tool_result_timeout_ms_;
-    std::stop_token close_token_;
-    std::unique_ptr<ToolWorker> worker_;
-    std::optional<Error> worker_failure_;
-    std::unique_ptr<ComputerResident> computer_process_;
     std::unordered_set<std::string> emitted_results_;
     bool publish_results_ = true;
-    std::unique_ptr<TerminalBroker> terminals_;
+    std::unique_ptr<RemoteToolExecutor> remote_executor_;
 };
 } // namespace sessions_v2::detail
 
@@ -102,7 +93,6 @@ struct TurnInput final
     nlohmann::json tool_definitions;
     nlohmann::json history;
     bool compact;
-    std::filesystem::path workspace_path;
     bool image_enabled = false;
     nlohmann::json tool_origins = nlohmann::json::object();
     nlohmann::json enabled_extensions = nlohmann::json::array();
@@ -143,9 +133,6 @@ class StreamingTurn final
     void stage_external_result(std::uint64_t id, std::uint64_t index, const std::string& call_id,
                                const std::string& tool_name, nlohmann::json result);
     nlohmann::json reserve(std::uint64_t id, std::uint64_t index);
-    // Observe the exact next ready, unreserved provider call without
-    // claiming execution. Used by the trusted terminal grant command.
-    nlohmann::json ready_for_terminal_grant(std::uint64_t id, std::uint64_t index);
     std::vector<std::pair<std::uint64_t, nlohmann::json>>
     batch_calls(std::uint64_t id, const std::vector<std::uint64_t>& indices);
     void reserve_batch(std::uint64_t id, const std::vector<std::uint64_t>& indices);

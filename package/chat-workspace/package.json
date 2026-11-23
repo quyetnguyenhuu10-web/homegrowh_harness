@@ -3,18 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": {
-    "./libraries": "./src/runtime.public.ts",
-    "./server": "./src/server.public.ts"
-  },
   "scripts": {
+    "build:tool-dispatch": "node scripts/build-tool-dispatch.mjs",
+    "start:tool-dispatch": "npm run build:tool-dispatch && node dist/backend/tool_dispatch_cli.mjs",
     "check:source": "node scripts/check-source.ts",
     "typecheck": "npm run check:source && tsc --noEmit -p tsconfig.json",
     "test": "npm run check:source && bun test --preload ../../plugins/chat-workspace/test/react-peers.ts ./tests",
     "test:tool-status-contract": "tsc --noEmit -p tsconfig.tool-status-contract.json && bun test tests/tool-status-ui-contract.test.ts"
   },
   "dependencies": {
-    "@hh/chat-workspace-backend": "file:../../backend",
     "@hh/chat-client": "file:../chat-client",
     "@hh/chat-presentation-core": "file:../chat-presentation-core",
     "@hh/chat-ui-react": "file:../chat-ui-react",

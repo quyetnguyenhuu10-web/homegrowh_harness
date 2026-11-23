@@ -35,6 +35,46 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
     }
     return result
   }
+  /** Native user echoes may arrive after their own tool/reply fragments. The
+   * user has already sent that turn: put its immutable native ID before the
+   * first row explicitly owned by that Send, keeping all other native rows in
+   * their original relative order. Never order unrelated rows by timestamps. */
+  function placeLateSendUsers(history: readonly ChatRenderItem[],
+    mounted: readonly ChatRenderItem[] = []): readonly ChatRenderItem[] {
+    const rows = [...history]
+    let moved = false
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index]!
+      if (row.type !== "user") continue
+      const sendId = row.inputId ?? row.id
+      if (!sendId) continue
+      const first = rows.findIndex((item, at) => at < index && item.type !== "user"
+        && (item.sendId === sendId || item.activeSessionId === sendId))
+      if (first < 0) continue
+      rows.splice(index, 1)
+      rows.splice(first, 0, row)
+      moved = true
+    }
+    // Older native replies and legacy fragments can lack sendId entirely.
+    // The mounted optimistic user still proves their original relative order.
+    // Preserve it across native full-page receipts and HTTP resync, using only
+    // stable row IDs already present on both sides of the handoff.
+    for (let index = 0; index < mounted.length; index++) {
+      const prior = mounted[index]!
+      if (prior.type !== "user" || !prior.id) continue
+      const userAt = rows.findIndex(row => row.id === prior.id)
+      if (userAt < 0) continue
+      const successor = mounted.slice(index + 1).find(candidate => candidate.id
+        && rows.some(row => row.id === candidate.id))
+      if (!successor?.id) continue
+      const successorAt = rows.findIndex(row => row.id === successor.id)
+      if (successorAt < 0 || successorAt >= userAt) continue
+      const [user] = rows.splice(userAt, 1)
+      rows.splice(successorAt, 0, user!)
+      moved = true
+    }
+    return moved ? rows : history
+  }
   function mutation(value: Exclude<ChatRenderBufferChange, { type: "batch" | "error_banner" }>): ChatRenderBufferMutation {
     if (value.type === "append" || value.type === "prepend") return { ...value, items: uiRows(value.items) }
     if (value.type === "update") {
@@ -68,8 +108,12 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
       ? [{ type: "update" as const, id: row.id, item: settledRow(owner, row) }] : [])
     if (updates.length) current.buffer.batch(updates)
   }
-  const visibleUserRow = (owner: string, row: { type: string; inputId?: string; id?: string }) =>
-    row.type !== "user" || !failedSends.get(owner)?.has(row.inputId ?? row.id ?? "")
+  /** One failed, unconfirmed Send retracts its complete presentation, not just
+   * the user bubble. Native rows have sendId; provisional users have inputId.
+   * Never suppress another Send or an unowned renderer diagnostic. */
+  const visibleSendRow = (owner: string, row: { type: string; inputId?: string; id?: string; sendId?: string }) =>
+    !failedSends.get(owner)?.has(row.type === "user"
+      ? row.inputId ?? row.sendId ?? row.id ?? "" : row.sendId ?? "")
   // Renderer-only Cancel intent: the native command ID does not exist yet.
   // Never store this temporary row in Session RAM/SQLite or pretend that its
   // identity is a native command. The first native Cancel row replaces it.
@@ -112,19 +156,19 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
     return matched && uiRow(matched) ? matched : null
   }
   const apply = (buffer: B, change: ChatRenderBufferChange, owner: string) => {
-    // Terminal failures retract the user bubble in the renderer. Late Host
-    // echoes and resync snapshots cannot bring the failed Send back.
+    // A failed pre-model Send retracts all of its transcript rows. Late Host
+    // echoes and resync snapshots cannot bring either side of it back.
     if (change.type === "append" || change.type === "prepend")
-      change = { ...change, items: change.items.filter(row => visibleUserRow(owner, row)).map(row => settledRow(owner, row)) }
+      change = { ...change, items: change.items.filter(row => visibleSendRow(owner, row)).map(row => settledRow(owner, row)) }
     else if (change.type === "update") {
-      if (!visibleUserRow(owner, change.item)) return
+      if (!visibleSendRow(owner, change.item)) return
       change = { ...change, item: settledRow(owner, change.item) }
     }
     else if (change.type === "batch")
       change = { ...change, mutations: change.mutations.flatMap<ChatRenderBufferMutation>(item => {
         if (item.type === "append" || item.type === "prepend")
-          return [{ ...item, items: item.items.filter(row => visibleUserRow(owner, row)).map(row => settledRow(owner, row)) }]
-        if (item.type === "update") return visibleUserRow(owner, item.item)
+          return [{ ...item, items: item.items.filter(row => visibleSendRow(owner, row)).map(row => settledRow(owner, row)) }]
+        if (item.type === "update") return visibleSendRow(owner, item.item)
           ? [{ ...item, item: settledRow(owner, item.item) }] : []
         return [item]
       }) }
@@ -183,7 +227,8 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
           authoritative.batch(change.mutations.map(mutation))
           authoritativeRows = authoritative.snapshot()
         }
-        const next = withUnconfirmedSends(authoritativeRows, pending.get(owner)?.values() ?? [])
+        const next = withUnconfirmedSends(placeLateSendUsers(authoritativeRows, buffer.snapshot()),
+          pending.get(owner)?.values() ?? [])
         if (pendingCancels.get(owner)) next.push(pendingCancels.get(owner)!)
         // A full page replacement must never transiently mount more than the
         // viewport cap before a separate trim notification.
@@ -193,6 +238,14 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
         reconcileRows(buffer, bounded.map(row => settledRow(owner, row)), change.direction, change.response)
         break
       }
+    }
+    // Incremental late echoes have the same native ID as their optimistic
+    // counterpart. A cold view can also receive tools before that user row.
+    // Repair only this out-of-order case; ordinary appends retain their keys.
+    if (echoed.some(row => row.type === "user")) {
+      const before = buffer.snapshot()
+      const aligned = placeLateSendUsers(before)
+      if (aligned !== before) reconcileRows(buffer, aligned)
     }
     // The backend retains the full Session/history RAM. This single viewport
     // keeps only the bounded current window regardless of its row source.
@@ -273,6 +326,12 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
         if (changes?.activities.has(event.sendId)) continue
         if (event.status !== "running") settle(event.conversationId, event.sendId)
         activity.observe(event)
+        if (event.status === "failed" && event.retractUserMessage === true) {
+          let ids = failedSends.get(event.conversationId)
+          if (!ids) { ids = new Set(); failedSends.set(event.conversationId, ids) }
+          ids.add(event.sendId)
+          pending.get(event.conversationId)?.delete(event.sendId)
+        }
         // An activity receipt is not proof that the user message was persisted.
         // An interrupted Send can fail before its user row reaches native/DB.
         // Only the actual authoritative row echo may clear an optimistic Send.
@@ -286,15 +345,15 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
         else persistenceByConversation.delete(snapshot.conversationId)
       }
       // The user paged away from the live tail. Restore lifecycle/status only;
-      // never discard the older page or shift their reading position.
-      if (!snapshot.atTail || changes?.structural) return true
-      for (const state of snapshot.activities) if (state.status === "failed"
-        && state.retractUserMessage === true) {
-        let ids = failedSends.get(state.conversationId)
-        if (!ids) { ids = new Set(); failedSends.set(state.conversationId, ids) }
-        ids.add(state.sendId)
+      // never replace the older page or shift its position except to retract
+      // the explicitly failed Send that may still be present in this viewport.
+      if (!snapshot.atTail || changes?.structural) {
+        const before = target.buffer.snapshot()
+        const visible = before.filter(row => visibleSendRow(snapshot.conversationId, row))
+        if (visible.length !== before.length) reconcileRows(target.buffer, visible)
+        return true
       }
-      const remote = uiRows(snapshot.rows).filter(row => visibleUserRow(snapshot.conversationId, row))
+      const remote = uiRows(snapshot.rows).filter(row => visibleSendRow(snapshot.conversationId, row))
         .map(row => settledRow(snapshot.conversationId, row))
       const intent = pendingCancels.get(snapshot.conversationId)
       if (intent?.id) {
@@ -335,8 +394,8 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
       // merge. Remove them first so the timestamp insertion is the single
       // authority for their position and they cannot be pinned at either end.
       const provisionalIds = new Set(queued?.keys() ?? [])
-      const merged = withUnconfirmedSends(ordered.filter(row => !row.id || !provisionalIds.has(row.id)),
-        queued?.values() ?? [])
+      const merged = withUnconfirmedSends(placeLateSendUsers(
+        ordered.filter(row => !row.id || !provisionalIds.has(row.id)), previous), queued?.values() ?? [])
       if (pendingCancels.get(snapshot.conversationId)) merged.push(pendingCancels.get(snapshot.conversationId)!)
       const seen = new Set<string>()
       const unique = merged.filter(row => !row.id || !seen.has(row.id) && !!seen.add(row.id))
@@ -374,7 +433,7 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
           pending.get(owner)?.delete(sendId)
           if (current?.owner === owner) {
             const before = current.buffer.snapshot()
-            const next = before.filter(row => visibleUserRow(owner, row))
+            const next = before.filter(row => visibleSendRow(owner, row))
             if (next.length !== before.length)
               reconcileRows(current.buffer, next)
           }

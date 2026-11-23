@@ -1,9 +1,10 @@
 import { queryVendorConversations } from "@hh/conversation-list/vendor"
 import { listConversations as listCatalogConversations } from "@hh/conversation-list"
-import { createManagedConversationOwner } from "./manager_conversation.shared_leaf.js"
 import { invoke, resolvePlugin } from "./capability.js"
 import { createHostHistory } from "./host.history.support_public.js"
 import { createHostSend } from "./host.send.support_public.js"
+import { createRootToolExecutionBridge } from "./root_tool_execution_bridge.js"
+import { createSessionEventForwarder, type PresentationTransport } from "./session_event_forwarder.shared_leaf.js"
 import { createImageGenerationHandle, createRetryHandle } from "@hh/chat-presentation-core"
 import { createTextTranscript } from "@hh/conversation-timeline/transcript"
 import { createTimelineWindow } from "@hh/conversation-timeline/viewport"
@@ -15,55 +16,140 @@ import { createSendRequestOwner } from "./send_request_owner.js"
 import { runOwnedSend } from "./send_lifecycle_owner.js"
 import type { ActiveControl, WorkspaceApproval, ExtensionApproval } from "./host.types.js"
 import { readFile, readdir, realpath, stat } from "node:fs/promises"
-import { randomUUID } from "node:crypto"
-import { HubChannel } from "@hh/message-hub/channel"
+import { createHash, randomUUID } from "node:crypto"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
-import { createNativeFileLockClient, isFileLockContention } from "@hh/native-file-lock"
-import type { ActiveModelSelection, ChatRenderItem, ConversationActivityEvent, FileChangesRow, FilesystemMode,
+import type { Access, ActiveModelSelection, Model, ExtensionModelRegistration, ChatRenderItem, ConversationActivityEvent, FileChangesRow, FileUndoResult,
   WorkspaceAccessApproval, ExtensionDeployApproval, TerminalUnsandboxedApproval } from "@hh/desktop-protocol/types"
 import { createSessionApi, type PluginHandle, type PluginRegistry,
   type SessionEvent } from "@hh/desktop-session"
-import { createFileChangeLedger, planInverseEdits, applyUndoResult } from "@hh/file-change-ledger"
+import type { SessionToolExecution, SessionOptions } from "@hh/desktop-session/types"
 import { createToolEventDispatcher, durableSessionEvent, toolRowId,
   type TerminalInbox, type ToolRow } from "@hh/desktop-event-dispatcher"
 import { createToolStatusParser, parseRetryEvent } from "@hh/tool-status"
 import { error, filesystemModes, isConfirmDraftRequestId, isRenderItem, isTextAppearance, object, type BootstrapWire, type DesktopRequest, type HostEvent } from "@hh/desktop-protocol"
-import { accessOptions } from "./config.js";
 import type { DesktopConfig } from "./config.contract.js";
-import { createCatalog, type ConversationOwner, type SendPermissionSelection } from "./catalog.js"
-import { createReadonlyFolderWatcher } from "./readonly_folder_watch.js"
+import { createCatalog } from "./catalog.js"
+import type { ConversationOwner } from "./host.owner.contract.js"
 import type { ReadonlyFolderEvent } from "../readonly_folder_event.js"
+import type { PrivateSessionFrame, ChatPreparedModel as ChatTransportPreparedModel } from "../server.contract.js"
 import { createIndexedHistoryPaging, MAX_RENDER_ROWS } from "./paging.js"
 import { createSessionRowRam } from "./session_row_ram.js"
 import { createDisplayProjectionOwner } from "./display_projection.js"
-import { terminalCommand } from "./terminal.js"
 import { createUiState } from "./ui_state.js"
-import { createCustomFontsOwner } from "./custom_fonts.js"
 import { imageUploadPolicy, readImageAsset, checkSendImages } from "./image_assets.js"
 import { assetPath, storeAttachmentBytes } from "./attachment_store.js"
 import { createGeneratedImageProjector } from "./generated_image_output.js"
-import { createInterventionQueue } from "./intervention_queue.js"
+import { createInterventionQueue } from "@hh/chat-client/intervention"
 import { agentMessageText } from "./agent_message.js"
 import { textRowId } from "./transcript_identity.shared_leaf.js"
 import { createFirstAiRowClock } from "./first_ai_row.shared_leaf.js"
-import { createFileUndoOwner } from "./file_undo.shared_leaf.js"
-import { TerminalReplyAssembler } from "./terminal_reply_frames.js"
-import type { McpManager } from "@hh/mcp-workspace"
-import { createHostModels } from "./host.models.support_public.js"
 
 export { invoke, resolvePlugin } from "./capability.js";
-/** Host Public composes the exact same repository owner as the exported
- * manager-conversation Public API, preserving validation and rollback. */
-const { addRepo } = createManagedConversationOwner(normalize_error)
-/** Host Public and the stable File Undo API compose one identical native
- * manifest/rollback implementation from canonical SDK/error capabilities. */
-const { createFileChangeRecorder, undoFileChanges, confirmFileUndo } = createFileUndoOwner({
-  createFileChangeLedger, planInverseEdits, applyUndoResult, is_hh_error, normalize_error,
-})
+/** Chat Workspace supplies this capability at composition time. The root
+ * conversation catalog never imports a repository implementation. */
+export type WorkspaceRepositoryPort = {
+  list(): readonly { conversationId: string; repositoryPath: string; repositoryFile: string;
+    modelDirectory: string; chat_vendor?: { extension_id: string } }[]
+  get(id: string): { conversationId: string; repositoryPath: string; repositoryFile: string;
+    modelDirectory: string; chat_vendor?: { extension_id: string } } | null
+  readActiveModel(id: string): Promise<ActiveModelSelection | null>
+  writeActiveModel(id: string, selection: ActiveModelSelection): Promise<void>
+  close(): void
+}
+export type LegacyAddRepo = (workspace: string, id: string, databaseRoot: string,
+  extensionId?: string) => Promise<{
+    conversation_id: string; conversation_db_path: string; repo_json_path: string
+  }>
+export type LegacyCatalogPort = {
+  readCatalog(databaseRoot: string, reader: typeof listCatalogConversations): Promise<ConversationOwner[]>
+  createConversation(addRepo: LegacyAddRepo, databaseRoot: string, workspace: string,
+    id?: string, extensionId?: string): Promise<ConversationOwner>
+  renameConversation(owner: ConversationOwner, title: string, executable: string): Promise<string>
+  removeConversation(databaseRoot: string, owner: ConversationOwner, executable: string): Promise<void>
+}
+export type WorkspaceModelCatalog = {
+  extensionModels: {
+    owns(modelId: string): boolean
+    get(modelId: string): ExtensionModelRegistration | undefined
+  }
+  bootstrapCatalog(knownToken?: string): {
+    models?: Model[]; modelCatalogToken: string; modelCatalogRevision: number; activeModelId: string }
+  modelWrites: Map<string, Promise<void>>
+  saveModel(owner: ConversationOwner, selection: ActiveModelSelection): Promise<void>
+  openModel(owner: ConversationOwner): Promise<ActiveModelSelection>
+  validateModel(owner: ConversationOwner, selection: ActiveModelSelection):
+    ActiveModelSelection | Promise<ActiveModelSelection>
+  cachedModelPlugin: PluginHandle
+  readonly models: Model[]
+  readonly activeModelId: string
+  readonly modelRevision: number
+  readonly modelCatalogToken: string
+}
+export type WorkspaceHostAdapters = {
+  /** Workspace alone validates Host-only requests. Root merely forwards the
+   * opaque capability and must never hold or compare the expected secret. */
+  authorizeHostRequest?(authorization: string | undefined, operation: string): Promise<void>
+  /** Chat Workspace service owns the parser/event/renderer; Root supplies only
+   * the authenticated original SessionEvent HTTP stream and transport RPC. */
+  presentation?: PresentationTransport
+  /** Selection and repository linkage are commands owned by Chat Workspace.
+   * Root receives only the completed projection required to run a Session. */
+  initialSelectedId?: string
+  /** Chat provides the full UI navigation projection. Root must not join it. */
+  navigationSnapshot?(): { id: string; title: string; repositoryPath: string;
+    chat_vendor?: { extension_id: string } }[]
+  refreshNavigation?(): Promise<void>
+  /** Chat-local navigation preference snapshot, never Root-owned persistence. */
+  collapsedRepositories?(): string[]
+  setCollapsedRepositories?(paths: string[]): Promise<void>
+  createWorkspaceConversation?(repositoryPath: string, conversationId?: string, extensionId?: string):
+    Promise<{ id: string; title: string; directory: string; databaseFile: string;
+      link: { repositoryPath: string; repositoryFile: string; chat_vendor?: { extension_id: string } } }>
+  selectWorkspaceConversation?(conversationId: string): Promise<void>
+  deleteWorkspaceConversation?(conversationId: string): Promise<{ deletedId: string; selectedId: string | null }>
+  readPermissionOptions(runtimePath: string, validation: {
+    error: typeof error
+    object: typeof object }): Promise<Access[]>
+  createModelCatalog(config: DesktopConfig, modelPlugin: PluginHandle | null, protocols: unknown,
+    emit: (event: HostEvent) => void, validation: {
+      error: typeof error
+      object: typeof object
+      normalizeError: typeof normalize_error },
+    workspaceStore?: WorkspaceRepositoryPort): Promise<WorkspaceModelCatalog>
+  legacy?: { catalog: LegacyCatalogPort; addRepo: LegacyAddRepo }
+}
+
+/** Chat Backend resolves this once per Send and delivers it through the
+ * trusted direct HTTP Session admission endpoint. Root retains it only
+ * until the native Send has finished. */
+type ChatPreparedModel = {
+  staticConfig: NonNullable<SessionOptions["prepared_static_config"]>
+  provider: string
+  profile: { vendor: string; endpoint: string }
+}
+
 const displayProjection = createDisplayProjectionOwner({
   createToolStatusParser, parseRetryEvent, toolRowId, error, object, isRenderItem,
 })
+type TerminalControlPlan =
+  | { operation: "terminal_command"; action: "finish_early"; terminalId: string; message?: string }
+  | { operation: "terminal_shutdown" }
+
+/** Root authorizes the operation; only Chat's terminal owner can execute it.
+ * No Root-local Named Pipe fallback exists, even without a Workspace owner. */
+export async function routeRootTerminalControl(workspaceOwned: boolean,
+  presentation: PresentationTransport | undefined,
+  input: { conversationId: string; sendId?: string; plan: TerminalControlPlan }): Promise<unknown> {
+  if (!workspaceOwned || !presentation)
+    throw error("terminal_command", "Chat Workspace terminal control capability is unavailable")
+  return presentation.call("executor.terminal_command", input)
+}
+
+export function requireRootTerminalStopped(value: unknown, operation: "delete_conversation" | "close"): void {
+  if (!object(value) || value.stopped !== true)
+    throw error(operation, "Terminal runtime did not confirm cleanup")
+}
 /** Chat Workspace package composition. Session owns request/tool orchestration.
  * emit() is a direct callback into the package-owned Renderer transport, never a Hub outbox.
  */
@@ -72,17 +158,41 @@ const displayProjection = createDisplayProjectionOwner({
  */
 export async function createDesktopHost(config: DesktopConfig, registry: PluginRegistry,
   emit: (event: HostEvent) => void, terminal?: { inbox: TerminalInbox; endpoint: string; address: string },
-  mcp?: McpManager, onReadonlyFolderEvent?: (event: ReadonlyFolderEvent) => void) {
-  const { readCatalog, createConversation, renameConversation, removeConversation,
-    readAccess, saveAccess, readFilesystemMode, saveFilesystemMode, readHostLoopback,
-    saveHostLoopback, saveReadOnlyFolders, inspectReadOnlyFolders, pruneReadOnlyFolders,
-    saveSendPermissions, acquireAccess } = createCatalog({ error, object, filesystemModes,
-      normalizeError: normalize_error, createNativeFileLockClient, isFileLockContention })
+  onReadonlyFolderEvent?: (event: ReadonlyFolderEvent) => void,
+  workspaceStore?: WorkspaceRepositoryPort, adapters?: WorkspaceHostAdapters,
+  publishSessionEvent?: (packet: PrivateSessionFrame) => void) {
+  if (!workspaceStore && !adapters?.legacy)
+    throw error("bootstrap", "Chat Workspace repository store is required")
+  if (!adapters?.createModelCatalog)
+    throw error("bootstrap", "Chat Workspace model catalog capability is required")
+  if (workspaceStore && (!adapters?.createWorkspaceConversation || !adapters.deleteWorkspaceConversation
+    || !adapters.selectWorkspaceConversation || !adapters.initialSelectedId
+    || !adapters.navigationSnapshot || !adapters.refreshNavigation
+    || !adapters.collapsedRepositories || !adapters.setCollapsedRepositories))
+    throw error("bootstrap", "Chat Workspace conversation owner capabilities are required")
+  const legacyCatalog = adapters?.legacy?.catalog
+  const { readFlatCatalog, renameFlatConversation, removeFlatConversation } =
+    createCatalog({ error, normalizeError: normalize_error })
+  const catalogDbPath = config.catalogDbPath ?? join(config.databaseRoot, "catalog.sqlite")
+  const joined = (flat: { id: string; title: string; directory: string; databaseFile: string },
+    link: { repositoryPath: string; repositoryFile: string;
+      chat_vendor?: { extension_id: string } }): ConversationOwner =>
+    ({ ...flat, repositoryPath: link.repositoryPath, repositoryFile: link.repositoryFile,
+      ...(link.chat_vendor ? { chat_vendor: link.chat_vendor } : {}) })
+  const createCatalogOwner = async (repositoryPath: string, id = "new", extensionId?: string): Promise<ConversationOwner> => {
+    if (!workspaceStore) return legacyCatalog!.createConversation(adapters!.legacy!.addRepo,
+      config.databaseRoot, repositoryPath, id, extensionId)
+    const created = await adapters!.createWorkspaceConversation!(repositoryPath, id, extensionId)
+    return joined(created, created.link)
+  }
   // Public capability handles are the only production and fixture dependency path.
   const database = await resolvePlugin<PluginHandle>(registry, "database.events")
-  const modelPlugin = await resolvePlugin<PluginHandle>(registry, "session.model")
+  // Only standalone legacy tests inject a model plugin. The actual Root
+  // Backend never resolves or reads Chat Workspace's model catalog.
+  const modelPlugin = adapters.legacy
+    ? await resolvePlugin<PluginHandle>(registry, "session.model") : null
   const sessionPlugin = await resolvePlugin<PluginHandle>(registry, "session.runtime")
-  const choices = await accessOptions(config.runtimePath, { error, object })
+  const choices = await adapters.readPermissionOptions(config.runtimePath, { error, object })
   const toolDocument: unknown = JSON.parse(await readFile(new URL(import.meta.resolve("@hh/tool-status/tool_status.json")), "utf8"))
   const projectGeneratedImages = createGeneratedImageProjector(toolDocument)
   // Public resource owner composes the image MIME policy with the one durable
@@ -91,19 +201,35 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
     storeAttachmentBytes(directory, source, imageUploadPolicy, normalize_error)
   const checkImages = (directory: string, images: Parameters<typeof checkSendImages>[1]) =>
     checkSendImages(directory, images, assetPath)
-  const payloadTypes = displayProjection.displayPayloadTypes(toolDocument)
+  // The original Tool Status document is the shared immutable selector
+  // contract. Root can derive the DB delta filter locally; Chat owns the
+  // actual projection and starts its SSE reader at its own bootstrap.
+  const payloadTypesValue = displayProjection.displayPayloadTypes(toolDocument)
+  if (!Array.isArray(payloadTypesValue)
+    || payloadTypesValue.some(item => typeof item !== "string" || !item))
+    throw error("presentation", "Workspace returned invalid original Tool Status event selectors")
+  const payloadTypes: string[] = payloadTypesValue
   const tokenDocument: unknown = JSON.parse(await readFile(new URL(import.meta.resolve("@hh/parse-token/token.json")), "utf8"))
   const protocols: unknown = JSON.parse(await readFile(config.protocolPath, "utf8"))
   const uiState = await createUiState(config.databaseRoot, isTextAppearance)
-  const customFonts = createCustomFontsOwner(config.databaseRoot, uiState, normalize_error,
-    { assetPath, storeAttachmentBytes })
-  const modelState = await createHostModels(config, modelPlugin, protocols, emit,
-    { error, object, normalizeError: normalize_error })
-  const { extensionModels, modelConfig, reloadModels, modelWrites,
+  const modelState = await adapters.createModelCatalog(config, modelPlugin, protocols, emit,
+    { error, object, normalizeError: normalize_error }, workspaceStore)
+  const { extensionModels, modelWrites,
     saveModel, openModel, cachedModelPlugin } = modelState
-  const owners = new Map((await readCatalog(config.databaseRoot, listCatalogConversations)).map(owner => [owner.id, owner]))
-  let selectedId = config.conversationId
-  if (selectedId === "auto") {
+  const restoredOwners = workspaceStore
+    ? (await readFlatCatalog(config.databaseRoot, catalogDbPath)).map(flat => {
+      const link = workspaceStore.get(flat.id)
+      if (!link) throw error("catalog", "Root conversation is missing its Chat Workspace repository link",
+        [{ conversationId: flat.id }])
+      return joined(flat, link)
+    })
+    : await legacyCatalog!.readCatalog(config.databaseRoot, listCatalogConversations)
+  const owners = new Map(restoredOwners.map(owner => [owner.id, owner]))
+  if (workspaceStore) for (const link of workspaceStore.list())
+    if (!owners.has(link.conversationId)) throw error("catalog", "Chat Workspace link has no root conversation",
+      [{ conversationId: link.conversationId }])
+  let selectedId = workspaceStore ? adapters!.initialSelectedId! : config.conversationId
+  if (!workspaceStore && selectedId === "auto") {
     // Opening the Desktop without --conversation resumes the last opened owner.
     // The saved ID is only a preference; a deleted owner falls back to the catalog.
     // Never create a fresh conversation just because the app was launched:
@@ -115,8 +241,11 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       ?? owners.values().next().value
     selectedId = existing?.id ?? "new"
   }
-  if (selectedId === "new" || !owners.has(selectedId)) {
-    const created = await createConversation(addRepo, config.databaseRoot, config.workspace, selectedId)
+  if (workspaceStore && !owners.has(selectedId))
+    throw error("bootstrap", "Chat Workspace selected a conversation missing from the linked Root projection",
+      [{ conversationId: selectedId }])
+  if (!workspaceStore && (selectedId === "new" || !owners.has(selectedId))) {
+    const created = await createCatalogOwner(config.workspace, selectedId)
     owners.set(created.id, created); selectedId = created.id
   }
   const active = new Map<string, string>()
@@ -219,10 +348,69 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
   }
   const runtimes = new Map<string, number | bigint>()
   const selectedNetworks = new Map<string, "none" | "internet_client">()
-  const accessWrites = new Map<string, Promise<void>>()
   const sendTasks = new Map<string, Promise<void>>()
+  // Only a trusted direct Chat→Root Session admission can populate a route.
+  // The native endpoint below is Root-local: Chat never sends its machine's
+  // Named Pipe to Root. Tool execution requests cross SSE and HTTP instead.
+  const trustedToolExecution = new Map<string, SessionToolExecution>()
+  const pendingToolRequests = new Map<string, {
+    operation: "executor.tool_dispatch" | "executor.tool_finish"
+    args: Record<string, unknown>
+    resolve(value: unknown): void
+    reject(cause: unknown): void
+  }>()
+  const finishedToolRequests = new Map<string, string>()
+  const toolTransport = (operation: "executor.tool_dispatch" | "executor.tool_finish",
+    args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> => {
+    if (signal.aborted)
+      return Promise.reject(error("tool_request", "Root Session tool route is closed"))
+    if (!publishSessionEvent || !object(args.packet)
+      || typeof args.conversationId !== "string" || typeof args.sendId !== "string")
+      return Promise.reject(error("tool_request", "Root tool SSE transport is unavailable"))
+    const requestId = randomUUID()
+    return new Promise((resolve, reject) => {
+      const fail = (cause: unknown) => {
+        signal.removeEventListener("abort", abort)
+        pendingToolRequests.delete(requestId)
+        reject(cause)
+      }
+      const abort = () => fail(error("tool_request", "Root Session tool route is closed"))
+      pendingToolRequests.set(requestId, { operation, args, reject: fail, resolve: value => {
+        signal.removeEventListener("abort", abort)
+        resolve(value)
+      } })
+      signal.addEventListener("abort", abort, { once: true })
+      try {
+        publishSessionEvent({ kind: "tool_request", requestId,
+          conversationId: args.conversationId as string,
+          sendId: args.sendId as string, operation, args })
+      } catch (cause) {
+        fail(cause)
+      }
+    })
+  }
+  const abandonToolRequests = (conversationId: string, sendId: string) => {
+    for (const [requestId, pending] of pendingToolRequests) {
+      if (pending.args.conversationId !== conversationId || pending.args.sendId !== sendId) continue
+      pendingToolRequests.delete(requestId)
+      pending.reject(error("tool_result", "Native Session closed before the pending tool reply"))
+    }
+  }
+  const rootToolBridge = workspaceStore && publishSessionEvent
+    ? createRootToolExecutionBridge({ nativeExecutable: config.nativeExecutable,
+      callWorkspace: toolTransport }) : undefined
+  const trustedModels = new Map<string, ChatPreparedModel>()
+  const trustedSendKey = (conversationId: string, sendId: string) =>
+    JSON.stringify([conversationId, sendId])
+  // Internal next-Send admission has already reserved the conversation. Its
+  // exact reservation must be consumed by Chat's authenticated reverse Send.
+  const trustedReservations = new Map<string, { conversationId: string; sendId: string }>()
   const undoTasks = new Map<string, Promise<void>>()
+  const undoRoutes = new Map<string, { sendId: string; runId: string }>()
   const deleting = new Set<string>()
+  // A successful Root flat deletion can be acknowledged again if Chat's
+  // subsequent metadata unlink failed and the client retries the same ID.
+  const flatDeletionReceipts = new Set<string>()
   const requestCounts = new Map<string, number>()
   const pendingRequests = new Set<Promise<unknown>>()
   let closing = false
@@ -241,132 +429,16 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
     const owner = ownerFor(id)
     return { directory: owner.directory, file: owner.databaseFile }
   }
-  const persistAccess = async (owner: ConversationOwner, choice: (typeof choices)[number]): Promise<void> => {
-    const previous = accessWrites.get(owner.id)
-    const pending = (previous ?? Promise.resolve()).then(() =>
-      saveAccess(owner.repositoryFile, owner.repositoryPath, choice, config.nativeExecutable))
-    accessWrites.set(owner.id, pending)
-    try { await pending }
-    finally { if (accessWrites.get(owner.id) === pending) accessWrites.delete(owner.id) }
-  }
-  const persistFilesystemMode = async (owner: ConversationOwner, mode: FilesystemMode): Promise<void> => {
-    if (!(filesystemModes as readonly string[]).includes(mode))
-      throw error("set_filesystem_mode", "Unknown filesystem mode")
-    const previous = accessWrites.get(owner.id)
-    const pending = (previous ?? Promise.resolve()).then(() =>
-      saveFilesystemMode(owner.repositoryFile, owner.repositoryPath, mode, config.nativeExecutable))
-    accessWrites.set(owner.id, pending)
-    try { await pending }
-    finally { if (accessWrites.get(owner.id) === pending) accessWrites.delete(owner.id) }
-  }
-  const persistReadOnlyFolders = async (owner: ConversationOwner, paths: readonly string[]): Promise<string[]> => {
-    const previous = accessWrites.get(owner.id)
-    const pending = (previous ?? Promise.resolve()).then(() =>
-      saveReadOnlyFolders(owner.repositoryFile, owner.repositoryPath, paths, config.nativeExecutable))
-    const tracked = pending.then(() => undefined)
-    accessWrites.set(owner.id, tracked)
-    try { return await pending }
-    finally { if (accessWrites.get(owner.id) === tracked) accessWrites.delete(owner.id) }
-  }
-  const persistSendPermissions = async (owner: ConversationOwner, selection: SendPermissionSelection) => {
-    const previous = accessWrites.get(owner.id)
-    const pending = (previous ?? Promise.resolve()).then(() =>
-      saveSendPermissions(owner.repositoryFile, owner.repositoryPath, selection, config.nativeExecutable))
-    const tracked = pending.then(() => undefined)
-    accessWrites.set(owner.id, tracked)
-    void tracked.catch(() => {}) // The caller still receives the original failure through pending.
-    try { return await pending }
-    finally { if (accessWrites.get(owner.id) === tracked) accessWrites.delete(owner.id) }
-  }
-  const watcherChanged = (conversationId: string, directories: (string | null)[]) => {
-    if (closing || deleting.has(conversationId) || !owners.has(conversationId)) return
-    onReadonlyFolderEvent?.({ type: "readonly_folder_changed", conversationId, directories })
-    // The notification consumer may start deleting this conversation synchronously.
-    // Never schedule a stale repo.json read after that ownership transition.
-    if (closing || deleting.has(conversationId) || !owners.has(conversationId)) return
-    const owner = owners.get(conversationId)!
-    void reconcileReadOnlyFolders(owner).catch(cause => report(cause, conversationId))
-  }
-  const watchers = new Map<string, ReturnType<typeof createReadonlyFolderWatcher>>()
-  const trackFolders = (id: string, root: string, paths: readonly string[]) => {
-    if (closing || deleting.has(id) || !displayed(id)) return
-    let watcher = watchers.get(id)
-    if (!watcher) { watcher = createReadonlyFolderWatcher(watcherChanged); watchers.set(id, watcher) }
-    watcher.track(id, root, paths)
-  }
   const releaseView = (id: string) => {
     const target = views.get(id)
     if (!target) return false
     views.delete(id)
     target.pending.length = 0
     if (primaryViewId === id) primaryViewId = undefined
-    if (!displayed(target.owner)) { watchers.get(target.owner)?.close(); watchers.delete(target.owner) }
     // A closed sidebar no longer pins its 120-row range in the single owner
     // timeline; the next durable cleanup can release those DB-backed rows.
     scheduleCompaction(target.owner)
     return true
-  }
-  const readonlyPrunes = new Map<string, Promise<string[]>>()
-  // Watcher checks are not Desktop requests, so requestCounts cannot fence them.
-  // Track their whole lifetime, including the read before a possible native lock.
-  const readonlyChecks = new Map<string, Set<Promise<string[]>>>()
-  const reconcileReadOnlyFolders = (owner: ConversationOwner): Promise<string[]> => {
-    if (closing || deleting.has(owner.id) || owners.get(owner.id) !== owner)
-      return Promise.resolve([])
-    const task = (async (): Promise<string[]> => {
-      await accessWrites.get(owner.id)
-      if (closing || deleting.has(owner.id)) return []
-      const preview = await inspectReadOnlyFolders(owner.repositoryFile, owner.repositoryPath, config.nativeExecutable)
-      if (closing || deleting.has(owner.id)) return []
-      if (!preview.changed) {
-        if (displayed(owner.id)) trackFolders(owner.id, owner.repositoryPath, preview.paths)
-        return preview.paths
-      }
-      const existing = readonlyPrunes.get(owner.id)
-      if (existing) return existing
-      const prune = (async () => {
-        // Native Session may hold the repo.json lease. A deletion may start
-        // while these awaits are pending: recheck before acquiring a new lock.
-        await sendTasks.get(owner.id)?.catch(() => undefined)
-        if (closing || deleting.has(owner.id)) return []
-        const previous = accessWrites.get(owner.id)
-        const pending = (previous ?? Promise.resolve()).then(() =>
-          pruneReadOnlyFolders(owner.repositoryFile, owner.repositoryPath, config.nativeExecutable))
-        const tracked = pending.then(() => undefined)
-        accessWrites.set(owner.id, tracked)
-        try {
-          const result = await pending
-          if (closing || deleting.has(owner.id) || !owners.has(owner.id)) return result.paths
-          if (displayed(owner.id)) trackFolders(owner.id, owner.repositoryPath, result.paths)
-          if (result.changed) onReadonlyFolderEvent?.({
-            type: "readonly_folder_selection", conversationId: owner.id, paths: result.paths,
-          })
-          return result.paths
-        } finally {
-          if (accessWrites.get(owner.id) === tracked) accessWrites.delete(owner.id)
-        }
-      })()
-      readonlyPrunes.set(owner.id, prune)
-      try { return await prune }
-      finally { if (readonlyPrunes.get(owner.id) === prune) readonlyPrunes.delete(owner.id) }
-    })()
-    let checks = readonlyChecks.get(owner.id)
-    if (!checks) { checks = new Set(); readonlyChecks.set(owner.id, checks) }
-    checks.add(task)
-    void task.finally(() => {
-      checks.delete(task)
-      if (!checks.size && readonlyChecks.get(owner.id) === checks) readonlyChecks.delete(owner.id)
-    }).catch(() => undefined)
-    return task
-  }
-  const persistHostLoopback = async (owner: ConversationOwner, enabled: boolean): Promise<void> => {
-    if (typeof enabled !== "boolean") throw error("set_host_loopback", "Invalid localhost permission")
-    const previous = accessWrites.get(owner.id)
-    const pending = (previous ?? Promise.resolve()).then(() =>
-      saveHostLoopback(owner.repositoryFile, owner.repositoryPath, enabled, config.nativeExecutable))
-    accessWrites.set(owner.id, pending)
-    try { await pending }
-    finally { if (accessWrites.get(owner.id) === pending) accessWrites.delete(owner.id) }
   }
   const report = (cause: unknown, conversationId?: string): HHError => {
     const failure = normalize_error(cause, { source: "desktop", operation: "host" })
@@ -469,7 +541,11 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
     void render(owner, row, initial && !alreadyRendered)
   }
   let refreshFinalizedOnPersistence: ((owner: string) => void) | undefined
-  const dispatcher = createToolEventDispatcher({ document: toolDocument, database,
+  const dispatcher = adapters?.presentation && publishSessionEvent
+    ? createSessionEventForwarder({ presentation: adapters.presentation,
+      publish: publishSessionEvent, report: (cause, owner) => { report(cause, owner) },
+      closePresentation: false })
+    : createToolEventDispatcher({ document: toolDocument, database,
     protocolRegistryPath: config.protocolPath,
     locateConversation: locationFor,
     ui: {
@@ -524,11 +600,20 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
     },
   })
   if (terminal) dispatcher.connectTerminal(terminal.inbox)
-  const catalog = () => [...owners.values()].map(({ id, repositoryPath, title, chat_vendor }) =>
-    ({ id, repositoryPath, title, ...(chat_vendor ? { chat_vendor } : {}) }))
+  const terminalControl = (owner: ConversationOwner, plan: TerminalControlPlan,
+    _operation: string, sendId?: string) =>
+    routeRootTerminalControl(!!workspaceStore, adapters?.presentation, {
+      conversationId: owner.id, ...(sendId === undefined ? {} : { sendId }), plan,
+    })
+  // Split mode: this is only a confirmed Chat-owned presentation snapshot.
+  // Root still keeps runtime owners for active Session routing, but NEVER
+  // assembles a repository-grouped navigation catalog from those owners.
+  const catalog = () => workspaceStore ? adapters!.navigationSnapshot!()
+    : [...owners.values()].map(({ id, repositoryPath, title, chat_vendor }) =>
+      ({ id, repositoryPath, title, ...(chat_vendor ? { chat_vendor } : {}) }))
   // Both ordinary UI and authenticated vendors use this one creation branch.
   const createCatalogConversation = async (repositoryPath: string, extensionId?: string) => {
-    const owner = await createConversation(addRepo, config.databaseRoot, repositoryPath, "new", extensionId)
+    const owner = await createCatalogOwner(repositoryPath, "new", extensionId)
     owners.set(owner.id, owner)
     emit({ type: "catalog", conversations: catalog() })
     return owner
@@ -536,7 +621,17 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
   let hasUnsealedDuration: (owner: string) => boolean = () => false
   const { displaySyncs, readDisplayPage, ensureDisplayCache } = createHostHistory({
     database, toolDocument, payloadTypes, locationFor, sessionRows, idsFor, display: displayProjection,
-    dbRoot: config.databaseRoot, repoFor: owner => basename(dirname(owner.directory)),
+    ...(adapters.presentation && publishSessionEvent ? {
+      remoteProjectDelta: async (conversationId: string, events: readonly unknown[],
+        terminals: readonly { terminal_id: string; command_id: number; revision: string }[]) => {
+        const result = await adapters.presentation!.call("presentation.displayDelta",
+          { conversationId, events: [...events], terminals: [...terminals] })
+        if (!object(result) || !Array.isArray(result.rows) || !Array.isArray(result.tools))
+          throw error("history", "Workspace returned invalid original display projection")
+        return result as { rows: { id: string; row: ChatRenderItem }[]; tools: unknown[] }
+      },
+    } : {}),
+    dbRoot: config.databaseRoot, catalogDbPath, repoFor: owner => workspaceStore ? "" : basename(dirname(owner.directory)),
     loadLatestPage, loadPage,
     isSendActive: owner => active.has(owner) || hasUnsealedDuration(owner),
     validation: { error, object, isRenderItem },
@@ -621,8 +716,8 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
           events.map(event => ({ ...event, references: [...event.references] })),
           fragments, protocolPath),
     },
-    createImageGenerationHandle, createRetryHandle, createFileChangeRecorder, uploadImage,
-    durableSessionEvent, toolRowId, acquireAccess, display: displayProjection,
+    createImageGenerationHandle, createRetryHandle, uploadImage,
+    durableSessionEvent, toolRowId, display: displayProjection,
     attachMcpReferences,
     createTranscriptPorts: document => ({
       parser: createTokenDeltaParser(document),
@@ -630,12 +725,33 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         textRowId(input.conversationId, input.sendId, input.streamId, input.channel) }),
       error, object,
     }),
+    ...(adapters?.presentation && publishSessionEvent
+      ? { presentation: adapters.presentation } : {}),
     protocol: { error, filesystemModes, object, normalizeError: normalize_error, isError: is_hh_error },
     config, database, sessionPlugin, registryWithOwnership,
-    dispatcher, choices, protocols, tokenDocument, extensionModels, projectGeneratedImages,
+    dispatcher, choices, tokenDocument, projectGeneratedImages,
     interventionQueue, controls, workspaceApprovals, extensionApprovals, terminalApprovals, runtimes,
-    selectedNetworks, usages, terminal, mcp, closing: () => closing, emit, locationFor,
-    idsFor, saveModel, persistSendPermissions,
+    selectedNetworks, usages, terminal, closing: () => closing, emit, locationFor,
+    idsFor,
+    persistFirstTitle: async (owner, title) => {
+      if (workspaceStore) {
+        await renameFlatConversation(catalogDbPath, owner, title)
+        await adapters!.refreshNavigation!()
+      }
+      else await legacyCatalog!.renameConversation(owner, title, config.nativeExecutable)
+    },
+    preparedToolExecution: (conversationId: string, sendId: string): SessionToolExecution => {
+      const route = trustedToolExecution.get(trustedSendKey(conversationId, sendId))
+      if (!route) throw error("tool_executor_start", "Chat Workspace did not prepare this Send's executor",
+        [{ conversationId, sendId }])
+      return route
+    },
+    preparedModel: (conversationId: string, sendId: string): ChatPreparedModel => {
+      const value = trustedModels.get(trustedSendKey(conversationId, sendId))
+      if (!value) throw error("session_config", "Chat Backend did not register this Send's model configuration",
+        [{ conversationId, sendId }])
+      return value
+    },
     nextInterventionEventSequence, render, markFirstAiRow, flushFirstAiRow,
     firstAiRowAtMs: (owner: string, sendId: string) => firstAiStarts.get(firstAiEventKey(owner, sendId)),
     report,
@@ -645,10 +761,21 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
   })
   hasUnsealedDuration = sendFlow.hasPendingDuration
   refreshFinalizedOnPersistence = sendFlow.refreshFinalized
+  const dispatchChatPreparedSend = async (input: Extract<DesktopRequest, { method: "send" }>["input"]) => {
+    if (!adapters?.presentation)
+      throw error("send", "Chat Workspace executor transport is unavailable")
+    const result = await adapters.presentation.call("executor.send", {
+      request: { method: "send", input },
+    })
+    if (!object(result) || typeof result.accepted !== "boolean" || result.sendId !== input.id)
+      throw error("send", "Chat Workspace returned invalid Send admission",
+        [{ conversationId: input.conversationId, sendId: input.id }])
+    return result as { accepted: boolean; sendId: string }
+  }
   const sendOwner = createSendRequestOwner({ ownerFor, sends, active, controls,
     undoTasks, sendTasks, tasks, sessionRows, flow: sendFlow,
     isClosing: () => closing,
-    validateModel: (owner, input) => { if (owner.chat_vendor) modelState.validateModel(owner, {
+    validateModel: async (owner, input) => { if (owner.chat_vendor) await modelState.validateModel(owner, {
       model_id: typeof input.items.model_id === "string" ? input.items.model_id : "",
       ...(typeof input.items.reasoning_effort === "string" ? { reasoning_effort: input.items.reasoning_effort } : {}),
     }) },
@@ -664,23 +791,25 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       let reservation: ReturnType<typeof sendOwner.reserve>
       try { reservation = sendOwner.reserve(ownerId, draft.id) }
       catch (cause) { interventionQueue.failNextSend(ownerId, draft.id); report(cause, ownerId); return }
+      const trustedKey = trustedSendKey(ownerId, draft.id)
+      if (workspaceStore) trustedReservations.set(trustedKey, reservation)
       const task = (async () => {
         try {
           const owner = ownerFor(ownerId)
-          await accessWrites.get(ownerId)
           const snapshot = fromAgent ? composerSnapshots.get(ownerId)?.items : undefined
           if (fromAgent && !snapshot)
             throw error("SendMessage", "Existing target conversation has no Composer selection snapshot; open it first")
           const model = snapshot ? null : await openModel(owner)
-          const access = snapshot ? null
-            : await readAccess(owner.repositoryFile, owner.repositoryPath, choices, config.nativeExecutable)
           if (closing) { interventionQueue.clear(ownerId); return }
           // Text only: never replay the previous Send's images/references or
           // stale filesystem/loopback overrides. Missing permission fields are
           // resolved from repo.json by the normal locked Send commit.
-          const receipt = await sendOwner.send({ type: "send", id: draft.id,
+          const input = { type: "send" as const, id: draft.id,
             conversationId: ownerId, text: draft.text,
-            items: snapshot ? { ...snapshot } : { ...model, access: access!.id } }, reservation)
+            items: snapshot ? { ...snapshot } : { ...model } }
+          const receipt = workspaceStore
+            ? await dispatchChatPreparedSend(input)
+            : await sendOwner.send(input, reservation)
           if (receipt.accepted !== true) throw error("queued_send", "Queued user Send was not admitted")
           interventionQueue.finishNextSend(ownerId, draft.id)
         } catch (cause) {
@@ -694,7 +823,10 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
             if (current) interventionQueue.bindUnsent(ownerId, current)
           }
           report(cause, ownerId)
-        } finally { sendOwner.releaseReservation(reservation) }
+        } finally {
+          trustedReservations.delete(trustedKey)
+          sendOwner.releaseReservation(reservation)
+        }
       })().finally(() => pendingRequests.delete(task))
       // Drain this metadata/admission work before shutdown snapshots native tasks.
       pendingRequests.add(task)
@@ -788,7 +920,7 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       // or a later model_active.json write. Existing targets remain untouched.
       const selection = controls.get(sourceId)?.modelSelection
       if (!selection) throw error("SendMessage", "Sending Session has no model selection")
-      target = await createConversation(addRepo, config.databaseRoot, source.repositoryPath, message.conversationId)
+      target = await createCatalogOwner(source.repositoryPath, message.conversationId)
       owners.set(target.id, target)
       await saveModel(target, selection)
       emit({ type: "catalog", conversations: catalog() })
@@ -820,8 +952,9 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       return receipt("intervention")
     }
     const reservation = sendOwner.reserve(target.id, message.id)
+    const trustedKey = trustedSendKey(target.id, message.id)
+    if (workspaceStore) trustedReservations.set(trustedKey, reservation)
     try {
-      await accessWrites.get(target.id)
       // Newly created targets keep the original sender-model inheritance.
       // Existing targets use the same unsent choices as their Composer Send.
       // Do not read saved model_active.json or silently choose the default.
@@ -829,17 +962,21 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       if (!created && !snapshot)
         throw error("SendMessage", "Existing target conversation has no Composer selection snapshot; open it first")
       const model = created ? await openModel(target) : null
-      const access = created
-        ? await readAccess(target.repositoryFile, target.repositoryPath, choices, config.nativeExecutable) : null
       if (closing) throw error("SendMessage", "Chat Workspace is closing")
-      const accepted = await sendOwner.send({ type: "send", id: message.id,
+      const input = { type: "send" as const, id: message.id,
         conversationId: target.id, text,
-        items: snapshot ? { ...snapshot } : { ...model, access: access!.id } }, reservation)
+        items: snapshot ? { ...snapshot } : { ...model } }
+      const accepted = workspaceStore
+        ? await dispatchChatPreparedSend(input)
+        : await sendOwner.send(input, reservation)
       if (!accepted.accepted) throw error("SendMessage", "Normal user Send was not admitted")
       if (created) composerSnapshots.set(target.id, { viewId: "agent-created",
-        items: { ...model, access: access!.id } })
+        items: { ...model } })
       return receipt("send")
-    } finally { sendOwner.releaseReservation(reservation) }
+    } finally {
+      trustedReservations.delete(trustedKey)
+      sendOwner.releaseReservation(reservation)
+    }
   }
   const handleRequest = async (request: DesktopRequest): Promise<unknown> => {
       if (closing) throw error("request", "Desktop is closing")
@@ -851,66 +988,21 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         if (active.get(owner.id) !== request.sendId || !control
           || control.sendId !== request.sendId || control.phase !== "native"
           || control.requested || control.ended
-          || !dispatcher.ownsActiveTerminalRun(owner.id, request.sendId, request.toolCallId, request.terminalId))
+          || !await dispatcher.ownsActiveTerminalRun(owner.id, request.sendId, request.toolCallId, request.terminalId))
           throw { source: "chat_workspace", operation: "terminal_finish_early", type: "state_error",
             message: "TerminalRun is no longer active or does not belong to this Send",
             data: [{ conversationId: owner.id, sendId: request.sendId,
               toolCallId: request.toolCallId, terminalId: request.terminalId }], causes: [] } satisfies HHError
-        const network = selectedNetworks.get(owner.id)
-        if (network === undefined)
-          throw error("terminal_finish_early", "Active TerminalRun has no selected network policy")
-        return terminalCommand(owner, config.nativeExecutable, config.runtimePath, network,
+        return terminalControl(owner,
           { operation: "terminal_command", action: "finish_early", terminalId: request.terminalId,
             ...(request.message === undefined ? {} : { message: request.message }) },
-          TerminalReplyAssembler, { error, object, isError: is_hh_error },
-          terminal && { endpoint: terminal.endpoint, address: terminal.address }, HubChannel.connect)
+          "terminal_finish_early", request.sendId)
       }
       if (request.method === "undo_files") {
-        const owner = ownerFor(request.conversationId)
-        if (active.has(owner.id) || undoTasks.has(owner.id))
-          throw { source: "chat_workspace", operation: "file_undo", type: "state_error",
-            message: "Cannot Undo during an active Send or Undo", data: [{ conversationId: owner.id }],
-            causes: [] } satisfies HHError
-        const runId = `undo-${request.sendId}-${randomUUID()}`
-        const task = (async () => {
-          const buffer = dispatcher.sessionBuffer(owner.id, runId)
-          const update = async (row: FileChangesRow) => {
-            const event: SessionEvent = { kind: "event", sequence: nextInterventionEventSequence(),
-              timestamp_ms: Date.now(), source: "chat_workspace", level: 2, type: "file_undo_update",
-              references: [{ type: "desktop_run_id", value: runId }], data: { row } }
-            buffer.push(event)
-            await render(owner.id, row)
-          }
-          await undoFileChanges({
-            directory: owner.directory, conversationId: owner.id, sendId: request.sendId,
-            repository: owner.repositoryPath, executable: config.nativeExecutable,
-            onStart: update,
-            onResult: async (row, item) => {
-              await update(row)
-              emit({ type: "file_undo_result", conversationId: owner.id, sendId: request.sendId, result: item })
-            },
-            onComplete: update,
-          })
-          // Native batch results and their latest per-file state must already
-          // have a durable receipt before confirmation can be attempted.
-          await dispatcher.checkpointSession(owner.id, runId)
-          const confirmed = await confirmFileUndo(owner.directory, owner.id, request.sendId, owner.repositoryPath)
-          const finishRun = `undo-confirmed-${request.sendId}-${randomUUID()}`
-          dispatcher.sessionBuffer(owner.id, finishRun).push({
-            kind: "event", sequence: nextInterventionEventSequence(),
-            timestamp_ms: Date.now(), source: "chat_workspace", level: 2, type: "file_undo_update",
-            references: [{ type: "desktop_run_id", value: finishRun }], data: { row: confirmed },
-          } satisfies SessionEvent)
-          await dispatcher.checkpointSession(owner.id, finishRun)
-          await render(owner.id, confirmed)
-          // The one trustworthy unlock signal: all edit results, manifest and
-          // both durable event receipts have reached native completion.
-          emit({ type: "file_undo_finished", conversationId: owner.id, sendId: request.sendId })
-          return { accepted: true, sendId: request.sendId }
-        })()
-        undoTasks.set(owner.id, task.then(() => undefined, () => undefined))
-        try { return await task }
-        finally { undoTasks.delete(owner.id) }
+        // The independently running Chat command endpoint owns physical Undo.
+        // Its first progress receipt registers a matching Root-native fence;
+        // confirmation or an authenticated abort releases the exact route.
+        throw error("file_undo", "Undo must be initiated by the Chat Backend command endpoint")
       }
       if (request.method === "draft_queue_list") {
         ownerFor(request.conversationId)
@@ -1017,37 +1109,38 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       }
       if (request.method === "rename_conversation") {
         const owner = ownerFor(request.conversationId)
-        const title = await renameConversation(owner, request.title, config.nativeExecutable)
+        const title = workspaceStore
+          ? await renameFlatConversation(catalogDbPath, owner, request.title)
+          : await legacyCatalog!.renameConversation(owner, request.title, config.nativeExecutable)
         owner.title = title
+        if (workspaceStore) await adapters!.refreshNavigation!()
         emit({ type: "catalog", conversations: catalog() })
         return { renamedId: owner.id, title, conversations: catalog() }
       }
       if (request.method === "delete_conversation") {
         const owner = ownerFor(request.conversationId)
-        if (deleting.has(owner.id) || active.has(owner.id) || requestCounts.has(owner.id))
-          throw error("delete_conversation", "Hội thoại đang được sử dụng. Hãy dừng phiên và thử lại.", [{ conversationId: owner.id }])
+        if (deleting.has(owner.id) || active.has(owner.id) || requestCounts.has(owner.id)
+          || hasUnsealedDuration(owner.id))
+          throw error("delete_conversation", "Hội thoại đang được sử dụng hoặc chưa chốt xong SQLite. Hãy thử lại sau.", [{ conversationId: owner.id }])
         deleting.add(owner.id)
         // Fence new watcher work and drain already-running checks before
         // removing repo.json. Keep the watcher alive until commit: a failed
         // deletion must retain the original conversation's subscriptions.
         // Requests are separately fenced by requestCounts.
         try {
-          await Promise.allSettled([...(readonlyChecks.get(owner.id) ?? [])])
           await modelWrites.get(owner.id)
-          await accessWrites.get(owner.id)
           await displaySyncs.get(owner.id)
           await dispatcher.flush(owner.id)
-          const hasTerminals = [...sends].some(([runId, candidate]) => candidate.activity.conversationId === owner.id
-            && dispatcher.nativeCommands(owner.id, runId).length > 0)
+          let hasTerminals = false
+          for (const [runId, candidate] of sends)
+            if (candidate.activity.conversationId === owner.id
+              && (await dispatcher.nativeCommands(owner.id, runId)).length > 0) {
+              hasTerminals = true
+              break
+            }
           if (hasTerminals) {
-            const network = selectedNetworks.get(owner.id)
-            if (network === undefined) throw error("delete_conversation", "Owned terminal has no network policy")
-            const stopped = await terminalCommand(owner, config.nativeExecutable, config.runtimePath, network,
-              { operation: "terminal_shutdown" }, TerminalReplyAssembler,
-              { error, object, isError: is_hh_error }, terminal && { endpoint: terminal.endpoint, address: terminal.address }, HubChannel.connect)
-            if (!object(stopped) || stopped.stopped !== true)
-              throw error("delete_conversation", "Terminal runtime did not confirm cleanup")
-            if (terminal) await dispatcher.dispatchTerminal(owner.id, terminal.inbox)
+            const stopped = await terminalControl(owner, { operation: "terminal_shutdown" }, "delete_conversation")
+            requireRootTerminalStopped(stopped, "delete_conversation")
           }
           const runtimeId = runtimes.get(owner.id)
           if (runtimeId !== undefined) {
@@ -1055,7 +1148,12 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
             runtimes.delete(owner.id)
           }
           await dispatcher.flush(owner.id)
-          await removeConversation(config.databaseRoot, owner, config.nativeExecutable)
+          // Root deletes only its flat catalog row/history directory. The
+          // independently running Chat Workspace will unlink repo metadata
+          // AFTER receiving this successful Root deletion receipt.
+          if (workspaceStore)
+            await removeFlatConversation(config.databaseRoot, catalogDbPath, owner)
+          else await legacyCatalog!.removeConversation(config.databaseRoot, owner, config.nativeExecutable)
           owners.delete(owner.id)
           for (const candidate of [...views.values()]) if (candidate.owner === owner.id) releaseView(candidate.id)
           sendFlow.forget(owner.id)
@@ -1068,28 +1166,27 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
           if (selectedId === owner.id) selectedId = owners.keys().next().value ?? ""
           // Deletion has already committed; a failed preference write must not
           // turn successful deletion into a failed UI confirmation.
-          if (uiState.conversation() === owner.id) {
+          if (!workspaceStore && uiState.conversation() === owner.id) {
             try { await uiState.setConversation(selectedId || null) }
             catch (cause) { report(cause) }
           }
-          emit({ type: "catalog", conversations: catalog() })
+          if (!workspaceStore) emit({ type: "catalog", conversations: catalog() })
           return { deletedId: owner.id, conversations: catalog(), selectedId: selectedId || null }
         } finally { deleting.delete(owner.id) }
       }
       if (request.method === "panel_context") {
         const owner = ownerFor(request.conversationId)
-        if (selectedId !== owner.id && (!config.modelRegistrationGrant || request.hostAuthorization !== config.modelRegistrationGrant))
-          throw error("panel_context", "Panel conversation is not active")
+        if (selectedId !== owner.id) {
+          if (!adapters.authorizeHostRequest)
+            throw error("panel_context", "Chat Workspace Host authorization is unavailable")
+          await adapters.authorizeHostRequest(request.hostAuthorization, "panel_context")
+        }
         return { repositoryPath: owner.repositoryPath }
       }
-      if (request.method === "models_reserve" || request.method === "models_register" || request.method === "models_unregister"
-        || request.method === "models_refresh") {
-        if (!config.modelRegistrationGrant || request.hostAuthorization !== config.modelRegistrationGrant)
-          throw error("model_permission", "Model registration requires a Host-owned capability")
-      }
       if (request.method === "vendor_conversation") {
-        if (!config.modelRegistrationGrant || request.hostAuthorization !== config.modelRegistrationGrant)
-          throw error("vendor_conversation", "Conversation API requires a Host-owned capability")
+        if (!adapters.authorizeHostRequest)
+          throw error("vendor_conversation", "Chat Workspace Host authorization is unavailable")
+        await adapters.authorizeHostRequest(request.hostAuthorization, request.method)
         if (request.action === "create") {
           if (!catalog().some(item => relative(item.repositoryPath, resolve(request.repositoryPath!)) === ""))
             throw error("vendor_conversation", "Repository is not registered in Chat Workspace", [{ repositoryPath: request.repositoryPath }])
@@ -1108,30 +1205,14 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         if (request.action === "title") return owner.title
         return catalog().find(item => item.id === owner.id)
       }
-      if (request.method === "models_reserve") return modelConfig(async () => {
-        extensionModels.reserve(request.namespaces)
-        await reloadModels()
-        return { reserved: request.namespaces.length }
-      })
-      if (request.method === "models_register") return modelConfig(async () => {
-        const result = extensionModels.register(request.extensionId, request.models, request.prefixes)
-        await reloadModels()
-        return result
-      })
-      if (request.method === "models_unregister") return modelConfig(async () => {
-        if (active.size) throw error("models_unregister", "Cannot unregister models while a Session is active")
-        const removed = extensionModels.unregister(request.extensionId)
-        await reloadModels()
-        return { removed }
-      })
-      if (request.method === "models_refresh") return modelConfig(() => reloadModels(true))
       if (request.method === "mcp_list" || request.method === "mcp_create" || request.method === "mcp_connect") {
-        if (!mcp) throw error("mcp", "MCP service is unavailable")
-        if (request.method === "mcp_list") return mcp.list()
-        if (request.method === "mcp_create") return mcp.create(request.server)
-        return mcp.connect(request.mcpId, request.connected)
+        // Chat owns the MCP manager and its direct Desktop command endpoint.
+        // Root has no MCP connection to invoke on behalf of a UI request.
+        throw error("mcp", "MCP requests must be sent to Chat Backend")
       }
       if (request.method === "set_collapsed_repositories") {
+        if (workspaceStore)
+          throw error("navigation", "Repository navigation preferences are owned by Chat Backend")
         await uiState.setCollapsed(request.paths)
         return true
       }
@@ -1142,11 +1223,10 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         return preferences
       }
       if (request.method === "bootstrap") return { conversations: catalog(),
-        collapsedRepositories: uiState.collapsed(),
+        collapsedRepositories: workspaceStore ? adapters!.collapsedRepositories!() : uiState.collapsed(),
         uiPreferences: uiState.preferences(),
-        ...(request.knownModelCatalogToken === modelState.modelCatalogToken ? {} : { models: modelState.models }),
-        modelCatalogToken: modelState.modelCatalogToken, modelCatalogRevision: modelState.modelRevision, accessOptions: choices,
-        selectedId, activeModelId: modelState.activeModelId, activeSends: [...sends.values()].map(candidate => candidate.activity)
+        ...modelState.bootstrapCatalog(request.knownModelCatalogToken), accessOptions: choices,
+        selectedId, activeSends: [...sends.values()].map(candidate => candidate.activity)
           .filter(event => event.status === "running"),
         pendingWorkspaceAccess: [...workspaceApprovals.values()].map(item => item.approval),
         pendingExtensionDeploy: [...extensionApprovals.values()].map(item => item.approval),
@@ -1167,12 +1247,17 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         // View identity fences late notifications from a closed/replaced
         // Composer. The last accepted snapshot survives navigation in RAM.
         if (!view || view.owner !== owner.id || !view.opened) return false
-        modelState.validateModel(owner, { model_id: request.items.model_id as string,
+        await modelState.validateModel(owner, { model_id: request.items.model_id as string,
           ...(typeof request.items.reasoning_effort === "string"
             ? { reasoning_effort: request.items.reasoning_effort } : {}) })
-        if (!choices.some(choice => choice.id === request.items.access))
-          throw error("composer_snapshot", "Unknown access selection", [{ access: request.items.access }])
-        composerSnapshots.set(owner.id, { viewId: view.id, items: { ...request.items } })
+        if (["access", "filesystem_mode", "host_loopback", "read_only_folders",
+          "tool_definitions", "tools", "write_paths"].some(key => Object.hasOwn(request.items, key)))
+          throw error("composer_snapshot", "Composer snapshot must contain model selection only")
+        composerSnapshots.set(owner.id, { viewId: view.id, items: {
+          model_id: request.items.model_id,
+          ...(typeof request.items.reasoning_effort === "string"
+            ? { reasoning_effort: request.items.reasoning_effort } : {}),
+        } })
         return true
       }
       if (request.method === "open") {
@@ -1200,7 +1285,9 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
             const selection = await openModel(owner)
             const change = await next.paging.open()
             if (views.get(next.id) === next) {
-              if (!request.secondary) await uiState.setConversation(owner.id)
+              if (!request.secondary && workspaceStore)
+                await adapters!.selectWorkspaceConversation!(owner.id)
+              if (!request.secondary && !workspaceStore) await uiState.setConversation(owner.id)
               emit({ type: "render", conversationId: owner.id, viewId: next.id, change })
             }
             next.opened = true
@@ -1236,55 +1323,6 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
           persistenceIssue: deliveryIssues.get(owner.id) ?? null,
           ...(usages.has(owner.id) ? { usage: usages.get(owner.id)! } : {}),
         }
-      }
-      if (request.method === "get_access") {
-        const owner = ownerFor(request.conversationId)
-        await accessWrites.get(owner.id)
-        return (await readAccess(owner.repositoryFile, owner.repositoryPath, choices, config.nativeExecutable)).id
-      }
-      if (request.method === "get_filesystem_mode") {
-        const owner = ownerFor(request.conversationId)
-        await accessWrites.get(owner.id)
-        return readFilesystemMode(owner.repositoryFile, owner.repositoryPath, config.nativeExecutable)
-      }
-      if (request.method === "get_read_only_folders") {
-        const owner = ownerFor(request.conversationId)
-        return reconcileReadOnlyFolders(owner)
-      }
-      if (request.method === "set_read_only_folders") {
-        const owner = ownerFor(request.conversationId)
-        await sendTasks.get(owner.id)?.catch(() => undefined)
-        const paths = await persistReadOnlyFolders(owner, request.paths)
-        if (displayed(owner.id)) trackFolders(owner.id, owner.repositoryPath, paths)
-        return paths
-      }
-      if (request.method === "get_host_loopback") {
-        const owner = ownerFor(request.conversationId)
-        await accessWrites.get(owner.id)
-        return readHostLoopback(owner.repositoryFile, owner.repositoryPath, config.nativeExecutable)
-      }
-      if (request.method === "set_host_loopback") {
-        const owner = ownerFor(request.conversationId)
-        await sendTasks.get(owner.id)?.catch(() => undefined)
-        await persistHostLoopback(owner, request.enabled)
-        return true
-      }
-      if (request.method === "set_filesystem_mode") {
-        const owner = ownerFor(request.conversationId)
-        await sendTasks.get(owner.id)?.catch(() => undefined)
-        await persistFilesystemMode(owner, request.mode)
-        return true
-      }
-      if (request.method === "set_access") {
-        const owner = ownerFor(request.conversationId)
-        const choice = choices.find(option => option.id === request.access)
-        if (!choice) throw error("set_access", "Unknown access selection", [{ access: request.access }])
-        // Native Session owns the repo.json lock while its request/tool loop
-        // runs. A subsequent menu selection is applied after the owner exits,
-        // never written through the native lock held by Session.
-        await sendTasks.get(owner.id)?.catch(() => undefined)
-        await persistAccess(owner, choice)
-        return true
       }
       if (request.method === "pause" || request.method === "resume") {
         ownerFor(request.conversationId)
@@ -1341,7 +1379,13 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         }
       }
       if (request.method !== "send") throw error("request", "Unsupported Desktop request")
-      const accepted = await sendOwner.send(request.input)
+      const conversationId = request.input.conversationId ?? ""
+      const trustedKey = trustedSendKey(conversationId, request.input.id)
+      if (workspaceStore && !trustedToolExecution.has(trustedKey))
+        throw error("send", "Chat Workspace must prepare the executor before Root admits a Send",
+          [{ conversationId, sendId: request.input.id }])
+      const accepted = await sendOwner.send(request.input,
+        workspaceStore ? trustedReservations.get(trustedKey) : undefined)
       if (accepted.accepted) {
         const owner = ownerFor(request.input.conversationId ?? "")
         const previous = composerSnapshots.get(owner.id)
@@ -1353,8 +1397,299 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
   return {
     sendMessage,
     listConversations,
+    /** Chat has already committed the flat identity, linked its repository,
+     * and delivered the ordered navigation projection. Root installs only its
+     * own native/SQLite conversation handle after reconciling all three. */
+    async installWorkspaceConversation(conversationId: string): Promise<{ conversationId: string }> {
+      if (!workspaceStore || closing || typeof conversationId !== "string"
+        || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(conversationId))
+        throw error("conversation_install", "Invalid Chat conversation install request",
+          [{ conversationId }])
+      if (owners.has(conversationId) || deleting.has(conversationId))
+        throw error("conversation_install", "Conversation is already owned or being deleted",
+          [{ conversationId }])
+      const flat = (await readFlatCatalog(config.databaseRoot, catalogDbPath))
+        .filter(entry => entry.id === conversationId)
+      const link = workspaceStore.get(conversationId)
+      const navigation = catalog().filter(item => item.id === conversationId)
+      if (flat.length !== 1 || !link || link.conversationId !== conversationId
+        || navigation.length !== 1 || navigation[0]!.repositoryPath !== link.repositoryPath
+        || navigation[0]!.title !== flat[0]!.title
+        || navigation[0]!.chat_vendor?.extension_id !== link.chat_vendor?.extension_id)
+        throw error("conversation_install", "Flat SQLite and Chat Workspace catalog disagree",
+          [{ conversationId }])
+      // A concurrent Root removal or installation cannot install a stale
+      // owner after the asynchronous SQLite read completed.
+      if (closing || owners.has(conversationId) || deleting.has(conversationId))
+        throw error("conversation_install", "Conversation changed while installing its owner",
+          [{ conversationId }])
+      owners.set(conversationId, joined(flat[0]!, link))
+      emit({ type: "catalog", conversations: catalog() })
+      return { conversationId }
+    },
+    /** Undo is physically owned by Chat. On failure it explicitly clears its
+     * existing native Send fence; retrying after a lost ACK is idempotent. */
+    abortChatUndo(conversationId: string, sendId: string): boolean {
+      const owner = ownerFor(conversationId)
+      const route = undoRoutes.get(owner.id)
+      if (!workspaceStore) throw error("file_undo", "Chat-owned Undo requires a linked Workspace")
+      if (!route) return true
+      if (route.sendId !== sendId || !undoTasks.has(owner.id))
+        throw error("file_undo", "Cannot abort another Send's Undo reservation",
+          [{ conversationId: owner.id, sendId }])
+      undoRoutes.delete(owner.id)
+      undoTasks.delete(owner.id)
+      return true
+    },
+    /** Chat runs native edit_file and reports already-persisted local manifest
+     * updates. Root only forwards the original file_undo_update projection into
+     * the existing EventPort/DB pipeline, scoped to one active Undo request. */
+    async fileUndoProgress(input: { conversationId: string; sendId: string;
+      phase: "start" | "result" | "complete" | "confirmed";
+      row: unknown; result?: unknown }): Promise<boolean> {
+      if (!workspaceStore || !["start", "result", "complete", "confirmed"].includes(input.phase)
+        || !isRenderItem(input.row) || input.row.type !== "file_changes"
+        || input.row.conversationId !== input.conversationId
+        || input.row.sendId !== input.sendId
+        || input.row.id !== `file-changes:${input.conversationId}:${input.sendId}`)
+        throw error("file_undo", "Chat returned a mismatched Undo progress receipt")
+      if (input.phase === "result" && (!object(input.result)
+        || typeof input.result.path !== "string" || typeof input.result.ok !== "boolean"))
+        throw error("file_undo", "Chat returned an invalid native Undo file result")
+      if (input.phase !== "result" && input.result !== undefined)
+        throw error("file_undo", "Unexpected Undo file result outside native result stage")
+      const owner = ownerFor(input.conversationId)
+      let route = undoRoutes.get(owner.id)
+      if (input.phase === "start") {
+        if (route || closing || deleting.has(owner.id) || active.has(owner.id)
+          || undoTasks.has(owner.id))
+          throw { source: "chat_workspace", operation: "file_undo", type: "state_error",
+            message: "Cannot Undo during an active Send or Undo", data: [{ conversationId: owner.id }],
+            causes: [] } satisfies HHError
+        if (!/^(?:[a-zA-Z0-9_-]{1,160}|tool-send:[a-f0-9]{64})$/.test(input.sendId))
+          throw error("file_undo", "Invalid Undo Send identity",
+            [{ conversationId: owner.id, sendId: input.sendId }])
+        // Chat is already holding its local Undo task. Root registers only
+        // the synchronous native Send/Undo admission fence and progress route.
+        route = { sendId: input.sendId, runId: `undo-${input.sendId}-${randomUUID()}` }
+        undoRoutes.set(owner.id, route)
+        undoTasks.set(owner.id, Promise.resolve())
+      }
+      if (!route || route.sendId !== input.sendId || !undoTasks.has(owner.id))
+        throw error("file_undo", "Chat returned progress without a matching Undo reservation",
+          [{ conversationId: owner.id, sendId: input.sendId }])
+      const runId = input.phase === "confirmed"
+        ? `undo-confirmed-${input.sendId}-${route.runId}` : route.runId
+      dispatcher.sessionBuffer(input.conversationId, runId).push({
+        kind: "event", sequence: nextInterventionEventSequence(),
+        timestamp_ms: Date.now(), source: "chat_workspace", level: 2, type: "file_undo_update",
+        references: [{ type: "desktop_run_id", value: runId }],
+        data: { row: input.row },
+      } satisfies SessionEvent)
+      await dispatcher.checkpointSession(input.conversationId, runId)
+      await render(input.conversationId, input.row)
+      if (input.phase === "result")
+        emit({ type: "file_undo_result", conversationId: input.conversationId,
+          sendId: input.sendId, result: input.result as FileUndoResult })
+      if (input.phase === "confirmed")
+        emit({ type: "file_undo_finished", conversationId: input.conversationId, sendId: input.sendId })
+      if (input.phase === "confirmed") {
+        // Durable confirmation has reached Root DB and UI. Release this
+        // exact Undo fence so a subsequent Send can be admitted.
+        undoRoutes.delete(owner.id)
+        undoTasks.delete(owner.id)
+      }
+      return true
+    },
+    /** Chat pushes native progress over HTTP for this pending Root request. */
+    toolProgress(packet: Record<string, unknown>): Promise<boolean> {
+      if (!rootToolBridge)
+        return Promise.reject(error("tool_dispatch_event", "Native Root tool transport is unavailable"))
+      return rootToolBridge.progress(packet)
+    },
+    /** Chat submits exactly one native packet for a Root-issued SSE request.
+     * HTTP is only a transport; the native Session still authors EventPort. */
+    toolResult(input: Record<string, unknown>): boolean {
+      const { requestId, conversationId, sendId, operation, packet } = input
+      const callRoute = ["turnId", "toolIndex", "toolCallId"] as const
+      if (typeof requestId !== "string" || !/^[0-9a-f-]{36}$/.test(requestId)
+        || typeof conversationId !== "string" || typeof sendId !== "string"
+        || (operation !== "executor.tool_dispatch" && operation !== "executor.tool_finish")
+        || !object(packet) || Object.keys(input).some(key =>
+          !["requestId", "conversationId", "sendId", "operation", "packet", ...callRoute].includes(key))
+        || callRoute.some(key => operation === "executor.tool_dispatch"
+          ? typeof input[key] !== "string" || !input[key] : Object.hasOwn(input, key)))
+        throw error("tool_result", "Invalid Chat tool result transport envelope")
+      const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex")
+      const pending = pendingToolRequests.get(requestId)
+      if (!pending) {
+        if (finishedToolRequests.get(requestId) === fingerprint) return true
+        throw error("tool_result", "Unknown or stale Native Session tool request")
+      }
+      if (pending.operation !== operation
+        || pending.args.conversationId !== conversationId
+        || pending.args.sendId !== sendId || !object(pending.args.packet)
+        || pending.args.packet.id !== packet.id
+        || callRoute.some(key => pending.args[key] !== input[key]))
+        throw error("tool_result", "Tool result belongs to another pending Native Session call")
+      pendingToolRequests.delete(requestId)
+      finishedToolRequests.set(requestId, fingerprint)
+      if (finishedToolRequests.size > 2048)
+        finishedToolRequests.delete(finishedToolRequests.keys().next().value!)
+      pending.resolve(packet)
+      return true
+    },
+    /** Chat sends Session Config; Root owns the local Session-to-router IPC. */
+    async sendTrusted(request: DesktopRequest, model: ChatTransportPreparedModel):
+      Promise<{ accepted: boolean; sendId: string }> {
+      if (request.method !== "send" || !request.input
+        || typeof request.input.conversationId !== "string"
+        || typeof request.input.id !== "string")
+        throw error("send", "Trusted Workspace Send requires a valid Send request")
+      if (!object(model) || !object(model.staticConfig)
+        || !object(model.staticConfig.model) || !object(model.staticConfig.protocol)
+        || !object(model.staticConfig.context) || !object(model.staticConfig.tools)
+        || !object(model.staticConfig.conversation) || !object(model.staticConfig.runtime)
+        || typeof model.provider !== "string" || !model.provider
+        || !object(model.profile) || typeof model.profile.vendor !== "string"
+        || !model.profile.vendor || typeof model.profile.endpoint !== "string"
+        || !model.profile.endpoint
+        || model.staticConfig.model.id !== request.input.items.model_id
+        || model.staticConfig.model.reasoning_effort !== request.input.items.reasoning_effort)
+        throw error("send", "Chat Backend registered an invalid or mismatched model configuration")
+      // These are Root-owned filesystem resources, not transport metadata.
+      // Accept neither Chat's local paths nor an extra, unreviewed native
+      // policy field; reconstruct the exact Root-local configuration below.
+      if (Object.keys(model.staticConfig.protocol).some(field =>
+        field !== "include_thinking_in_history")
+        || Object.keys(model.staticConfig.runtime).some(field =>
+          field !== "session_timeout_ms"))
+        throw error("send", "Chat may not supply Root-local protocol or runtime paths")
+      const preparedStaticConfig: NonNullable<SessionOptions["prepared_static_config"]> = {
+        ...structuredClone(model.staticConfig),
+        protocol: { ...model.staticConfig.protocol, registry_path: config.protocolPath },
+        runtime: { ...model.staticConfig.runtime, runtime_path: config.runtimePath },
+      }
+      if (!rootToolBridge)
+        throw error("send", "Root native tool request SSE transport is unavailable")
+      const owner = ownerFor(request.input.conversationId)
+      const sendId = request.input.id
+      const key = trustedSendKey(owner.id, sendId)
+      if (trustedToolExecution.has(key))
+        throw error("send", "Trusted executor route is already registered for this Send",
+          [{ conversationId: owner.id, sendId }])
+      const rootRoute = await rootToolBridge.start(owner.id, sendId)
+      trustedToolExecution.set(key, rootRoute)
+      trustedModels.set(key, { ...structuredClone(model), staticConfig: preparedStaticConfig })
+      let admitted = false
+      try {
+        const reply = await handleRequest(request)
+        if (!object(reply) || typeof reply.accepted !== "boolean" || reply.sendId !== sendId)
+          throw error("send", "Root Send returned an invalid admission acknowledgement")
+        if (!reply.accepted) {
+          abandonToolRequests(owner.id, sendId)
+          rootToolBridge.finish(owner.id, sendId)
+          trustedToolExecution.delete(key)
+          trustedModels.delete(key)
+          return { accepted: false, sendId }
+        }
+        admitted = true
+        // A very short Send may finish and start an automatically queued
+        // successor before the admission acknowledgement is returned. Never
+        // attach the successor's task to this Send's completion publisher.
+        const stillRunning = sends.get(sendId)?.activity.status === "running"
+        const ownedTask = stillRunning ? sendTasks.get(owner.id) : undefined
+        // runOwnedSend.unresolved() can settle its Promise while leaving the
+        // native runtime or failed handoff still owned. In that state the
+        // admission WAS accepted, but no terminal proof may be published.
+        // Preserve the IPC route and let Chat wait for an actual terminal
+        // marker instead of treating an admitted Send as an admission error.
+        if (stillRunning && !ownedTask) return { accepted: true, sendId }
+        const task = ownedTask ?? Promise.resolve()
+        void task.then(() => {
+          const result = sends.get(sendId)?.activity
+          // runOwnedSend can resolve via unresolved() without native closure
+          // or a successful DB/RAM handoff. Its terminal activity is only
+          // emitted AFTER both have succeeded; finalize then releases this
+          // exact Send's control/active identity. A queued successor may
+          // already own the conversation, so never inspect its runtime as
+          // evidence for the previous Send.
+          if (!result || result.conversationId !== owner.id
+            || result.status !== "completed" && result.status !== "failed"
+            || active.get(owner.id) === sendId || controls.get(owner.id)?.sendId === sendId)
+            return
+          // Root revokes its own native route before Chat releases its lease.
+          abandonToolRequests(owner.id, sendId)
+          rootToolBridge.finish(owner.id, sendId)
+          if (trustedToolExecution.get(key) === rootRoute) trustedToolExecution.delete(key)
+          trustedModels.delete(key)
+          publishSessionEvent?.({ kind: "send_finished", conversationId: owner.id,
+            sendId, status: result.status })
+        }).catch(cause => { report(cause, owner.id) })
+        return { accepted: true, sendId }
+      } catch (cause) {
+        // Once admitted, a missing completion proof must leave the native
+        // route owned (including on an exceptional acknowledgement race).
+        if (!admitted) {
+          abandonToolRequests(owner.id, sendId)
+          rootToolBridge.finish(owner.id, sendId)
+          trustedToolExecution.delete(key)
+          trustedModels.delete(key)
+        }
+        throw cause
+      }
+    },
+    async deleteFlatConversation(conversationId: string) {
+      if (flatDeletionReceipts.has(conversationId)) return { deletedId: conversationId }
+      // Trusted reverse Root capability, never the public Desktop request
+      // path. Only Root closes Session/terminals and deletes its flat storage.
+      const result = await handleRequest({ method: "delete_conversation", conversationId })
+      if (!object(result) || result.deletedId !== conversationId)
+        throw error("delete_conversation", "Root did not confirm flat deletion")
+      flatDeletionReceipts.add(conversationId)
+      return { deletedId: conversationId }
+    },
+    /** Original Workspace Token/Tool Status/Event Dispatcher rows arrive
+     * across the private process boundary. Root keeps ONLY its pre-existing
+     * Session Row RAM and SDK render transport; it does not interpret content
+     * or invent any tool lifecycle here. */
+    presentationRender(input: unknown): Promise<void> {
+      if (!adapters?.presentation || !publishSessionEvent)
+        return Promise.reject(error("presentation_render", "Workspace presentation is not active"))
+      if (!object(input) || typeof input.conversationId !== "string"
+        || typeof input.sendId !== "string" || typeof input.initial !== "boolean"
+        || !isRenderItem(input.row))
+        return Promise.reject(error("presentation_render", "Workspace returned invalid original render row"))
+      const owner = ownerFor(input.conversationId)
+      const row = input.row as ChatRenderItem
+      const sendId = input.sendId
+      const time = typeof input.timestampMs === "number" && Number.isSafeInteger(input.timestampMs)
+        && input.timestampMs >= 0 ? input.timestampMs : Date.now()
+      const isText = row.type === "reply" || row.type === "thinking"
+      const initial = input.initial
+      if (initial && row.id && (isText && row.content.trim().length > 0
+        || row.type === "tool" && row.lifecycle?.status === "running"
+          && row.name !== "retry" && row.name !== "cancel")) {
+        markFirstAiRow(owner.id, sendId, row.id,
+          isText ? row.type : "tool", time)
+        flushFirstAiRow(owner.id, sendId)
+      }
+      return render(owner.id, row, initial)
+    },
     async listExplorerDirectory(conversationId: string, path: string) {
       const owner = ownerFor(conversationId)
+      if (workspaceStore) {
+        if (!adapters?.presentation)
+          throw error("list_directory", "Chat filesystem owner is unavailable")
+        const entries = await adapters.presentation.call("repository.list_directory",
+          { conversationId: owner.id, path })
+        if (!Array.isArray(entries) || entries.some(item => !object(item)
+          || typeof item.name !== "string" || typeof item.path !== "string"
+          || !["directory", "file", "symlink", "other"].includes(String(item.type))))
+          throw error("list_directory", "Chat returned an invalid File Explorer listing")
+        return entries as Array<{ name: string; path: string;
+          type: "directory" | "file" | "symlink" | "other" }>
+      }
       const root = await realpath(owner.repositoryPath)
       if (typeof path !== "string" || !isAbsolute(path) || path.length > 32767 || path.includes("\0"))
         throw error("list_directory", "Expected an absolute directory path")
@@ -1374,7 +1709,6 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
           : entry.isFile() ? "file" as const : "other" as const,
       }))
     },
-    fonts: customFonts,
     uploadImage(conversationId: string, source: AsyncIterable<Uint8Array>) {
       if (closing || deleting.has(conversationId)) throw error("image_upload", "Hội thoại không còn khả dụng.")
       return uploadImage(ownerFor(conversationId).directory, source)
@@ -1397,7 +1731,18 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       if (id && deleting.has(id)) return Promise.reject(error("request", "Hội thoại đang được xóa.", [{ conversationId: id }]))
       const tracked = id && request.method !== "delete_conversation" ? id : undefined
       if (tracked) requestCounts.set(tracked, (requestCounts.get(tracked) ?? 0) + 1)
-      const task = handleRequest(request).finally(() => {
+      const operation = workspaceStore && request.method === "delete_conversation"
+        ? adapters!.deleteWorkspaceConversation!(request.conversationId).then(receipt => {
+          if (receipt.selectedId !== null) {
+            if (!owners.has(receipt.selectedId))
+              throw error("delete_conversation", "Chat selected a missing conversation after deletion")
+            selectedId = receipt.selectedId
+          } else selectedId = ""
+          emit({ type: "catalog", conversations: catalog() })
+          return { deletedId: receipt.deletedId, conversations: catalog(), selectedId: selectedId || null }
+        })
+        : handleRequest(request)
+      const task = operation.finally(() => {
         pendingRequests.delete(task)
         if (tracked) {
           const count = (requestCounts.get(tracked) ?? 1) - 1
@@ -1412,8 +1757,7 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       closing = true
       for (const timer of compactionTimers.values()) clearTimeout(timer)
       compactionTimers.clear()
-      for (const watcher of watchers.values()) watcher.close()
-      watchers.clear(); views.clear()
+      views.clear()
       rejectWorkspaceApprovals()
       rejectExtensionApprovals()
       rejectTerminalApprovals()
@@ -1430,31 +1774,41 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
       }
       await Promise.allSettled(pendingRequests)
       await Promise.allSettled(tasks)
+      for (const pending of pendingToolRequests.values())
+        pending.reject(error("tool_result", "Root tool transport is closing"))
+      pendingToolRequests.clear()
+      try { await rootToolBridge?.close() }
+      catch (cause) { failures.push(report(cause)) }
       for (const owner of controls.keys()) interventionQueue.clear(owner)
       const writes = await Promise.allSettled(modelWrites.values())
       for (const write of writes) if (write.status === "rejected")
         failures.push(normalize_error(write.reason, { source: "desktop", operation: "model_active" }))
-      const permissions = await Promise.allSettled(accessWrites.values())
-      for (const write of permissions) if (write.status === "rejected")
-        failures.push(normalize_error(write.reason, { source: "desktop", operation: "access" }))
       const terminalOwners = new Set<string>()
       for (const [runId, candidate] of sends) {
         const owner = candidate.activity.conversationId
-        if (dispatcher.nativeCommands(owner, runId).length) terminalOwners.add(owner)
+        try {
+          if ((await dispatcher.nativeCommands(owner, runId)).length) terminalOwners.add(owner)
+        } catch (cause) {
+          // A broken Workspace presentation RPC must not skip the remaining
+          // shutdown owners or leave the private event subscription alive.
+          failures.push(normalize_error(cause, {
+            source: "chat_workspace", operation: "shutdown_native_commands",
+          }))
+        }
       }
       for (const id of terminalOwners) {
         try {
           const owner = ownerFor(id)
-          const network = selectedNetworks.get(id)
-          if (network === undefined) throw error("close", "Owned terminal has no selected network policy")
-          const value = await terminalCommand(owner, config.nativeExecutable, config.runtimePath, network,
-            { operation: "terminal_shutdown" }, TerminalReplyAssembler,
-            { error, object, isError: is_hh_error }, terminal && { endpoint: terminal.endpoint, address: terminal.address }, HubChannel.connect)
-          if (!object(value) || value.stopped !== true) throw error("close", "Terminal runtime did not confirm cleanup")
-          if (terminal) await dispatcher.dispatchTerminal(id, terminal.inbox)
+          const value = await terminalControl(owner, { operation: "terminal_shutdown" }, "close")
+          requireRootTerminalStopped(value, "close")
         } catch (cause) { failures.push(report(cause, id)) }
       }
-      await dispatcher.dispose()
+      try { await dispatcher.dispose() }
+      catch (cause) {
+        failures.push(normalize_error(cause, {
+          source: "chat_workspace", operation: "shutdown_presentation",
+        }))
+      }
       try { await sessionRows.dispose() }
       catch (cause) { failures.push(report(cause)) }
       for (const runtimeId of runtimes.values()) {
@@ -1462,6 +1816,8 @@ export async function createDesktopHost(config: DesktopConfig, registry: PluginR
         catch (cause) { failures.push(report(cause)) }
       }
       sendFlow.clear()
+      try { workspaceStore?.close() }
+      catch (cause) { failures.push(normalize_error(cause, { source: "desktop", operation: "workspace_close" })) }
       if (failures.length) throw { ...error("close", "Desktop resources did not close cleanly"), causes: failures }
     },
   }
