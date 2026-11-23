@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { DatabaseSync } from "node:sqlite";
-import { createCodexCacheState } from "../dist/backend/plugin.public.mjs";
+import { createCodexCacheState, createGateway } from "../dist/backend/plugin.public.mjs";
 const secret = "durable-cache-test-key-0123456789abcdef0123456789abcdef";
 const owner = "account-a:account-a";
 const id = "test-conversation";
@@ -22,6 +22,71 @@ function directory() {
     store: () => createCodexCacheState({ databaseRoot: root, secret }),
     close: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+test("current Host flat conversation directory persists encrypted cache without inventing a project", () => {
+  const base = resolve(import.meta.dirname, "../../../.verify-codex-durable");
+  mkdirSync(base, { recursive: true });
+  const root = mkdtempSync(join(base, "flat-"));
+  const conversation = join(root, id);
+  const file = join(conversation, "codex-cache.sqlite");
+  try {
+    mkdirSync(conversation);
+    const store = createCodexCacheState({ databaseRoot: root, secret });
+    assert.deepEqual(store.load(owner, id), {});
+    store.save(owner, id, { turnRouting: { turn: "loop:first", token: "token-1" } });
+    assert.equal(store.load(owner, id).turnRouting.token, "token-1");
+    assert.equal(existsSync(file), true);
+    assert.equal(existsSync(join(root, "project", id)), false,
+      "The gateway must not invent a legacy project directory");
+
+    // If both layouts contain a matching identity, fail closed rather than
+    // picking one and inadvertently crossing conversation cache ownership.
+    const original = readFileSync(file);
+    mkdirSync(join(root, "project", id), { recursive: true });
+    assert.throws(() => store.load(owner, id),
+      error => error?.source === "codex_gateway" && error?.operation === "cache_state"
+        && error?.message === "Ambiguous Codex cache conversation ID");
+    assert.deepEqual(readFileSync(file), original);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("first HTTP Codex request uses flat Host conversation storage, not a 502 cache error", async () => {
+  const base = resolve(import.meta.dirname, "../../../.verify-codex-durable");
+  mkdirSync(base, { recursive: true });
+  const root = mkdtempSync(join(base, "flat-http-"));
+  mkdirSync(join(root, id));
+  let gateway, upstreamCalls = 0;
+  try {
+    gateway = createGateway({
+      apiKey: secret, port: 0, cacheDatabaseRoot: root, websocketMode: "off",
+      credentialManager: {
+        load: async () => null,
+        status: () => ({ activeAccountId: "account-a" }),
+        access: async () => ({ token: "fake-token", accountId: "account-a" }),
+      },
+      fetchImpl: async () => {
+        upstreamCalls++;
+        return new Response('data: {"type":"response.completed","response":{"id":"response-flat","output":[]}}\n\n',
+          { headers: { "Content-Type": "text/event-stream" } });
+      },
+    });
+    const { endpoint } = await gateway.start();
+    const response = await fetch(endpoint + "?hh_conversation_id=" + id, {
+      method: "POST",
+      headers: { Authorization: secret, "Content-Type": "application/json", "X-HH-Loop-Id": "flat-loop" },
+      body: JSON.stringify({ model: "codex/gpt-6.1-sol", input: "hello" }),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal(upstreamCalls, 1);
+    assert.match(await response.text(), /response-flat/);
+    const restored = createCodexCacheState({ databaseRoot: root, secret }).load(owner, id);
+    assert.equal(restored.identity.sessionId, id);
+    assert.equal(restored.turnRouting.turn, "loop:flat-loop");
+  } finally {
+    await gateway?.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("legacy routing pins are discarded and never carried into new encrypted revisions", () => {
   const fixture = directory();

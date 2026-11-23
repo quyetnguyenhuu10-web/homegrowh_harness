@@ -646,7 +646,9 @@ export function codexCacheDatabaseRoot() {
 }
 
 // An ID identifies an existing conversation, not a user-controlled filesystem path.
-// Resolve only Database/<project>/<sessionId>; never guess the project from cwd.
+// Current Host storage uses Database/<sessionId>; older installations also
+// used Database/<project>/<sessionId>. Resolve both under the configured Host
+// database root, never relative to the Gateway's working directory.
 export function createCodexCacheState({ databaseRoot, secret, normalizeError }) {
   const normalize_error = normalizeError;
   const key = createHash("sha256").update("hh-codex-cache-state-v1\0").update(secret).digest();
@@ -656,15 +658,20 @@ export function createCodexCacheState({ databaseRoot, secret, normalizeError }) 
       throw new Error("Invalid Codex cache conversation ID");
     const rootReal = realpathSync(root);
     const matches = [];
-    for (const entry of readdirSync(root, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-      const path = join(root, entry.name, sessionId);
+    function addConversationDirectory(path) {
       let stat;
-      try { stat = lstatSync(path); } catch (cause) { if (cause.code === "ENOENT") continue; throw cause; }
+      try { stat = lstatSync(path); } catch (cause) { if (cause.code === "ENOENT") return; throw cause; }
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Unsafe Codex cache conversation directory");
       const suffix = relative(rootReal, realpathSync(path));
       if (suffix.startsWith("..") || isAbsolute(suffix)) throw new Error("Codex cache path escaped database root");
       matches.push(path);
+    }
+    // The current Host stores each conversation directly under the database
+    // root. The pre-project layout below is retained for existing histories.
+    addConversationDirectory(join(root, sessionId));
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+      addConversationDirectory(join(root, entry.name, sessionId));
     }
     if (matches.length !== 1) throw new Error(matches.length ? "Ambiguous Codex cache conversation ID" : "Codex cache conversation directory not found");
     const file = join(matches[0], "codex-cache.sqlite");
