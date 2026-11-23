@@ -109,6 +109,19 @@ Model → Execute({ statusMessage, calls })  // lời gọi mới
   sinh Goal/đường dọc/header thứ hai cho statusMessage trùng. Khác statusMessage có nhóm riêng.
 - Nhóm theo statusMessage chỉ tồn tại bên trong một run; không gộp xuyên qua user/
   assistant reply hay ranh giới phân trang, tránh chuyển tool sang ngữ cảnh khác.
+- **Goal có chuyển động** chỉ áp dụng cho status chứa parent Execute **mới nhất**
+  của run tool ở cuối transcript đang hiển thị. Khi có Execute tiếp theo, Goal
+  trước chuyển thành icon Lucide tĩnh; nếu nhiều Execute có cùng statusMessage
+  và được gộp vào một header, chỉ header đó tiếp tục có chuyển động. Khi xuất
+  hiện Thinking, Reply, User mới hoặc bằng chứng session_duration cuối Send,
+  tất cả Goal trở về tĩnh. Pane phân trang ẩn không chạy animation.
+- Chuyển động vải cờ sử dụng hình học từ demo đã duyệt, chỉ tác động vào phần
+  vải: cột, hai vòng Goal, vị trí icon 18px và rail giữ nguyên. Toàn bộ màu
+  nét/mặt vải là `currentColor`, nhận `--chat-tool-color` của Personalization,
+  **không dùng màu hồng riêng của demo**. Khi tab bị ẩn, icon ra ngoài viewport
+  hoặc `prefers-reduced-motion: reduce`, vòng requestAnimationFrame được dừng.
+  Trạng thái active chỉ phục vụ trình bày, không quyết định quyền hay tiến trình
+  Native và không tạo thêm sự kiện/DB row.
 - `ToolGroupScroll` chỉ áp dụng **trên child của từng statusMessage**. Nhóm tool
   legacy/direct không có statusMessage tương ứng giữ nguyên đường ToolGroupScroll cũ.
 - Một chuỗi tool liên tiếp được bọc trong **một** transcript row

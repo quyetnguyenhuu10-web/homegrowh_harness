@@ -50,6 +50,8 @@ import { attachMdAiHeaderLabels } from "./md_ai_header.js"
 import { ChatTranscriptSkeleton } from "./skeleton.shared_leaf.js"
 import { ToolGroupScroll, expandReadToolRows, groupToolRuns, statisticsSweepStates } from "./tool_group_scroll.js"
 import { groupExecuteReasonRows, type ReasonSegment } from "./execute_reason_group.js"
+import { latestAnimatedExecuteCallId } from "./execute_goal_activity.js"
+import { GoalFlagIcon } from "./goal_flag_icon.js"
 export { groupExecuteReasonRows } from "./execute_reason_group.js"
 import { UserBubble } from "./user_bubble.js"
 import { UserMessageActions } from "./user_message_actions.js"
@@ -301,21 +303,16 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
 
 /** Execute parent metadata is a presentation header, never a child tool row.
  * The tool renderer/scroll owner stays attached to the children only. */
-function ExecuteReasonSection({ group, rowId, children }: {
+function ExecuteReasonSection({ group, rowId, animated, children }: {
   group: ReasonSegment; rowId: (item: ChatRenderItem) => string
-  children: ReactNode
+  animated: boolean; children: ReactNode
 }) {
   const [expanded, setExpanded] = useState(true)
   const contentId = useId()
   return <section className="execute-reason-branch" data-row-id={rowId(group.parent)}
     data-execute-status-message={group.statusMessage} data-execute-parent-count={group.parentRows.length}>
     <span className="execute-reason-marker" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width={18} height={18} fill="none"
-        stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 13V2l8 4-8 4"/>
-        <path d="M20.561 10.222a9 9 0 1 1-12.55-5.29"/>
-        <path d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/>
-      </svg>
+      <GoalFlagIcon animated={animated}/>
     </span>
     <button type="button" className="execute-reason-label" aria-expanded={expanded}
       aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
@@ -332,10 +329,12 @@ function ExecuteReasonSection({ group, rowId, children }: {
  * are immutable; only a run containing a replaced row needs another render. */
 const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActive,
   renderRowId, captureHeight, streamAnimation, terminalRequestBuffer, copyText,
+  activeExecuteCallId,
   imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession, sendUserStarts,
 }: {
   items: readonly ChatRenderItem[]
   sweepActive: boolean
+  activeExecuteCallId: string | null
   renderRowId: (item: ChatRenderItem) => string
   captureHeight: CaptureTokenHeight
   streamAnimation?: ChatContainerOptions["streamAnimation"]
@@ -383,7 +382,9 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
       {sections.map(section => section.kind === "reasons"
       ? <div className="execute-reason-run" key={renderRowId(section.groups[0].parent)}>
           {section.groups.map(group => <ExecuteReasonSection key={renderRowId(group.parent)}
-            group={group} rowId={renderRowId}>
+            group={group} rowId={renderRowId}
+            animated={activeExecuteCallId !== null
+              && group.parentRows.some(row => row.callId === activeExecuteCallId)}>
             {group.children.length > 0 && <ToolGroupScroll
               rowId={renderRowId(group.children[0])} items={group.children}
               showStatistics={false} sweepActive={false}>
@@ -570,7 +571,12 @@ export function ChatContainer(options: ChatContainerOptions) {
     }
   }, [transcript.activePane, transcript.stagedPage?.pane])
   const renderPane = (pane: number, active: boolean, items: readonly ChatRenderItem[],
-    groups: readonly (readonly ChatRenderItem[])[], sweeps: readonly boolean[]) =>
+    groups: readonly (readonly ChatRenderItem[])[], sweeps: readonly boolean[]) => {
+    // The latest Execute in the current tail owns the only moving Goal.
+    // Thinking/Reply (and a new User) terminate that tool run immediately.
+    // Hidden staged pages never run an independent animation loop.
+    const activeExecuteCallId = active ? latestAnimatedExecuteCallId(items) : null
+    return (
     <div key={pane} className={active ? "chat-transcript" : "chat-transcript chat-transcript--staged"}
       ref={active ? transcript.scroll : transcript.stagingScroll}
       tabIndex={active ? 0 : -1} aria-hidden={!active} inert={!active}
@@ -604,6 +610,9 @@ export function ChatContainer(options: ChatContainerOptions) {
         </div>)}
         {groups.map((group, groupIndex) => <Fragment key={renderRowId(group[0]!)}>
           <ChatTranscriptGroup items={group} sweepActive={sweeps[groupIndex] ?? false}
+            activeExecuteCallId={activeExecuteCallId !== null && group.some(item =>
+              item.type === "tool" && item.name === "execute_reason"
+                && item.callId === activeExecuteCallId) ? activeExecuteCallId : null}
             renderRowId={renderRowId} captureHeight={tokenHeights.capture}
             streamAnimation={options.streamAnimation}
             terminalRequestBuffer={options.terminalRequestBuffer} copyText={options.copyText}
@@ -620,6 +629,8 @@ export function ChatContainer(options: ChatContainerOptions) {
       </div>
       </TranscriptCommitBoundary>
     </div>
+    )
+  }
 
   useEffect(() => () => { if (!options.errorBanner) banner.dispose() }, [banner, options.errorBanner])
 
