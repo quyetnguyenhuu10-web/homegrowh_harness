@@ -410,10 +410,21 @@ fn reconstruct(events: &[Value], fragments: &[Option<Value>]) -> Result<Vec<Valu
             "user" => {
                 last_native = None;
                 flush(&mut messages, &mut request);
-                // Match messageBodyFromEvents: prior user history is the
-                // normalized text. Current multimodal input is Chat-owned.
                 if let Some(text) = f["content"].as_str() {
-                    messages.push(json!({"role":"user","content":text}));
+                    let images = crate::assets::parse_send_images(event["data"].get("images"))?;
+                    if images.is_empty() {
+                        messages.push(json!({"role":"user","content":text}));
+                    } else {
+                        let mut parts = Vec::new();
+                        if !text.is_empty() {
+                            parts.push(json!({"type":"input_text","text":text}));
+                        }
+                        for image in images {
+                            parts
+                                .push(json!({"type":"input_image","image_url":image.asset_url()?}));
+                        }
+                        messages.push(json!({"role":"user","content":parts}));
+                    }
                 }
             }
             "content" | "reasoning" => {

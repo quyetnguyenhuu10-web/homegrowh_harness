@@ -55,6 +55,14 @@ pub struct TlsIdentity {
 pub type OperationFuture<'a> =
     Pin<Box<dyn Future<Output = Result<serde_json::Value, HHError>> + Send + 'a>>;
 
+pub enum ResourceReply {
+    Json(serde_json::Value),
+    Image { bytes: Vec<u8>, mime: &'static str },
+    Database(crate::store_routes::DatabaseSnapshot),
+}
+pub type ResourceFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<ResourceReply, HHError>> + Send + 'a>>;
+
 /// Only the authoritative Root operation owner may implement this interface.
 pub trait RootOperations: Send + Sync + 'static {
     /// Called before accepting HTTP requests. Weak publisher avoids a
@@ -63,6 +71,15 @@ pub trait RootOperations: Send + Sync + 'static {
         Ok(())
     }
     fn execute(&self, route: Route, input: Option<ValidatedJson>) -> OperationFuture<'_>;
+    fn resource(&self, _route: Route, _body: Vec<u8>) -> ResourceFuture<'_> {
+        Box::pin(async {
+            Err(HHError::root(
+                "request",
+                "unavailable",
+                "Root resource owner is not installed",
+            ))
+        })
+    }
     /// Prevent any new owner transition before listener/socket shutdown.
     fn fence(&self);
     /// Await already-admitted owner transitions, including blocking SQLite
@@ -474,12 +491,79 @@ async fn process_request(
             Route::ReadImage { .. } | Route::ExportDatabase { .. }
         )
     {
-        return failure(
-            503,
-            "request",
-            "unavailable",
-            "Root resource owner is not installed",
-        );
+        let Some(owner) = &shared.operations else {
+            return failure(
+                503,
+                "request",
+                "unavailable",
+                "Root resource owner is not installed",
+            );
+        };
+        let mut bytes = Vec::new();
+        if plan.body == BodyMode::RawImage {
+            const LIMIT: usize = 20 * 1024 * 1024;
+            let mut body = request.into_body();
+            let deadline = tokio::time::Instant::now() + BODY_TIMEOUT;
+            loop {
+                match tokio::time::timeout_at(deadline, body.frame()).await {
+                    Ok(Some(Ok(frame))) => {
+                        if let Ok(data) = frame.into_data() {
+                            if bytes.len().saturating_add(data.len()) > LIMIT {
+                                return failure(
+                                    413,
+                                    "image_upload",
+                                    "request_too_large",
+                                    "Image exceeds 20 MiB",
+                                );
+                            }
+                            bytes.extend_from_slice(&data);
+                        }
+                    }
+                    Ok(None) => break,
+                    Ok(Some(Err(_))) => {
+                        return failure(
+                            400,
+                            "image_upload",
+                            "validation_error",
+                            "Invalid image request body",
+                        )
+                    }
+                    Err(_) => {
+                        return failure(
+                            503,
+                            "image_upload",
+                            "unavailable",
+                            "Image request timed out",
+                        )
+                    }
+                }
+            }
+        }
+        return match owner.resource(plan.route.clone(), bytes).await {
+            Ok(ResourceReply::Json(v)) => json_response(JsonReply::success(&plan.route, &v)),
+            Ok(ResourceReply::Image { bytes, mime }) => {
+                let length = bytes.len();
+                let mut response = Response::new(Full::new(Bytes::from(bytes)).boxed_unsync());
+                response
+                    .headers_mut()
+                    .insert("content-type", HeaderValue::from_static(mime));
+                response.headers_mut().insert(
+                    "content-length",
+                    HeaderValue::from_str(&length.to_string()).unwrap(),
+                );
+                response.headers_mut().insert(
+                    "cache-control",
+                    HeaderValue::from_static("private, no-store"),
+                );
+                response.headers_mut().insert(
+                    "x-content-type-options",
+                    HeaderValue::from_static("nosniff"),
+                );
+                response
+            }
+            Ok(ResourceReply::Database(snapshot)) => database_response(snapshot).await,
+            Err(e) => json_response(JsonReply::failure(crate::http::status_for_error(&e), e)),
+        };
     }
 
     let input = if plan.body == BodyMode::Json {
@@ -520,6 +604,63 @@ async fn process_request(
             "Root operation owner is not installed",
         ),
     }
+}
+
+async fn database_response(snapshot: crate::store_routes::DatabaseSnapshot) -> Response<WireBody> {
+    use tokio::io::AsyncReadExt;
+    let mut file = match tokio::fs::File::open(snapshot.path()).await {
+        Ok(f) => f,
+        Err(e) => {
+            return json_response(JsonReply::failure(
+                500,
+                io_error("export_database", "open", e),
+            ))
+        }
+    };
+    let length = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(e) => {
+            return json_response(JsonReply::failure(
+                500,
+                io_error("export_database", "metadata", e),
+            ))
+        }
+    };
+    let stream = async_stream::stream! {
+        // Retain the snapshot guard through the entire HTTP body; on
+        // disconnect it drops and removes only the owned temporary directory.
+        let _snapshot=snapshot;
+        let mut buffer=vec![0u8;64*1024];
+        let mut remaining=length;
+        while remaining>0{
+            let take=(buffer.len() as u64).min(remaining) as usize;
+            match file.read(&mut buffer[..take]).await{
+                Ok(n) if n>0=>{remaining-=n as u64;yield Ok::<Frame<Bytes>,Infallible>(Frame::data(Bytes::copy_from_slice(&buffer[..n])));}
+                _=>break, // Content-Length makes premature EOF observable.
+            }
+        }
+        drop(file);
+    };
+    let mut response = Response::new(StreamBody::new(stream).boxed_unsync());
+    let headers = response.headers_mut();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("application/vnd.sqlite3"),
+    );
+    headers.insert(
+        "content-disposition",
+        HeaderValue::from_static("attachment; filename=\"conversation.sqlite\""),
+    );
+    headers.insert(
+        "content-length",
+        HeaderValue::from_str(&length.to_string()).unwrap(),
+    );
+    headers.insert("cache-control", HeaderValue::from_static("no-store"));
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    response
 }
 
 struct SubscriptionGuard {

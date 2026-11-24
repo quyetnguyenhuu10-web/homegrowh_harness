@@ -1,7 +1,8 @@
 //! Per-Send Chat-prepared model validation and Native registration projection.
 //! Never read settings.toml or resolve credentials independently of Chat.
 use crate::{
-    catalog::Conversation, native_session::SessionCommand, static_config::RootConfig, HHError,
+    assets::ImageAttachment, catalog::Conversation, native_session::SessionCommand,
+    static_config::RootConfig, HHError, JsonValue,
 };
 use serde_json::{json, Value};
 use std::{fs, path::Path};
@@ -9,6 +10,61 @@ use url::Url;
 
 fn invalid(message: &str) -> HHError {
     HHError::root("build_session_config", "validation_error", message)
+}
+
+/// The current input is owned by this Send, independent of persisted history.
+/// Chat has already attached its MCP references to the request text. Only
+/// content-addressed image references cross registration; Native Session
+/// materializes them using the trusted conversation directory at request time.
+pub fn session_current_from_input(
+    send_id: &str,
+    text: &str,
+    model_id: &str,
+    provider: &str,
+    images: &[ImageAttachment],
+) -> Result<Value, HHError> {
+    let fault = |message: &str, key: &str, value: &str| {
+        let mut error = HHError::new(
+            "chat_workspace",
+            "session_current_from_input",
+            "validation_error",
+            message,
+        );
+        error
+            .data
+            .push(JsonValue::Object(std::collections::BTreeMap::from([(
+                key.to_owned(),
+                JsonValue::String(value.to_owned()),
+            )])));
+        error
+    };
+    if model_id.is_empty() || provider.is_empty() {
+        return Err(fault(
+            "Current Session input requires text, model identity and provider",
+            "input_id",
+            send_id,
+        ));
+    }
+    let content = if images.is_empty() {
+        json!(text)
+    } else {
+        let mut parts = Vec::with_capacity(images.len() + 1);
+        if !text.is_empty() {
+            parts.push(json!({"type":"input_text","text":text}));
+        }
+        for image in images {
+            let url = image
+                .asset_url()
+                .map_err(|_| fault("Invalid current Session image attachment", "id", &image.id))?;
+            parts.push(json!({"type":"input_image","image_url":url}));
+        }
+        json!(parts)
+    };
+    Ok(json!({
+        "provider":provider,
+        "model_id":model_id,
+        "messages":[{"role":"user","content":content}]
+    }))
 }
 
 pub struct ModelProfile {
@@ -140,6 +196,15 @@ impl PreparedModel {
     }
     pub fn provider(&self) -> &str {
         &self.profile.vendor
+    }
+
+    pub fn current_from_input(
+        &self,
+        send_id: &str,
+        text: &str,
+        images: &[ImageAttachment],
+    ) -> Result<Value, HHError> {
+        session_current_from_input(send_id, text, self.model_id(), self.provider(), images)
     }
 
     /// Cold Send bootstrap uses only Catalog-owned committed canonical history.
@@ -435,5 +500,60 @@ fn project_images(history: &mut Vec<Value>, current: &mut Vec<Value>) {
             }
             true
         });
+    }
+}
+
+#[cfg(test)]
+mod current_input_tests {
+    use super::*;
+
+    #[test]
+    fn current_request_preserves_text_and_asset_references() {
+        assert_eq!(
+            session_current_from_input("input-3", "Continue", "model-A", "openai", &[]).unwrap(),
+            json!({"provider":"openai","model_id":"model-A","messages":[{"role":"user","content":"Continue"}]})
+        );
+        let image = ImageAttachment {
+            id: "a".repeat(64),
+            mime: "image/jpeg".into(),
+            size: 200,
+        };
+        let url = format!("hhasset:{}.jpg", image.id);
+        let result = session_current_from_input(
+            "input-3",
+            "Continue",
+            "model-A",
+            "openai",
+            std::slice::from_ref(&image),
+        )
+        .unwrap();
+        assert_eq!(
+            result["messages"][0]["content"],
+            json!([
+                {"type":"input_text","text":"Continue"},
+                {"type":"input_image","image_url":url}
+            ])
+        );
+        let only_image = session_current_from_input(
+            "input-3",
+            "",
+            "model-A",
+            "openai",
+            std::slice::from_ref(&image),
+        )
+        .unwrap();
+        assert_eq!(
+            only_image["messages"][0]["content"],
+            json!([
+                {"type":"input_image","image_url":url}
+            ])
+        );
+        let invalid = ImageAttachment {
+            id: "bad".into(),
+            ..image
+        };
+        assert!(
+            session_current_from_input("input-3", "", "model-A", "openai", &[invalid]).is_err()
+        );
     }
 }

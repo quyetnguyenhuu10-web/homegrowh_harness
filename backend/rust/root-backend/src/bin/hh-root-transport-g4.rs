@@ -1,8 +1,5 @@
-//! G4 Root executable. Explicit installation mode enables the composed
-//! text Send owner; unsupported business routes still fail closed.
-//!
-//! All unimplemented business routes fail closed. It is useful for real
-//! Windows HTTP/TLS/SSE verification without launching TypeScript or Native.
+//! Root executable. Installation mode enables composed business operations;
+//! standalone catalog/transport mode remains available for diagnostics.
 
 use std::fs;
 use std::io::Cursor;
@@ -22,6 +19,7 @@ struct ParsedArgs {
     catalog: Option<(PathBuf, PathBuf)>,
     installation: Option<RootConfig>,
     supervised: bool,
+    retry_maximum: u8,
 }
 
 fn parse_args() -> Result<ParsedArgs, String> {
@@ -39,6 +37,7 @@ fn parse_args() -> Result<ParsedArgs, String> {
     let mut runtime_path = None;
     let mut protocol_path = None;
     let mut supervised = false;
+    let mut retry_maximum = 0;
     let mut args = std::env::args().skip(1);
     while let Some(key) = args.next() {
         let value = args
@@ -56,6 +55,13 @@ fn parse_args() -> Result<ParsedArgs, String> {
             "--runtime-config" => runtime_path = Some(PathBuf::from(value)),
             "--protocol-registry" => protocol_path = Some(PathBuf::from(value)),
             "--supervised" if value == "true" => supervised = true,
+            "--max-request-retries" => {
+                retry_maximum = value
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|n| *n <= 5)
+                    .ok_or_else(|| "Request retries must be between 0 and 5".to_owned())?;
+            }
             _ => return Err(format!("Unknown argument {key}")),
         }
     }
@@ -124,6 +130,7 @@ fn parse_args() -> Result<ParsedArgs, String> {
         catalog,
         installation,
         supervised,
+        retry_maximum,
     })
 }
 
@@ -135,6 +142,7 @@ async fn main() {
         catalog,
         installation,
         supervised,
+        retry_maximum,
     } = match parse_args() {
         Ok(result) => result,
         Err(message) => {
@@ -144,7 +152,7 @@ async fn main() {
     };
     let composed = installation.is_some();
     let operations: Option<Arc<dyn RootOperations>> = if let Some(config) = installation {
-        match RootCoordinator::open(config) {
+        match RootCoordinator::open_with_retries(config, retry_maximum) {
             Ok(c) => Some(Arc::new(c)),
             Err(e) => {
                 eprintln!("{}", e.to_json());

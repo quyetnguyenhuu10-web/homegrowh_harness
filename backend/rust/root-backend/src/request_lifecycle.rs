@@ -83,6 +83,7 @@ pub struct RequestLifecycle<'a> {
     deadline: Duration,
     retry_origin: Option<u64>,
     retries: u8,
+    retry_maximum: Option<u8>,
 }
 
 impl<'a> RequestLifecycle<'a> {
@@ -99,6 +100,7 @@ impl<'a> RequestLifecycle<'a> {
             deadline,
             retry_origin: None,
             retries: 0,
+            retry_maximum: None,
         }
     }
     pub fn phase(&self) -> RequestPhase {
@@ -184,6 +186,7 @@ impl<'a> RequestLifecycle<'a> {
         self.last_status = None;
         self.retry_origin = Some(turn);
         self.retries = 0;
+        self.retry_maximum = None;
         Ok(turn)
     }
     pub async fn status(&mut self) -> Result<RequestStatus, HHError> {
@@ -196,6 +199,7 @@ impl<'a> RequestLifecycle<'a> {
         {
             Ok(r) => r,
             Err(e) => {
+                self.last_status = None;
                 if self.phase != RequestPhase::Closed && retry_proof(&e, turn) {
                     self.phase = RequestPhase::RetryAvailable(turn);
                 }
@@ -222,6 +226,9 @@ impl<'a> RequestLifecycle<'a> {
         let origin_turn_id = self
             .retry_origin
             .ok_or_else(|| failure("Missing retry origin"))?;
+        if maximum == 0 || maximum > 5 || self.retry_maximum.is_some_and(|prior| prior != maximum) {
+            return Err(failure("Invalid or changed Native retry maximum"));
+        }
         let attempt = self
             .retries
             .checked_add(1)
@@ -237,13 +244,14 @@ impl<'a> RequestLifecycle<'a> {
             })
             .await?;
         let turn = uint64_value(&result.result["turn_id"])
-            .filter(|n| *n > 0 && *n != failed_turn_id)
+            .filter(|n| *n > failed_turn_id && *n != origin_turn_id)
             .ok_or_else(|| failure("Native retry did not allocate a new turn"))?;
         if result.state != "streaming" {
             return Err(failure("Native retry did not enter streaming"));
         }
         self.phase = RequestPhase::Streaming(turn);
         self.retries = attempt;
+        self.retry_maximum = Some(maximum);
         self.last_status = None;
         Ok(turn)
     }
@@ -280,6 +288,52 @@ impl<'a> RequestLifecycle<'a> {
             })
             .await?;
         self.accept_tool_status(turn_id, result)
+    }
+
+    /// Native opcode 19 only for a contiguous prefix of ordinary ready tools.
+    pub(crate) async fn stage_external_result(
+        &mut self,
+        index: u64,
+        call: &Value,
+        result: Value,
+    ) -> Result<(), HHError> {
+        let RequestPhase::Streaming(turn_id) = self.phase else {
+            return Err(failure("External result requires streaming"));
+        };
+        let status = self
+            .last_status
+            .as_ref()
+            .ok_or_else(|| failure("Missing ready Native status"))?;
+        let next = &status.raw["next_tool"];
+        if next["ready"] != true
+            || uint64_value(&next["tool_index"]) != Some(index)
+            || &next["tool_call"] != call
+        {
+            return Err(failure("External result does not match ready call"));
+        }
+        let tool_call_id = call["id"]
+            .as_str()
+            .ok_or_else(|| failure("Missing call ID"))?
+            .to_owned();
+        let tool_name = call["function"]["name"]
+            .as_str()
+            .ok_or_else(|| failure("Missing tool name"))?
+            .to_owned();
+        let receipt = self
+            .execute(|command_id| SessionCommand::ExternalToolResult {
+                command_id,
+                turn_id,
+                tool_index: index,
+                tool_call_id,
+                tool_name,
+                result,
+            })
+            .await?;
+        if receipt.state != "streaming" {
+            return Err(failure("External result changed Native turn state"));
+        }
+        self.phase = RequestPhase::Streaming(turn_id);
+        Ok(())
     }
 
     /// Native opcode 19 only for a contiguous prefix of ordinary ready tools.
@@ -464,7 +518,11 @@ impl<'a> RequestLifecycle<'a> {
 }
 
 fn retry_proof(error: &HHError, turn: u64) -> bool {
-    if error.source == "sessions_v2" && error.r#type == "request_retry_available" {
+    if error.source == "sessions_v2"
+        && error.operation == "request_status"
+        && error.r#type == "request_retry_available"
+        && !error.causes.is_empty()
+    {
         if let Ok(v) = serde_json::from_str::<Value>(&error.to_json()) {
             if v["data"]
                 .as_array()
@@ -514,5 +572,37 @@ mod tests {
         assert!(RequestStatus::parse(value.clone()).unwrap().can_complete());
         value["tools_completed"] = json!(3);
         assert!(RequestStatus::parse(value).is_err());
+    }
+
+    #[test]
+    fn retry_requires_native_status_proof_for_this_turn() {
+        use crate::JsonValue;
+        let mut e = HHError::new(
+            "sessions_v2",
+            "request_status",
+            "request_retry_available",
+            "unconfirmed provider request",
+        );
+        e.data
+            .push(JsonValue::Object(std::collections::BTreeMap::from([(
+                "turn_id".to_owned(),
+                JsonValue::unsigned(3),
+            )])));
+        assert!(!retry_proof(&e, 3));
+        e.causes.push(HHError::new(
+            "provider",
+            "request",
+            "system_error",
+            "connection reset",
+        ));
+        assert!(retry_proof(&e, 3));
+        assert!(!retry_proof(&e, 4));
+        let mut exhausted = e.clone();
+        exhausted.r#type = "request_retry_exhausted".into();
+        assert!(!retry_proof(&exhausted, 3));
+        let mut wrapped =
+            HHError::root("request_status", "dependency_error", "native status failed");
+        wrapped.causes.push(e);
+        assert!(retry_proof(&wrapped, 3));
     }
 }

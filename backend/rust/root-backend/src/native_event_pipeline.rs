@@ -819,6 +819,26 @@ mod tests {
             path: &str,
             body: Value,
         ) -> hyper::Response<hyper::body::Incoming> {
+            request_bytes(
+                addr,
+                method,
+                path,
+                "application/json",
+                if method == "GET" {
+                    Bytes::new()
+                } else {
+                    Bytes::from(body.to_string())
+                },
+            )
+            .await
+        }
+        async fn request_bytes(
+            addr: SocketAddr,
+            method: &str,
+            path: &str,
+            mime: &str,
+            bytes: Bytes,
+        ) -> hyper::Response<hyper::body::Incoming> {
             let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(
                 TcpStream::connect(addr).await.unwrap(),
             ))
@@ -833,12 +853,8 @@ mod tests {
                         .method(method)
                         .uri(path)
                         .header("host", addr.to_string())
-                        .header("content-type", "application/json")
-                        .body(Full::new(if method == "GET" {
-                            Bytes::new()
-                        } else {
-                            Bytes::from(body.to_string())
-                        }))
+                        .header("content-type", mime)
+                        .body(Full::new(bytes))
                         .unwrap(),
                 )
                 .await
@@ -867,10 +883,47 @@ mod tests {
         .await
         .unwrap();
         let addr = root_server.local_addr();
+        // Minimal valid 1x1 PNG, actual binary HTTP roundtrip.
+        use base64::Engine as _;
+        let png=base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/w8sAAAAASUVORK5CYII=").unwrap();
+        let image_path = format!("/v1/conversation/{}/image", fixture.owner.id);
+        let response = request_bytes(
+            addr,
+            "POST",
+            &image_path,
+            "application/octet-stream",
+            Bytes::copy_from_slice(&png),
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), 200);
+        let uploaded: Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(uploaded["error"].is_null(), "{uploaded}");
+        let image = uploaded["value"].clone();
+        let response = request(
+            addr,
+            "GET",
+            &format!("{image_path}/{}", image["id"].as_str().unwrap()),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(response.headers()["content-type"], "image/png");
+        assert_eq!(
+            response
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .as_ref(),
+            png
+        );
         let stream = request(addr, "GET", "/session-events", Value::Null).await;
         assert_eq!(stream.status().as_u16(), 200);
         let mut stream = stream.into_body();
-        let payload = json!({"request":{"conversationId":fixture.owner.id,"sendId":"http-native-run","text":"fixture"},"model":model});
+        let payload = json!({"request":{"conversationId":fixture.owner.id,"sendId":"http-native-run","text":"fixture","images":[image]},"model":model});
         assert_eq!(
             post(addr, "/v1/session/send", payload.clone(), 202).await,
             json!({"accepted":true,"sendId":"http-native-run"})
@@ -944,6 +997,84 @@ mod tests {
             .iter()
             .any(|e| e["type"] == "content_snapshot"
                 && e["data"].to_string().contains("G4_NATIVE_REQUEST_OK")));
+        let user = history["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["type"] == "user_message" && e["data"]["input_id"] == "http-native-run")
+            .unwrap();
+        assert_eq!(user["data"]["images"][0]["id"], image["id"]);
+        let messages = ConversationEventStore::open(&fixture.owner)
+            .unwrap()
+            .read_normalized_history_all()
+            .unwrap();
+        assert!(messages.iter().any(|m| m["role"] == "user"
+            && m["content"].as_array().is_some_and(|a| a.iter().any(
+                |p| p["image_url"] == format!("hhasset:{}.png", image["id"].as_str().unwrap())
+            ))));
+        let feedback = post(
+            addr,
+            "/v1/session/feedback",
+            json!({"conversationId":fixture.owner.id,"sendId":"http-native-run","rating":"like"}),
+            200,
+        )
+        .await;
+        assert_eq!(feedback, json!({"rating":"like"}));
+        let transcript = post(
+            addr,
+            "/v1/session/transcript",
+            json!({"conversationId":fixture.owner.id,"sendId":"http-native-run"}),
+            200,
+        )
+        .await;
+        assert!(!transcript["text"].as_str().unwrap().is_empty());
+        // Chat remains the PTY owner; this is the real persisted terminal
+        // output API used by its existing presentation pump.
+        let terminal_id = "term-http-fixture";
+        assert!(post(addr,"/v1/conversation/terminal/output",json!({"conversationId":fixture.owner.id,"frame":{"stream_id":"http-terminal","cursor":1,"terminal_id":terminal_id,"command_id":1,"bytes_base64":"AP8b","completed":false}}),200).await.is_object());
+        let terminal = post(
+            addr,
+            "/v1/conversation/terminal/history",
+            json!({"conversationId":fixture.owner.id,"terminal_id":terminal_id,"command_id":1}),
+            200,
+        )
+        .await;
+        assert_eq!(terminal["ansiBase64"], "AP8b");
+        let response = request(
+            addr,
+            "GET",
+            &format!("/v1/conversation/{}/database", fixture.owner.id),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/vnd.sqlite3"
+        );
+        let database = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(database.starts_with(b"SQLite format 3\0"));
+        let snapshot = fixture.root.join("downloaded.sqlite");
+        fs::write(&snapshot, &database).unwrap();
+        let db = rusqlite::Connection::open(&snapshot).unwrap();
+        let count: i64 = db
+            .query_row(
+                "SELECT count(*) FROM send_finalization_receipts WHERE send_id='http-native-run'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+        drop(db);
+        let deleted = post(
+            addr,
+            "/v1/conversation/delete",
+            json!({"conversationId":fixture.owner.id}),
+            200,
+        )
+        .await;
+        assert_eq!(deleted["deletedId"], fixture.owner.id);
+        assert!(!fixture.owner.directory.exists());
         drop(stream);
         root_server.close().await.unwrap();
         println!("Actual Rust HTTP Send -> Native provider + 3 tool replies via HTTP -> SSE EOF -> SQLite seal {through}");
@@ -1030,6 +1161,11 @@ mod tests {
                 service_fn(move |request: hyper::Request<hyper::body::Incoming>| async move {
                     let body = request.into_body().collect().await.unwrap().to_bytes();
                     let request_json: Value = serde_json::from_slice(&body).unwrap();
+                    if http_coordinator{
+                        // Native materialized the stored reference into an
+                        // actual provider image payload, not a path or stub.
+                        assert!(request_json["messages"].to_string().contains("data:image/png;base64,"),"Native HTTP request did not carry image bytes");
+                    }
                     assert!(request_json["messages"].as_array().unwrap().iter().any(|m|
                         m["role"] == "user" && m["content"] == "G4_PRIOR_USER"));
                     assert!(request_json["messages"].as_array().unwrap().iter().any(|m|
@@ -1097,7 +1233,7 @@ mod tests {
         } else {
             vec![]
         };
-        let prepared = json!({"provider":"openai","profile":{"vendor":"openai","endpoint":"chat_completions"},
+        let mut prepared = json!({"provider":"openai","profile":{"vendor":"openai","endpoint":"chat_completions"},
         "staticConfig":{
             "model":{"id":"g4-native-request","url":format!("http://{address}/v1/chat/completions"),
                 "credential_signature":credential.signature,"provider_id":"hh-stress","protocol_id":"mock_chat","transport_id":"http_sse","transcript":false},
@@ -1107,6 +1243,9 @@ mod tests {
             "context":{"limit_tokens":8192,"compact_threshold_tokens":4096},
             "runtime":{"session_timeout_ms":15000}
         }});
+        if http_coordinator {
+            prepared["staticConfig"]["model"]["multimodal"] = json!(["image"]);
+        }
         if http_coordinator {
             drop(pipe);
             run_http_coordinator(root, &fixture, prepared).await;

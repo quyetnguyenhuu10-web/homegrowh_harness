@@ -15,7 +15,7 @@ const args = ["--installation", env.HH_ROOT_INSTALLATION ?? repository,
 for (const [name, flag] of [
   ["HH_ROOT_DATABASE", "--database-root"], ["HH_ROOT_NATIVE_CONFIG", "--runtime-config"],
   ["HH_ROOT_PROTOCOL_PATH", "--protocol-registry"], ["HH_ROOT_TLS_CERT", "--tls-cert"],
-  ["HH_ROOT_TLS_KEY", "--tls-key"]
+  ["HH_ROOT_TLS_KEY", "--tls-key"], ["HH_ROOT_MAX_REQUEST_RETRIES", "--max-request-retries"]
 ]) if (env[name] !== undefined) args.push(flag, env[name])
 const child = spawn(binary, args, { env, cwd: repository, windowsHide: true, stdio: ["pipe", "inherit", "inherit"] })
 delete process.env.HH_ROOT_API_TOKEN

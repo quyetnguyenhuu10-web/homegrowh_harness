@@ -296,6 +296,77 @@ impl Catalog {
         self.checked_owner(id, &title, &database_file)
     }
 
+    /// Called only by the composed Root after journal recovery, exclusive
+    /// operation fencing and confirmed resident shutdown.
+    pub(crate) fn remove_closed_owner(&self, owner: &Conversation) -> Result<(), HHError> {
+        let _guard = self.mutation.lock().map_err(|_| state_error())?;
+        let mut db = self.connect()?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| sqlite_error("delete_conversation", e))?;
+        let (title, file): (String, String) = tx
+            .query_row(
+                "SELECT title,database_file FROM conversations WHERE id=?1",
+                [&owner.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| sqlite_error("delete_conversation", e))?
+            .ok_or_else(|| {
+                HHError::root(
+                    "delete_conversation",
+                    "not_found",
+                    "Conversation no longer exists",
+                )
+            })?;
+        let current = self.checked_owner(&owner.id, &title, &file)?;
+        if current.directory != owner.directory || current.database_file != owner.database_file {
+            return Err(invalid("delete_conversation", "Conversation owner changed"));
+        }
+        let stage = self
+            .root
+            .join(format!(".flat-delete-{}-{}", owner.id, Uuid::new_v4()));
+        fs::rename(&current.directory, &stage)
+            .map_err(|e| file_error("delete_conversation", "rename(live_to_staged)", e))?;
+        let result = (|| {
+            let n = tx
+                .execute("DELETE FROM conversations WHERE id=?1", [&owner.id])
+                .map_err(|e| sqlite_error("delete_conversation", e))?;
+            if n != 1 {
+                return Err(invalid(
+                    "delete_conversation",
+                    "Catalog changed during deletion",
+                ));
+            }
+            tx.commit()
+                .map_err(|e| sqlite_error("delete_conversation", e))
+        })();
+        if let Err(mut issue) = result {
+            // An ambiguous commit must not blindly restore the live directory.
+            let indexed = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM conversations WHERE id=?1)",
+                [&owner.id],
+                |r| r.get::<_, bool>(0),
+            );
+            match indexed {
+                Ok(true) => {
+                    if let Err(e) = fs::rename(&stage, &current.directory) {
+                        issue.causes.push(file_error(
+                            "delete_rollback",
+                            "rename(staged_to_live)",
+                            e,
+                        ));
+                    }
+                }
+                Ok(false) => {}
+                Err(e) => issue.causes.push(sqlite_error("delete_rollback", e)),
+            }
+            return Err(issue);
+        }
+        fs::remove_dir_all(&stage)
+            .map_err(|e| file_error("delete_finalize", "remove_dir_all(staged)", e))
+    }
+
     /// An external Root deletion lifecycle is REQUIRED before actually staging
     /// or deleting a live conversation. No HTTP delete is exposed by this slice.
     /// Startup recovery only resolves tombstones produced by a previously

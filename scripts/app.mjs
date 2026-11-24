@@ -21,6 +21,7 @@ export const requiredArtifacts = Object.freeze([
   "executable/node/node.exe", "executable/tool_runtime_tools/src/_runtime/tool_host_operation.public.js",
   ".local/runtimev2.toml", ".local/settings.toml", ".local/providers.toml",
   "backend/dist/root.mjs", "plugins/chat-workspace/dist/backend/workspace_service.mjs",
+  "backend/rust/root-backend/target/release/hh-root-transport-g4.exe",
   "plugins/chat-workspace/dist/desktop/index.html", "host/desktop/dist/main.cjs",
   "host/desktop/node_modules/electron/dist/electron.exe",
   "plugins/native-mcp/dist/plugin.mjs", "plugins/terminal/dist/plugin.mjs",
@@ -126,6 +127,7 @@ async function run(executable, args, cwd, env) {
 const setupSteps = (root, env) => [
   [process.execPath, [join(root, "scripts/bootstrap-dependencies.mjs")]],
   [process.execPath, [join(root, "scripts/native-bootstrap.mjs")]],
+  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "backend/rust/root-backend/Cargo.toml")]],
   [process.execPath, [npmCli(root, env), "--version"]],
   [process.execPath, [npmCli(root, env), "run", "build:js", "--prefix", join(root, "host/desktop")]],
   [process.execPath, [npmCli(root, env), "run", "build", "--prefix", join(root, "plugins/native-mcp")]],
@@ -158,13 +160,13 @@ export async function main(args = process.argv.slice(2), root = repository) {
   const steps = setupSteps(root, env)
   if (args.includes("--plan")) {
     console.log("One-command setup in " + root)
-    for (const [, arguments_] of steps) console.log("  " + arguments_.join(" "))
+    for (const [executable, arguments_] of steps) console.log("  " + executable + " " + arguments_.join(" "))
     console.log("  node scripts/start-all.mjs  # open Electron")
     return
   }
   const fingerprint = checkoutFingerprint(root)
   if (args.includes("--force") || await needsSetup({ root, fingerprint })) {
-    console.log("[App] Setting up this checkout (dependencies, local C++ Native and Desktop)")
+    console.log("[App] Setting up this checkout (dependencies, local C++ Native, Rust Root and Desktop)")
     for (const [executable, arguments_] of steps) await run(executable, arguments_, root, env)
     const missing = await artifactHealth(root)
     if (missing.length) throw Error("Setup incomplete; missing artifacts: " + missing.join(", "))

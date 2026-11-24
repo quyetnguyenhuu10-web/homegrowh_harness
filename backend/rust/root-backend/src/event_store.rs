@@ -468,8 +468,7 @@ impl ConversationEventStore {
 
     /// Read only the durable receipt owned by the original Store. An absent
     /// receipt is NEVER inferred from a "send_finished" or Native EOF event.
-    /// Legacy scopes require their historical proof algorithm, not yet ported:
-    /// fail closed for those IDs rather than accepting old suspect receipts.
+    /// Legacy scopes are checked against historical ownership and end evidence.
     pub fn read_send_states(&self, ids: &[String]) -> Result<BTreeMap<String, SendState>, HHError> {
         if ids.len() > 256
             || ids
@@ -490,29 +489,13 @@ impl ConversationEventStore {
             .transaction()
             .map_err(|e| sqlite("read_send_states", e))?;
         let mut states = BTreeMap::new();
+        let mut proofs = None;
         for id in ids {
             if states.contains_key(id) {
                 continue;
             }
-            let legacy: bool = tx
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM legacy_send_scopes WHERE send_id=?1)",
-                    [id],
-                    |r| r.get(0),
-                )
-                .map_err(|e| sqlite("read_send_states", e))?;
-            let receipt: Option<(i64, i64)> = tx.query_row(
-                "SELECT through_position,event_count FROM send_finalization_receipts WHERE send_id=?1",
-                [id], |r| Ok((r.get(0)?, r.get(1)?))
-            ).optional().map_err(|e| sqlite("read_send_states", e))?;
-            let sealed = if let Some((position, count)) = receipt {
-                !legacy
-                    && position > 0
-                    && count > 0
-                    && has_matching_send_history(&tx, id, position, count)?
-            } else {
-                false
-            };
+            let receipt = send_receipt(&tx, id, "read_send_states", &mut proofs)?;
+            let sealed = receipt.is_some();
             let feedback: Option<String> = tx
                 .query_row(
                     "SELECT feedback FROM send_feedback WHERE send_id=?1",
@@ -535,14 +518,414 @@ impl ConversationEventStore {
                 id.to_owned(),
                 SendState {
                     sealed,
-                    through_position: sealed
-                        .then(|| receipt.expect("sealed has receipt").0.to_string()),
+                    through_position: receipt.map(|p| p.to_string()),
                     feedback: if sealed { feedback } else { None },
                 },
             );
         }
         tx.commit().map_err(|e| sqlite("read_send_states", e))?;
         Ok(states)
+    }
+
+    /// Paged evidence reconstruction from the immutable persisted journal.
+    pub fn read_legacy_send_candidates(
+        &self,
+        after: Option<i64>,
+        limit: usize,
+    ) -> Result<Value, HHError> {
+        const OP: &str = "read_legacy_send_candidates";
+        if !(1..=128).contains(&limit) || after.is_some_and(|p| p <= 0) {
+            return Err(error(OP, "validation_error", "Invalid legacy page limit"));
+        }
+        let mut db = self.reader()?;
+        let tx = db.transaction().map_err(|e| sqlite(OP, e))?;
+        let revision: i64 = tx
+            .query_row(
+                "SELECT source_revision FROM display_cache_version WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| sqlite(OP, e))?;
+        let mut proofs: Vec<_> = legacy_proofs(&tx)?
+            .into_values()
+            .filter(|p| p.user > after.unwrap_or(0))
+            .collect();
+        proofs.sort_by_key(|p| p.user);
+        let more = proofs.len() > limit;
+        proofs.truncate(limit);
+        let next = if more {
+            proofs.last().map(|p| p.user.to_string())
+        } else {
+            None
+        };
+        Ok(
+            json!({"source_revision":revision.to_string(),"candidates":proofs.iter().map(LegacyProof::json).collect::<Vec<_>>(),"next_after":next}),
+        )
+    }
+
+    /// Explicit idle Host repair operation. The caller owns the idle fence;
+    /// this Store independently rechecks the complete SQLite display revision
+    /// and every submitted proof. No raw event or tool payload is changed.
+    pub fn materialize_legacy_send_history(
+        &self,
+        revision: &str,
+        entries: &[Value],
+    ) -> Result<Value, HHError> {
+        const OP: &str = "materialize_legacy_send_history";
+        if revision.is_empty()
+            || !revision.bytes().all(|b| b.is_ascii_digit())
+            || entries.len() > 128
+        {
+            return Err(error(OP, "validation_error", "Invalid legacy repair batch"));
+        }
+        let revision = revision
+            .parse::<i64>()
+            .map_err(|_| error(OP, "validation_error", "Invalid source revision"))?;
+        let mut db = self.writer()?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| sqlite(OP, e))?;
+        let version:(i64,Option<i64>,i64,Option<i64>,i64,i64)=tx.query_row(
+            "SELECT source_revision,cached_revision,mutation_epoch,cached_mutation_epoch,terminal_revision,cached_terminal_revision FROM display_cache_version WHERE id=1",
+            [], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))
+        ).map_err(|e|sqlite(OP,e))?;
+        if version.0 != revision
+            || version.1 != Some(revision)
+            || version.3 != Some(version.2)
+            || version.4 != version.5
+        {
+            return Err(error(
+                OP,
+                "state_error",
+                "Source or display cache changed before legacy repair",
+            ));
+        }
+        let proofs = legacy_proofs(&tx)?;
+        retract_legacy_receipts(&tx, &proofs)?;
+        tx.execute_batch("CREATE TEMP TABLE legacy_duration_moves(row_id TEXT PRIMARY KEY,sort_ordinal INTEGER NOT NULL);
+            CREATE TEMP TABLE legacy_duration_inserts(row_id TEXT PRIMARY KEY,next_user_id TEXT,user_position INTEGER,row_json TEXT NOT NULL);")
+            .map_err(|e|sqlite(OP,e))?;
+        let mut changed = std::collections::BTreeSet::new();
+        let mut sealed = 0usize;
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        for entry in entries {
+            let row_id = entry["row_id"]
+                .as_str()
+                .filter(|s| s.starts_with("session-duration:"))
+                .ok_or_else(|| error(OP, "validation_error", "Invalid legacy Send row"))?;
+            let id = entry["proof"]["send_id"]
+                .as_str()
+                .ok_or_else(|| error(OP, "validation_error", "Invalid legacy Send proof"))?;
+            if changed.contains(id) {
+                return Err(error(OP, "validation_error", "Duplicate legacy Send row"));
+            }
+            let proof = proofs
+                .get(id)
+                .filter(|p| p.json() == entry["proof"])
+                .ok_or_else(|| {
+                    error(
+                        OP,
+                        "state_error",
+                        "Persisted events do not prove this Send completed",
+                    )
+                })?;
+            let payload = &entry["row"];
+            if !payload.is_object()
+                || payload["type"] != "session_duration"
+                || payload["id"] != row_id
+                || payload["sendId"] != id
+                || payload["sendStartedAtMs"] != proof.started
+                || payload["firstAiRowAtMs"] != proof.first_ai
+                || payload["sessionEndedAtMs"] != proof.ended
+                || payload["finalized"] == true
+            {
+                return Err(error(
+                    OP,
+                    "validation_error",
+                    "Invalid DB-derived duration row",
+                ));
+            }
+            let owner: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM display_cache_rows WHERE row_id=?1)",
+                    [id],
+                    |r| r.get(0),
+                )
+                .map_err(|e| sqlite(OP, e))?;
+            if !owner {
+                continue;
+            }
+            changed.insert(id.to_owned());
+            // Reuse the already derived proof rather than scanning all events
+            // again for each legacy entry.
+            let old = legacy_receipt_from_proofs(&tx, id, &proofs)?;
+            if old.is_none() {
+                tx.execute("INSERT INTO legacy_send_scopes(send_id,user_position,through_position,source_revision,seal_basis)
+                    VALUES(?1,?2,?3,?4,'loop_snapshot') ON CONFLICT(send_id) DO UPDATE SET
+                    user_position=excluded.user_position,through_position=excluded.through_position,
+                    source_revision=excluded.source_revision,seal_basis=excluded.seal_basis",
+                    params![id,proof.user,proof.scope,revision]).map_err(|e|sqlite(OP,e))?;
+                tx.execute("DELETE FROM legacy_send_loops WHERE send_id=?1", [id])
+                    .map_err(|e| sqlite(OP, e))?;
+                for loop_id in &proof.loops {
+                    let wrote=tx.execute("INSERT INTO legacy_send_loops(loop_id,send_id,source_revision)
+                        VALUES(?1,?2,?3) ON CONFLICT(loop_id) DO UPDATE SET source_revision=excluded.source_revision
+                        WHERE legacy_send_loops.send_id=excluded.send_id",
+                        params![loop_id,id,revision]).map_err(|e|sqlite(OP,e))?;
+                    if wrote != 1 {
+                        return Err(error(
+                            OP,
+                            "state_error",
+                            "Native loop ID already belongs to another Send",
+                        ));
+                    }
+                }
+                let count:i64=tx.query_row(&format!("SELECT COUNT(*) FROM events WHERE {SEND_EVENT_MATCH} AND row_position<=?2"),
+                    params![id,proof.through],|r|r.get(0)).map_err(|e|sqlite(OP,e))?;
+                if count < 1 {
+                    return Err(error(
+                        OP,
+                        "state_error",
+                        "No canonical events for proven legacy Send",
+                    ));
+                }
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(|e| error(OP, "system_error", &e.to_string()))?;
+                let now = i64::try_from(now.as_millis())
+                    .map_err(|_| error(OP, "system_error", "Timestamp out of range"))?;
+                tx.execute("INSERT INTO send_finalization_receipts(send_id,through_position,event_count,sealed_at_ms)
+                    VALUES(?1,?2,?3,?4) ON CONFLICT(send_id) DO UPDATE SET
+                    through_position=excluded.through_position,event_count=excluded.event_count,sealed_at_ms=excluded.sealed_at_ms",
+                    params![id,proof.through,count,now]).map_err(|e|sqlite(OP,e))?;
+                sealed += 1;
+            }
+            let old_row: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT ordinal,row_json FROM display_cache_rows WHERE row_id=?1",
+                    [row_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(|e| sqlite(OP, e))?;
+            let found:Option<i64>=tx.query_row("SELECT MAX(ordinal) FROM display_cache_rows WHERE row_id<>?1
+                AND json_extract(row_json,'$.sendId')=?2 AND json_extract(row_json,'$.type')<>'session_duration'",
+                params![row_id,id],|r|r.get(0)).map_err(|e|sqlite(OP,e))?;
+            let tail: Option<i64> = if proof.next_user.is_none() {
+                tx.query_row("SELECT MAX(ordinal) FROM display_cache_rows", [], |r| {
+                    r.get(0)
+                })
+                .map_err(|e| sqlite(OP, e))?
+            } else {
+                None
+            };
+            let target = found.max(tail);
+            let moved = target.is_some_and(|t| old_row.as_ref().is_none_or(|(o, _)| t > *o));
+            if moved {
+                tx.execute(
+                    "INSERT INTO legacy_duration_moves(row_id,sort_ordinal) VALUES(?1,?2)",
+                    params![row_id, target],
+                )
+                .map_err(|e| sqlite(OP, e))?;
+            }
+            if let Some((_, raw)) = old_row {
+                let mut row: Value = serde_json::from_str(&raw)
+                    .map_err(|e| error(OP, "protocol_error", &e.to_string()))?;
+                if row["type"] != "session_duration" || row["sendId"] != id {
+                    return Err(error(
+                        OP,
+                        "state_error",
+                        "Historical duration ID collides with another row",
+                    ));
+                }
+                let different = row["sendStartedAtMs"] != proof.started
+                    || row["firstAiRowAtMs"] != proof.first_ai
+                    || row["sessionEndedAtMs"] != proof.ended
+                    || row["finalized"] == true;
+                if different {
+                    row["sendStartedAtMs"] = json!(proof.started);
+                    row["firstAiRowAtMs"] = json!(proof.first_ai);
+                    row["sessionEndedAtMs"] = json!(proof.ended);
+                    row["finalized"] = json!(false);
+                    row["rating"] = Value::Null;
+                    tx.execute(
+                        "UPDATE display_cache_rows SET row_json=?1 WHERE row_id=?2",
+                        params![row.to_string(), row_id],
+                    )
+                    .map_err(|e| sqlite(OP, e))?;
+                }
+                if different || moved {
+                    updated += 1;
+                }
+            } else {
+                tx.execute("INSERT INTO legacy_duration_inserts(row_id,next_user_id,user_position,row_json) VALUES(?1,?2,?3,?4)",
+                    params![row_id,proof.next_user,proof.user,payload.to_string()]).map_err(|e|sqlite(OP,e))?;
+                added += 1;
+            }
+        }
+        let positions_changed: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM legacy_duration_moves)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| sqlite(OP, e))?;
+        if added > 0 || positions_changed {
+            tx.execute_batch("CREATE TEMP TABLE legacy_reindexed_cache(ordinal INTEGER PRIMARY KEY,row_id TEXT NOT NULL UNIQUE,row_json TEXT NOT NULL);
+                INSERT INTO legacy_reindexed_cache(ordinal,row_id,row_json)
+                SELECT ROW_NUMBER() OVER(ORDER BY sort_ordinal,priority,sort_position),row_id,row_json FROM (
+                  SELECT COALESCE(m.sort_ordinal,original.ordinal) AS sort_ordinal,
+                    CASE WHEN m.row_id IS NOT NULL THEN 2 ELSE 1 END AS priority,original.ordinal AS sort_position,
+                    original.row_id,original.row_json FROM display_cache_rows original LEFT JOIN legacy_duration_moves m ON m.row_id=original.row_id
+                  UNION ALL SELECT COALESCE(m.sort_ordinal,(SELECT ordinal FROM display_cache_rows found WHERE found.row_id=i.next_user_id),
+                    (SELECT COALESCE(MAX(ordinal),0)+1 FROM display_cache_rows)),
+                    CASE WHEN m.row_id IS NOT NULL THEN 2 ELSE 0 END,i.user_position,i.row_id,i.row_json
+                    FROM legacy_duration_inserts i LEFT JOIN legacy_duration_moves m ON m.row_id=i.row_id
+                ) ORDER BY sort_ordinal,priority,sort_position;
+                DELETE FROM display_cache_rows;
+                INSERT INTO display_cache_rows(ordinal,row_id,row_json) SELECT ordinal,row_id,row_json FROM legacy_reindexed_cache ORDER BY ordinal;
+                DROP TABLE legacy_reindexed_cache;").map_err(|e|sqlite(OP,e))?;
+        }
+        tx.execute_batch("DROP TABLE legacy_duration_inserts; DROP TABLE legacy_duration_moves;")
+            .map_err(|e| sqlite(OP, e))?;
+        tx.commit().map_err(|e| sqlite(OP, e))?;
+        Ok(json!({"sealed":sealed,"rows_added":added,"rows_updated":updated}))
+    }
+
+    /// Returns the original Store JSON-lines page, bounded in UTF-8 bytes.
+    /// The cursor's offset is in UTF-16 code units to match the TS client.
+    pub fn read_send_raw_page(
+        &self,
+        id: &str,
+        after: Option<(i64, usize)>,
+        limit: usize,
+    ) -> Result<Value, HHError> {
+        const OP: &str = "read_send_raw_page";
+        const MAX_BYTES: usize = 512 * 1024;
+        validate_send_id(id, OP)?;
+        if !(1..=64).contains(&limit)
+            || after.is_some_and(|(position, offset)| {
+                position <= 0 || offset as u64 > 9_007_199_254_740_991
+            })
+        {
+            return Err(error(OP, "validation_error", "Invalid page limit"));
+        }
+        let mut db = self.reader()?;
+        let tx = db.transaction().map_err(|e| sqlite(OP, e))?;
+        let through = verified_send_receipt(&tx, id, OP)?;
+        let first: Option<i64> = tx.query_row(
+            &format!("SELECT MIN(row_position) FROM events WHERE type='user_message' AND {SEND_EVENT_MATCH}"),
+            [id], |r| r.get(0)
+        ).map_err(|e| sqlite(OP,e))?;
+        let first = first
+            .filter(|p| *p > 0)
+            .ok_or_else(|| error(OP, "state_error", "Sealed Send has no user message"))?;
+        let (position, offset) = after.unwrap_or((0, 0));
+        let comparison = if offset > 0 { ">=" } else { ">" };
+        let query = format!(
+            "SELECT row_position,kind,sequence,timestamp_ms,source,level,type,references_json,data_json,
+             error_json,command_id,state,result_json,protocol_version,exit_code FROM events
+             WHERE row_position {comparison} ?2 AND row_position >= ?3 AND row_position <= ?4
+             AND {SEND_EVENT_MATCH}
+             AND NOT (source IN ('root','chat_workspace') AND type='send_handoff_ready')
+             ORDER BY row_position LIMIT ?5"
+        );
+        let mut statement = tx.prepare(&query).map_err(|e| sqlite(OP, e))?;
+        let mut rows = statement
+            .query(params![id, position, first, through, (limit + 1) as i64])
+            .map_err(|e| sqlite(OP, e))?;
+        let mut text = String::new();
+        let mut last = None;
+        let mut more = false;
+        let mut consumed = 0;
+        while let Some(row) = rows.next().map_err(|e| sqlite(OP, e))? {
+            if consumed == limit {
+                more = true;
+                break;
+            }
+            let row_position: i64 = row.get(0).map_err(|e| sqlite(OP, e))?;
+            let serialized = serialize_transcript_row(row)?;
+            let start_units = if row_position == position { offset } else { 0 };
+            let start = utf16_byte_index(&serialized, start_units)
+                .filter(|index| *index < serialized.len())
+                .ok_or_else(|| error(OP, "validation_error", "Invalid intra-row cursor"))?;
+            let rest = &serialized[start..];
+            let remaining = MAX_BYTES - text.len();
+            if rest.len() <= remaining {
+                text.push_str(rest);
+                last = Some((row_position, 0));
+                consumed += 1;
+                continue;
+            }
+            more = true;
+            if remaining < 4 && !text.is_empty() {
+                break;
+            }
+            let mut end = remaining;
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            if end != 0 {
+                text.push_str(&rest[..end]);
+                last = Some((
+                    row_position,
+                    start_units + rest[..end].encode_utf16().count(),
+                ));
+            }
+            break;
+        }
+        let next_cursor = if more {
+            let (p, o) =
+                last.ok_or_else(|| error(OP, "capacity_error", "Raw-copy page cannot advance"))?;
+            Some(format!("{p}:{o}"))
+        } else {
+            None
+        };
+        Ok(json!({"text":text,"next_cursor":next_cursor,"has_more":more}))
+    }
+
+    /// The feedback mutation and its receipt check share one transaction.
+    pub fn set_send_feedback(&self, id: &str, feedback: Option<&str>) -> Result<Value, HHError> {
+        const OP: &str = "set_send_feedback";
+        validate_send_id(id, OP)?;
+        if feedback.is_some_and(|rating| !matches!(rating, "like" | "dislike")) {
+            return Err(error(OP, "validation_error", "Invalid feedback value"));
+        }
+        let mut db = self.writer()?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| sqlite(OP, e))?;
+        verified_send_receipt(&tx, id, OP)?;
+        if let Some(rating) = feedback {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| error(OP, "system_error", &e.to_string()))?;
+            let now = i64::try_from(now.as_millis())
+                .map_err(|_| error(OP, "system_error", "Feedback timestamp out of range"))?;
+            tx.execute("INSERT INTO send_feedback(send_id,feedback,updated_at_ms) VALUES(?1,?2,?3)
+                ON CONFLICT(send_id) DO UPDATE SET feedback=excluded.feedback,updated_at_ms=excluded.updated_at_ms",
+                params![id,rating,now]).map_err(|e| sqlite(OP,e))?;
+        } else {
+            tx.execute("DELETE FROM send_feedback WHERE send_id=?1", [id])
+                .map_err(|e| sqlite(OP, e))?;
+        }
+        tx.commit().map_err(|e| sqlite(OP, e))?;
+        Ok(json!({"feedback":feedback}))
+    }
+
+    /// Online SQLite backup (including committed WAL changes) into an owned
+    /// fresh snapshot location supplied by the Root resource adapter.
+    pub(crate) fn backup_to(&self, destination: &Path) -> Result<(), HHError> {
+        const OP: &str = "export_database";
+        let source = self.reader()?;
+        let mut output = Connection::open(destination).map_err(|e| sqlite(OP, e))?;
+        let backup =
+            rusqlite::backup::Backup::new(&source, &mut output).map_err(|e| sqlite(OP, e))?;
+        backup
+            .run_to_completion(128, Duration::from_millis(5), None)
+            .map_err(|e| sqlite(OP, e))?;
+        Ok(())
     }
 
     /// Used by tests and future projection adapter to inspect immutable events.
@@ -564,12 +947,59 @@ impl ConversationEventStore {
     /// fragments from one ordered SQLite snapshot. No projection backfill.
     pub fn read_canonical_events(&self) -> Result<crate::history::CanonicalHistory, HHError> {
         let db = self.reader()?;
+        Ok(Self::read_canonical_rows(&db, None)?.0)
+    }
+
+    /// Re-materialize independently owned canonical fragments from immutable
+    /// raw rows only when a pre-normalized/aggregate legacy column requires it.
+    /// The configured Root protocol registry is supplied by the caller.
+    pub fn ensure_normalized_history(
+        &self,
+        rules: &crate::protocol::ProtocolRules,
+    ) -> Result<(), HHError> {
+        let mut db = self.writer()?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| sqlite("materialize_normalized_history", e))?;
+        let (history, changed) = Self::read_canonical_rows(&tx, Some(rules))?;
+        if changed {
+            // Verify reconstructed messages and tool pairing before committing
+            // any derived change. Never rewrite original data_json.
+            history.messages()?;
+            let mut update = tx
+                .prepare("UPDATE events SET normalized_json=?1 WHERE row_position=?2")
+                .map_err(|e| sqlite("materialize_normalized_history", e))?;
+            for (event, fragment) in history.events.iter().zip(&history.fragments) {
+                let position = crate::native_session::uint64_value(&event["row_position"])
+                    .and_then(|n| i64::try_from(n).ok())
+                    .ok_or_else(|| {
+                        error(
+                            "materialize_normalized_history",
+                            "protocol_error",
+                            "Invalid history position",
+                        )
+                    })?;
+                update
+                    .execute(params![fragment.as_ref().map(Value::to_string), position])
+                    .map_err(|e| sqlite("materialize_normalized_history", e))?;
+            }
+        }
+        tx.commit()
+            .map_err(|e| sqlite("materialize_normalized_history", e))?;
+        Ok(())
+    }
+
+    fn read_canonical_rows(
+        db: &Connection,
+        rules: Option<&crate::protocol::ProtocolRules>,
+    ) -> Result<(crate::history::CanonicalHistory, bool), HHError> {
         let mut statement = db.prepare("SELECT row_position,kind,sequence,timestamp_ms,source,level,type,references_json,data_json,error_json,command_id,state,result_json,protocol_version,exit_code,normalized_json FROM events ORDER BY row_position")
             .map_err(|e| sqlite("read_canonical_events",e))?;
         let mut rows = statement
             .query([])
             .map_err(|e| sqlite("read_canonical_events", e))?;
         let mut history = crate::history::CanonicalHistory::default();
+        let mut changed = false;
         let mut bytes = 0usize;
         let invalid = || {
             error(
@@ -629,13 +1059,25 @@ impl ConversationEventStore {
                 }
             }
             crate::protocol::validate_runtime_event(&event)?;
-            let fragment = opt_str(15)?.map(|s| parse(&s)).transpose()?;
-            if fragment
-                .as_ref()
-                .is_some_and(|v| !crate::protocol::is_canonical_event(v))
-            {
-                return Err(invalid());
-            }
+            let stored = opt_str(15)?;
+            let fragment = match stored.as_deref() {
+                Some(s) => match parse(s) {
+                    Ok(v) if crate::protocol::is_canonical_event(&v) => Some(v),
+                    _ if rules.is_some() => {
+                        changed = true;
+                        crate::protocol::canonicalize_event(&event, rules.unwrap())?
+                    }
+                    _ => return Err(invalid()),
+                },
+                None => {
+                    let fragment = rules
+                        .map(|r| crate::protocol::canonicalize_event(&event, r))
+                        .transpose()?
+                        .flatten();
+                    changed |= fragment.is_some();
+                    fragment
+                }
+            };
             bytes = bytes
                 .saturating_add(event.to_string().len())
                 .saturating_add(fragment.as_ref().map_or(0, |v| v.to_string().len()));
@@ -649,7 +1091,7 @@ impl ConversationEventStore {
             history.events.push(event);
             history.fragments.push(fragment);
         }
-        Ok(history)
+        Ok((history, changed))
     }
 
     pub fn read_normalized_history_all(&self) -> Result<Vec<Value>, HHError> {
@@ -740,6 +1182,512 @@ impl ConversationEventStore {
     }
 }
 
+const MODERN_SEND_MATCH: &str = "(EXISTS (
+    SELECT 1 FROM json_each(events.references_json) AS ref
+    WHERE json_extract(ref.value,'$.type')='desktop_run_id'
+      AND json_extract(ref.value,'$.value')=?1
+) OR (events.type='user_message'
+    AND json_extract(events.data_json,'$.input_id')=?1))";
+
+// Exact TS Store ownership predicate, including persisted legacy scope/loop indexes.
+const SEND_EVENT_MATCH: &str = "(EXISTS (
+    SELECT 1 FROM json_each(events.references_json) AS ref
+    WHERE json_extract(ref.value,'$.type')='desktop_run_id'
+      AND json_extract(ref.value,'$.value')=?1
+) OR (events.type='user_message' AND json_extract(events.data_json,'$.input_id')=?1)
+OR EXISTS (SELECT 1 FROM legacy_send_scopes AS scope
+    WHERE scope.send_id=?1
+      AND NOT EXISTS (SELECT 1 FROM json_each(events.references_json) AS ref
+        WHERE json_extract(ref.value,'$.type')='desktop_run_id')
+      AND ((events.row_position >= scope.user_position AND events.row_position <= scope.through_position)
+        OR EXISTS (SELECT 1 FROM legacy_send_loops AS loop WHERE loop.send_id=scope.send_id AND (
+           EXISTS (SELECT 1 FROM json_each(events.references_json) AS ref
+             WHERE json_extract(ref.value,'$.type')='loop_id' AND json_extract(ref.value,'$.value')=loop.loop_id)
+           OR (events.source IN ('sessions_v2','sessions','session_runtime') AND
+             json_extract(events.data_json,'$.loop_id')=loop.loop_id))))))";
+
+#[derive(Debug)]
+struct HistoricalRun {
+    id: String,
+    user: i64,
+    started: u64,
+    last: i64,
+    scope: i64,
+    frozen: bool,
+    next_user: Option<String>,
+    first_ai: Option<u64>,
+    native_end: Option<u64>,
+    handoff: Option<u64>,
+    loops: std::collections::BTreeSet<String>,
+    loop_last: Option<i64>,
+    loop_at: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+struct LegacyProof {
+    id: String,
+    user: i64,
+    through: i64,
+    scope: i64,
+    started: u64,
+    first_ai: u64,
+    ended: u64,
+    next_user: Option<String>,
+    evidence: &'static str,
+    loops: std::collections::BTreeSet<String>,
+    loop_last: Option<i64>,
+}
+
+impl LegacyProof {
+    fn json(&self) -> Value {
+        json!({
+            "send_id":self.id, "user_position":self.user.to_string(),
+            "through_position":self.through.to_string(), "scope_through_position":self.scope.to_string(),
+            "send_started_at_ms":self.started, "first_ai_at_ms":self.first_ai,
+            "session_ended_at_ms":self.ended, "next_user_id":self.next_user,
+            "evidence":self.evidence, "loop_ids":self.loops,
+            "loop_last_position":self.loop_last.map(|p|p.to_string())
+        })
+    }
+}
+
+fn clock(value: &Value) -> Option<u64> {
+    let number = if let Some(s) = value.as_str() {
+        if s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        s.parse::<u64>().ok()
+    } else if value["$hh_type"] == "bigint" {
+        value["value"].as_str()?.parse::<u64>().ok()
+    } else if let Some(n) = value.as_u64() {
+        Some(n)
+    } else {
+        value
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= 0.0 && n.fract() == 0.0)
+            .map(|n| n as u64)
+    };
+    number.filter(|n| *n <= 9_007_199_254_740_991)
+}
+
+fn valid_loop(value: Option<&str>) -> Option<&str> {
+    value.filter(|s| !s.is_empty() && s.encode_utf16().count() <= 256)
+}
+
+/// Derive evidence in persisted order. Never assign untagged overlapping
+/// events or interpret a provider request end as a native Session end.
+fn legacy_proofs(db: &Connection) -> Result<BTreeMap<String, LegacyProof>, HHError> {
+    const OP: &str = "read_legacy_send_candidates";
+    let mut statement = db.prepare(
+        "SELECT row_position,timestamp_ms,source,type,references_json,
+        CASE WHEN type IN ('user_message','user_message_applied') THEN data_json ELSE NULL END,
+        CASE WHEN source IN ('sessions_v2','sessions','session_runtime') THEN json_extract(data_json,'$.loop_id') ELSE NULL END
+        FROM events ORDER BY row_position"
+    ).map_err(|e|sqlite(OP,e))?;
+    let mut rows = statement.query([]).map_err(|e| sqlite(OP, e))?;
+    let mut runs: Vec<HistoricalRun> = Vec::new();
+    let mut by_id: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_loop: BTreeMap<String, usize> = BTreeMap::new();
+    let mut final_loop: Option<String> = None;
+    let mut untagged: Option<usize> = None;
+    let mut active = std::collections::BTreeSet::<usize>::new();
+    let mut no_next: Option<usize> = None;
+    let parse = |s: &str| {
+        serde_json::from_str::<Value>(s).map_err(|e| error(OP, "protocol_error", &e.to_string()))
+    };
+    while let Some(row) = rows.next().map_err(|e| sqlite(OP, e))? {
+        let position: i64 = row.get(0).map_err(|e| sqlite(OP, e))?;
+        if position <= 0 {
+            return Err(error(
+                OP,
+                "protocol_error",
+                "Invalid legacy Send event position",
+            ));
+        }
+        let timestamp: String = row.get(1).map_err(|e| sqlite(OP, e))?;
+        let Some(at) = clock(&Value::String(timestamp)) else {
+            continue;
+        };
+        let source: String = row.get(2).map_err(|e| sqlite(OP, e))?;
+        let kind: String = row.get(3).map_err(|e| sqlite(OP, e))?;
+        let refs: String = row.get(4).map_err(|e| sqlite(OP, e))?;
+        let refs = parse(&refs)?;
+        let reference = |key: &str| {
+            refs.as_array()
+                .and_then(|r| r.iter().find(|v| v["type"] == key))
+                .and_then(|r| r["value"].as_str())
+        };
+        let run_id = reference("desktop_run_id");
+        let ref_loop = valid_loop(reference("loop_id"));
+        let data_loop = valid_loop(row.get_ref(6).map_err(|e| sqlite(OP, e))?.as_str().ok());
+        if ref_loop.is_some() && data_loop.is_some() && ref_loop != data_loop {
+            return Err(error(OP, "protocol_error", "Conflicting native loop IDs"));
+        }
+        let loop_id = ref_loop.or(data_loop);
+        let proof_json: Option<String> = row.get(5).map_err(|e| sqlite(OP, e))?;
+        let data = proof_json
+            .as_deref()
+            .map(parse)
+            .transpose()?
+            .unwrap_or(Value::Null);
+        if kind == "user_message"
+            && data["content"].is_string()
+            && data["user_message_failure_stage"] != "before_request"
+        {
+            let incoming = data["input_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("db:{position}"));
+            if let Some(parent) = run_id.filter(|id| *id != incoming) {
+                if let Some(index) = by_id.get(parent) {
+                    runs[*index].last = position.max(runs[*index].last);
+                }
+                continue;
+            }
+            if let Some(index) = no_next.take() {
+                runs[index].next_user = Some(incoming.clone());
+            }
+            if incoming.encode_utf16().count() > 256 || by_id.contains_key(&incoming) {
+                untagged = None;
+                continue;
+            }
+            let started = clock(&data["send_started_at_ms"])
+                .filter(|n| *n <= at)
+                .unwrap_or(at);
+            let pending = !active.is_empty();
+            let index = runs.len();
+            by_id.insert(incoming.clone(), index);
+            runs.push(HistoricalRun {
+                id: incoming,
+                user: position,
+                started,
+                last: position,
+                scope: position,
+                frozen: pending,
+                next_user: None,
+                first_ai: None,
+                native_end: None,
+                handoff: None,
+                loops: Default::default(),
+                loop_last: None,
+                loop_at: None,
+            });
+            active.insert(index);
+            no_next = Some(index);
+            untagged = if pending { None } else { Some(index) };
+            continue;
+        }
+        let tagged = run_id.and_then(|id| by_id.get(id)).copied();
+        let loop_owner = loop_id.and_then(|id| by_loop.get(id)).copied();
+        if tagged.is_some() && loop_owner.is_some() && tagged != loop_owner {
+            return Err(error(
+                OP,
+                "protocol_error",
+                "Native loop_id maps to two different Sends",
+            ));
+        }
+        let applied = if kind == "user_message_applied" {
+            data["input_id"]
+                .as_str()
+                .and_then(|id| by_id.get(id))
+                .copied()
+        } else {
+            None
+        };
+        let Some(index) =
+            tagged
+                .or(loop_owner)
+                .or(applied)
+                .or(if run_id.is_none() { untagged } else { None })
+        else {
+            continue;
+        };
+        let run = &mut runs[index];
+        if let Some(loop_id) = loop_id {
+            if !by_loop.contains_key(loop_id) {
+                by_loop.insert(loop_id.to_owned(), index);
+                final_loop = Some(loop_id.to_owned());
+            }
+            run.loops.insert(loop_id.to_owned());
+            run.loop_last = Some(position);
+            run.loop_at = Some(at);
+        }
+        run.last = run.last.max(position);
+        if run_id.is_none() && !run.frozen && run.next_user.is_none() {
+            run.scope = position;
+        }
+        let native = matches!(
+            source.as_str(),
+            "sessions_v2" | "sessions" | "session_runtime"
+        ) && matches!(
+            kind.as_str(),
+            "session_finished" | "session_failed" | "cancel_finished"
+        );
+        let handoff = matches!(source.as_str(), "root" | "chat_workspace")
+            && kind == "send_handoff_ready"
+            && run_id == Some(run.id.as_str());
+        if native {
+            run.native_end = Some(at);
+        }
+        if handoff {
+            run.handoff = Some(at);
+        }
+        let provider = source == "provider"
+            && matches!(
+                kind.as_str(),
+                "content_snapshot"
+                    | "reasoning_snapshot"
+                    | "protocol_snapshot"
+                    | "response_completed"
+                    | "response_finished"
+            );
+        let output = matches!(source.as_str(), "sessions_v2" | "sessions")
+            && matches!(
+                kind.as_str(),
+                "tool_snapshot" | "tool_result" | "tool_batch_snapshot" | "tool_batch_result"
+            );
+        if provider || output || source == "chat_workspace" && kind == "first_ai_row_started" {
+            run.first_ai.get_or_insert(at);
+        }
+        if native || handoff {
+            active.remove(&index);
+            untagged = if active.len() == 1 {
+                active
+                    .iter()
+                    .next()
+                    .copied()
+                    .filter(|i| !runs[*i].frozen && runs[*i].next_user.is_none())
+            } else {
+                None
+            };
+        }
+    }
+    let mut proofs = BTreeMap::new();
+    for run in runs {
+        let Some(ended) = run
+            .loop_at
+            .or(run.native_end)
+            .or(run.handoff)
+            .filter(|end| *end >= run.started)
+        else {
+            continue;
+        };
+        let evidence = if run.handoff.is_some() {
+            "durable_handoff"
+        } else if run.native_end.is_some() {
+            "native_end"
+        } else if final_loop.as_ref().is_some_and(|id| run.loops.contains(id)) {
+            "loop_tail"
+        } else {
+            "loop_boundary"
+        };
+        proofs.insert(
+            run.id.clone(),
+            LegacyProof {
+                id: run.id,
+                user: run.user,
+                through: run.last,
+                scope: run.scope,
+                started: run.started,
+                first_ai: ended.min(run.first_ai.unwrap_or(run.started)),
+                ended,
+                next_user: run.next_user,
+                evidence,
+                loops: run.loops,
+                loop_last: run.loop_last,
+            },
+        );
+    }
+    Ok(proofs)
+}
+
+fn legacy_receipt_from_proofs(
+    db: &Connection,
+    id: &str,
+    proofs: &BTreeMap<String, LegacyProof>,
+) -> Result<Option<i64>, HHError> {
+    const OP: &str = "materialize_legacy_send_history";
+    let receipt: Option<i64> = db
+        .query_row(
+            "SELECT through_position FROM send_finalization_receipts WHERE send_id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| sqlite(OP, e))?;
+    let Some(position) = receipt else {
+        return Ok(None);
+    };
+    let scope:Option<(i64,i64,String)>=db.query_row("SELECT user_position,through_position,seal_basis FROM legacy_send_scopes WHERE send_id=?1",
+        [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(|e|sqlite(OP,e))?;
+    // Modern receipts belong exclusively to the native completion owner.
+    let Some((user, scope, basis)) = scope else {
+        return Ok(Some(position));
+    };
+    Ok(proofs
+        .get(id)
+        .filter(|p| {
+            p.user == user
+                && p.through == position
+                && p.scope == scope
+                && (basis == "loop_snapshot"
+                    || matches!(p.evidence, "native_end" | "durable_handoff"))
+        })
+        .map(|_| position))
+}
+
+fn retract_legacy_receipts(
+    db: &Connection,
+    proofs: &BTreeMap<String, LegacyProof>,
+) -> Result<(), HHError> {
+    const OP: &str = "materialize_legacy_send_history";
+    let mut stmt = db
+        .prepare("SELECT send_id,seal_basis FROM legacy_send_scopes")
+        .map_err(|e| sqlite(OP, e))?;
+    let scoped = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|e| sqlite(OP, e))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| sqlite(OP, e))?;
+    drop(stmt);
+    for (id, basis) in scoped {
+        let proof = proofs.get(&id);
+        if proof.is_some_and(|p| {
+            basis == "loop_snapshot" || matches!(p.evidence, "native_end" | "durable_handoff")
+        }) {
+            continue;
+        }
+        db.execute(
+            "DELETE FROM send_finalization_receipts WHERE send_id=?1",
+            [&id],
+        )
+        .map_err(|e| sqlite(OP, e))?;
+        db.execute("DELETE FROM legacy_send_scopes WHERE send_id=?1", [&id])
+            .map_err(|e| sqlite(OP, e))?;
+        db.execute("DELETE FROM legacy_send_loops WHERE send_id=?1", [&id])
+            .map_err(|e| sqlite(OP, e))?;
+        if proof.is_none() {
+            db.execute("DELETE FROM display_cache_rows WHERE json_extract(row_json,'$.type')='session_duration' AND json_extract(row_json,'$.sendId')=?1",[&id])
+                .map_err(|e|sqlite(OP,e))?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_send_id(id: &str, operation: &str) -> Result<(), HHError> {
+    if id.is_empty() || id.encode_utf16().count() > 256 {
+        return Err(error(
+            operation,
+            "validation_error",
+            "Invalid Send identity",
+        ));
+    }
+    Ok(())
+}
+
+// Revalidate previously materialized legacy receipts against immutable events;
+// never unlock a loop-only receipt from an older migration generation.
+fn send_receipt(
+    db: &Connection,
+    id: &str,
+    operation: &str,
+    proofs: &mut Option<BTreeMap<String, LegacyProof>>,
+) -> Result<Option<i64>, HHError> {
+    let receipt: Option<(i64, i64)> = db
+        .query_row(
+            "SELECT through_position,event_count FROM send_finalization_receipts WHERE send_id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| sqlite(operation, e))?;
+    let Some((position, count)) = receipt else {
+        return Ok(None);
+    };
+    if position <= 0 || count <= 0 {
+        return Ok(None);
+    }
+    let scope:Option<(i64,i64,String)>=db.query_row(
+        "SELECT user_position,through_position,seal_basis FROM legacy_send_scopes WHERE send_id=?1",
+        [id], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+    ).optional().map_err(|e|sqlite(operation,e))?;
+    if let Some((user, scope_end, basis)) = scope {
+        if user <= 0 || scope_end <= 0 {
+            return Ok(None);
+        }
+        if proofs.is_none() {
+            *proofs = Some(legacy_proofs(db)?);
+        }
+        let valid = proofs.as_ref().and_then(|p| p.get(id)).is_some_and(|p| {
+            p.user == user
+                && p.through == position
+                && p.scope == scope_end
+                && (basis == "loop_snapshot"
+                    || matches!(p.evidence, "native_end" | "durable_handoff"))
+        });
+        return Ok(valid.then_some(position));
+    }
+    Ok(has_matching_send_history(db, id, position, count)?.then_some(position))
+}
+
+fn verified_send_receipt(db: &Connection, id: &str, operation: &str) -> Result<i64, HHError> {
+    send_receipt(db, id, operation, &mut None)?
+        .ok_or_else(|| error(operation, "state_error", "Send is not durably finalized"))
+}
+
+fn utf16_byte_index(text: &str, offset: usize) -> Option<usize> {
+    let mut units = 0;
+    for (index, ch) in text.char_indices() {
+        if units == offset {
+            return Some(index);
+        }
+        units += ch.len_utf16();
+        if units > offset {
+            return None;
+        }
+    }
+    (units == offset).then_some(text.len())
+}
+
+fn serialize_transcript_row(row: &rusqlite::Row<'_>) -> Result<String, HHError> {
+    const OP: &str = "read_send_raw_page";
+    let str_col = |i| row.get::<_, String>(i).map_err(|e| sqlite(OP, e));
+    let number = |i| row.get::<_, i64>(i).map_err(|e| sqlite(OP, e));
+    let opt_str = |i| row.get::<_, Option<String>>(i).map_err(|e| sqlite(OP, e));
+    let parse = |text: &str| {
+        serde_json::from_str::<Value>(text).map_err(|e| error(OP, "protocol_error", &e.to_string()))
+    };
+    let mut value = json!({
+        "row_position":number(0)?.to_string(), "kind":str_col(1)?,
+        "sequence":str_col(2)?, "timestamp_ms":str_col(3)?,
+        "source":str_col(4)?, "level":number(5)?, "type":str_col(6)?,
+        "references":parse(&str_col(7)?)?, "data":parse(&str_col(8)?)?
+    });
+    // Preserve the TS object's field order; Cargo enables preserve_order.
+    if let Some(s) = opt_str(9)? {
+        value["error"] = parse(&s)?;
+    }
+    if let Some(s) = opt_str(10)? {
+        value["command_id"] = json!(s);
+    }
+    if let Some(s) = opt_str(11)? {
+        value["state"] = json!(s);
+    }
+    if let Some(s) = opt_str(12)? {
+        value["result"] = parse(&s)?;
+    }
+    for (key, index) in [("protocol_version", 13), ("exit_code", 14)] {
+        if let Some(n) = row
+            .get::<_, Option<i64>>(index)
+            .map_err(|e| sqlite(OP, e))?
+        {
+            value[key] = json!(n);
+        }
+    }
+    Ok(format!("{value}\n"))
+}
+
 fn has_matching_send_history(
     db: &Connection,
     id: &str,
@@ -753,16 +1701,10 @@ fn has_matching_send_history(
 fn matching_send_history(db: &Connection, id: &str) -> Result<(i64, Option<i64>, i64), HHError> {
     // Exact modern-identity subset of original SEND_EVENT_MATCH. Legacy send
     // scope/loop attribution is intentionally excluded until proof port exists.
-    const MATCH: &str = "(EXISTS (
-        SELECT 1 FROM json_each(events.references_json) AS ref
-        WHERE json_extract(ref.value,'$.type')='desktop_run_id'
-          AND json_extract(ref.value,'$.value')=?1
-    ) OR (events.type='user_message'
-        AND json_extract(events.data_json,'$.input_id')=?1))";
     let query = format!(
         "SELECT COUNT(*),MAX(events.row_position),
         SUM(CASE WHEN events.type='user_message' THEN 1 ELSE 0 END)
-        FROM events WHERE {MATCH}"
+        FROM events WHERE {MODERN_SEND_MATCH}"
     );
     let (actual_count, last, users): (i64, Option<i64>, Option<i64>) = db
         .query_row(&query, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
@@ -1502,6 +2444,263 @@ mod tests {
             "validation_error"
         );
         assert_eq!(f.store.snapshot_position().unwrap(), (0, 0));
+    }
+
+    fn old_event(
+        db: &Connection,
+        position: i64,
+        source: &str,
+        kind: &str,
+        refs: Value,
+        data: Value,
+    ) {
+        db.execute("INSERT INTO events(row_position,kind,sequence,timestamp_ms,source,level,type,references_json,data_json)
+            VALUES(?1,'event',?2,?2,?3,2,?4,?5,?6)",
+            params![position,position.to_string(),source,kind,refs.to_string(),data.to_string()]).unwrap();
+    }
+
+    #[test]
+    fn legacy_loop_repair_requires_revision_and_rechecks_old_receipts() {
+        let f = Fixture::new();
+        let db = f.db();
+        old_event(
+            &db,
+            1,
+            "database",
+            "user_message",
+            json!([]),
+            json!({"content":"first","input_id":"s1"}),
+        );
+        old_event(
+            &db,
+            2,
+            "sessions_v2",
+            "tool_snapshot",
+            json!([{"type":"loop_id","value":"loop1"}]),
+            json!({}),
+        );
+        old_event(
+            &db,
+            3,
+            "database",
+            "user_message",
+            json!([]),
+            json!({"content":"second","input_id":"s2"}),
+        );
+        old_event(
+            &db,
+            4,
+            "provider",
+            "content_snapshot",
+            json!([]),
+            json!({"content":"ambiguous"}),
+        );
+        old_event(
+            &db,
+            5,
+            "sessions_v2",
+            "tool_snapshot",
+            json!([{"type":"loop_id","value":"loop1"}]),
+            json!({}),
+        );
+        old_event(
+            &db,
+            6,
+            "sessions_v2",
+            "session_finished",
+            json!([{"type":"desktop_run_id","value":"s2"}]),
+            json!({}),
+        );
+        let candidates = f.store.read_legacy_send_candidates(None, 1).unwrap();
+        let proof = candidates["candidates"][0].clone();
+        assert_eq!(proof["send_id"], "s1");
+        assert_eq!(proof["scope_through_position"], "2");
+        assert_eq!(proof["through_position"], "5");
+        assert_eq!(proof["evidence"], "loop_tail");
+        assert_eq!(candidates["next_after"], "1");
+        assert_eq!(
+            f.store.read_legacy_send_candidates(Some(1), 1).unwrap()["candidates"][0]["evidence"],
+            "native_end"
+        );
+        db.execute_batch("INSERT INTO legacy_send_scopes(send_id,user_position,through_position,source_revision,seal_basis) VALUES('s1',1,2,6,'unknown');
+            INSERT INTO send_finalization_receipts VALUES('s1',5,3,10);
+            INSERT INTO display_cache_rows(ordinal,row_id,row_json) VALUES(1,'s1','{\"type\":\"user\",\"sendId\":\"s1\"}'),
+            (2,'s2','{\"type\":\"user\",\"sendId\":\"s2\"}'),(3,'tool-1','{\"type\":\"tool\",\"sendId\":\"s1\"}');").unwrap();
+        assert!(!f.store.read_send_states(&["s1".into()]).unwrap()["s1"].sealed);
+        let entry = json!({"proof":proof,"row_id":"session-duration:s1","row":{"id":"session-duration:s1","type":"session_duration","sendId":"s1",
+            "sendStartedAtMs":1,"firstAiRowAtMs":2,"sessionEndedAtMs":5}});
+        assert_eq!(
+            f.store
+                .materialize_legacy_send_history("6", std::slice::from_ref(&entry))
+                .unwrap_err()
+                .r#type,
+            "state_error"
+        );
+        db.execute_batch("UPDATE display_cache_version SET cached_revision=source_revision,cached_mutation_epoch=mutation_epoch,cached_terminal_revision=terminal_revision").unwrap();
+        assert_eq!(
+            f.store
+                .materialize_legacy_send_history("6", std::slice::from_ref(&entry))
+                .unwrap()["sealed"],
+            1
+        );
+        assert!(f.store.read_send_states(&["s1".into()]).unwrap()["s1"].sealed);
+        assert_eq!(
+            f.store.set_send_feedback("s1", Some("like")).unwrap()["feedback"],
+            "like"
+        );
+        let text = f.store.read_send_raw_page("s1", None, 32).unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let positions = text
+            .lines()
+            .map(|line| {
+                serde_json::from_str::<Value>(line).unwrap()["row_position"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(positions, vec!["1", "2", "5"]);
+        assert_eq!(
+            db.query_row(
+                "SELECT ordinal FROM display_cache_rows WHERE row_id='session-duration:s1'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            4
+        );
+        assert_eq!(
+            f.store
+                .materialize_legacy_send_history("6", &[entry])
+                .unwrap()["sealed"],
+            0
+        );
+    }
+
+    #[test]
+    fn legacy_aggregate_normalization_backfills_without_rewriting_raw_rows() {
+        let f = Fixture::new();
+        let db = f.db();
+        old_event(
+            &db,
+            1,
+            "database",
+            "user_message",
+            json!([]),
+            json!({"content":"hello","provider":"p","model_id":"m"}),
+        );
+        let raw: String = db
+            .query_row("SELECT data_json FROM events", [], |r| r.get(0))
+            .unwrap();
+        db.execute(
+            "UPDATE events SET normalized_json=?1",
+            ["{\"messages\":[]}"],
+        )
+        .unwrap();
+        assert!(f.store.read_canonical_events().is_err());
+        let rules = crate::protocol::load_database_projection(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../configs/model_protocol.json"),
+        )
+        .unwrap();
+        f.store.ensure_normalized_history(&rules).unwrap();
+        let history = f.store.read_canonical_events().unwrap();
+        assert!(history.fragments[0]
+            .as_ref()
+            .is_some_and(crate::protocol::is_canonical_event));
+        assert_eq!(
+            db.query_row("SELECT data_json FROM events", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            raw
+        );
+        f.store.ensure_normalized_history(&rules).unwrap();
+    }
+
+    #[test]
+    fn raw_copy_and_feedback_require_verified_receipt_and_preserve_unicode_cursor() {
+        let f = Fixture::new();
+        let big = "🦀".repeat(150_000);
+        let mut user = event(1, "send1", "user_message");
+        let mut payload: Value = serde_json::from_str(&user.raw_event_json).unwrap();
+        payload["data"]["text"] = json!(big);
+        user.raw_event_json = payload.to_string();
+        let mut handoff = event(2, "send1", "send_handoff_ready");
+        let mut payload: Value = serde_json::from_str(&handoff.raw_event_json).unwrap();
+        payload["source"] = json!("root");
+        payload["data"] = json!({"version":1});
+        handoff.raw_event_json = payload.to_string();
+        f.store
+            .append_session_prefix(&[user, handoff, event(3, "other", "user_message")], &[])
+            .unwrap();
+        assert_eq!(
+            f.store
+                .read_send_raw_page("send1", None, 32)
+                .unwrap_err()
+                .r#type,
+            "state_error"
+        );
+        assert_eq!(
+            f.store
+                .set_send_feedback("send1", Some("like"))
+                .unwrap_err()
+                .r#type,
+            "state_error"
+        );
+        f.store.seal_flushed_send("send1", 42).unwrap();
+        let first = f.store.read_send_raw_page("send1", None, 32).unwrap();
+        assert!(first["text"].as_str().unwrap().len() <= 512 * 1024);
+        assert_eq!(first["has_more"], true);
+        let offset = first["next_cursor"]
+            .as_str()
+            .unwrap()
+            .split_once(':')
+            .unwrap()
+            .1
+            .parse::<usize>()
+            .unwrap();
+        assert_eq!(
+            offset,
+            first["text"].as_str().unwrap().encode_utf16().count()
+        );
+        let second = f
+            .store
+            .read_send_raw_page("send1", Some((1, offset)), 32)
+            .unwrap();
+        assert_eq!(second["has_more"], false);
+        let raw = format!(
+            "{}{}",
+            first["text"].as_str().unwrap(),
+            second["text"].as_str().unwrap()
+        );
+        let lines: Vec<_> = raw.lines().collect();
+        assert_eq!(lines.len(), 1);
+        let row: Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(row["data"]["text"], big);
+        assert_eq!(row["row_position"], "1");
+        assert_eq!(
+            f.store.set_send_feedback("send1", Some("like")).unwrap()["feedback"],
+            "like"
+        );
+        assert_eq!(
+            f.store.set_send_feedback("send1", Some("dislike")).unwrap()["feedback"],
+            "dislike"
+        );
+        assert_eq!(
+            f.reopen().read_send_states(&["send1".into()]).unwrap()["send1"]
+                .feedback
+                .as_deref(),
+            Some("dislike")
+        );
+        assert_eq!(
+            f.store.set_send_feedback("send1", None).unwrap()["feedback"],
+            Value::Null
+        );
+        assert_eq!(
+            f.reopen().read_send_states(&["send1".into()]).unwrap()["send1"].feedback,
+            None
+        );
     }
 
     #[test]

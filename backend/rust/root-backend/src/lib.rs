@@ -10,6 +10,7 @@
 // module-specific error or reifying causes as strings.
 #![allow(clippy::result_large_err)]
 
+pub mod assets;
 pub mod catalog;
 pub mod coordinator;
 pub mod error;
@@ -35,8 +36,10 @@ pub mod sha256;
 pub mod sse;
 pub mod staging;
 pub mod static_config;
+pub mod store_routes;
 pub mod terminal_inbox;
 pub mod tool_broker;
+pub mod tool_policy;
 pub mod tool_port;
 pub mod transport;
 

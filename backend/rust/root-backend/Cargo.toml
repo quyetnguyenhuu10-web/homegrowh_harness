@@ -10,7 +10,7 @@ path = "src/lib.rs"
 
 [dependencies]
 serde_json = { version = "=1.0.154", features = ["arbitrary_precision", "preserve_order"] }
-tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal", "process"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal", "process", "fs"] }
 hyper = { version = "=1.12.0", features = ["server", "http1"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
 http-body-util = "=0.1.5"
@@ -19,7 +19,7 @@ bytes = "=1.12.2"
 async-stream = "0.3.6"
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls-pemfile = "2.2.0"
-rusqlite = { version = "0.38", features = ["bundled"] }
+rusqlite = { version = "0.38", features = ["bundled", "backup"] }
 uuid = { version = "1.19", features = ["v4"] }
 base64 = "0.22"
 toml = "0.9"

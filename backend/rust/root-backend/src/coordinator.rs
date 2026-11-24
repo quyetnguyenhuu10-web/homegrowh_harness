@@ -1,6 +1,6 @@
 //! Composed Root operation owner. Chat already owns the executor lease
 //! before /v1/send. SSE carries the original Native tool requests back to it.
-//! Unsupported special Host tools and image admission fail closed.
+//! Special Host operations without a registered owner fail closed.
 use crate::{
     catalog::{Catalog, CatalogOperations, Conversation},
     error::HHError,
@@ -19,7 +19,9 @@ use crate::{
     staging::SessionBatchStager,
     static_config::RootConfig,
     tool_broker::{SendOwner, ToolBrokerRoutes},
-    transport::{OperationFuture, RootEventPublisher, RootOperations},
+    transport::{
+        OperationFuture, ResourceFuture, ResourceReply, RootEventPublisher, RootOperations,
+    },
     ConversationId, SendId,
 };
 use serde_json::{json, Value};
@@ -85,6 +87,7 @@ struct State {
 }
 struct Inner {
     config: RootConfig,
+    retry_maximum: u8,
     registry: ProtocolRegistry,
     catalog: Arc<Catalog>,
     catalog_ops: CatalogOperations,
@@ -103,6 +106,7 @@ struct Job {
     conversation: ConversationId,
     send: SendId,
     text: String,
+    images: Vec<crate::assets::ImageAttachment>,
     model: PreparedModel,
     publisher: RootEventPublisher,
     cancelled: Arc<AtomicBool>,
@@ -116,6 +120,16 @@ struct Observed {
 }
 impl RootCoordinator {
     pub fn open(config: RootConfig) -> Result<Self, HHError> {
+        Self::open_with_retries(config, 0)
+    }
+    pub fn open_with_retries(config: RootConfig, retry_maximum: u8) -> Result<Self, HHError> {
+        if retry_maximum > 5 {
+            return Err(fault(
+                "config",
+                "validation_error",
+                "Request retries must be between 0 and 5",
+            ));
+        }
         let catalog = Arc::new(Catalog::open(
             &config.database_root,
             &config.catalog_db_path,
@@ -124,6 +138,7 @@ impl RootCoordinator {
         let pool = ResidentPool::new(&config.native_executable, &config.runtime_path, 128)?;
         Ok(Self(Arc::new(Inner {
             config,
+            retry_maximum,
             registry,
             catalog: catalog.clone(),
             catalog_ops: CatalogOperations::from_shared(catalog),
@@ -160,19 +175,12 @@ impl RootCoordinator {
                 "Expected Send request and prepared model",
             ));
         }
-        if r.get("images")
-            .is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty()))
-        {
-            return Err(fault(
-                "send",
-                "unavailable",
-                "Rust image admission is not installed",
-            ));
-        }
+        let images = crate::assets::parse_send_images(r.get("images"))?;
         let conversation = ConversationId::parse(required(r, "conversationId")?)?;
         let send = SendId::parse(required(r, "sendId")?)?;
         let text = required(r, "text")?.to_owned();
         let owner = self.0.catalog.owner(conversation.as_str())?;
+        crate::assets::check_send_images(&owner.directory, &images)?;
         let model = PreparedModel::from_chat(&v["model"], &self.0.registry, &self.0.config)?;
         let publisher = self
             .0
@@ -214,6 +222,7 @@ impl RootCoordinator {
                     conversation,
                     send,
                     text,
+                    images,
                     model,
                     publisher,
                     cancelled,
@@ -251,6 +260,18 @@ impl RootCoordinator {
     }
     async fn run(&self, j: Job, _guard: OwnedRwLockReadGuard<()>) {
         if let Err(e) = self.run_inner(&j).await {
+            // Original Root publishes a failed terminal frame even when
+            // closure is uncertain, but retains the admission fence.
+            // Do not forge a seal, release a Native lease, or silently pin UI.
+            if let Ok(mut s) = self.0.state.lock() {
+                if let Some(run) = s.runs.get_mut(&j.conversation).filter(|r| r.send == j.send) {
+                    run.control = None;
+                    let _ = publish(
+                        &j.publisher,
+                        json!({"kind":"send_finished","conversationId":j.conversation.as_str(),"sendId":j.send.as_str(),"status":"failed","error":err_value(&e)}),
+                    );
+                }
+            }
             self.record(e);
         }
     }
@@ -266,7 +287,10 @@ impl RootCoordinator {
                 ));
             }
             // Verify existing history before creating any Native Session.
-            ConversationEventStore::open(&j.owner)?.read_normalized_history_all()?;
+            let store = ConversationEventStore::open(&j.owner)?;
+            let rules = load_database_projection(&self.0.config.protocol_path)?;
+            store.ensure_normalized_history(&rules)?;
+            store.read_normalized_history_all()?;
             NativeEventPipeline::open(
                 &j.owner,
                 j.send.as_str(),
@@ -293,7 +317,20 @@ impl RootCoordinator {
             Ok(x) => x,
             Err(e) => return self.pre_native_failure(j, e),
         };
-        let current = json!({"provider":j.model.provider(),"model_id":j.model.model_id(),"messages":[{"role":"user","content":j.text}]});
+        let current = match crate::native_registration::session_current_from_input(
+            j.send.as_str(),
+            &j.text,
+            j.model.model_id(),
+            j.model.provider(),
+            &j.images,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                drop(broker);
+                self.0.tools.retire(&handle)?;
+                return self.pre_native_failure(j, e);
+            }
+        };
         let config =
             match j
                 .model
@@ -353,7 +390,12 @@ impl RootCoordinator {
             }
             Ok(())
         })?;
-        pipe.ingest_runtime(json!({"kind":"event","sequence":1,"timestamp_ms":start,"source":"host_desktop","level":2,"type":"user_message","references":[],"data":{"input_id":j.send.as_str(),"role":"user","content":j.text,"model_id":j.model.model_id(),"provider":j.model.provider(),"send_started_at_ms":start}}))?;
+        let mut input_event = json!({"kind":"event","sequence":start,"timestamp_ms":start,"source":"host_desktop","level":2,"type":"user_message","references":[{"type":"conversation_id","value":j.conversation.as_str()}],"data":{"input_id":j.send.as_str(),"role":"user","content":j.text,"model_id":j.model.model_id(),"provider":j.model.provider(),"send_started_at_ms":start}});
+        if !j.images.is_empty() {
+            input_event["data"]["images"] =
+                json!(j.images.iter().map(|i| i.to_json()).collect::<Vec<_>>());
+        }
+        pipe.ingest_runtime(input_event)?;
         if !lease.reused() {
             pipe.ingest(lease.runtime().ready_event())?;
         }
@@ -373,7 +415,7 @@ impl RootCoordinator {
                         .ok_or_else(poisoned)?
                         .control = Some(control.clone());
                 }
-                drive(&mut lifecycle, &j.cancelled).await
+                drive(&mut lifecycle, &j.cancelled, self.0.retry_maximum).await
             }
             .await;
             failure = outcome.err();
@@ -382,7 +424,16 @@ impl RootCoordinator {
                     let _ = handle.stop().await;
                     let _ = actor.await;
                     let _ = self.0.tools.retire(&handle);
-                    return Err(e);
+                    let mut combined = fault(
+                        "send",
+                        "dependency_error",
+                        "Session execution or cleanup failed",
+                    );
+                    if let Some(original) = failure.take() {
+                        combined.causes.push(original);
+                    }
+                    combined.causes.push(e);
+                    return Err(combined);
                 }
             }
             if lifecycle.phase() != RequestPhase::Closed {
@@ -513,6 +564,41 @@ impl RootCoordinator {
             )),
         }
     }
+    async fn delete(&self, v: Value) -> Result<Value, HHError> {
+        let conversation = ConversationId::parse(required(&v, "conversationId")?)?;
+        // An active Send owns a read guard until finalization. Reject rather
+        // than waiting indefinitely for a tool/provider.
+        let _guard = self.0.lifecycle.clone().try_write_owned().map_err(|_| {
+            fault(
+                "delete_conversation",
+                "conflict",
+                "Root has active operations",
+            )
+        })?;
+        if self.0.closing.load(Ordering::Acquire) {
+            return Err(fault(
+                "delete_conversation",
+                "unavailable",
+                "Root is closing",
+            ));
+        }
+        let owner = self.0.catalog.owner(conversation.as_str())?;
+        self.transition(|core| {
+            core.register_owner(conversation.clone());
+            core.begin_delete(&conversation)
+        })?;
+        let outcome = async {
+            recover(&owner, &self.0.config.protocol_path)?;
+            self.0.pool.close_idle(&conversation).await?;
+            self.0.catalog.remove_closed_owner(&owner)?;
+            self.transition(|c| c.complete_delete(&conversation))?;
+            Ok(json!({"deletedId":conversation.as_str()}))
+        }
+        .await;
+        // On uncertainty leave the owner fenced. A normal failure before the
+        // staging step can be retried after restart/recovery.
+        outcome
+    }
 }
 fn recover(owner: &Conversation, registry: &Path) -> Result<(), HHError> {
     let spool = SessionJournal::new(&owner.directory);
@@ -537,42 +623,11 @@ async fn pump(l: &mut RequestLifecycle<'_>) -> Result<(), HHError> {
         Err(e) => Err(e),
     }
 }
-fn external(call: &Value) -> bool {
-    let name = call["function"]["name"].as_str().unwrap_or("");
-    let trusted = |s: &str| {
-        matches!(
-            s,
-            "ExtensionDeploy"
-                | "ExtensionList"
-                | "ExtensionOpen"
-                | "SendMessage"
-                | "ListConversations"
-                | "RequestWorkspaceAccess"
-        )
-    };
-    if trusted(name) {
-        return true;
-    }
-    if name == "Execute" || name == "TerminalRun" {
-        let args = &call["function"]["arguments"];
-        let v = if let Some(s) = args.as_str() {
-            serde_json::from_str::<Value>(s).unwrap_or(Value::Null)
-        } else {
-            args.clone()
-        };
-        if name == "TerminalRun" {
-            return v["sandbox"] == false;
-        }
-        return v["calls"].as_array().is_some_and(|a| {
-            a.iter().any(|c| {
-                c["tool"].as_str().is_some_and(trusted)
-                    || c["tool"] == "TerminalRun" && c["data"]["sandbox"] == false
-            })
-        });
-    }
-    false
-}
-async fn drive(l: &mut RequestLifecycle<'_>, cancel: &AtomicBool) -> Result<(), HHError> {
+async fn drive(
+    l: &mut RequestLifecycle<'_>,
+    cancel: &AtomicBool,
+    maximum: u8,
+) -> Result<(), HHError> {
     loop {
         if cancel.load(Ordering::Acquire) {
             return Err(fault("send", "cancelled", "Send cancelled"));
@@ -590,7 +645,10 @@ async fn drive(l: &mut RequestLifecycle<'_>, cancel: &AtomicBool) -> Result<(), 
             }
             let status = match l.status().await {
                 Ok(s) => s,
-                Err(_e) if matches!(l.phase(), RequestPhase::RetryAvailable(_)) && retries < 3 => {
+                Err(_e)
+                    if matches!(l.phase(), RequestPhase::RetryAvailable(_))
+                        && retries < maximum =>
+                {
                     retries += 1;
                     let deadline =
                         tokio::time::Instant::now() + Duration::from_secs(5 * u64::from(retries));
@@ -604,7 +662,7 @@ async fn drive(l: &mut RequestLifecycle<'_>, cancel: &AtomicBool) -> Result<(), 
                         }
                         pump(l).await?;
                     }
-                    l.retry(3).await?;
+                    l.retry(maximum).await?;
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -633,14 +691,11 @@ async fn drive(l: &mut RequestLifecycle<'_>, cancel: &AtomicBool) -> Result<(), 
             if (status.model_finished || status.raw.get("ready_tools").is_none())
                 && next["ready"] == true
             {
-                if external(&next["tool_call"]) {
-                    return Err(fault(
-                        "send",
-                        "unavailable",
-                        "Trusted Host extension gate is not installed in Rust",
-                    ));
-                }
                 let index = uint64_value(&next["tool_index"]).ok_or_else(poisoned)?;
+                if let Some(result) = crate::tool_policy::external_result(&next["tool_call"]) {
+                    l.stage_external_result(index, &next["tool_call"], result)
+                        .await?;
+                }
                 l.approve_tool(index, &next["tool_call"]).await?;
                 continue;
             }
@@ -674,8 +729,85 @@ impl RootOperations for RootCoordinator {
                         .execute(route, input.ok_or_else(poisoned)?.value)
                         .await
                 }
-                _ => self.0.catalog_ops.execute(route, input).await,
+                Route::DeleteConversation => {
+                    let this = self.clone();
+                    let value = input.ok_or_else(poisoned)?.value;
+                    tokio::spawn(async move { this.delete(value).await })
+                        .await
+                        .map_err(|_| poisoned())?
+                }
+                Route::ReadHistory | Route::Transcript | Route::Feedback => {
+                    let guard = self.0.lifecycle.clone().read_owned().await;
+                    let catalog = self.0.catalog.clone();
+                    let registry = self.0.config.protocol_path.clone();
+                    let value = input.ok_or_else(poisoned)?.value;
+                    tokio::task::spawn_blocking(move || {
+                        let _guard = guard;
+                        match route {
+                            Route::ReadHistory => {
+                                let owner = catalog.owner(required(&value, "conversationId")?)?;
+                                let store = ConversationEventStore::open(&owner)?;
+                                store.ensure_normalized_history(&load_database_projection(
+                                    &registry,
+                                )?)?;
+                                Ok(store.read_canonical_events()?.wire())
+                            }
+                            Route::Transcript => crate::store_routes::transcript(&catalog, &value),
+                            _ => crate::store_routes::feedback(&catalog, &value),
+                        }
+                    })
+                    .await
+                    .map_err(|_| poisoned())?
+                }
+                _ => {
+                    let guard = self.0.lifecycle.clone().read_owned().await;
+                    let operations = self.0.catalog_ops.clone();
+                    tokio::spawn(async move {
+                        let _guard = guard;
+                        operations.execute(route, input).await
+                    })
+                    .await
+                    .map_err(|_| poisoned())?
+                }
             }
+        })
+    }
+    fn resource(&self, route: Route, body: Vec<u8>) -> ResourceFuture<'_> {
+        Box::pin(async move {
+            let guard = self.0.lifecycle.clone().read_owned().await;
+            if self.0.closing.load(Ordering::Acquire) {
+                return Err(fault("request", "unavailable", "Root is closing"));
+            }
+            let catalog = self.0.catalog.clone();
+            tokio::task::spawn_blocking(move || {
+                let _guard = guard;
+                match route {
+                    Route::UploadImage { conversation_id } => {
+                        let owner = catalog.owner(&conversation_id)?;
+                        Ok(ResourceReply::Json(
+                            crate::assets::upload_image(&owner.directory, &body)?.to_json(),
+                        ))
+                    }
+                    Route::ReadImage {
+                        conversation_id,
+                        sha256,
+                    } => {
+                        let owner = catalog.owner(&conversation_id)?;
+                        let (bytes, mime) = crate::assets::read_image(&owner.directory, &sha256)?;
+                        Ok(ResourceReply::Image { bytes, mime })
+                    }
+                    Route::ExportDatabase { conversation_id } => Ok(ResourceReply::Database(
+                        crate::store_routes::export_database(&catalog, &conversation_id)?,
+                    )),
+                    _ => Err(fault(
+                        "request",
+                        "validation_error",
+                        "Invalid resource route",
+                    )),
+                }
+            })
+            .await
+            .map_err(|_| poisoned())?
         })
     }
     fn fence(&self) {
