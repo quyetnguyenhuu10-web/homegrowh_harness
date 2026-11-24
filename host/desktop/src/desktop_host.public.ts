@@ -46,6 +46,7 @@ let chatUrl = ""
 let workspaceEntry: { pluginId: string; url: string; remoteUrl?: string;
   embeddedScript: string; embeddedStyle: string } | null = null
 let closeWorkspace: (() => Promise<void>) | undefined
+let exitCode = 0
 const extensionCatalog = createExtensionCatalog(resolve(root, "configs/extension.toml"), profile, { error, object })
 const searchHistory = createHostSearchHistory(profile)
 const extensionRuntime = createExtensionRuntimeOwner(root, { Registry: PluginRegistry,
@@ -102,7 +103,7 @@ const shutdown = createDesktopShutdown({
   hideWindow: () => { if (window && !window.isDestroyed()) window.hide() },
   cleanup: async () => { await closeWorkspace?.() },
   report: reportShutdown,
-  exit: () => app.exit(0),
+  exit: () => app.exit(exitCode),
 })
 
 async function invoke(plugin: PluginHandle, name: string, input: Record<string, unknown>) {
@@ -127,6 +128,9 @@ async function run() {
     if (!process.argv.includes("--hidden") && !window?.isDestroyed()) window?.show()
   })
   const contents = window.webContents
+  contents.on("render-process-gone", (_event, details) => {
+    report(error("renderer", "Desktop renderer exited", [{ reason: details.reason, exitCode: details.exitCode }]), "renderer")
+  })
   let chatSurfaceOwner: ReturnType<typeof registerChatSurfaceNativeOwner> | null = null
   // Secure Chat Surface grants are exact once-use URL+partition capabilities.
   // All generic Extension browsers retain their original stripped-preload rule.
@@ -264,6 +268,41 @@ async function run() {
     }
   }
   await window.loadURL(chatUrl)
+  if (process.argv.includes("--startup-check")) {
+    // Only the explicit, isolated stack check uses this path. Verify the
+    // actual mounted renderer and its bootstrap RPC, not merely the HTML.
+    await contents.executeJavaScript(`(async () => {
+      const root = document.getElementById("root");
+      if (!root) throw Error("Chat renderer mount node is absent");
+      if (!root.childElementCount) await new Promise((resolve, reject) => {
+        const observer = new MutationObserver(() => {
+          if (root.childElementCount) { clearTimeout(deadline); observer.disconnect(); resolve(); }
+        });
+        const deadline = setTimeout(() => { observer.disconnect(); reject(Error("Chat renderer did not mount")); }, 7000);
+        observer.observe(root, { childList: true });
+      });
+      const response = await fetch(new URL("api", location.href), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request: { method: "bootstrap" } }),
+      });
+      const packet = await response.json();
+      if (!response.ok || packet.error !== null || !Array.isArray(packet.value?.conversations) || !packet.value.conversations.length)
+        throw Error("Chat renderer bootstrap failed");
+      const preferenceResponse = await fetch(new URL("api", location.href), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request: { method: "get_ui_preferences" } }),
+      });
+      const preferences = await preferenceResponse.json();
+      if (!preferenceResponse.ok || preferences.error !== null || !preferences.value
+          || JSON.stringify(preferences.value) !== JSON.stringify(packet.value.uiPreferences))
+        throw Error("Chat renderer preference recovery failed: " + JSON.stringify(preferences.error));
+    })()`)
+  }
+  // The supervisor must not announce a successful startup until the actual
+  // Electron Host has loaded the renderer supplied by Chat.
+  if (process.argv.includes("--supervised-desktop"))
+    process.stdout.write(JSON.stringify({ type: "desktop_control_ready", url: chatUrl }) + "\n")
+  if (process.argv.includes("--startup-check")) app.quit()
 }
 
 /** Public Electron Host entrypoint. Compose owners; never place feature lifecycle in the boot shim. */
@@ -293,6 +332,7 @@ export function startDesktopHost(): void {
   }
   app.on("before-quit", shutdown.onBeforeQuit)
   void app.whenReady().then(run).catch(cause => {
+    exitCode = 1
     report(cause, "main")
     app.quit()
   })

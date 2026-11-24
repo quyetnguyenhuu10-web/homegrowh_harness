@@ -232,6 +232,7 @@ pub fn is_request(v: &W) -> bool {
             uuid_shape(v, "knownModelCatalogToken")
         }),
         "shutdown"
+        | "get_ui_preferences"
         | "models_refresh"
         | "activity_snapshot"
         | "mcp_list"
@@ -463,6 +464,7 @@ mod tests {
     fn strict_ingress_shapes() {
         for (raw, expected) in [
             (r#"{"method":"bootstrap"}"#, true),
+            (r#"{"method":"get_ui_preferences"}"#, true),
             (
                 r#"{"method":"bootstrap","knownModelCatalogToken":null}"#,
                 false,

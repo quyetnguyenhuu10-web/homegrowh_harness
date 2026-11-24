@@ -452,6 +452,19 @@ async fn installed_chat_endpoint_smoke() {
         assert_eq!(bootstrap["activeModelId"], "fixture-model");
         assert_eq!(bootstrap["models"][0]["model_id"], "fixture-model");
         assert_eq!(bootstrap["activeSends"], json!([]));
+        // The renderer recovers preferences after SSE connects. Exercise the
+        // browser-facing route, not just the privileged Host RPC.
+        let preferences = Http::open(
+            &origin,
+            Method::POST,
+            "/chat/api",
+            Some("application/json"),
+            Bytes::from_static(br#"{"request":{"method":"get_ui_preferences"}}"#),
+        )
+        .await
+        .packet()
+        .await;
+        assert_eq!(preferences, bootstrap["uiPreferences"]);
         assert_eq!(
             root_client.list_conversations(&cancel).await.unwrap(),
             json!([{"id":CID,"title":"Cuộc trò chuyện mới"}])

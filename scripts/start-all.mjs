@@ -134,14 +134,15 @@ async function stopOwned(state) {
 
 async function main() {
   const checkBackends = process.argv.length === 3 && process.argv[2] === "--check-backends"
+  const checkDesktop = process.argv.length === 3 && process.argv[2] === "--check-desktop"
   if (process.argv.length > 2) {
     if (process.argv.length === 3 && ["--help", "-h"].includes(process.argv[2])) {
-      console.log("node scripts/start-all.mjs\nTu dong khoi dong Root -> Chat -> Desktop; Ctrl+C de dung ca ba.\n--check-backends: kiem tra bootstrap thuc voi HH_ROOT_DATABASE, HH_CHAT_WORKSPACE_ROOT va HH_CHAT_INITIAL_REPOSITORY rieng; khong mo Desktop.")
+      console.log("node scripts/start-all.mjs\nTu dong khoi dong Root -> Chat -> Desktop; Ctrl+C de dung ca ba.\n--check-backends: kiem tra bootstrap thuc voi HH_ROOT_DATABASE, HH_CHAT_WORKSPACE_ROOT va HH_CHAT_INITIAL_REPOSITORY rieng; khong mo Desktop.\n--check-desktop: them HH_DESKTOP_PROFILE rieng, kiem tra renderer Electron an va tu dong dong.")
       return
     }
-    if (!checkBackends) throw Error("Su dung: node scripts/start-all.mjs [--check-backends]")
+    if (!checkBackends && !checkDesktop) throw Error("Su dung: node scripts/start-all.mjs [--check-backends|--check-desktop]")
   }
-  if (checkBackends && !["HH_ROOT_DATABASE", "HH_CHAT_WORKSPACE_ROOT", "HH_CHAT_INITIAL_REPOSITORY"].every(name => process.env[name]))
+  if ((checkBackends || checkDesktop) && !["HH_ROOT_DATABASE", "HH_CHAT_WORKSPACE_ROOT", "HH_CHAT_INITIAL_REPOSITORY", ...(checkDesktop ? ["HH_DESKTOP_PROFILE"] : [])].every(name => process.env[name]))
     throw Error("Backend check requires explicitly isolated database, workspace and repository paths")
   validateBuild(checkBackends)
   if (await rootPortIsBusy())
@@ -207,13 +208,20 @@ async function main() {
       return
     }
 
-    const desktopArgs = ["--chat-model-url", chatUrl]
+    const desktopArgs = ["--supervised-desktop"]
+    if (checkDesktop) desktopArgs.push("--hidden", "--startup-check")
     if (env.HH_RUNTIME_CONFIG_PATH)
       desktopArgs.push("--runtime-config", env.HH_RUNTIME_CONFIG_PATH)
     if (env.HH_DESKTOP_PROFILE)
       desktopArgs.push("--profile", env.HH_DESKTOP_PROFILE)
-    desktopProcess = start("Desktop", process.execPath, [desktopEntry, ...desktopArgs], env)
-    console.log("[Desktop] Da khoi dong. Dong Desktop hoac Ctrl+C de dung ca ba tien trinh.")
+    desktopArgs.push("--chat-model-url", chatUrl)
+    desktopProcess = start("Desktop", process.execPath, [desktopEntry, ...desktopArgs], env, true)
+    console.log("[Desktop] Dang khoi dong Electron...")
+    await Promise.race([waitForReady(desktopProcess, "desktop_control_ready", url => url === new URL("/chat/index.html", chatUrl).href, 30000),
+      cancelled.then(() => { throw Error("Da huy khoi dong") }),
+      rootProcess.exited.then(() => { throw Error(`Root thoat truoc khi Desktop san sang: ${describe(rootProcess)}`) }),
+      chatProcess.exited.then(() => { throw Error(`Chat thoat truoc khi Desktop san sang: ${describe(chatProcess)}`) })])
+    console.log(checkDesktop ? "[Desktop] Actual Electron renderer bootstrap PASS" : "[Desktop] Da khoi dong. Dong Desktop hoac Ctrl+C de dung ca ba tien trinh.")
     const ended = await Promise.race([
       desktopProcess.exited.then(result => ({ name: "Desktop", result })),
       rootProcess.exited.then(result => ({ name: "Root", result })),
@@ -232,7 +240,7 @@ async function main() {
     await stopOwned(desktopProcess)
     await stopOwned(chatProcess)
     await stopOwned(rootProcess)
-    if (checkBackends && [chatProcess, rootProcess].some(state => state && state.result?.code !== 0))
+    if ((checkBackends || checkDesktop) && [chatProcess, rootProcess].some(state => state && state.result?.code !== 0))
       throw Error("Backend check did not shut down cleanly")
     console.log("[Stack] Da dung cac tien trinh do script tao.")
   }

@@ -959,6 +959,9 @@ mod tests {
     }
     #[test]
     fn request_filters_and_numeric_projection() {
+        assert!(allowed_renderer(
+            &serde_json::json!({"method":"get_ui_preferences"}).into()
+        ));
         assert!(
             allowed_host(
                 &serde_json::json!({"request":{"method":"models_refresh"}}).into(),
