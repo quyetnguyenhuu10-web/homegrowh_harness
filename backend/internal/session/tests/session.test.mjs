@@ -1476,6 +1476,29 @@ test("Session rejects a missing Chat-prepared executor and unsafe policy before 
   }
 })
 
+test("Chat-prepared Root approves conversation tools without staging Host results", async () => {
+  for (const call of [
+    { name: "SendMessage", arguments: JSON.stringify({ conversationId: "B", text: "Hello" }) },
+    { name: "ListConversations", arguments: "{}" },
+    { name: "Execute", arguments: JSON.stringify({ statusMessage: "Conversation tools", calls: [
+      { id: "message", tool: "SendMessage", data: { conversationId: "B", text: "Hello" } },
+      { id: "list", tool: "ListConversations", data: {} },
+    ] }) },
+  ]) {
+    const options = await fixture(); await conversation(options, "convA")
+    const mock = registryFixture({ extensionCall: call })
+    const prepared = { model: { id: "model-A", reasoning_effort: "high" } }
+    await withTimeout(createSessionApi({ ...options, registry: mock.registry,
+      prepared_static_config: prepared, prepared_model_provider: "openai",
+      send_message: async () => { assert.fail("Root must not deliver Chat messages") },
+      list_conversations: async () => { assert.fail("Root must not list Chat conversations") },
+    }).send(payload(), { push: () => 0 }))
+    assert.equal(mock.calls.some(entry => entry.name === "external_tool_result"), false)
+    assert.equal(mock.calls.some(entry => entry.name === "approve_tool"), true)
+    assert.equal(mock.calls.some(entry => entry.name === "list_models"), false)
+  }
+})
+
 test("standard conversation tools stage exact native results and keep caller identity out of model arguments", async () => {
   for (const nested of [false, true]) {
     const options = await fixture(); await conversation(options, "convA")
@@ -1502,7 +1525,8 @@ test("standard conversation tools stage exact native results and keep caller ide
     assert.equal(staged.args.tool_name, nested ? "Execute" : "SendMessage")
     assert.equal(staged.args.result.error, null)
     if (nested) {
-      const decoded = JSON.parse(staged.args.result.value.result_message.content)
+      // Opcode 17 stages the value itself; Native owns result_message creation.
+      const decoded = staged.args.result.value
       assert.equal(decoded.results[0].id, "message")
       const listed = decoded.results[1].value
       assert.equal(listed.currentConversationId, "convA")
@@ -1525,7 +1549,7 @@ test("ListConversations accepts no model-selected repository or sender", async (
     const staged = mock.calls.find(entry => entry.name === "external_tool_result").args.result
     assert.equal(count, Object.keys(args).length ? 0 : 1)
     if (Object.keys(args).length) assert.equal(staged.error.type, "validation_error")
-    else assert.deepEqual(JSON.parse(staged.value.result_message.content), { conversations: [] })
+    else assert.deepEqual(staged.value, { conversations: [] })
   }
 })
 

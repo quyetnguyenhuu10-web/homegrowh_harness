@@ -186,6 +186,10 @@ impl PreparedModel {
         }
         config["protocol"]["registry_path"] = path_value(&root.protocol_path)?;
         config["runtime"]["runtime_path"] = path_value(&root.runtime_path)?;
+        // Root owns the fixed tool guide; repository identity is discovered
+        // through the Chat-owned SessionPermissions tool, never a Root path.
+        config["conversation"]["context_prompt"] =
+            json!(include_str!("../../../src/prompt/GUIDE_TOOL.md").trim());
         Ok(Self { config, profile })
     }
 

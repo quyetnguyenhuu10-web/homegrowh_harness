@@ -327,8 +327,10 @@ namespace sessions_v2
     // before the caller can complete this provider Request.
     void approve_tools(Session& session, std::uint64_t turn_id,
         const std::vector<std::uint64_t>& tool_indices);
-    // Host hands off the result of the exact ready extension tool call before
-    // approve_tool. One handoff is accepted per call; no external tool runs in ToolWorker.
+    // Host hands off the result of the exact ready external tool call before
+    // approve_tool. One handoff is accepted per call. Extension operations
+    // require it; conversation operations may instead use the configured
+    // remote tool executor when no legacy Host handoff was supplied.
     // result is {value: JSON|null, error: HHError|null} with exactly one non-null branch.
     void submit_external_tool_result(Session& session, std::uint64_t turn_id,
         std::uint64_t tool_index, const std::string& tool_call_id,

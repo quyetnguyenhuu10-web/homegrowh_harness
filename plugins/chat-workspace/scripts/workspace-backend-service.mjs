@@ -214,6 +214,12 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
   const readonlyWatchers = new Map()
   const readonlyPrunes = new Map()
   const sendJobs = new Map()
+  // These are local ownership fences, not another Session registry.
+  const pendingAdmissions = new Map()
+  const agentReservations = new Map()
+  const nextHandoffs = new Map()
+  const deletingConversations = new Set()
+  const agentNextSends = new Set()
   const undoJobs = new Set()
   const toolApprovals = new Map()
   const composerSelections = new Map()
@@ -244,6 +250,9 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
     if (!entry.terminal || entry.releasing
       || (entry.status !== "accepted" && entry.status !== "uncertain")) return
     entry.releasing = true
+    const nextFence = !closing && entry.terminal.status === "completed" && !entry.cancelRequested
+      ? {} : null
+    if (nextFence) nextHandoffs.set(entry.conversationId, nextFence)
     entry.releaseTask = (async () => {
       const identity = { conversationId: entry.conversationId, sendId: entry.sendId }
       // The native_eof frame already stopped the visible elapsed clock and
@@ -268,6 +277,11 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
         ...identity, throughPosition: entry.terminal.throughPosition })
       await completeSend(entry)
       if (!closing && entry.terminal.status === "completed" && !entry.cancelRequested) {
+        // Claim the next draft before any unrelated title I/O. If there is
+        // none, release the handoff fence immediately.
+        const next = drafts.prepareNextSend(entry.conversationId, entry.sendId)
+        if (!next && nextHandoffs.get(entry.conversationId) === nextFence)
+          nextHandoffs.delete(entry.conversationId)
         // e07b446 named a fresh conversation from its first successful user
         // Send. The split Root/Chat implementation lost that transition:
         // Root owns durable flat titles; Chat knows the actual Send text and
@@ -292,21 +306,38 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
             emit("workspace_error", asError(cause, "automatic_title"))
           }
         }
-        const next = drafts.prepareNextSend(entry.conversationId, entry.sendId)
+        const remaining = new Set(drafts.list(entry.conversationId).map(draft => draft.id))
+        for (const key of agentNextSends)
+          if (key.startsWith(entry.conversationId + "\0")
+            && !remaining.has(key.slice(entry.conversationId.length + 1))) agentNextSends.delete(key)
         if (next) {
-          const items = composerSelections.get(entry.conversationId) ?? entry.selection
+          const originKey = entry.conversationId + "\0" + next.id
           try {
+            const snapshot = composerSelections.get(entry.conversationId)
+            if (agentNextSends.has(originKey) && !snapshot)
+              throw fault("SendMessage", "Existing target conversation has no Composer selection snapshot; open it first")
+            const items = snapshot ?? entry.selection
             const admitted = await executorSend({ request: { method: "send",
-              input: { type: "send", id: next.id, text: next.text, conversationId: next.conversationId, items } } })
-            if (admitted.accepted) drafts.finishNextSend(next.conversationId, next.id)
+              input: { type: "send", id: next.id, text: next.text, conversationId: next.conversationId, items } } },
+            undefined, nextFence)
+            if (admitted.accepted) {
+              drafts.finishNextSend(next.conversationId, next.id)
+              agentNextSends.delete(originKey)
+            }
             else drafts.failNextSend(next.conversationId, next.id)
           } catch (cause) {
-            drafts.failNextSend(next.conversationId, next.id)
+            // Lost admission ACK is not rejection. A live uncertain Send
+            // must not be put back into the editable queue a second time.
+            if (!sendJobs.has(JSON.stringify([next.conversationId, next.id])))
+              drafts.failNextSend(next.conversationId, next.id)
             emit("workspace_error", asError(cause, "next_send"))
           }
         }
       }
-    })().catch(cause => emit("workspace_error", asError(cause, "executor_release")))
+    })().catch(cause => emit("workspace_error", asError(cause, "executor_release"))).finally(() => {
+      if (nextHandoffs.get(entry.conversationId) === nextFence)
+        nextHandoffs.delete(entry.conversationId)
+    })
   }
   const closeApprovals = (matches) => {
     for (const item of toolApprovals.values()) {
@@ -429,6 +460,7 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
   const createLinkedConversation = async (repositoryPath, conversationId = "new", extensionId) => {
     const flat = await callRoot("root.conversation.create", { conversationId })
     if (!record(flat) || typeof flat.id !== "string" || !flat.id
+      || conversationId !== "new" && flat.id !== conversationId
       || typeof flat.title !== "string")
       throw fault("conversation_create", "Root returned invalid flat conversation identity")
     try {
@@ -463,6 +495,156 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
   const publishWorkspaceCatalog = () => emit("workspace_catalog", {
     conversations: catalog, collapsedRepositories: navigation.snapshot().collapsedRepositories,
   })
+  const agentFailure = (operation, message, data = [], type = "state_error") => ({
+    source: "chat_workspace", operation, type, message, data, causes: [],
+  })
+  const activeJob = conversationId => [...sendJobs.values()]
+    .find(job => job.conversationId === conversationId)
+  const agentSource = (scope, operation) => {
+    const source = workspace?.get(scope.conversationId)
+    const job = sendJobs.get(JSON.stringify([scope.conversationId, scope.sendId]))
+    if (closing || scope.signal.aborted || !source || deletingConversations.has(scope.conversationId)
+      || !job || !["handoff", "accepted", "uncertain"].includes(job.status)
+      || job.rootFinished || job.cancelRequested)
+      throw agentFailure(operation, "Sending Session no longer owns this tool call")
+    return { source, job }
+  }
+  const listAgentConversations = async scope => {
+    const operation = "ListConversations"
+    agentSource(scope, operation)
+    const rows = await navigationCatalog()
+    const { source } = agentSource(scope, operation)
+    if (!rows.some(row => row.id === scope.conversationId))
+      throw agentFailure(operation, "Root catalog omitted the calling conversation", [], "protocol_error")
+    return { currentConversationId: scope.conversationId,
+      conversations: rows.flatMap(row => {
+        const target = workspace.get(row.id)
+        if (!target || deletingConversations.has(row.id)
+          || relative(source.repositoryPath, target.repositoryPath) !== "") return []
+        const job = activeJob(row.id)
+        return [{ id: row.id, title: row.title,
+          status: (job ? !job.rootFinished : pendingAdmissions.has(row.id)) ? "active" : "idle" }]
+      }) }
+  }
+  const submitAgentDraft = async (conversationId, inputId, job) => {
+    const confirmation = drafts.beginConfirm(conversationId, inputId, job.sendId)
+    if (confirmation.alreadySubmitting)
+      throw agentFailure("SendMessage", "Agent input already awaits a native receipt")
+    try {
+      const ack = await callRoot("root.session.input", { conversationId, sendId: job.sendId,
+        inputId, text: confirmation.draft.text })
+      if (!record(ack) || ack.input_id !== inputId || !["queued", "duplicate"].includes(ack.status)
+        || !Number.isSafeInteger(ack.queue_depth) || ack.queue_depth < 0 || ack.queue_depth > 128)
+        throw agentFailure("SendMessage", "Native Session did not confirm the original agent input",
+          [{ conversationId, sendId: job.sendId, inputId }], "protocol_error")
+    } catch (cause) {
+      // Do not retry or promote an ambiguously submitted draft to a new Send.
+      if (cause?.source === "root" && cause?.operation === "session_input"
+        && ["validation_error", "not_found"].includes(cause.type)
+        || cause?.source === "sessions_v2" && cause?.operation === "enqueue_user_message"
+          && ["validation_error", "state_error", "capacity_error"].includes(cause.type))
+        drafts.confirmFailed(conversationId, inputId, job.sendId)
+      throw cause
+    }
+  }
+  const sendAgentMessage = async (scope, message) => {
+    const operation = "SendMessage"
+    const invalid = text => agentFailure(operation, text, [], "validation_error")
+    const { source, job: sender } = agentSource(scope, operation)
+    if (!/^tool-send-[0-9a-f]{64}$/.test(message.id))
+      throw invalid("Invalid trusted agent input identity")
+    if (typeof message.text !== "string" || !message.text.trim() || message.text.includes("\0")
+      || Buffer.byteLength(message.text, "utf8") > 65536)
+      throw invalid("Message must be nonempty text of at most 65536 UTF-8 bytes without NUL")
+    const text = `id hội thoại: ${scope.conversationId}\nrole: agent\n\n${message.text}`
+    if (Buffer.byteLength(text, "utf8") > 65536)
+      throw invalid("Message including its automatic agent source must fit 65536 UTF-8 bytes")
+    if (typeof message.conversationId !== "string"
+      || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(message.conversationId))
+      throw invalid("Target ID must contain 1..100 letters, digits, underscores or hyphens and start with a letter or digit")
+    let conversationId = message.conversationId
+    const receipt = delivery => ({ accepted: true, inputId: message.id, conversationId, delivery })
+    const checkTarget = () => {
+      agentSource(scope, operation)
+      if (deletingConversations.has(conversationId) || undoJobs.has(conversationId))
+        throw agentFailure(operation, "Target conversation is being deleted or undone")
+      const target = workspace.get(conversationId)
+      if (target && relative(source.repositoryPath, target.repositoryPath) !== "")
+        throw agentFailure(operation, "Target conversation must belong to the same repository")
+      return target
+    }
+    let target = conversationId === "new" ? undefined : checkTarget()
+    // "new" is a creation instruction, never an existing target alias.
+    if (conversationId !== "new" && target) {
+      const pending = pendingAdmissions.get(conversationId)
+      const running = activeJob(conversationId)
+      // A self-directed canonical tool request itself proves that Root has
+      // entered the Send, even if its HTTP admission is still in flight.
+      if (pending && running !== sender && (!running || running.status !== "accepted")) {
+        const admitted = await pending.admission
+        if (admitted?.accepted !== true)
+          throw agentFailure(operation, "Target Send was not admitted")
+        target = checkTarget()
+        if (!target) throw agentFailure(operation, "Target conversation was deleted")
+      }
+      const job = activeJob(conversationId)
+      if (job) {
+        if (job.cancelRequested || job.rootFinished && job.terminal?.status !== "completed")
+          throw agentFailure(operation, "Target Send is cancelled or failed")
+        const originKey = conversationId + "\0" + message.id
+        agentNextSends.add(originKey)
+        try { drafts.add({ id: message.id, conversationId, text }, conversationId, job.sendId) }
+        catch (cause) { agentNextSends.delete(originKey); throw cause }
+        // The terminal event owns the next-send handoff; no status polling.
+        if (job.rootFinished || job.releasing) return receipt("next_send")
+        await submitAgentDraft(conversationId, message.id, job)
+        agentNextSends.delete(originKey)
+        return receipt("intervention")
+      }
+    }
+    if (agentReservations.has(conversationId) || nextHandoffs.has(conversationId)
+      || pendingAdmissions.has(conversationId))
+      throw agentFailure(operation, "Target conversation already owns a Send admission")
+    const reservation = { scope }
+    let reservedId = conversationId === "new" ? Symbol("agent-new") : conversationId
+    agentReservations.set(reservedId, reservation)
+    try {
+      let createdSelection
+      if (conversationId === "new" || !target) {
+        // Inherit the actual running sender model, not its mutable UI/disk
+        // preference, and never copy its repository permission grants.
+        if (!sender.modelSelection)
+          throw agentFailure(operation, "Sending Session has no model selection")
+        const created = await createLinkedConversation(source.repositoryPath, conversationId)
+        conversationId = created.flat.id
+        if (reservedId !== conversationId) {
+          agentReservations.delete(reservedId)
+          reservedId = conversationId
+          if (agentReservations.has(reservedId))
+            throw agentFailure(operation, "Generated conversation already has an admission")
+          agentReservations.set(reservedId, reservation)
+        }
+        target = checkTarget()
+        if (!target) throw agentFailure(operation, "New conversation has no repository link")
+        createdSelection = structuredClone(sender.modelSelection)
+        await models.saveModel({ id: conversationId, directory: target.modelDirectory }, createdSelection)
+        if (!composerSelections.has(conversationId)) composerSelections.set(conversationId, createdSelection)
+        publishWorkspaceCatalog()
+      }
+      checkTarget()
+      const items = createdSelection ?? composerSelections.get(conversationId)
+      if (!items)
+        throw agentFailure(operation, "Existing target conversation has no Composer selection snapshot; open it first")
+      const admitted = await executorSend({ request: { method: "send", input: {
+        type: "send", id: message.id, conversationId, text, items: structuredClone(items),
+      } } }, reservation)
+      if (admitted?.accepted !== true)
+        throw agentFailure(operation, "Normal user Send was not admitted")
+      return receipt("send")
+    } finally {
+      if (agentReservations.get(reservedId) === reservation) agentReservations.delete(reservedId)
+    }
+  }
   const modelSnapshot = async () => {
     const current = models.bootstrapCatalog()
     const cached = await models.cachedModelPlugin.invoke("list_models",
@@ -476,7 +658,8 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
   }
   const close = async () => {
     if (closing) return
-    if (sendJobs.size)
+    if (sendJobs.size || pendingAdmissions.size || agentReservations.size || nextHandoffs.size
+      || deletingConversations.size)
       throw fault("workspace_close", "Root must finish active Sends before closing Chat Workspace",
         [{ activeSends: sendJobs.size }])
     closing = true
@@ -591,6 +774,7 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
           const draft = drafts.forProof(conversationId, inputId, sendId)
           if (!draft) return
           drafts.accepted(conversationId, inputId, sendId)
+          agentNextSends.delete(conversationId + "\0" + inputId)
           emit("draft_confirmed", { conversationId, draft: { id: draft.id, text: draft.text, conversationId },
             ...(draft.confirmRequestId ? { inclusion: { confirmRequestId: draft.confirmRequestId,
               sendId, nativeTurnId: turnId } } : {}) })
@@ -702,7 +886,7 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
   }
   /** A Root Send is an admission request only. A matching terminal marker on
    * the existing Root event stream proves native closure and DB handoff. */
-  const executorSend = async args => {
+  const executorSend = async (args, agentReservation, nextFence) => {
     const operation = "executor.send"
     const request = args.request
     if (!record(request) || request.method !== "send" || !record(request.input))
@@ -732,6 +916,22 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
     }
     const alreadyStarted = currentAdmission()
     if (alreadyStarted) return alreadyStarted.admission
+    const pending = pendingAdmissions.get(conversationId)
+    if (pending) {
+      if (pending.key !== key || pending.fingerprint !== fingerprint)
+        throw fault(operation, "Conversation already owns a pending Send admission")
+      return pending.admission
+    }
+    if (closing || deletingConversations.has(conversationId)
+      || agentReservations.has(conversationId) && agentReservations.get(conversationId) !== agentReservation
+        && !(nextFence && nextHandoffs.get(conversationId) === nextFence)
+      || nextHandoffs.has(conversationId) && nextHandoffs.get(conversationId) !== nextFence
+      || [...sendJobs.values()].some(job => job.conversationId === conversationId))
+      throw fault(operation, "Conversation already has an active owner or is unavailable")
+    const reservation = { key, fingerprint, admission: null }
+    pendingAdmissions.set(conversationId, reservation)
+    const previousComposer = composerSelections.get(conversationId)
+    reservation.admission = (async () => {
     // An earlier Composer permission write must commit under its native
     // file lock before this Send acquires its long-lived executor lease.
     // Do this BEFORE inserting sendJobs: writes themselves fence active
@@ -742,6 +942,9 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
       await pendingPermission
       if (permissionWrites.get(conversationId) === pendingPermission) break
     }
+    if (closing || deletingConversations.has(conversationId) || workspace.get(conversationId)?.repositoryFile !== link.repositoryFile)
+      throw fault(operation, "Conversation was deleted or closed before Send admission")
+    if (agentReservation) agentSource(agentReservation.scope, "SendMessage")
     if (undoJobs.has(conversationId)) throw fault(operation, "Conversation has an active Undo")
     const racedAdmission = currentAdmission()
     if (racedAdmission) return racedAdmission.admission
@@ -767,6 +970,7 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
         const selection = models.validateModel(owner, { model_id: items.model_id,
           ...(typeof items.reasoning_effort === "string"
             ? { reasoning_effort: items.reasoning_effort } : {}) })
+        entry.modelSelection = structuredClone(selection)
         const available = models.modelsFor(owner).filter(item => item.model_id === selection.model_id)
         if (available.length !== 1 || typeof available[0].provider !== "string")
           throw fault(operation, "Chat model catalog has no unique selected provider",
@@ -825,6 +1029,9 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
         // Chat owns provider parsing and Session presentation initialization.
         // Begin BEFORE asking Root to run the native Send, so its first SSE
         // frame cannot race an uninitialized Token DSL accumulator.
+        if (agentReservation) agentSource(agentReservation.scope, "SendMessage")
+        if (entry.cancelRequested)
+          throw fault(operation, "Send was cancelled before Root admission")
         presentation.begin({ conversationId, sendId, profile: preparedModel.profile })
         // Chat executes via the native child's stdio and retains its policy.
         // Root receives tool work via SSE/HTTP, never a Chat Named Pipe.
@@ -840,6 +1047,11 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
           return admission
         }
         entry.status = "accepted"
+        // Preserve a newer unsent Composer choice received during admission.
+        // A successful ordinary Send itself also proves its actual choice.
+        if (composerSelections.get(conversationId) === previousComposer)
+          composerSelections.set(conversationId, structuredClone(selection))
+        drafts.finishNextSend(conversationId, sendId)
         drafts.bindUnsent(conversationId, sendId)
         if (!entry.terminal) emit("activity", { conversationId, sendId, status: "running" })
         releaseOnTerminal(entry)
@@ -871,6 +1083,10 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
       }
     })()
     return entry.admission
+    })().finally(() => {
+      if (pendingAdmissions.get(conversationId) === reservation) pendingAdmissions.delete(conversationId)
+    })
+    return reservation.admission
   }
   const writePermission = async (conversationId, action) => {
     const activeAtRequest = [...sendJobs.values()]
@@ -1395,6 +1611,11 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
         const id = identifier(args, "conversationId", op)
         if (!workspace.get(id)) throw fault(op, "Conversation has no Workspace repository link",
           [{ conversationId: id }])
+        if (deletingConversations.has(id) || activeJob(id) || pendingAdmissions.has(id)
+          || agentReservations.has(id) || nextHandoffs.has(id) || undoJobs.has(id))
+          throw fault(op, "Conversation has an active Send, admission, deletion or Undo")
+        deletingConversations.add(id)
+        try {
         // The order is intentional: a failed Root delete MUST NOT touch the
         // Workspace index, repo.json, model selection or permissions.
         const receipt = await callRoot("root.conversation.delete", { conversationId: id })
@@ -1402,6 +1623,8 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
           throw fault(op, "Root did not confirm flat conversation deletion", [{ conversationId: id }])
         await workspace.unlink(id)
         drafts.clear(id)
+        for (const key of agentNextSends)
+          if (key.startsWith(id + "\0")) agentNextSends.delete(key)
         composerSelections.delete(id)
         readonlyWatchers.get(id)?.close()
         readonlyWatchers.delete(id)
@@ -1417,6 +1640,7 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
         catalogRevision++
         publishWorkspaceCatalog()
         return { deletedId: id, selectedId, conversations: catalog }
+        } finally { deletingConversations.delete(id) }
       }
       if (op === "file_changes.finish") {
         if (!presentation) throw fault(op, "Chat presentation is not available")
@@ -1429,7 +1653,9 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
         if (!fileChanges) throw fault(op, "Chat File Undo owner is not available")
         const conversationId = identifier(args, "conversationId", op)
         const sendId = requiredText(args, "sendId", op)
-        if (undoJobs.has(conversationId) || [...sendJobs.values()].some(job => job.conversationId === conversationId))
+        if (undoJobs.has(conversationId) || activeJob(conversationId) || pendingAdmissions.has(conversationId)
+          || agentReservations.has(conversationId) || nextHandoffs.has(conversationId)
+          || deletingConversations.has(conversationId))
           throw fault(op, "Conversation is busy", [{ conversationId }])
         undoJobs.add(conversationId)
         try { return await fileChanges.undo({ conversationId, sendId }) }
@@ -1511,6 +1737,7 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
           })
           const owner = createSessionToolExecutorOwner({
             executable, resolvePolicy: policy.resolvePolicy, approveTool,
+            listConversations: listAgentConversations, sendMessage: sendAgentMessage,
             report: cause => emit("workspace_error", asError(cause, "tool_executor")),
             reportProgress: async progress => {
               if (await callRoot("root.tool.progress", progress) !== true)
@@ -1539,7 +1766,7 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
         return true
       }
       if (op === "executor.close") {
-        if (sendJobs.size)
+        if (sendJobs.size || pendingAdmissions.size || agentReservations.size || nextHandoffs.size)
           throw fault(op, "Cannot close leased native executors before Root Send completion",
             [{ activeSends: sendJobs.size }])
         const failures = []

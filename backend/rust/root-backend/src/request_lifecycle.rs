@@ -3,7 +3,7 @@
 use crate::{
     native_event_pipeline::NativeEventPipeline,
     native_runtime::{NativeCommandResult, NativeRuntime},
-    native_session::{uint64_value, SessionCommand},
+    native_session::{uint64_value, NativeEvent, SessionCommand},
     HHError,
 };
 use serde_json::Value;
@@ -84,6 +84,23 @@ pub struct RequestLifecycle<'a> {
     retry_origin: Option<u64>,
     retries: u8,
     retry_maximum: Option<u8>,
+    status_activity: bool,
+}
+
+// Match the TypeScript Session event-driven wakeup contract. Provider
+// tokens and command acknowledgements cannot trigger a status query.
+fn status_activity(event: &NativeEvent) -> bool {
+    event.source == "sessions_v2"
+        && matches!(
+            event.event_type.as_str(),
+            "tool_ready"
+                | "request_finished"
+                | "request_failed"
+                | "cancel_finished"
+                | "cancel_failed"
+                | "session_paused"
+                | "session_resumed"
+        )
 }
 
 impl<'a> RequestLifecycle<'a> {
@@ -101,6 +118,7 @@ impl<'a> RequestLifecycle<'a> {
             retry_origin: None,
             retries: 0,
             retry_maximum: None,
+            status_activity: false,
         }
     }
     pub fn phase(&self) -> RequestPhase {
@@ -108,6 +126,12 @@ impl<'a> RequestLifecycle<'a> {
     }
     pub fn pause_state(&self) -> crate::session_control::PauseState {
         self.runtime.pause_state()
+    }
+    pub(crate) fn has_status_activity(&self) -> bool {
+        self.status_activity
+    }
+    pub(crate) fn clear_status_activity(&mut self) {
+        self.status_activity = false;
     }
     fn require(&self, phase: RequestPhase) -> Result<(), HHError> {
         if self.phase == phase {
@@ -123,12 +147,14 @@ impl<'a> RequestLifecycle<'a> {
         let id = self.runtime.next_command_id()?;
         self.phase = RequestPhase::Uncertain;
         let pipeline = &mut self.pipeline;
+        let activity = &mut self.status_activity;
         let result = self
             .runtime
             .execute_command_with_pump(&make(id), self.deadline, |event| {
                 pipeline.pump_active();
                 if let Some(event) = event {
                     pipeline.ingest(event)?;
+                    *activity |= status_activity(event);
                 }
                 Ok(())
             })
@@ -419,17 +445,34 @@ impl<'a> RequestLifecycle<'a> {
         self.last_status = None;
         Ok(result)
     }
-    /// Keep consuming EventPort frames between status polls. Does not approve tools.
+    /// Keep consuming EventPort frames and servicing controls while idle.
     pub async fn receive(&mut self, timeout: Duration) -> Result<usize, HHError> {
         let pipeline = &mut self.pipeline;
+        let activity = &mut self.status_activity;
+        let mut fatal = None;
         let result = self
             .runtime
-            .receive_into(timeout, |event| pipeline.ingest(event))
+            .receive_into(timeout, |event| {
+                pipeline.ingest(event)?;
+                *activity |= status_activity(event);
+                if matches!(event.kind.as_str(), "runtime_failed" | "protocol_error") {
+                    fatal = Some(
+                        event
+                            .error
+                            .clone()
+                            .unwrap_or_else(|| failure("Fatal Native event omitted error")),
+                    );
+                }
+                Ok(())
+            })
             .await;
         pipeline.pump_active();
         if self.runtime.cancellation_confirmed() {
             self.phase = RequestPhase::Closed;
             self.last_status = None;
+        }
+        if let Some(error) = fatal {
+            return Err(error);
         }
         result
     }

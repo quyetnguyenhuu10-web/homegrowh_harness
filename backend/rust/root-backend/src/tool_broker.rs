@@ -256,7 +256,6 @@ pub struct ToolBroker {
     pending: HashMap<String, Pending>,
     rpc: HashMap<String, String>,
     calls: HashSet<String>,
-    slots: HashSet<(u64, u64)>,
     ledger: SharedLedger,
     progress_bytes: usize,
 }
@@ -295,7 +294,6 @@ impl ToolBroker {
                 pending: HashMap::new(),
                 rpc: HashMap::new(),
                 calls: HashSet::new(),
-                slots: HashSet::new(),
                 ledger,
                 progress_bytes: 0,
             },
@@ -310,22 +308,13 @@ impl ToolBroker {
         request: ToolRequest,
         emit: &mut impl FnMut(&Value) -> Result<(), HHError>,
     ) -> Result<(), HHError> {
-        if let ToolOperation::Execute {
-            turn_id,
-            tool_index,
-            tool_call_id,
-        } = &request.operation
-        {
-            if self.calls.len() >= MAX_CALLS
-                || self.calls.contains(tool_call_id)
-                || self.slots.contains(&(*turn_id, *tool_index))
-            {
-                return Err(fault(
-                    "Native tool call or slot was already issued for this Send",
-                ));
+        if let ToolOperation::Execute { tool_call_id, .. } = &request.operation {
+            // Native Execute children legitimately share their parent's
+            // turn/index. Distinct canonical child IDs must not collide.
+            if self.calls.len() >= MAX_CALLS || self.calls.contains(tool_call_id) {
+                return Err(fault("Native tool call was already issued for this Send"));
             }
             self.calls.insert(tool_call_id.clone());
-            self.slots.insert((*turn_id, *tool_index));
         }
         let p = Pending::new(&self.owner, request);
         let frame = p.frame();

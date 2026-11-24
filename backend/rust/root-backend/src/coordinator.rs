@@ -635,15 +635,27 @@ async fn drive(
         l.declare().await?;
         l.start().await?;
         let mut retries = 0u8;
+        let mut next_status = None;
         loop {
             if cancel.load(Ordering::Acquire) {
                 return Err(fault("send", "cancelled", "Send cancelled"));
             }
+            if l.phase() == RequestPhase::Closed {
+                return Err(fault("send", "cancelled", "Native Session cancelled"));
+            }
             if matches!(l.pause_state(), PauseState::Paused | PauseState::Resuming) {
+                next_status = None;
                 pump(l).await?;
                 continue;
             }
-            let status = match l.status().await {
+            let status = match if let Some(status) = next_status.take() {
+                Ok(status)
+            } else {
+                // Clear before the command, not after: the same EventPort
+                // may deliver a readiness event while the receipt is pending.
+                l.clear_status_activity();
+                l.status().await
+            } {
                 Ok(s) => s,
                 Err(_e)
                     if matches!(l.phase(), RequestPhase::RetryAvailable(_))
@@ -683,7 +695,8 @@ async fn drive(
                     })
                     .collect();
                 if batch.len() > 1 {
-                    l.approve_tools(&batch).await?;
+                    l.clear_status_activity();
+                    next_status = Some(l.approve_tools(&batch).await?);
                     continue;
                 }
             }
@@ -692,14 +705,25 @@ async fn drive(
                 && next["ready"] == true
             {
                 let index = uint64_value(&next["tool_index"]).ok_or_else(poisoned)?;
-                if let Some(result) = crate::tool_policy::external_result(&next["tool_call"]) {
-                    l.stage_external_result(index, &next["tool_call"], result)
-                        .await?;
+                l.clear_status_activity();
+                let call = &next["tool_call"];
+                // Prepared Root does not stage Conversation Tools. Native
+                // dispatches their canonical child calls via the existing port.
+                if let Some(result) = crate::tool_policy::external_result(call) {
+                    l.stage_external_result(index, call, result).await?;
                 }
-                l.approve_tool(index, &next["tool_call"]).await?;
+                next_status = Some(l.approve_tool(index, &next["tool_call"]).await?);
                 continue;
             }
-            pump(l).await?;
+            // The receive timeout only services control/flush deadlines;
+            // it must never schedule request_status on its own.
+            while !l.has_status_activity()
+                && !cancel.load(Ordering::Acquire)
+                && l.phase() != RequestPhase::Closed
+                && !matches!(l.pause_state(), PauseState::Paused | PauseState::Resuming)
+            {
+                pump(l).await?;
+            }
         }
         if l.phase() == RequestPhase::Finished {
             l.close().await?;

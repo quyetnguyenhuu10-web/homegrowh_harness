@@ -116,14 +116,19 @@ void approve_tool(Session& session, std::uint64_t turn_id, std::uint64_t tool_in
                       {}});
         else if (detail::trusted_external_tool(name))
         {
-            // Only the trusted Host may submit this exact result, before
-            // approval. It is consumed once, then emitted with the provider's
-            // real tool_call_id and normal group_result envelope/events.
+            // Legacy Host handoffs remain correlated and single-use.
+            // Without a staged result, conversation tools run through the
+            // same canonical remote executor as other approved tools.
             auto external = data.streaming_turn->consume_external_result(tool_index, call);
-            std::optional<Error> error;
-            if (!external.at("error").is_null())
-                error = external_error(external.at("error"));
-            handled = data.tool_handler.group_result(call, external.at("value"), error);
+            if (external)
+            {
+                std::optional<Error> error;
+                if (!external->at("error").is_null())
+                    error = external_error(external->at("error"));
+                handled = data.tool_handler.group_result(call, external->at("value"), error);
+            }
+            else
+                handled = data.tool_handler.execute(call, turn_id, tool_index);
         }
         else if (name == "Execute")
             handled = detail::execute_batch(data, call, turn_id, tool_index,

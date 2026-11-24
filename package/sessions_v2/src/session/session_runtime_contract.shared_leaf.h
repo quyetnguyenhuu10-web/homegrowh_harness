@@ -136,7 +136,7 @@ class StreamingTurn final
     std::vector<std::pair<std::uint64_t, nlohmann::json>>
     batch_calls(std::uint64_t id, const std::vector<std::uint64_t>& indices);
     void reserve_batch(std::uint64_t id, const std::vector<std::uint64_t>& indices);
-    nlohmann::json consume_external_result(std::uint64_t index, const nlohmann::json& call);
+    std::optional<nlohmann::json> consume_external_result(std::uint64_t index, const nlohmann::json& call);
     void accept(std::uint64_t index, HandledToolCall&& handled);
     void require_complete(std::uint64_t id);
     nlohmann::json request_messages();

@@ -134,6 +134,28 @@ sử dụng bearer token. Listener từ xa dùng TLS. Chat chỉ mở luồng SS
 thụ sự kiện và trả tool result qua HTTP. Các lệnh thuộc Chat dùng endpoint
 cục bộ của Chat.
 
+**Bất biến phụ thuộc một chiều (bắt buộc): Chat → Root.** Hai backend phải chạy
+được trên hai máy vật lý khác nhau, không có filesystem/IPC dùng chung. Root là
+nhà cung cấp năng lực Session, catalog phẳng và persistence, không phải caller
+hay orchestrator nghiệp vụ Chat. Cấm Root gửi HTTP/RPC đến Chat, lưu địa chỉ/
+endpoint Chat, gọi ngược Chat, khởi động Chat hoặc đọc workspace/repository/
+terminal log vật lý của Chat. Chat chủ động compose các API Root và tự sở hữu
+repository association, tool policy/execution, nghiệp vụ hội thoại và lifecycle
+của executor. Cấm đưa các workflow này vào Root kể cả bằng adapter/callback/SSE
+operation chuyên biệt. Root chỉ phát sự kiện trạng thái/năng lực chung trên
+luồng SSE do client mở; client tự chọn xử lý và gọi API Root để nộp kết quả.
+Root được kiểm tra identity và chuyển kết quả đúng Native Session đang chờ,
+không được quyết định nghiệp vụ thay client. Không phục hồi active-repository
+prompt/endpoint đã bỏ; SessionPermissions là nguồn workspace của model.
+
+Conversation Tools (`SendMessage`, `ListConversations`): prepared Root không
+stage opcode 17. Native gửi chính canonical child call qua remote executor
+hiện có; Chat xử lý `executor.tool_dispatch` và chủ động POST kết quả nguyên
+bản đến Root. Root chỉ kiểm tra correlation và chuyển packet về Native.
+Extension tools vẫn giữ trusted staging; với external-only Execute hỗn hợp,
+chỉ stage các Extension child. Không thêm endpoint hoặc operation chuyên biệt
+cho nghiệp vụ hội thoại. Xem docs/CONVERSATION_STANDARD_TOOLS.md.
+
 **Root-authoritative Send completion:** `response.completed` từ provider chỉ
 đóng *một model request*, không chứng minh Native Session/Send đã kết thúc.
 Root phát một terminal marker `send_finished` có `conversationId`, `sendId`

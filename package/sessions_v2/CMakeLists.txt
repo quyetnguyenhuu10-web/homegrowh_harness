@@ -204,6 +204,17 @@ if(SESSIONS_V2_BUILD_TESTS)
         HH_TOOL_RESULT_RULES="${CMAKE_SOURCE_DIR}/configs/tool_results.json")
     add_test(NAME sessions_v2_execute_batch_session COMMAND sessions_v2_execute_batch_session_test)
     set_tests_properties(sessions_v2_execute_batch_session PROPERTIES TIMEOUT 70 LABELS "native;session;batch")
+    add_executable(sessions_v2_conversation_remote_session_test tests/conversation_remote_session_test.cpp)
+    target_include_directories(sessions_v2_conversation_remote_session_test PRIVATE src)
+    target_link_libraries(sessions_v2_conversation_remote_session_test PRIVATE sessions_v2 model_protocol message_hub::message_hub)
+    target_compile_definitions(sessions_v2_conversation_remote_session_test PRIVATE
+        HH_NATIVE_RUNTIME_CONFIG="${CMAKE_SOURCE_DIR}/configs/runtimev2.toml"
+        HH_BOOTSTRAP_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_definitions.json"
+        HH_STANDARD_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_groups/standard.json"
+        HH_EXTENSION_TOOL_SCHEMA="${CMAKE_SOURCE_DIR}/package/tools/src/tool_groups/extension.json"
+        HH_TOOL_RESULT_RULES="${CMAKE_SOURCE_DIR}/configs/tool_results.json")
+    add_test(NAME sessions_v2_conversation_remote_session COMMAND sessions_v2_conversation_remote_session_test)
+    set_tests_properties(sessions_v2_conversation_remote_session PROPERTIES TIMEOUT 30 LABELS "native;session;conversation")
     add_test(NAME sessions_v2_workspace_tool_executor
         COMMAND "${HH_NODE_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/session-tool-executor.test.mjs"

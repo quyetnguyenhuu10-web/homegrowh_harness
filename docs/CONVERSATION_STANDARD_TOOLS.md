@@ -1,5 +1,45 @@
 # SendMessage / ListConversations
 
+## Split Root/Chat restoration and Rust KEEP contract
+
+The standard tool catalog at the split revision contains these two conversation
+tools. Physical Desktop Chat must execute them through the existing correlated
+Native remote tool request -> Root broker -> Chat executor -> original result
+path. Root owns native Session routing and persistence, not conversation delivery
+policy; Chat owns repository links, target selection, admission, intervention,
+model choices and permission leases. Do not add a Root-to-Chat business RPC or
+restore a legacy combined Host. The prepared Root path must not stage opcode 17
+results for these tools. Native retains the external-only Execute batch constraint
+and sequential admission; Extension tools still require their trusted stage.
+Existing explicit legacy stage consumers retain their single-consumption contract.
+
+The canonical sender conversation/Send/turn/toolIndex/toolCallId comes from
+the authenticated request, not arguments. New Desktop agent input IDs use
+`tool-send-` plus SHA-256 of the canonical identity tuple and target, because
+current Root Send identifiers reject colons. Historical `tool-send:` IDs remain
+readable where old history/Undo records support them. Execute child identity is
+the canonical Native child call ID, not a model-supplied child name. Preserve the
+original tool call and role `tool` result identity. Successful content is the raw
+receipt/catalog JSON; errors carry `status: "error", value: null, error: HHError`
+so both Native result projection and Tool Status recognize failure. Per-target
+delivery results retain their original six-field errors.
+
+Rust must preserve the behavior below, including source attribution, same-project
+scope, selection inheritance, target reservation, cancellation/deletion fences,
+and genuine admission/queue receipts. Existing target Composer selection must not
+be replaced by the sender's selection or a default; new targets inherit only the
+sender's validated active model/reasoning. A queued intervention is not proof of
+Native input inclusion; inclusion remains driven by the real Native event. Do
+not introduce polling, synthetic receipt, background mailbox, automatic retry
+of a possibly committed Send, or Node business-logic fallback. The pre-existing
+tool-result retry/polling debt is separately blocked for Rust migration (K008);
+replace it with explicit acknowledgement/replay semantics before claiming parity
+and zero polling. Restoring source alone is not a deployed-artifact claim.
+
+The former two-tool source documents and schemas do not identify a third
+conversation tool. Its identity and contract must be supplied before it can be
+implemented or recorded as restored.
+
 ## Ownership and behavior
 
 Both tools belong to the standard group. The Session binds the sender and input

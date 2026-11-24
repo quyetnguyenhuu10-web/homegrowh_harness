@@ -8,6 +8,11 @@ bool trusted_external_tool(const std::string& name)
            name == "SendMessage" || name == "ListConversations";
 }
 
+bool requires_staged_external_result(const std::string& name)
+{
+    return name == "ExtensionDeploy" || name == "ExtensionList" || name == "ExtensionOpen";
+}
+
 bool execute_mixes_extensions(const nlohmann::json& call)
 {
     if (!call.is_object() || !call.contains("function") || !call.at("function").is_object() ||

@@ -15,6 +15,9 @@
 namespace sessions_v2::detail
 {
 bool trusted_external_tool(const std::string& name);
+// External-control batch membership and legacy staged-result requirement
+// are distinct: conversation tools may use the trusted remote executor.
+bool requires_staged_external_result(const std::string& name);
 bool execute_mixes_extensions(const nlohmann::json& call);
 std::vector<std::string> execute_extension_names(const nlohmann::json& call);
 } // namespace sessions_v2::detail

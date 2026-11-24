@@ -397,8 +397,13 @@ nlohmann::json StreamingTurn::reserve(std::uint64_t id, std::uint64_t index)
     auto call = head->second.call;
     const auto& function = call.at("function");
     const auto& name = function.at("name").get_ref<const std::string&>();
-    if (trusted_external_tool(name) ||
-        (name == "Execute" && !execute_extension_names(call).empty() && !execute_mixes_extensions(call)))
+    const auto external_names = execute_extension_names(call);
+    const bool requires_stage = requires_staged_external_result(name) ||
+        (name == "Execute" && !execute_mixes_extensions(call) &&
+         std::any_of(external_names.begin(), external_names.end(), requires_staged_external_result));
+    // Legacy Host callers may still submit a correlated conversation result.
+    // The remote-executor path requires no stage for conversation-only calls.
+    if (requires_stage || head->second.external_result_staged)
     {
         if (!head->second.external_result ||
             head->second.external_call_id != call.at("id").get<std::string>() ||
@@ -461,11 +466,16 @@ void StreamingTurn::reserve_batch(std::uint64_t id, const std::vector<std::uint6
     for (const auto index : indices)
         queue_.at(index).running = true;
 }
-nlohmann::json StreamingTurn::consume_external_result(std::uint64_t index, const nlohmann::json& call)
+std::optional<nlohmann::json> StreamingTurn::consume_external_result(std::uint64_t index, const nlohmann::json& call)
 {
     std::lock_guard lock(mutex_);
     auto& entry = queue_.at(index);
-    if (!entry.running || !entry.external_result ||
+    if (!entry.running)
+        reject("External result requires a reserved tool call",
+               {{"turn_id", id_}, {"tool_index", index}});
+    if (!entry.external_result_staged)
+        return std::nullopt;
+    if (!entry.external_result ||
         entry.external_call_id != call.at("id").get<std::string>() ||
         nlohmann::json(entry.external_tool_name) != call.at("function").at("name"))
         reject("External result cannot be consumed by a different tool call",

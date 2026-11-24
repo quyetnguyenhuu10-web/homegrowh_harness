@@ -11,6 +11,17 @@ description: Migration Public API gắn với DAG Public/Support Public/Leaf/Sha
 
 **Không dịch file sang file, không port legacy mặc định.** Phân tích implementation cũ để rút ra và thử nghiệm **hợp đồng hợp lệ**, đồng thời phát hiện code/đường gọi/trách nhiệm thừa hoặc thuộc owner khác. Chọn cấu trúc implementation đích độc lập; chỉ giữ chi tiết nội bộ khi đó là ràng buộc đã chốt, boundary thực tế (ABI/IPC/wire/file/schema), hoặc điều kiện bắt buộc để bảo toàn **hành vi còn thuộc scope**. Bản Public đích nhỏ hơn nguồn vẫn có thể đúng và được ưu tiên nếu loại bỏ được legacy không hợp lệ.
 
+**Bất biến Root/Chat (không ngoại lệ):** Target DAG chỉ có cạnh Chat → Root.
+Root là capability provider độc lập, không gửi HTTP/RPC, callback hoặc yêu cầu
+nghiệp vụ đặc thù sang Chat; không lưu/nhận Chat endpoint, không đọc tài nguyên
+vật lý của Chat. Chat chủ động sử dụng public API/SSE của Root, compose nghiệp
+vụ và submit kết quả qua API chung; Root chỉ phát sự kiện trạng thái của chính
+nó và kiểm tra correlation. Hai backend bắt buộc chạy được trên hai máy vật
+lý khác nhau, không dùng chung filesystem/IPC. Cấm khôi phục active-repository
+prompt/endpoint đã loại bỏ. Đánh dấu mọi cạnh Root → Chat là forbidden_edges;
+không coi việc đổi HTTP gọi ngược thành SSE operation nghiệp vụ là đã loại
+bỏ phụ thuộc. Không chứng nhận khả năng chạy hai máy chỉ từ test cùng máy.
+
 **Bốn nhóm chứng cứ, không được đánh đồng:**
 
 1. **Source-grounded knowledge proof:** biên bản vòng đời và bất biến được đối chiếu source và test baseline, với khoảng trống được khai báo.

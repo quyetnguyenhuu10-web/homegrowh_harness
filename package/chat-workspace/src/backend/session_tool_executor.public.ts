@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { createInterface } from "node:readline"
 import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, parse as parsePath, resolve } from "node:path"
@@ -26,6 +26,7 @@ type LocalToolApproval = {
 )
 type Ready = { policy: Packet }
 type ToolRoute = { turnId: string; toolIndex: string; toolCallId: string }
+type AgentToolScope = ToolRoute & { conversationId: string; sendId: string; signal: AbortSignal }
 type Running = {
   value: Ready
   close(): Promise<void>
@@ -66,6 +67,11 @@ export function createSessionToolExecutorOwner(options: {
   resolvePolicy(conversationId: string, sendId: string): Promise<Lease>
   report(cause: unknown): void
   approveTool?(request: LocalToolApproval): Promise<boolean | string>
+  /** The physical Chat service alone resolves conversation ownership and delivery. */
+  listConversations?(scope: AgentToolScope): Promise<unknown>
+  sendMessage?(scope: AgentToolScope, message: {
+    id: string; conversationId: string; text: string
+  }): Promise<unknown>
   /** Forward original native EventPort frames while this request is active. */
   reportProgress?: (input: {
     conversationId: string; sendId: string; turnId: string; toolIndex: string
@@ -382,8 +388,69 @@ export function createSessionToolExecutorOwner(options: {
           executedCallIds.add(call.id)
           const name = call.function.name
           let args: unknown
-          if (["SessionPermissions", "RequestWorkspaceAccess", "TerminalRun"].includes(name)) {
+          if (["SessionPermissions", "RequestWorkspaceAccess", "TerminalRun",
+            "SendMessage", "ListConversations"].includes(name)) {
             try { args = JSON.parse(call.function.arguments) } catch { args = null }
+          }
+          if (name === "SendMessage" || name === "ListConversations") {
+            // Only canonical, owner-correlated execute packets reach this
+            // resident. Model arguments never choose sender or repository.
+            const scope = { conversationId, sendId, turnId: packet.turn_id as string,
+              toolIndex: packet.tool_index as string, toolCallId: call.id, signal: stop }
+            const invalid = (message: string) => fault(name, message, [], "validation_error")
+            let value: unknown
+            try {
+              if (!object(args)) throw invalid(name + " requires JSON object arguments")
+              if (name === "ListConversations") {
+                if (Object.keys(args).length) throw invalid("ListConversations accepts no arguments")
+                if (!options.listConversations) throw fault(name, "Conversation listing is unavailable")
+                value = await options.listConversations(scope)
+              } else {
+                const one = typeof args.conversationId === "string"
+                const many = Array.isArray(args.conversationIds)
+                if (one === many || Object.keys(args).some(key =>
+                  !["conversationId", "conversationIds", "text"].includes(key))
+                  || typeof args.text !== "string" || !args.text.trim() || args.text.includes("\0")
+                  || Buffer.byteLength(args.text, "utf8") > 65536)
+                  throw invalid("SendMessage requires text and exactly one of conversationId or conversationIds")
+                const targets = many ? args.conversationIds as unknown[] : [args.conversationId]
+                if (!targets.length || targets.length > 64 || new Set(targets).size !== targets.length
+                  || targets.some(target => typeof target !== "string" || !target
+                    || target.includes("\0") || target.length > 160))
+                  throw invalid("SendMessage accepts 1..64 unique nonempty conversation IDs")
+                if (!options.sendMessage) throw fault(name, "Conversation messaging is unavailable")
+                const deliveries = []
+                for (const target of targets as string[]) {
+                  stop.throwIfAborted()
+                  // The old colon namespace is valid historical metadata but
+                  // not a Root Send ID. Use the canonical wire-safe namespace.
+                  // A batch child's canonical call.id already identifies its
+                  // parent and child index, independent of model-selected IDs.
+                  const inputId = "tool-send-" + createHash("sha256").update(JSON.stringify([
+                    conversationId, sendId, scope.turnId, scope.toolIndex, scope.toolCallId, "", target,
+                  ])).digest("hex")
+                  try {
+                    const delivered = await options.sendMessage(scope, {
+                      id: inputId, conversationId: target, text: args.text,
+                    })
+                    deliveries.push({ conversationId: target, value: delivered, error: null })
+                  } catch (cause) {
+                    if (!many) throw cause
+                    deliveries.push({ conversationId: target, value: null,
+                      error: normalize_error(cause, { source: "chat_workspace", operation: name }) })
+                  }
+                }
+                value = many ? { deliveries } : deliveries[0]?.value
+              }
+            } catch (cause) {
+              // Native's model formatter recognizes status:error; the explicit
+              // null value also preserves the Tool Status value/error envelope.
+              value = { status: "error", value: null,
+                error: normalize_error(cause, { source: "chat_workspace", operation: name }) }
+            }
+            stop.throwIfAborted()
+            send(id, { operation: "executed", value: resultFor(call, value), error: null })
+            return
           }
           const approvalScope = { conversationId, sendId, requestId: id, toolCallId: call.id, signal: stop }
           if (!replay && options.approveTool && name === "RequestWorkspaceAccess"

@@ -2,7 +2,7 @@
 // executor. Opt-in; fixture state is never stored in the installed DB.
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
-import { randomUUID, randomBytes } from "node:crypto"
+import { randomUUID, randomBytes, createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { createServer } from "node:http"
 import { DatabaseSync } from "node:sqlite"
@@ -64,7 +64,7 @@ function credential(executable, operation, signature) {
   assert.equal(packet.value, true, JSON.stringify(packet.error))
 }
 
-test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root", {
+test("actual Chat, Rust and Native execute terminal and conversation tools through canonical remote dispatch", {
   skip: !enabled || process.platform !== "win32",
   timeout: 110000,
 }, async () => {
@@ -95,7 +95,12 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
   // enable ConPTY for environments with a working private terminal launcher.
   const pty = process.env.HH_TEST_RUST_CHAT_PTY === "1"
   const providerInputs = []
+  const recipientInputs = []
+  const guide = (await readFile(join(repo, "backend/src/prompt/GUIDE_TOOL.md"), "utf8")).replace(/\r\n/g, "\n").trim()
   let providerFailure
+  let sameRepoId, otherRepoId, callerId
+  const newTargetId = "agent-new-target"
+  const agentText = "Agent delivery " + marker
   let root, chat, reader, wroteCredential = false, primaryError
   const provider = createServer(async (request, response) => {
     try {
@@ -103,16 +108,37 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
       for await (const chunk of request) chunks.push(chunk)
       assert.equal(request.url, "/v1/chat/completions")
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+      const attributed = "id hội thoại: " + callerId + "\nrole: agent\n\n" + agentText
+      if (body.messages?.some(message => message.role === "user" && message.content === attributed)) {
+        recipientInputs.push(body)
+        response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" })
+        response.end("data: " + JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content: "Recipient received agent input." } }] })
+          + "\n\ndata: " + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+            usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 } })
+          + "\n\ndata: [DONE]\n\n")
+        return
+      }
       providerInputs.push(body)
       const index = providerInputs.length
-      assert.ok(index <= 2, "Unexpected provider request")
+      assert.ok(index <= 3, "Unexpected provider request")
       const first = index === 1
       if (first) {
         assert.ok(body.tools?.some(tool => tool.function?.name === "Execute"),
           "Actual Native must advertise Execute")
+        assert.ok(body.messages?.some(message => message.role === "system"
+          && message.content.replace(/\r\n/g, "\n") === guide), "Provider must receive the canonical Root guide without appended instructions")
       } else {
         assert.ok(body.messages?.some(message => message.role === "tool"
           && message.tool_call_id === "terminal-execute"), "Native must carry Chat's real tool result")
+      }
+      if (index === 3) {
+        const listing = body.messages.find(message => message.role === "tool" && message.tool_call_id === "list-execute")
+        assert.ok(listing, "Native must carry the real conversation listing")
+        const modelText = JSON.stringify(listing.content)
+        assert.ok(modelText.includes(callerId), "Listing must include caller")
+        assert.ok(modelText.includes(sameRepoId), "Listing must include same-repository conversation")
+        assert.ok(!modelText.includes(otherRepoId), "Listing must exclude other repositories")
+        assert.ok(!modelText.includes("unavailable"), "Listing must not return the old unavailable error")
       }
       const delta = first ? { tool_calls: [{
         index: 0, id: "terminal-execute", type: "function",
@@ -120,13 +146,21 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
           ...(process.env.HH_TEST_LEGACY_NATIVE_EXECUTE === "1" ? {} : { statusMessage: "Checking the isolated terminal" }),
           calls: [{ id: "terminal", tool: "TerminalRun", data: {
             commands: ["echo " + marker], shell: "cmd", pty, sandbox: true,
-          } }],
+          } }, { id: "permissions", tool: "SessionPermissions", data: {} },
+          { id: "write", tool: "write", data: { writes: [{ filePath: "broker-proof.txt", content: marker }] } }],
+        }) },
+      }] } : index === 2 ? { tool_calls: [{
+        index: 0, id: "list-execute", type: "function",
+        function: { name: "Execute", arguments: JSON.stringify({
+          statusMessage: "Listing project conversations",
+          calls: [{ id: "list", tool: "ListConversations", data: {} },
+            { id: "deliver", tool: "SendMessage", data: { conversationIds: [sameRepoId, otherRepoId, newTargetId], text: agentText } }],
         }) },
       }] } : { role: "assistant", content: finalReply }
       response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" })
       response.end("data: " + JSON.stringify({ choices: [{ index: 0, delta }] })
         + "\n\ndata: " + JSON.stringify({ choices: [{ index: 0, delta: {},
-          finish_reason: first ? "tool_calls" : "stop" }],
+          finish_reason: index < 3 ? "tool_calls" : "stop" }],
           usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 } })
         + "\n\ndata: [DONE]\n\n")
     } catch (error) {
@@ -174,7 +208,7 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
         model: [{ model_id: "rust-chat-fixture", name: "Rust Chat fixture",
           active_endpoint: "http://127.0.0.1:" + provider.address().port + "/v1/chat/completions",
           provider_id: "hh-stress", protocol_id: "mock_chat", credential_id: signature,
-          context_limit: 20000, compact_threshold: 16000,
+          context_limit: 100000, compact_threshold: 80000,
           compaction_prompt_path: join(repo, "COMPACTION.md"), reasoning_efforts: [],
           include_thinking_in_history: false }],
       })),
@@ -217,7 +251,14 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
     await post("/v1/models", { method: "models_refresh" })
     const created = await post("/v1/chat/requests", { method: "create", repositoryPath: repository })
     const cid = created.id
+    callerId = cid
     assert.match(cid, /^[a-f0-9-]{36}$/)
+    sameRepoId = (await post("/v1/chat/requests", { method: "create", repositoryPath: repository })).id
+    assert.equal(await post("/v1/chat/requests", { method: "composer_snapshot", conversationId: sameRepoId,
+      items: { model_id: "rust-chat-fixture" } }), true)
+    const otherRepo = join(dir, "other-repo")
+    await mkdir(otherRepo)
+    otherRepoId = (await post("/v1/chat/requests", { method: "create", repositoryPath: otherRepo })).id
     await post("/v1/chat/requests", { method: "set_filesystem_mode",
       conversationId: cid, mode: "workspace_rw_ask" })
     const auth = { Authorization: "Bearer " + token }
@@ -230,7 +271,8 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
     } }), { accepted: true, sendId })
     let buffer = "", finished
     const frames = []
-    while (!finished) {
+    const recipientFinishes = new Map()
+    while (!finished || recipientFinishes.size < 2) {
       const part = await reader.read()
       assert.equal(part.done, false, "Root SSE closed before durable completion " + diag())
       buffer += part.value
@@ -242,6 +284,8 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
         const data = packet.split("\n").find(line => line.startsWith("data: "))
         if (!data) continue
         const frame = JSON.parse(data.slice(6))
+        if (frame.kind === "send_finished" && [sameRepoId, newTargetId].includes(frame.conversationId))
+          recipientFinishes.set(frame.conversationId, frame)
         if (frame.sendId !== sendId) continue
         frames.push(frame)
         if (frame.kind === "send_finished") finished = frame
@@ -252,7 +296,25 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
     assert.ok(frames.findIndex(f => f.kind === "native_eof") >= 0)
     assert.ok(frames.findIndex(f => f.kind === "native_eof") < frames.findIndex(f => f.kind === "send_finished"))
     assert.equal(providerFailure, undefined)
-    assert.equal(providerInputs.length, 2)
+    assert.equal(providerInputs.length, 3)
+    assert.equal(recipientInputs.length, 2)
+    assert.ok([...recipientFinishes.values()].every(frame => frame.status === "completed"))
+    assert.ok(!frames.some(f => f.kind === "external_tool_ready" || f.operation === "session.external_result" || f.operation === "executor.list_conversations"))
+    assert.ok(!frames.some(f => f.event?.source === "session_runtime" && f.event?.data?.opcode === 17),
+      "Conversation tools must never be staged with opcode 17")
+    const dispatches = frames.filter(f => f.kind === "tool_request" && f.operation === "executor.tool_dispatch")
+    assert.equal(dispatches.length, 5)
+    assert.equal(dispatches[0].args.turnId, dispatches[1].args.turnId)
+    assert.equal(dispatches[0].args.toolIndex, dispatches[1].args.toolIndex)
+    assert.notEqual(dispatches[0].args.toolCallId, dispatches[1].args.toolCallId)
+    const listDispatch = dispatches.find(f => f.args.packet.call.function.name === "ListConversations")
+    const sendDispatch = dispatches.find(f => f.args.packet.call.function.name === "SendMessage")
+    assert.equal(listDispatch.args.toolCallId, "list-execute/child/0")
+    assert.equal(sendDispatch.args.toolCallId, "list-execute/child/1")
+    assert.equal(listDispatch.args.turnId, sendDispatch.args.turnId)
+    assert.equal(listDispatch.args.toolIndex, sendDispatch.args.toolIndex)
+    assert.match(JSON.stringify(providerInputs[1].messages.filter(m => m.role === "tool")), /active_repository/)
+    assert.equal(await readFile(join(repository, "broker-proof.txt"), "utf8"), marker)
     const logDir = join(workspaceRoot, cid, "terminal_logs")
     const matchingLog = await until(async () => {
       try {
@@ -267,9 +329,17 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
     assert.equal(existsSync(join(databaseRoot, cid, "terminal_logs")), false,
       "Root must not own native terminal logs")
 
-    const transcript = await post("/chat/api", { method: "copy_session_raw", conversationId: cid, sendId })
-    assert.match(transcript.text, /Rust Root Chat Native terminal proof/)
-    assert.match(transcript.text, /TerminalRun/)
+    let transcript = "", cursor
+    for (let pageIndex = 0; ; pageIndex++) {
+      assert.ok(pageIndex < 100, "Transcript pagination did not terminate")
+      const page = await post("/chat/api", { method: "copy_session_raw", conversationId: cid, sendId, cursor })
+      transcript += page.text
+      if (page.nextCursor === undefined) break
+      assert.notEqual(page.nextCursor, cursor)
+      cursor = page.nextCursor
+    }
+    assert.match(transcript, /Rust Root Chat Native terminal proof/)
+    assert.match(transcript, /TerminalRun/)
     const snapshot = await fetch(base + "/v1/conversation/" + cid + "/database", { headers: auth, signal: signal() })
     assert.equal(snapshot.status, 200)
     const snapshotPath = join(dir, "snapshot.sqlite")
@@ -281,6 +351,29 @@ test("actual Chat Send executes a sandboxed Native TerminalRun through Rust Root
       assert.ok(receipt.event_count > 0)
       const raw = db.prepare("SELECT data_json FROM events WHERE type='content_snapshot'").all()
       assert.ok(raw.some(row => row.data_json.includes(finalReply)))
+      const listResult = db.prepare("SELECT data_json FROM events WHERE type='tool_result'").all()
+        .map(row => JSON.parse(row.data_json)).find(row => row.call_id === "list-execute")
+      assert.ok(listResult)
+      const listChild = JSON.parse(listResult.result.content).results.find(row => row.id === "list")
+      assert.equal(listChild.error, null)
+      const resultText = JSON.stringify(listChild.value)
+      assert.ok(resultText.includes(callerId) && resultText.includes(sameRepoId))
+      assert.ok(!resultText.includes(otherRepoId))
+      assert.ok(resultText.includes("active") && resultText.includes("idle"))
+      const deliveryChild = JSON.parse(listResult.result.content).results.find(row => row.id === "deliver")
+      assert.equal(deliveryChild.error, null)
+      const deliveries = deliveryChild.value.deliveries
+      assert.deepEqual(deliveries.map(row => row.conversationId), [sameRepoId, otherRepoId, newTargetId])
+      assert.equal(deliveries[1].value, null)
+      assert.match(deliveries[1].error.message, /same repository/)
+      for (const row of [deliveries[0], deliveries[2]]) {
+        assert.equal(row.error, null)
+        const expectedId = "tool-send-" + createHash("sha256").update(JSON.stringify([
+          cid, sendId, sendDispatch.args.turnId, sendDispatch.args.toolIndex, sendDispatch.args.toolCallId, "", row.conversationId,
+        ])).digest("hex")
+        assert.deepEqual(row.value, { accepted: true, inputId: expectedId, conversationId: row.conversationId, delivery: "send" })
+        assert.equal(recipientFinishes.get(row.conversationId).sendId, expectedId)
+      }
     } finally { db.close() }
     console.log("Actual Chat -> Rust -> Native TerminalRun proof: " + JSON.stringify({
       conversation: cid, send: sendId, terminalId: matchingLog.terminalId, pty,

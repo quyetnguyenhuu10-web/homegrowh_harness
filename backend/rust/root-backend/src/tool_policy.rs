@@ -1,6 +1,5 @@
-//! Standalone split Root supplies no Host management/consent callbacks.
-//! Preserve paired errors for trusted external tools, and never grant
-//! workspace or unsandboxed terminal access in the absence of approval.
+//! Native trusted Extension staging only. Conversation tools use the
+//! canonical remote executor; Root never constructs their outcomes.
 use crate::HHError;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -10,6 +9,9 @@ fn trusted(name: &str) -> bool {
         name,
         "ExtensionDeploy" | "ExtensionList" | "ExtensionOpen" | "SendMessage" | "ListConversations"
     )
+}
+fn requires_stage(name: &str) -> bool {
+    matches!(name, "ExtensionDeploy" | "ExtensionList" | "ExtensionOpen")
 }
 fn invalid(name: &str, message: &str) -> HHError {
     HHError::new("desktop_session", name, "validation_error", message)
@@ -26,78 +28,26 @@ fn external_error(name: &str, args: &Value) -> HHError {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
     };
-    match name {
-        "ListConversations" => {
-            if !args.is_empty() {
-                return invalid(name, "ListConversations accepts no arguments");
-            }
-            HHError::new(
-                "desktop_session",
-                name,
-                "dependency_error",
-                "Conversation listing is unavailable",
-            )
+    {
+        if args.keys().any(|k| match name {
+            "ExtensionDeploy" => !matches!(k.as_str(), "extensionId" | "install"),
+            "ExtensionOpen" => k != "extensionId",
+            _ => true,
+        }) {
+            return invalid(name, "Unexpected extension tool argument");
         }
-        "SendMessage" => {
-            let one = args.get("conversationId").and_then(Value::as_str);
-            let many = args.get("conversationIds").and_then(Value::as_array);
-            if one.is_some() == many.is_some()
-                || args
-                    .keys()
-                    .any(|k| !matches!(k.as_str(), "conversationId" | "conversationIds" | "text"))
-                || args
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .is_none_or(|s| s.trim().is_empty() || s.contains('\0') || s.len() > 65536)
-            {
-                return invalid(name,"SendMessage requires text and exactly one of conversationId or conversationIds");
-            }
-            let mut targets = HashSet::new();
-            let valid_target =
-                |s: &str| !s.is_empty() && !s.contains('\0') && s.encode_utf16().count() <= 160;
-            if one.is_some_and(|s| !valid_target(s))
-                || many.is_some_and(|a| {
-                    a.is_empty()
-                        || a.len() > 64
-                        || a.iter().any(|v| {
-                            v.as_str()
-                                .is_none_or(|s| !valid_target(s) || !targets.insert(s.to_owned()))
-                        })
-                })
-            {
-                return invalid(
-                    name,
-                    "SendMessage accepts 1..64 unique nonempty conversation IDs",
-                );
-            }
-            HHError::new(
-                "desktop_session",
-                name,
-                "dependency_error",
-                "Conversation messaging is unavailable",
-            )
+        if name != "ExtensionList" && !args.get("extensionId").is_some_and(id_valid) {
+            return invalid(name, "Invalid extension identifier");
         }
-        _ => {
-            if args.keys().any(|k| match name {
-                "ExtensionDeploy" => !matches!(k.as_str(), "extensionId" | "install"),
-                "ExtensionOpen" => k != "extensionId",
-                _ => true,
-            }) {
-                return invalid(name, "Unexpected extension tool argument");
-            }
-            if name != "ExtensionList" && !args.get("extensionId").is_some_and(id_valid) {
-                return invalid(name, "Invalid extension identifier");
-            }
-            if name == "ExtensionDeploy" && !args.get("install").is_some_and(Value::is_boolean) {
-                return invalid(name, "ExtensionDeploy requires install: boolean");
-            }
-            HHError::new(
-                "desktop_session",
-                name,
-                "dependency_error",
-                "Desktop extension control is not available",
-            )
+        if name == "ExtensionDeploy" && !args.get("install").is_some_and(Value::is_boolean) {
+            return invalid(name, "ExtensionDeploy requires install: boolean");
         }
+        HHError::new(
+            "desktop_session",
+            name,
+            "dependency_error",
+            "Desktop extension control is not available",
+        )
     }
 }
 fn result(name: &str, args: &Value) -> Value {
@@ -113,14 +63,20 @@ pub(crate) fn external_result(call: &Value) -> Option<Value> {
     } else {
         args.clone()
     };
-    if trusted(name) {
+    if requires_stage(name) {
         return Some(result(name, &args));
     }
     if name != "Execute" {
         return None;
     }
     let calls = args["calls"].as_array()?;
-    if calls.is_empty() || calls.len() > 64 {
+    if args.as_object().is_none_or(|m| m.len() != 2)
+        || args["statusMessage"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty() || s.contains('\0') || s.chars().count() > 500)
+        || calls.is_empty()
+        || calls.len() > 64
+    {
         return None;
     }
     let mut ids = HashSet::new();
@@ -128,15 +84,27 @@ pub(crate) fn external_result(call: &Value) -> Option<Value> {
         c.as_object().is_some_and(|m| m.len() == 3)
             && c["id"]
                 .as_str()
-                .is_some_and(|id| !id.is_empty() && ids.insert(id))
+                .is_some_and(|id| !id.is_empty() && id.len() <= 128 && ids.insert(id))
             && c["tool"].as_str().is_some_and(trusted)
             && c["data"].is_object()
     }) {
         return None; // Native validates malformed/mixed Execute itself.
     }
-    Some(json!({"value":{"results":calls.iter().map(|c|{
-        let mut v=result(c["tool"].as_str().unwrap(),&c["data"]);v["id"]=c["id"].clone();v
-    }).collect::<Vec<_>>()}, "error":null}))
+    // A mixed external-only batch stages exactly the Extension children;
+    // Native dispatches the remaining conversation children itself.
+    let staged = calls
+        .iter()
+        .filter(|c| requires_stage(c["tool"].as_str().unwrap()))
+        .map(|c| {
+            let mut v = result(c["tool"].as_str().unwrap(), &c["data"]);
+            v["id"] = c["id"].clone();
+            v
+        })
+        .collect::<Vec<_>>();
+    if staged.is_empty() {
+        return None;
+    }
+    Some(json!({"value":{"results":staged}, "error":null}))
 }
 
 #[cfg(test)]
@@ -153,24 +121,23 @@ mod tests {
             .unwrap()["error"]["type"],
             "dependency_error"
         );
-        assert_eq!(
-            external_result(&call(
-                "SendMessage",
-                json!({"conversationId":"a","text":""})
-            ))
-            .unwrap()["error"]["type"],
-            "validation_error"
-        );
+        assert!(external_result(&call(
+            "SendMessage",
+            json!({"conversationId":"a","text":""})
+        ))
+        .is_none());
         assert!(external_result(&call(
             "TerminalRun",
             json!({"commands":["echo a"],"sandbox":false})
         ))
         .is_none());
         assert!(external_result(&call("RequestWorkspaceAccess", json!({"path":"D:/"}))).is_none());
-        let batch=external_result(&call("Execute",json!({"statusMessage":"List","calls":[{"id":"a","tool":"ListConversations","data":{}}]}))).unwrap();
-        assert_eq!(
-            batch["value"]["results"][0]["error"]["type"],
-            "dependency_error"
-        );
+        assert!(external_result(&call("ListConversations", json!({}))).is_none());
+        assert!(external_result(&call("Execute",json!({"statusMessage":"List","calls":[{"id":"a","tool":"ListConversations","data":{}},{"id":"b","tool":"SendMessage","data":{"conversationId":"a","text":"hello"}}]}))).is_none());
+        let mixed=external_result(&call("Execute",json!({"statusMessage":"Mixed external","calls":[{"id":"a","tool":"ListConversations","data":{}},{"id":"b","tool":"ExtensionList","data":{}},{"id":"c","tool":"SendMessage","data":{"conversationId":"a","text":"hello"}}]}))).unwrap();
+        let results = mixed["value"]["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["id"], "b");
+        assert_eq!(results[0]["error"]["type"], "dependency_error");
     }
 }

@@ -991,6 +991,17 @@ mod tests {
             200,
         )
         .await;
+        let status_queries = history["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["type"] == "command_finished" && e["data"]["command"] == "request_status")
+            .count();
+        assert!(
+            (2..=8).contains(&status_queries),
+            "expected event-driven status queries, got {status_queries}"
+        );
+        eprintln!("HTTP coordinator delayed-provider status queries: {status_queries}");
         assert!(history["events"]
             .as_array()
             .unwrap()
@@ -1162,6 +1173,11 @@ mod tests {
                     let body = request.into_body().collect().await.unwrap().to_bytes();
                     let request_json: Value = serde_json::from_slice(&body).unwrap();
                     if http_coordinator{
+                        assert!(request_json["messages"].as_array().unwrap().iter().any(|m|
+                            m["role"] == "system" && m["content"] == include_str!("../../../src/prompt/GUIDE_TOOL.md").trim()),
+                            "Provider must receive the original Root guide");
+                        // A slow provider must not trigger repeated status commands.
+                        tokio::time::sleep(Duration::from_millis(1200)).await;
                         // Native materialized the stored reference into an
                         // actual provider image payload, not a path or stub.
                         assert!(request_json["messages"].to_string().contains("data:image/png;base64,"),"Native HTTP request did not carry image bytes");

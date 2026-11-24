@@ -17,6 +17,7 @@
 10. **UI không sở hữu domain truth.** UI/TUI được giữ presentation/interaction state cần thiết, nhưng domain state, dữ liệu cấu hình và xử lý nghiệp vụ thuộc API/owner phù hợp.
 11. **Không thay đổi quyền hoặc lifecycle trái yêu cầu.** Process termination, sandbox enforcement và cleanup phải tuân thủ owner, contract và scope nhiệm vụ; không kill tùy tiện process ngoài phạm vi. Không tự thêm fallback khi enforcement thất bại.
 12. **Không thay đổi public protocol vô tình.** Nếu contract buộc phải thay, đồng bộ C++/TS/wire/manifest/schema/version và contract tests trước implementation; nếu chỉ refactor implementation, giữ nguyên hành vi và public semantic.
+13. **Chat → Root một chiều, tuyệt đối.** Root chỉ cung cấp năng lực độc lập, không biết địa chỉ Chat, không gửi HTTP/RPC sang Chat, không điều phối nghiệp vụ Chat kể cả qua callback hoặc operation SSE chuyên biệt. Chat chủ động gọi API Root, tự xử lý sự kiện và nộp kết quả. Bắt buộc hoạt động trên hai máy riêng, không dựa filesystem/IPC chung; xem CONTRACT.md. Không khôi phục active-repository prompt/endpoint.
 
 **Tên file không nhất thiết phải trùng tên hàm/API public.** Hãy đặt theo trách nhiệm/nhóm chức năng. Một file `<tên>.public.cpp` có thể triển khai nhiều API public có cùng trách nhiệm. Trong `<tên-public>.<tên-nhóm>.support_public.cpp`, phần `<tên-public>` phải khớp **tên file** `<tên-public>.public.cpp`, không phải tên một hàm API.
 

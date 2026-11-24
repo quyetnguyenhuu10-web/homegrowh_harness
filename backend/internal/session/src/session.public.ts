@@ -664,13 +664,19 @@ async function runSession(session: PluginHandle, owner: string, sendId: string, 
           // Extension management is a trusted Host operation. It must occur
           // while its REAL provider tool call is ready, never as an anonymous
           // renderer event or a retroactively inserted tool result.
+          // Physical Root receives a prepared configuration and forwards the
+          // conversation tools through the native remote executor to Chat.
+          // Only the historical unprepared Session callers stage these results.
+          const stagesHostControl = (name: string) =>
+            ["ExtensionDeploy", "ExtensionList", "ExtensionOpen"].includes(name)
+            || (!options.prepared_static_config && ["SendMessage", "ListConversations"].includes(name))
           const nestedExtensions = validExecuteBatch
             ? rawExecuteCalls.flatMap((item: unknown) => object(item) && object(item.data)
               && typeof item.id === "string" && typeof item.tool === "string"
-              && ["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "SendMessage", "ListConversations"].includes(item.tool)
+              && stagesHostControl(item.tool)
               ? [{ id: item.id, name: item.tool, args: item.data }] : [])
             : []
-          const directExtension = ["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "SendMessage", "ListConversations"].includes(routedName)
+          const directExtension = stagesHostControl(routedName)
             ? [{ id: "", name: routedName, args: routedArgs }] : []
           const extensionResults: Array<{ id: string; value: unknown; error: HHError | null }> = []
           for (const extension of [...directExtension, ...nestedExtensions]) {

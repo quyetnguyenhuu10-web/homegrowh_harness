@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <unordered_set>
 
 namespace sessions_v2::detail
 {
@@ -76,13 +77,15 @@ json result_content(const HandledToolCall& handled)
     }
     return content;
 }
-json external_result(const json& staged, const ExecuteItem& item)
+const json* external_result(const json& staged, const ExecuteItem& item)
 {
+    if (staged.is_null())
+        return nullptr;
     const auto& results = staged.at("value").at("results");
     for (const auto& record : results)
-        if (record.at("id") == item.id)
-            return record;
-    throw std::logic_error("Trusted Extension result is missing a child id");
+        if (record.at("id").get_ref<const std::string&>() == item.id)
+            return &record;
+    return nullptr;
 }
 bool independent(const ExecuteItem& item, const SessionData& data)
 {
@@ -97,11 +100,18 @@ HandledToolCall dispatch(SessionData& data, ToolCallHandler& handler, const Exec
 {
     if (trusted_external_tool(item.tool))
     {
-        const auto record = external_result(staged, item);
-        const auto error = record.at("error").is_null()
-                               ? std::optional<Error>{}
-                               : std::optional<Error>{parse_external_error(record.at("error"))};
-        return handler.group_result(item.call, record.at("value"), error);
+        if (const auto* record = external_result(staged, item))
+        {
+            const auto error = record->at("error").is_null()
+                                   ? std::optional<Error>{}
+                                   : std::optional<Error>{parse_external_error(record->at("error"))};
+            return handler.group_result(item.call, record->at("value"), error);
+        }
+        if (requires_staged_external_result(item.tool))
+            throw std::logic_error("Trusted Extension result is missing a child id");
+        // The ordinary remote executor owns the canonical conversation
+        // call. No staging, retry or fallback to a fabricated Host result.
+        return handler.execute(item.call, turn_id, tool_index);
     }
     if (data.mcp_tools.contains(item.tool))
     {
@@ -270,18 +280,49 @@ HandledToolCall execute_batch(SessionData& data, const json& provider_call, std:
         return data.tool_handler.group_result(
             provider_call, nullptr, Error{"sessions_v2", "execute", "validation_error", reason, {}, {}});
 
-    // Host operations must have been approved and committed by the trusted
-    // Host before Session starts executing any of the child calls.
+    // Extension operations still require a trusted Host handoff. Conversation
+    // tools can execute through the remote route instead; a legacy handoff,
+    // when present, is consumed exactly once.
     json staged = nullptr;
     if (execute_has_extensions(*items))
     {
-        staged = data.streaming_turn->consume_external_result(tool_index, provider_call);
-        if (!staged.at("error").is_null())
-            return data.tool_handler.group_result(provider_call, nullptr,
-                                                  parse_external_error(staged.at("error")));
-        if (!staged.at("value").is_object() || !staged.at("value").contains("results") ||
-            !staged.at("value").at("results").is_array())
-            throw std::logic_error("Trusted Extension result must contain results array");
+        if (auto external = data.streaming_turn->consume_external_result(tool_index, provider_call))
+        {
+            staged = std::move(*external);
+            if (!staged.at("error").is_null())
+                return data.tool_handler.group_result(provider_call, nullptr,
+                                                      parse_external_error(staged.at("error")));
+            if (!staged.at("value").is_object() || !staged.at("value").contains("results") ||
+                !staged.at("value").at("results").is_array())
+                throw std::logic_error("Trusted Extension result must contain results array");
+            // Validate the complete handoff before any remote child starts.
+            // Missing staged extension outcomes cannot authorize execution.
+            std::unordered_set<std::string> ids;
+            for (const auto& record : staged.at("value").at("results"))
+            {
+                if (!record.is_object() || !record.contains("id") || !record.at("id").is_string() ||
+                    !record.contains("value") || !record.contains("error") ||
+                    (record.at("value").is_null() == record.at("error").is_null()) ||
+                    !ids.insert(record.at("id").get<std::string>()).second ||
+                    std::none_of(items->begin(), items->end(), [&](const ExecuteItem& item)
+                        { return item.id == record.at("id").get_ref<const std::string&>(); }))
+                    throw std::logic_error("Invalid trusted external child result identity or value");
+                if (!record.at("error").is_null())
+                    (void)parse_external_error(record.at("error"));
+            }
+            // A legacy staged conversation batch must be complete. The new
+            // mixed external-only handoff may contain only Extension results;
+            // in that case every conversation child is remote. A partial
+            // legacy conversation handoff must never trigger duplicate sends.
+            const bool has_extension = std::any_of(items->begin(), items->end(), [](const ExecuteItem& item)
+                { return requires_staged_external_result(item.tool); });
+            const bool has_staged_conversation = std::any_of(items->begin(), items->end(), [&](const ExecuteItem& item)
+                { return !requires_staged_external_result(item.tool) && external_result(staged, item); });
+            for (const auto& item : *items)
+                if ((requires_staged_external_result(item.tool) || !has_extension || has_staged_conversation) &&
+                    !external_result(staged, item))
+                    throw std::logic_error("Trusted external result is missing a child id");
+        }
     }
 
     const auto& parent_id = provider_call.at("id").get_ref<const std::string&>();
