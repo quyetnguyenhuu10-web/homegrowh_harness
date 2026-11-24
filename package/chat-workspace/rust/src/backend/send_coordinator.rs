@@ -872,6 +872,35 @@ impl SendCoordinator {
         s.closed = true;
         Ok(())
     }
+    /// A durable seal is emitted before the Native executor is released. On
+    /// shutdown, join releases already in progress instead of racing that seal.
+    /// Active or uncertain Sends without a terminal receipt still fail closed.
+    pub async fn close_and_drain(&self) -> R<()> {
+        let releases = {
+            let mut s = self.state.lock().unwrap();
+            if !s.undo.is_empty()
+                || !s.agent_reservations.is_empty()
+                || s.permission_writes != 0
+                || s.jobs.values().any(|job| {
+                    let state = job.state.lock().unwrap();
+                    state.phase != SendPhase::Releasing || state.terminal.is_none()
+                })
+            {
+                return Err(fault(
+                    "Cannot close Workspace with active Sends, Undo or permission writes",
+                ));
+            }
+            s.closed = true;
+            s.jobs
+                .values()
+                .map(|job| job.finished.subscribe())
+                .collect::<Vec<_>>()
+        };
+        for release in releases {
+            receipt(release).await?;
+        }
+        self.close()
+    }
     fn report(&self, e: WireHhError) {
         let _ = self.runtime.emit("workspace_error", error_wire(&e));
     }

@@ -98,12 +98,18 @@ fn read_definitions(
     }
     Ok(out)
 }
-fn map_inner(input: StaticConfigInput<'_>, runtime_path: &Path) -> R<Value> {
+fn map_inner(
+    input: StaticConfigInput<'_>,
+    runtime_path: &Path,
+    explicit_registry: Option<&Path>,
+) -> R<Value> {
     let runtime_source = config::read_runtime(OP, runtime_path)?;
     let runtime = config::object(OP, runtime_source.get("runtime"), "runtime")?;
     let (settings, settings_path) = config::settings(OP, runtime_path)?;
-    let mut registry_path = config::registry_path(runtime_path);
-    if !registry_path.exists() {
+    let mut registry_path = explicit_registry
+        .map(Path::to_owned)
+        .unwrap_or_else(|| config::registry_path(runtime_path));
+    if explicit_registry.is_none() && !registry_path.exists() {
         // This is the documented source selection, not recovery after I/O failure.
         registry_path = config::absolute(
             OP,
@@ -214,6 +220,12 @@ fn map_inner(input: StaticConfigInput<'_>, runtime_path: &Path) -> R<Value> {
 /// Explicit config load before Send. Caller owns admission and strips local paths
 /// at the external Root wire boundary; this method returns the local static config.
 pub fn map_static_config(input: StaticConfigInput<'_>) -> R<Value> {
+    map_static_config_inner(input, None)
+}
+pub fn map_static_config_with_registry(input: StaticConfigInput<'_>, registry: &Path) -> R<Value> {
+    map_static_config_inner(input, Some(registry))
+}
+fn map_static_config_inner(input: StaticConfigInput<'_>, registry: Option<&Path>) -> R<Value> {
     for (s, field) in [
         (input.workspace_path, "workspace_path"),
         (input.runtime_config_path, "runtime_config_path"),
@@ -235,7 +247,7 @@ pub fn map_static_config(input: StaticConfigInput<'_>) -> R<Value> {
     }
     let runtime_path = config::absolute(OP, Path::new(input.runtime_config_path))?;
     let workspace = input.workspace_path.to_owned();
-    map_inner(input, &runtime_path).map_err(|mut e| {
+    map_inner(input, &runtime_path, registry).map_err(|mut e| {
         e.data
             .push(json!({"runtime_config_path":runtime_path,"workspace_path":workspace}));
         e

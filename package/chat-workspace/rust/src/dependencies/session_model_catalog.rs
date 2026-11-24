@@ -251,11 +251,16 @@ fn efforts(op: &str, m: &Map<String, Value>, field: &str) -> ConfigResult<Vec<St
     }
     Ok(out)
 }
-fn summaries(op: &str, runtime: &Path, s: &Value) -> ConfigResult<Vec<Value>> {
+fn summaries(
+    op: &str,
+    runtime: &Path,
+    registry_path: &Path,
+    s: &Value,
+) -> ConfigResult<Vec<Value>> {
     let mut out = Vec::new();
     for (i, m) in models(op, s)?.into_iter().enumerate() {
         transport(op, runtime, m, false)?;
-        let registry = parse_json(op, &registry_path(runtime))?;
+        let registry = parse_json(op, registry_path)?;
         let prefix = format!("model[{i}]");
         let mut v = json!({
             "provider":vendor(op,&registry,m)?,
@@ -275,23 +280,31 @@ fn summaries(op: &str, runtime: &Path, s: &Value) -> ConfigResult<Vec<Value>> {
     Ok(out)
 }
 pub fn list_models(runtime: &Path) -> ConfigResult<Vec<Value>> {
+    let runtime = absolute("list_models", runtime)?;
+    list_models_with_registry(&runtime, &registry_path(&runtime))
+}
+pub fn list_models_with_registry(runtime: &Path, registry: &Path) -> ConfigResult<Vec<Value>> {
     let op = "list_models";
     let runtime = absolute(op, runtime)?;
     (|| {
         read_runtime(op, &runtime)?;
         let (s, _) = settings(op, &runtime)?;
-        summaries(op, &runtime, &s)
+        summaries(op, &runtime, registry, &s)
     })()
     .map_err(|e| with_runtime(e, &runtime))
 }
 pub fn get_active_model(runtime: &Path) -> ConfigResult<Value> {
+    let runtime = absolute("get_active_model", runtime)?;
+    get_active_model_with_registry(&runtime, &registry_path(&runtime))
+}
+pub fn get_active_model_with_registry(runtime: &Path, registry: &Path) -> ConfigResult<Value> {
     let op = "get_active_model";
     let runtime = absolute(op, runtime)?;
     let (id, all) = (|| {
         read_runtime(op, &runtime)?;
         let (s, _) = settings(op, &runtime)?;
         let id = string(op, s.get("active_model"), "active_model")?.to_owned();
-        Ok((id, summaries(op, &runtime, &s)?))
+        Ok((id, summaries(op, &runtime, registry, &s)?))
     })()
     .map_err(|e| with_runtime(e, &runtime))?;
     let selection_error = |message: String| {
@@ -313,6 +326,22 @@ pub fn get_active_model(runtime: &Path) -> ConfigResult<Value> {
 }
 /// Explicit conditional Session settings command, not used for per-conversation selection.
 pub fn set_active_model(runtime: &Path, model_id: &str, effort: Option<&str>) -> ConfigResult<()> {
+    set_active_model_inner(runtime, None, model_id, effort)
+}
+pub fn set_active_model_with_registry(
+    runtime: &Path,
+    registry: &Path,
+    model_id: &str,
+    effort: Option<&str>,
+) -> ConfigResult<()> {
+    set_active_model_inner(runtime, Some(registry), model_id, effort)
+}
+fn set_active_model_inner(
+    runtime: &Path,
+    registry: Option<&Path>,
+    model_id: &str,
+    effort: Option<&str>,
+) -> ConfigResult<()> {
     let op = "set_active_model";
     if model_id.is_empty() {
         return Err(error(
@@ -329,10 +358,12 @@ pub fn set_active_model(runtime: &Path, model_id: &str, effort: Option<&str>) ->
         ));
     }
     let runtime = absolute(op, runtime)?;
+    let default_registry = registry_path(&runtime);
+    let registry = registry.unwrap_or(&default_registry);
     let (all, path) = (|| {
         read_runtime(op, &runtime)?;
         let (s, path) = settings(op, &runtime)?;
-        Ok((summaries(op, &runtime, &s)?, path))
+        Ok((summaries(op, &runtime, registry, &s)?, path))
     })()
     .map_err(|e| with_runtime(e, &runtime))?;
     let ids: Vec<_> = all

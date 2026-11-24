@@ -11,7 +11,7 @@ use crate::dependencies::{
     error_contract::{HhError, WireHhError},
     json_wire::{WireObject, WireText, WireValue as W},
     mcp_attachment_text::attach_mcp_references,
-    session_static_config::{StaticConfigInput, map_static_config},
+    session_static_config::{StaticConfigInput, map_static_config_with_registry},
 };
 use std::path::PathBuf;
 type R<T> = Result<T, WireHhError>;
@@ -236,12 +236,15 @@ pub fn prepare_model(
         .repository_path
         .to_str()
         .ok_or_else(|| fault("Invalid local repository path"))?;
-    let mapped = map_static_config(StaticConfigInput {
-        workspace_path: workspace,
-        runtime_config_path: runtime,
-        model_id,
-        model_override: ext.as_ref(),
-    })
+    let mapped = map_static_config_with_registry(
+        StaticConfigInput {
+            workspace_path: workspace,
+            runtime_config_path: runtime,
+            model_id,
+            model_override: ext.as_ref(),
+        },
+        &config.protocol_path,
+    )
     .map_err(WireHhError::from)?;
     let (model, profile) = portable_model(
         mapped.into(),

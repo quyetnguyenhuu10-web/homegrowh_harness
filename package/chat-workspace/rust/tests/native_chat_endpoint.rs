@@ -1,4 +1,4 @@
-//! Real standalone Rust Chat process + public built Root + installed Native.
+//! Real standalone Rust Chat and Root executables + installed Native.
 //! No production databases, external provider requests or fake Root/Native peers.
 #![cfg(windows)]
 use bytes::Bytes;
@@ -30,28 +30,6 @@ const INDEX: &[u8] = b"<!doctype html><title>Isolated Chat fixture</title>";
 unsafe extern "system" {
     fn WaitForSingleObject(handle: *mut c_void, timeout: u32) -> u32;
 }
-// Same public launcher contract as native_root_http.rs and Root's own
-// root-independent.test.mjs; actual bound port, not an emulated Root.
-const ROOT_LAUNCH: &str = r#"
-import {pathToFileURL} from 'node:url';
-import {join} from 'node:path';
-import {randomBytes} from 'node:crypto';
-import {once} from 'node:events';
-const [dist,dir,native]=process.argv.slice(1);
-const {openRootBackend}=await import(pathToFileURL(dist).href);
-const stopped=once(process.stdin,'end');
-process.stdin.resume();
-const token=randomBytes(32).toString('hex');
-const service=await openRootBackend({
-  databaseRoot:dir,catalogDbPath:join(dir,'catalog.sqlite'),
-  runtimePath:join(dir,'runtime.toml'),protocolPath:join(dir,'protocol.json'),
-  nativeExecutable:native
-},{host:'127.0.0.1',port:0,token},[]);
-try {
-  process.stdout.write(JSON.stringify({type:'fixture_root_ready',port:service.port,token})+'\n');
-  await stopped;
-} finally {await service.close();}
-"#;
 fn sha(path: &Path) -> String {
     let mut file = File::open(path).unwrap();
     let mut hash = Sha256::new();
@@ -125,6 +103,16 @@ impl Fixture {
         // JSON quoted UTF-8 paths use TOML-compatible backslash escapes.
         let toml_path = |p: &Path| serde_json::to_string(&p.to_string_lossy()).unwrap();
         fs::write(cfg.join("chat-workspace.toml"),format!("[storage]\nworkspace_db_directory={}\n[startup]\ninitial_repository_path={}\ninitial_conversation_id='{CID}'\n",toml_path(&metadata),toml_path(&repo))).unwrap();
+        let root_db = fixture.0.join("root-db");
+        fs::write(
+            cfg.join("backend.toml"),
+            format!(
+                "[storage]\nconversation_root={}\ncatalog_db={}\n",
+                toml_path(&root_db),
+                toml_path(&root_db.join("catalog.sqlite"))
+            ),
+        )
+        .unwrap();
         fs::write(cfg.join("runtimev2.toml"),format!("version=2\n[runtime]\ntool_result_timeout_ms=15000\n[runtime.tool_runtime_executable]\npath={}\n[runtime.session_runtime_executable]\npath={}\n[runtime.tool_definitions]\npath='tools.json'\n[permissions]\nnetwork_access=['none']\n",toml_path(native),toml_path(native))).unwrap();
         fs::write(cfg.join("tools.json"), "[]").unwrap();
         fs::write(
@@ -178,6 +166,42 @@ impl Drop for Fixture {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+fn start_root(fixture: &Fixture, executable: &Path, composed: bool) -> (Process, String, String) {
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let root_db = fixture.0.join("root-db");
+    let cfg = fixture.0.join("app/configs");
+    let mut command = fixture.command(executable);
+    command
+        .args(["--host", "127.0.0.1", "--port", "0", "--supervised", "true"])
+        .arg("--database-root")
+        .arg(&root_db)
+        .arg("--catalog-db")
+        .arg(root_db.join("catalog.sqlite"))
+        .env("HH_ROOT_API_TOKEN", &token);
+    if composed {
+        command
+            .arg("--installation")
+            .arg(fixture.0.join("app"))
+            .arg("--runtime-config")
+            .arg(cfg.join("runtimev2.toml"))
+            .arg("--protocol-registry")
+            .arg(cfg.join("model_protocol.json"));
+    }
+    let (root, ready) = Process::start(command, "Rust Root", "root_control_ready");
+    let origin = ready["url"]
+        .as_str()
+        .expect("actual Root listener URL")
+        .to_owned();
+    let parsed = Url::parse(&origin).unwrap();
+    assert_eq!(parsed.scheme(), "http");
+    assert_eq!(parsed.host_str(), Some("127.0.0.1"));
+    assert!(parsed.port().is_some_and(|p| p != 0));
+    (root, origin, token)
+}
 fn node() -> PathBuf {
     if let Some(path) = std::env::var_os("HH_ROOT_NODE") {
         return PathBuf::from(path).canonicalize().unwrap();
@@ -217,18 +241,33 @@ impl Process {
         };
         let mut stdout = BufReader::new(process.child.stdout.take().unwrap());
         let (tx, rx) = mpsc::sync_channel(1);
+        let root_ready = ready_type == "root_control_ready";
         process.reader = Some(thread::spawn(move || {
             let mut line = String::new();
-            let frame = stdout.read_line(&mut line).and_then(|n| {
-                if n == 0 {
-                    Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "process exited before ready",
-                    ))
-                } else {
-                    serde_json::from_str::<Value>(&line).map_err(io::Error::other)
-                }
-            });
+            let prelude = if root_ready {
+                stdout.read_line(&mut line).and_then(|n| {
+                    if n == 0 || !line.starts_with("G4 Root listener at ") {
+                        Err(io::Error::other("missing Rust Root listener prelude"))
+                    } else {
+                        line.clear();
+                        Ok(())
+                    }
+                })
+            } else {
+                Ok(())
+            };
+            let frame = prelude
+                .and_then(|()| stdout.read_line(&mut line))
+                .and_then(|n| {
+                    if n == 0 {
+                        Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "process exited before ready",
+                        ))
+                    } else {
+                        serde_json::from_str::<Value>(&line).map_err(io::Error::other)
+                    }
+                });
             let _ = tx.send(frame);
             let mut tail = vec![];
             stdout.read_to_end(&mut tail).map(|_| tail)
@@ -359,24 +398,17 @@ async fn next_frame(sse: &mut Http, pending: &mut Vec<u8>) -> Vec<u8> {
     }
 }
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "actual standalone Chat + existing Root/Native artifacts; set HH_ROOT_DIST and HH_NATIVE_EXECUTABLE"]
+#[ignore = "actual standalone Rust Chat + Rust Root catalog + Native; set HH_ROOT_EXECUTABLE and HH_NATIVE_EXECUTABLE"]
 async fn installed_chat_endpoint_smoke() {
-    let root_dist = Pin::env("HH_ROOT_DIST");
+    let root_binary = Pin::env("HH_ROOT_EXECUTABLE");
     let native = Pin::env("HH_NATIVE_EXECUTABLE");
     let chat_binary = Pin::new(
         PathBuf::from(env!("CARGO_BIN_EXE_hh-chat-backend")),
         "Rust Chat binary",
     );
     let fixture = Fixture::new(&native.path);
-    let mut root_cmd = fixture.command(&node());
-    root_cmd
-        .args(["--input-type=module", "-e", ROOT_LAUNCH, "--"])
-        .arg(&root_dist.path)
-        .arg(fixture.0.join("root-db"))
-        .arg(&native.path);
-    let (mut root, root_ready) = Process::start(root_cmd, "Root", "fixture_root_ready");
-    let root_origin = format!("http://127.0.0.1:{}", root_ready["port"].as_u64().unwrap());
-    let token = root_ready["token"].as_str().unwrap();
+    let (mut root, root_origin, token) = start_root(&fixture, &root_binary.path, false);
+    let token = token.as_str();
     let root_client = RootEndpointClient::new(&root_origin, Some(token)).unwrap();
     let cancel = CancellationToken::new();
     let mut chat_cmd = fixture.command(&chat_binary.path);
@@ -522,7 +554,7 @@ async fn installed_chat_endpoint_smoke() {
     .await
     .expect("standalone Chat HTTP/SSE failure deadline");
     root.close();
-    root_dist.verify();
+    root_binary.verify();
     native.verify();
     chat_binary.verify();
 }
@@ -534,25 +566,6 @@ const SEND_ID: &str = "fixture-native-send";
 const SEND_TEXT: &str = "Isolated Chat provider request.";
 const REPLY_TEXT: &str = "Physical Native loopback reply.";
 const SYNTHETIC_TOKEN: &str = "synthetic-chat-rust-loopback-fixture";
-const SEND_ROOT_LAUNCH: &str = r#"
-import {pathToFileURL} from 'node:url';
-import {join} from 'node:path';
-import {randomBytes} from 'node:crypto';
-import {once} from 'node:events';
-const [dist,dir,native,runtimePath,protocolPath]=process.argv.slice(1);
-const {openRootBackend}=await import(pathToFileURL(dist).href);
-const stopped=once(process.stdin,'end');
-process.stdin.resume();
-const token=randomBytes(32).toString('hex');
-const service=await openRootBackend({
-  databaseRoot:dir,catalogDbPath:join(dir,'catalog.sqlite'),
-  runtimePath,protocolPath,nativeExecutable:native
-},{host:'127.0.0.1',port:0,token});
-try {
-  process.stdout.write(JSON.stringify({type:'fixture_root_ready',port:service.port,token})+'\n');
-  await stopped;
-} finally {await service.close();}
-"#;
 const PROVIDER_LAUNCH: &str = r#"
 import {createServer} from 'node:http';
 import {appendFile} from 'node:fs/promises';
@@ -772,9 +785,9 @@ async fn next_event(sse: &mut Http, pending: &mut Vec<u8>) -> Value {
     }
 }
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "physical Send via installed Root/Native and local SSE provider; requires HH_ROOT_DIST, HH_NATIVE_EXECUTABLE, HH_CHAT_SEND_PROTOCOL_FIXTURE (test-only rule bundle)"]
+#[ignore = "physical Send via Rust Root/Chat, installed Native and local SSE provider; requires HH_ROOT_EXECUTABLE, HH_NATIVE_EXECUTABLE, HH_CHAT_SEND_PROTOCOL_FIXTURE (test-only rule bundle)"]
 async fn installed_chat_endpoint_send() {
-    let root_dist = Pin::env("HH_ROOT_DIST");
+    let root_binary = Pin::env("HH_ROOT_EXECUTABLE");
     let native = Pin::env("HH_NATIVE_EXECUTABLE");
     let chat_binary = Pin::new(
         PathBuf::from(env!("CARGO_BIN_EXE_hh-chat-backend")),
@@ -806,19 +819,9 @@ async fn installed_chat_endpoint_send() {
         &registry.path,
     );
     credential.create();
-    let cfg = fixture.0.join("app/configs");
-    let mut root_cmd = fixture.command(&node());
-    root_cmd
-        .args(["--input-type=module", "-e", SEND_ROOT_LAUNCH, "--"])
-        .arg(&root_dist.path)
-        .arg(fixture.0.join("root-db"))
-        .arg(&native.path)
-        .arg(cfg.join("runtimev2.toml"))
-        .arg(cfg.join("model_protocol.json"));
-    let (mut root, root_ready) = Process::start(root_cmd, "Root", "fixture_root_ready");
-    let root_origin = format!("http://127.0.0.1:{}", root_ready["port"].as_u64().unwrap());
+    let (mut root, root_origin, token) = start_root(&fixture, &root_binary.path, true);
     let root_url = Url::parse(&root_origin).unwrap();
-    let token = root_ready["token"].as_str().unwrap();
+    let token = token.as_str();
     let root_client = RootEndpointClient::new(&root_origin, Some(token)).unwrap();
     let cancel = CancellationToken::new();
     let mut chat_cmd = fixture.command(&chat_binary.path);
@@ -883,7 +886,7 @@ async fn installed_chat_endpoint_send() {
     root.close();
     provider.close();
     credential.close();
-    root_dist.verify();
+    root_binary.verify();
     native.verify();
     chat_binary.verify();
     registry.verify();

@@ -6,6 +6,7 @@
  * Desktop: receives that exact Chat URL; no manually configured grant/token.
  */
 import { spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { existsSync } from "node:fs"
 import { createConnection } from "node:net"
 import { resolve } from "node:path"
@@ -19,29 +20,30 @@ const rootPort = Number(process.env.HH_ROOT_API_PORT ?? 8080)
 if (!Number.isSafeInteger(rootPort) || rootPort < 1 || rootPort > 65535)
   throw Error("Invalid HH_ROOT_API_PORT for the local Root listener")
 const rootOrigin = `http://127.0.0.1:${rootPort}`
-const rustRoot = process.env.HH_ROOT_BACKEND === "rust"
-const rootEntry = resolve(root, rustRoot ? "backend/scripts/start-rust.mjs" : "backend/scripts/start.mjs")
-const chatEntry = resolve(root, "plugins/chat-workspace/scripts/start-backend.mjs")
+const exe = process.platform === "win32" ? ".exe" : ""
+const rootBinary = `backend/rust/root-backend/target/release/hh-root-transport-g4${exe}`
+const chatBinary = `package/chat-workspace/rust/target/release/hh-chat-backend${exe}`
+const rootEntry = resolve(root, rootBinary)
+const chatEntry = resolve(root, chatBinary)
 const desktopEntry = resolve(root, "host/desktop/scripts/start.mjs")
 
-function validateBuild() {
+function validateBuild(checkBackends = false) {
   const required = [
-    rustRoot
-      ? ["Rust Root", "backend/rust/root-backend/target/release/" + (process.platform === "win32" ? "hh-root-transport-g4.exe" : "hh-root-transport-g4"), "cargo build --release --manifest-path backend/rust/root-backend/Cargo.toml"]
-      : ["Root", "backend/dist/root.mjs", "npm --prefix backend run build"],
-    ["Chat", "plugins/chat-workspace/dist/backend/workspace_service.mjs",
-      "node plugins/chat-workspace/scripts/build-backend.mjs"],
+    ["Rust Root", rootBinary, "cargo build --locked --release --manifest-path backend/rust/root-backend/Cargo.toml"],
+    ["Rust Chat", chatBinary, "cargo build --locked --release --manifest-path package/chat-workspace/rust/Cargo.toml"],
     ["Chat renderer", "plugins/chat-workspace/dist/desktop/index.html",
       "npm --prefix host/desktop run build:js"],
-    ["Desktop", "host/desktop/dist/main.cjs", "npm --prefix host/desktop run build:js"],
+    ...(!checkBackends ? [["Desktop", "host/desktop/dist/main.cjs", "npm --prefix host/desktop run build:js"]] : []),
   ]
   for (const [owner, path, command] of required) {
     if (!existsSync(resolve(root, path)))
       throw Error(`${owner} chua build (${path}). Chay: ${command}`)
   }
-  const jobOwner = installedExecutable("job_owner_host.exe")
-  if (!existsSync(jobOwner))
-    throw Error(`Thieu Native Job Owner: ${jobOwner}. Hay build/cai dat Native truoc.`)
+  if (!checkBackends) {
+    const jobOwner = installedExecutable("job_owner_host.exe")
+    if (!existsSync(jobOwner))
+      throw Error(`Thieu Native Job Owner: ${jobOwner}. Hay build/cai dat Native truoc.`)
+  }
 }
 
 // Never silently reuse a possibly stale Root or compete for the same SQLite
@@ -55,8 +57,8 @@ async function rootPortIsBusy() {
   })
 }
 
-function start(name, entry, args, env, captureOutput = false) {
-  const child = spawn(process.execPath, [entry, ...args], {
+function start(name, executable, args, env, captureOutput = false) {
+  const child = spawn(executable, args, {
     cwd: root, env, windowsHide: true,
     stdio: [captureOutput ? "pipe" : "inherit", captureOutput ? "pipe" : "inherit", "inherit"],
   })
@@ -78,30 +80,7 @@ function start(name, entry, args, env, captureOutput = false) {
 }
 
 const describe = processState => JSON.stringify(processState.result)
-const alive = processState => {
-  if (processState.result) throw Error(`${processState.name} da thoat: ${describe(processState)}`)
-}
-
-async function waitForRoot(processState) {
-  const deadline = Date.now() + 30000
-  while (Date.now() < deadline) {
-    alive(processState)
-    try {
-      const response = await fetch(rootOrigin + "/v1/conversations", {
-        signal: AbortSignal.timeout(1200), redirect: "error",
-      })
-      if (response.ok) {
-        const packet = await response.json()
-        if (Array.isArray(packet?.value) && packet.error === null) return
-      }
-    } catch { /* Root is still opening its Native/SQLite dependencies. */ }
-    await sleep(250)
-  }
-  alive(processState)
-  throw Error("Root khong san sang tai " + rootOrigin + " sau 30 giay")
-}
-
-function waitForChat(processState) {
+function waitForReady(processState, type, validate, timeout) {
   return new Promise((resolveReady, rejectReady) => {
     let done = false
     const finish = (error, url) => {
@@ -111,20 +90,18 @@ function waitForChat(processState) {
       if (error) rejectReady(error)
       else resolveReady(url)
     }
-    const timer = setTimeout(() => finish(Error("Chat khong xuat chat_control_ready sau 45 giay")), 45000)
+    const timer = setTimeout(() => finish(Error(`${processState.name} khong xuat ${type} truoc deadline`)), timeout)
     processState.output.on("line", line => {
       let frame
       try { frame = JSON.parse(line) }
-      catch { if (line.trim()) console.log(`[Chat] ${line}`); return }
-      if (frame?.type !== "chat_control_ready") return
+      catch { if (line.trim()) console.log(`[${processState.name}] ${line}`); return }
+      if (frame?.type !== type) return
       const url = frame.url
-      if (typeof url !== "string"
-        || !/^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/v1\/models$/.test(url)
-        || new URL(url).port > 65535)
-        return finish(Error("Chat tra ve URL listener khong hop le"))
+      if (typeof url !== "string" || !validate(url))
+        return finish(Error(`${processState.name} tra ve URL listener khong hop le`))
       finish(null, url)
     })
-    void processState.exited.then(() => finish(Error(`Chat thoat truoc khi san sang: ${describe(processState)}`)))
+    void processState.exited.then(() => finish(Error(`${processState.name} thoat truoc khi san sang: ${describe(processState)}`)))
   })
 }
 
@@ -156,16 +133,19 @@ async function stopOwned(state) {
 }
 
 async function main() {
+  const checkBackends = process.argv.length === 3 && process.argv[2] === "--check-backends"
   if (process.argv.length > 2) {
     if (process.argv.length === 3 && ["--help", "-h"].includes(process.argv[2])) {
-      console.log("node scripts/start-all.mjs\nTu dong khoi dong Root -> Chat -> Desktop; Ctrl+C de dung ca ba.")
+      console.log("node scripts/start-all.mjs\nTu dong khoi dong Root -> Chat -> Desktop; Ctrl+C de dung ca ba.\n--check-backends: kiem tra bootstrap thuc voi HH_ROOT_DATABASE, HH_CHAT_WORKSPACE_ROOT va HH_CHAT_INITIAL_REPOSITORY rieng; khong mo Desktop.")
       return
     }
-    throw Error("Script khong can tham so. Su dung: node scripts/start-all.mjs")
+    if (!checkBackends) throw Error("Su dung: node scripts/start-all.mjs [--check-backends]")
   }
-  validateBuild()
+  if (checkBackends && !["HH_ROOT_DATABASE", "HH_CHAT_WORKSPACE_ROOT", "HH_CHAT_INITIAL_REPOSITORY"].every(name => process.env[name]))
+    throw Error("Backend check requires explicitly isolated database, workspace and repository paths")
+  validateBuild(checkBackends)
   if (await rootPortIsBusy())
-    throw Error("Cong 8080 dang duoc su dung (co the Root cu con chay). Hay dong Root/Chat/Desktop cu truoc khi chay script; khong tu kill tien trinh khac.")
+    throw Error(`Cong ${rootPort} dang duoc su dung (co the Root cu con chay). Hay dong Root/Chat/Desktop cu truoc khi chay script; khong tu kill tien trinh khac.`)
 
   const env = { ...process.env, HH_ROOT_API_HOST: "127.0.0.1",
     HH_ROOT_API_PORT: String(rootPort), HH_CHAT_HTTP_PORT: "0" }
@@ -173,6 +153,24 @@ async function main() {
   // remote listener address or TLS configuration from the parent terminal.
   for (const name of ["HH_ROOT_API_TOKEN", "HH_ROOT_TLS_CERT", "HH_ROOT_TLS_KEY",
     "HH_ROOT_PROVIDER_ORIGINS", "HH_CHAT_HOST_GRANT", "ELECTRON_RUN_AS_NODE"]) delete env[name]
+
+  // The owners share only trusted configuration locators, never implementation.
+  const runtime = resolve(root, env.HH_ROOT_NATIVE_CONFIG ?? env.HH_CHAT_RUNTIME_PATH ?? env.HH_RUNTIME_CONFIG_PATH ?? "configs/runtimev2.toml")
+  const registry = resolve(root, env.HH_ROOT_PROTOCOL_PATH ?? env.HH_CHAT_PROTOCOL_PATH ?? "configs/model_protocol.json")
+  for (const [name, expected] of [["HH_ROOT_NATIVE_CONFIG", runtime], ["HH_CHAT_RUNTIME_PATH", runtime], ["HH_RUNTIME_CONFIG_PATH", runtime],
+    ["HH_ROOT_PROTOCOL_PATH", registry], ["HH_CHAT_PROTOCOL_PATH", registry]]) {
+    if (env[name] && resolve(root, env[name]) !== expected)
+      throw Error(`${name} does not match the shared local configuration`)
+    env[name] = expected
+  }
+  env.HH_CHAT_APP_ROOT = resolve(root, env.HH_CHAT_APP_ROOT ?? root)
+  const backendEnv = { ...env, HH_ROOT_API_TOKEN: randomBytes(32).toString("hex") }
+  const rootArgs = ["--installation", resolve(root, env.HH_ROOT_INSTALLATION ?? root),
+    "--host", "127.0.0.1", "--port", String(rootPort), "--supervised", "true",
+    "--runtime-config", runtime, "--protocol-registry", registry]
+  if (env.HH_ROOT_DATABASE) rootArgs.push("--database-root", resolve(root, env.HH_ROOT_DATABASE))
+  if (env.HH_ROOT_MAX_REQUEST_RETRIES !== undefined)
+    rootArgs.push("--max-request-retries", env.HH_ROOT_MAX_REQUEST_RETRIES)
 
   let rootProcess, chatProcess, desktopProcess
   let interrupted
@@ -182,22 +180,39 @@ async function main() {
   process.once("SIGTERM", cancel)
   try {
     console.log("[Root] Khoi dong tai " + rootOrigin)
-    rootProcess = start("Root", rootEntry, [], env, true)
-    rootProcess.output.on("line", line => { if (line) console.log(`[Root] ${line}`) })
-    await Promise.race([waitForRoot(rootProcess), cancelled.then(() => { throw Error("Da huy khoi dong") })])
+    rootProcess = start("Root", rootEntry, rootArgs, backendEnv, true)
+    await Promise.race([waitForReady(rootProcess, "root_control_ready", url => url === rootOrigin, 30000), cancelled.then(() => { throw Error("Da huy khoi dong") })])
     console.log("[Root] San sang")
 
     console.log("[Chat] Khoi dong, dang nhan cong tu dong...")
-    chatProcess = start("Chat", chatEntry, ["--root-url", rootOrigin], env, true)
-    const chatUrl = await Promise.race([waitForChat(chatProcess), cancelled.then(() => { throw Error("Da huy khoi dong") })])
+    chatProcess = start("Chat", chatEntry, ["--root-url", rootOrigin], backendEnv, true)
+    const chatUrl = await Promise.race([waitForReady(chatProcess, "chat_control_ready", url => {
+      const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/v1\/models$/.exec(url)
+      return !!match && Number(match[1]) <= 65535 && Number(match[1]) !== 80
+    }, 45000),
+      cancelled.then(() => { throw Error("Da huy khoi dong") }),
+      rootProcess.exited.then(() => { throw Error(`Root thoat truoc khi Chat san sang: ${describe(rootProcess)}`) })])
     console.log("[Chat] San sang: " + chatUrl)
+
+    if (checkBackends) {
+      const response = await fetch(new URL("/v1/chat/requests", chatUrl), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request: { method: "bootstrap" } }),
+        signal: AbortSignal.timeout(30000), redirect: "error",
+      })
+      const packet = await response.json()
+      if (!response.ok || packet.error !== null || !Array.isArray(packet.value?.models) || !packet.value?.selectedId)
+        throw Error(`Rust Chat bootstrap failed (HTTP ${response.status}): ${packet.error?.message ?? "invalid bootstrap result"}`)
+      console.log(`[Stack] Actual Rust backend bootstrap PASS (${packet.value.models.length} models)`)
+      return
+    }
 
     const desktopArgs = ["--chat-model-url", chatUrl]
     if (env.HH_RUNTIME_CONFIG_PATH)
       desktopArgs.push("--runtime-config", env.HH_RUNTIME_CONFIG_PATH)
     if (env.HH_DESKTOP_PROFILE)
       desktopArgs.push("--profile", env.HH_DESKTOP_PROFILE)
-    desktopProcess = start("Desktop", desktopEntry, desktopArgs, env)
+    desktopProcess = start("Desktop", process.execPath, [desktopEntry, ...desktopArgs], env)
     console.log("[Desktop] Da khoi dong. Dong Desktop hoac Ctrl+C de dung ca ba tien trinh.")
     const ended = await Promise.race([
       desktopProcess.exited.then(result => ({ name: "Desktop", result })),
@@ -217,6 +232,8 @@ async function main() {
     await stopOwned(desktopProcess)
     await stopOwned(chatProcess)
     await stopOwned(rootProcess)
+    if (checkBackends && [chatProcess, rootProcess].some(state => state && state.result?.code !== 0))
+      throw Error("Backend check did not shut down cleanly")
     console.log("[Stack] Da dung cac tien trinh do script tao.")
   }
 }

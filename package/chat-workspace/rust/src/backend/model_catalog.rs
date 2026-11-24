@@ -98,15 +98,15 @@ fn initial_selection(model: &W, null_fallback: bool) -> W {
     }
     W::Object(result)
 }
-fn read_static(path: &Path) -> R<Arc<[W]>> {
-    Ok(session::list_models(path)
+fn read_static(path: &Path, registry: &Path) -> R<Arc<[W]>> {
+    Ok(session::list_models_with_registry(path, registry)
         .map_err(WireHhError::from)?
         .into_iter()
         .map(W::from)
         .collect::<Vec<_>>()
         .into())
 }
-fn invoke_local(name: &str, input: W) -> R<W> {
+fn invoke_local(name: &str, input: W, runtime: &Path, registry: &Path) -> R<W> {
     let err = |op, msg| WireHhError::from(session::error(op, "validation_error", msg));
     if input.as_object().is_none() {
         let mut e = err("invoke_session_model", "API input must be an object");
@@ -149,20 +149,33 @@ fn invoke_local(name: &str, input: W) -> R<W> {
     }
     let p = Path::new(path.ok_or_else(|| err(name, "runtime_config_path must be a string"))?);
     match name {
-        "list_models" => session::list_models(p)
-            .map(|v| W::Array(v.into_iter().map(W::from).collect()))
-            .map_err(Into::into),
-        "get_active_model" => session::get_active_model(p)
-            .map(W::from)
-            .map_err(Into::into),
-        "set_active_model" => session::set_active_model(p, model.unwrap(), effort)
-            .map(|()| W::Bool(true))
-            .map_err(Into::into),
+        "list_models" => (if p == runtime {
+            session::list_models_with_registry(p, registry)
+        } else {
+            session::list_models(p)
+        })
+        .map(|v| W::Array(v.into_iter().map(W::from).collect()))
+        .map_err(Into::into),
+        "get_active_model" => (if p == runtime {
+            session::get_active_model_with_registry(p, registry)
+        } else {
+            session::get_active_model(p)
+        })
+        .map(W::from)
+        .map_err(Into::into),
+        "set_active_model" => (if p == runtime {
+            session::set_active_model_with_registry(p, registry, model.unwrap(), effort)
+        } else {
+            session::set_active_model(p, model.unwrap(), effort)
+        })
+        .map(|()| W::Bool(true))
+        .map_err(Into::into),
         _ => unreachable!(),
     }
 }
 pub struct ModelCatalog {
     runtime: PathBuf,
+    protocol_path: PathBuf,
     runtime_key: WireText,
     protocols: W,
     raw: Arc<[W]>,
@@ -184,9 +197,27 @@ impl ModelCatalog {
         protocols: W,
         store: Arc<dyn ModelSelectionStore>,
     ) -> R<Self> {
+        let runtime =
+            session::absolute("list_models", Path::new(runtime_path)).map_err(WireHhError::from)?;
+        Self::bootstrap_with_registry(
+            runtime_path,
+            &session::registry_path(&runtime),
+            protocols,
+            store,
+        )
+    }
+    pub fn bootstrap_with_registry(
+        runtime_path: &str,
+        protocol_path: &Path,
+        protocols: W,
+        store: Arc<dyn ModelSelectionStore>,
+    ) -> R<Self> {
         let runtime = PathBuf::from(runtime_path);
-        let raw = read_static(&runtime)?;
-        let active = W::from(session::get_active_model(&runtime).map_err(WireHhError::from)?);
+        let raw = read_static(&runtime, protocol_path)?;
+        let active = W::from(
+            session::get_active_model_with_registry(&runtime, protocol_path)
+                .map_err(WireHhError::from)?,
+        );
         let models: Vec<_> = raw.iter().map(|v| project(v, None)).collect();
         let default = validate_active_model(&initial_selection(&active, false), &models)?;
         let active_id = active
@@ -196,6 +227,7 @@ impl ModelCatalog {
         let fingerprint = W::Array(models.clone()).to_json();
         Ok(Self {
             runtime,
+            protocol_path: protocol_path.to_owned(),
             runtime_key: runtime_path.into(),
             protocols,
             raw,
@@ -241,8 +273,13 @@ impl ModelCatalog {
     }
     pub async fn cached_invoke(&self, name: String, input: W) -> R<W> {
         let handle = CachedModelHandle::new(
-            |name: String, input: W| async move {
-                tokio::task::spawn_blocking(move || invoke_local(&name, input))
+            |name: String, input: W| {
+                let runtime = self.runtime.clone();
+                let protocol_path = self.protocol_path.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        invoke_local(&name, input, &runtime, &protocol_path)
+                    })
                     .await
                     .map_err(|e| {
                         WireHhError::from(HhError::from_std_error(
@@ -251,6 +288,7 @@ impl ModelCatalog {
                             &e,
                         ))
                     })?
+                }
             },
             || self.raw.clone(),
             self.runtime_key.clone(),
@@ -269,7 +307,7 @@ impl ModelCatalog {
     pub fn reload(&mut self, refresh_static: bool, mut emit: impl FnMut(W)) -> R<W> {
         self.admission("model_catalog")?;
         if refresh_static {
-            self.raw = read_static(&self.runtime)?;
+            self.raw = read_static(&self.runtime, &self.protocol_path)?;
         }
         let mut next: Vec<_> = self
             .raw

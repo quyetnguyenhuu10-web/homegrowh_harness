@@ -599,8 +599,12 @@ impl WorkspaceService {
             let runtime = local.runtime_path.to_str().ok_or_else(|| {
                 fault("workspace_bootstrap", "Invalid runtime configuration path")
             })?;
-            let models =
-                ModelCatalog::bootstrap(runtime, local.protocols.clone(), repository.clone())?;
+            let models = ModelCatalog::bootstrap_with_registry(
+                runtime,
+                &local.protocol_path,
+                local.protocols.clone(),
+                repository.clone(),
+            )?;
             let tools = read_doc(include_str!("../../assets/tool_status.json"))?;
             let tokens = read_doc(include_str!("../../assets/token.json"))?;
             let models = Arc::new(Mutex::new(models));
@@ -2489,7 +2493,7 @@ impl WorkspaceService {
             });
         }
         if let Some(live) = &self.live_send {
-            live.composition.coordinator.close()?;
+            live.composition.coordinator.close_and_drain().await?;
         }
         *closing = true;
         self.cancel.cancel();

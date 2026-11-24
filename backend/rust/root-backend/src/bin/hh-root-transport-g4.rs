@@ -2,7 +2,7 @@
 //! standalone catalog/transport mode remains available for diagnostics.
 
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -172,6 +172,7 @@ async fn main() {
         }
     };
     let catalog_installed = operations.is_some();
+    let tls_enabled = tls.is_some();
     let mut server = match RootHttpServer::open(RootHttpOptions {
         listener,
         tls,
@@ -191,6 +192,20 @@ async fn main() {
         if catalog_installed { "SQLite" } else { "not installed" },
         if composed {"composed"}else{"not installed"}
     );
+    // Supervised launchers wait for this actual bound-listener receipt,
+    // never for a sequence of HTTP readiness probes.
+    println!(
+        "{}",
+        serde_json::json!({
+            "type": "root_control_ready",
+            "url": format!("{}://{}", if tls_enabled { "https" } else { "http" }, server.local_addr())
+        })
+    );
+    if let Err(error) = std::io::stdout().flush() {
+        eprintln!("Cannot publish Root readiness: {error}");
+        let _ = server.close().await;
+        std::process::exit(1);
+    }
     let stop = if supervised {
         let (tx, rx) = tokio::sync::oneshot::channel();
         // This thread is not a Tokio blocking task, so an open stdin does
