@@ -1,0 +1,1569 @@
+{
+  "nodes": [
+    "src/backend/conversation_views.rs",
+    "src/backend/display_projection.rs",
+    "src/backend/draft_send_owner.rs",
+    "src/backend/file_changes_owner.rs",
+    "src/backend/file_undo.rs",
+    "src/backend/legacy_model.rs",
+    "src/backend/local_config.rs",
+    "src/backend/mcp_manager.rs",
+    "src/backend/mod.rs",
+    "src/backend/model_cache.rs",
+    "src/backend/model_catalog.rs",
+    "src/backend/model_registry.rs",
+    "src/backend/navigation_catalog.rs",
+    "src/backend/navigation_state.rs",
+    "src/backend/permission_catalog.rs",
+    "src/backend/presentation.rs",
+    "src/backend/repository_permission_owner.rs",
+    "src/backend/repository_store.rs",
+    "src/backend/root_endpoint_client.rs",
+    "src/backend/root_endpoint_client/cancellation.rs",
+    "src/backend/root_endpoint_client/http1.rs",
+    "src/backend/send_coordinator.rs",
+    "src/backend/send_model.rs",
+    "src/backend/send_runtime_bridge.rs",
+    "src/backend/session_tool_executor.rs",
+    "src/backend/storage_ready.rs",
+    "src/backend/terminal_command.rs",
+    "src/backend/terminal_delta_pump.rs",
+    "src/backend/terminal_delta_worker.rs",
+    "src/backend/terminal_log_directory.rs",
+    "src/backend/terminal_native_owner.rs",
+    "src/backend/terminal_reply_assembler.rs",
+    "src/backend/tool_approval_owner.rs",
+    "src/backend/tool_dispatch_policy.rs",
+    "src/backend/vendor_conversation_query.rs",
+    "src/backend/workspace_directory_validator.rs",
+    "src/backend/workspace_events.rs",
+    "src/backend/workspace_send_application.rs",
+    "src/backend/workspace_service.rs",
+    "src/backend/workspace_transport.rs",
+    "src/dependencies/desktop_session_terminal_inbox.rs",
+    "src/dependencies/error_contract/mod.rs",
+    "src/dependencies/error_contract/normalization.rs",
+    "src/dependencies/intervention_queue.rs",
+    "src/dependencies/json_wire/mod.rs",
+    "src/dependencies/json_wire/parser.rs",
+    "src/dependencies/mcp_attachment_text.rs",
+    "src/dependencies/mcp_config.rs",
+    "src/dependencies/message_hub_channel.rs",
+    "src/dependencies/message_hub_wire.rs",
+    "src/dependencies/mod.rs",
+    "src/dependencies/native_file_lock.rs",
+    "src/dependencies/native_mcp_peer.rs",
+    "src/dependencies/native_message_hub_owner.rs",
+    "src/dependencies/native_session_tool_executor.rs",
+    "src/dependencies/parse_token.rs",
+    "src/dependencies/retry_parser.rs",
+    "src/dependencies/session_model_catalog.rs",
+    "src/dependencies/session_static_config.rs",
+    "src/dependencies/text_transcript.rs",
+    "src/dependencies/timeline_window.rs",
+    "src/dependencies/tool_lifecycle.rs",
+    "src/dependencies/tool_presentation_dispatcher.rs",
+    "src/dependencies/tool_status_parser.rs",
+    "src/lib.rs"
+  ],
+  "edges": [
+    {
+      "from": "src/backend/conversation_views.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/conversation_views.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/conversation_views.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/conversation_views.rs",
+      "to": "src/dependencies/timeline_window.rs"
+    },
+    {
+      "from": "src/backend/display_projection.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/display_projection.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/display_projection.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/display_projection.rs",
+      "to": "src/dependencies/retry_parser.rs"
+    },
+    {
+      "from": "src/backend/display_projection.rs",
+      "to": "src/dependencies/text_transcript.rs"
+    },
+    {
+      "from": "src/backend/display_projection.rs",
+      "to": "src/dependencies/tool_presentation_dispatcher.rs"
+    },
+    {
+      "from": "src/backend/display_projection.rs",
+      "to": "src/dependencies/tool_status_parser.rs"
+    },
+    {
+      "from": "src/backend/draft_send_owner.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/draft_send_owner.rs",
+      "to": "src/backend/root_endpoint_client.rs"
+    },
+    {
+      "from": "src/backend/draft_send_owner.rs",
+      "to": "src/backend/send_coordinator.rs"
+    },
+    {
+      "from": "src/backend/draft_send_owner.rs",
+      "to": "src/backend/workspace_events.rs"
+    },
+    {
+      "from": "src/backend/draft_send_owner.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/draft_send_owner.rs",
+      "to": "src/dependencies/intervention_queue.rs"
+    },
+    {
+      "from": "src/backend/draft_send_owner.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/draft_send_owner.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/file_changes_owner.rs",
+      "to": "src/backend/file_undo.rs"
+    },
+    {
+      "from": "src/backend/file_changes_owner.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/file_changes_owner.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/file_undo.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/file_undo.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/legacy_model.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/legacy_model.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/legacy_model.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/local_config.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/local_config.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/local_config.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/mcp_manager.rs",
+      "to": "src/backend/tool_dispatch_policy.rs"
+    },
+    {
+      "from": "src/backend/mcp_manager.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/mcp_manager.rs",
+      "to": "src/dependencies/mcp_config.rs"
+    },
+    {
+      "from": "src/backend/mcp_manager.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/mcp_manager.rs",
+      "to": "src/dependencies/native_mcp_peer.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/conversation_views.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/display_projection.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/draft_send_owner.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/file_changes_owner.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/file_undo.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/legacy_model.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/local_config.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/mcp_manager.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/model_cache.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/model_catalog.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/model_registry.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/navigation_catalog.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/navigation_state.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/permission_catalog.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/repository_permission_owner.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/root_endpoint_client.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/send_coordinator.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/send_model.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/send_runtime_bridge.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/session_tool_executor.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/storage_ready.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/terminal_command.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/terminal_delta_pump.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/terminal_delta_worker.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/terminal_log_directory.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/terminal_native_owner.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/terminal_reply_assembler.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/tool_approval_owner.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/tool_dispatch_policy.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/vendor_conversation_query.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/workspace_directory_validator.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/workspace_events.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/workspace_send_application.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/workspace_service.rs"
+    },
+    {
+      "from": "src/backend/mod.rs",
+      "to": "src/backend/workspace_transport.rs"
+    },
+    {
+      "from": "src/backend/model_cache.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/model_cache.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/model_cache.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/model_catalog.rs",
+      "to": "src/backend/legacy_model.rs"
+    },
+    {
+      "from": "src/backend/model_catalog.rs",
+      "to": "src/backend/model_cache.rs"
+    },
+    {
+      "from": "src/backend/model_catalog.rs",
+      "to": "src/backend/model_registry.rs"
+    },
+    {
+      "from": "src/backend/model_catalog.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/model_catalog.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/model_catalog.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/model_catalog.rs",
+      "to": "src/dependencies/session_model_catalog.rs"
+    },
+    {
+      "from": "src/backend/model_registry.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/model_registry.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/model_registry.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/navigation_catalog.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/navigation_catalog.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/navigation_catalog.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/navigation_state.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/navigation_state.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/navigation_state.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/permission_catalog.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/permission_catalog.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/permission_catalog.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/backend/display_projection.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/backend/root_endpoint_client.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/dependencies/parse_token.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/dependencies/text_transcript.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/dependencies/tool_lifecycle.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/dependencies/tool_presentation_dispatcher.rs"
+    },
+    {
+      "from": "src/backend/presentation.rs",
+      "to": "src/dependencies/tool_status_parser.rs"
+    },
+    {
+      "from": "src/backend/repository_permission_owner.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/repository_permission_owner.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/repository_permission_owner.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/repository_permission_owner.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/repository_permission_owner.rs",
+      "to": "src/dependencies/native_file_lock.rs"
+    },
+    {
+      "from": "src/backend/repository_store.rs",
+      "to": "src/backend/model_catalog.rs"
+    },
+    {
+      "from": "src/backend/repository_store.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/repository_store.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/repository_store.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/root_endpoint_client.rs",
+      "to": "src/backend/root_endpoint_client/cancellation.rs"
+    },
+    {
+      "from": "src/backend/root_endpoint_client.rs",
+      "to": "src/backend/root_endpoint_client/http1.rs"
+    },
+    {
+      "from": "src/backend/root_endpoint_client.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/root_endpoint_client.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/root_endpoint_client.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/root_endpoint_client/cancellation.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/root_endpoint_client/cancellation.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/backend/local_config.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/backend/mod.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/backend/model_catalog.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/backend/root_endpoint_client.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/backend/send_model.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/send_coordinator.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/backend/local_config.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/backend/model_catalog.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/backend/terminal_log_directory.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/dependencies/mcp_attachment_text.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/send_model.rs",
+      "to": "src/dependencies/session_static_config.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/backend/local_config.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/backend/model_catalog.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/backend/root_endpoint_client.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/backend/send_coordinator.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/backend/session_tool_executor.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/backend/tool_dispatch_policy.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/send_runtime_bridge.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/session_tool_executor.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/session_tool_executor.rs",
+      "to": "src/backend/send_coordinator.rs"
+    },
+    {
+      "from": "src/backend/session_tool_executor.rs",
+      "to": "src/backend/tool_dispatch_policy.rs"
+    },
+    {
+      "from": "src/backend/session_tool_executor.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/session_tool_executor.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/session_tool_executor.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/session_tool_executor.rs",
+      "to": "src/dependencies/native_session_tool_executor.rs"
+    },
+    {
+      "from": "src/backend/storage_ready.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/storage_ready.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/storage_ready.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_command.rs",
+      "to": "src/backend/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_command.rs",
+      "to": "src/backend/terminal_reply_assembler.rs"
+    },
+    {
+      "from": "src/backend/terminal_command.rs",
+      "to": "src/dependencies/desktop_session_terminal_inbox.rs"
+    },
+    {
+      "from": "src/backend/terminal_command.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_command.rs",
+      "to": "src/dependencies/message_hub_channel.rs"
+    },
+    {
+      "from": "src/backend/terminal_command.rs",
+      "to": "src/dependencies/message_hub_wire.rs"
+    },
+    {
+      "from": "src/backend/terminal_command.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/backend/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/backend/root_endpoint_client.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/backend/terminal_delta_worker.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/dependencies/desktop_session_terminal_inbox.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/dependencies/tool_lifecycle.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_pump.rs",
+      "to": "src/dependencies/tool_presentation_dispatcher.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_worker.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_delta_worker.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_log_directory.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/terminal_log_directory.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_log_directory.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_native_owner.rs",
+      "to": "src/backend/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_native_owner.rs",
+      "to": "src/backend/terminal_command.rs"
+    },
+    {
+      "from": "src/backend/terminal_native_owner.rs",
+      "to": "src/backend/terminal_delta_pump.rs"
+    },
+    {
+      "from": "src/backend/terminal_native_owner.rs",
+      "to": "src/backend/terminal_reply_assembler.rs"
+    },
+    {
+      "from": "src/backend/terminal_native_owner.rs",
+      "to": "src/dependencies/desktop_session_terminal_inbox.rs"
+    },
+    {
+      "from": "src/backend/terminal_native_owner.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_native_owner.rs",
+      "to": "src/dependencies/message_hub_channel.rs"
+    },
+    {
+      "from": "src/backend/terminal_native_owner.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_reply_assembler.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/terminal_reply_assembler.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/backend/session_tool_executor.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/backend/tool_dispatch_policy.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/backend/workspace_directory_validator.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/backend/workspace_events.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/tool_approval_owner.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/tool_dispatch_policy.rs",
+      "to": "src/backend/repository_permission_owner.rs"
+    },
+    {
+      "from": "src/backend/tool_dispatch_policy.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/tool_dispatch_policy.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/tool_dispatch_policy.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/tool_dispatch_policy.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/vendor_conversation_query.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/vendor_conversation_query.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/vendor_conversation_query.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_directory_validator.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_directory_validator.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_directory_validator.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_events.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_events.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_events.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/draft_send_owner.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/file_changes_owner.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/root_endpoint_client.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/send_coordinator.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/send_runtime_bridge.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/session_tool_executor.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/tool_approval_owner.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/tool_dispatch_policy.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/backend/workspace_events.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_send_application.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/local_config.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/model_catalog.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/navigation_catalog.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/navigation_state.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/permission_catalog.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/repository_permission_owner.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/repository_store.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/root_endpoint_client.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/send_coordinator.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/send_runtime_bridge.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/storage_ready.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/terminal_command.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/terminal_delta_pump.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/terminal_log_directory.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/tool_approval_owner.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/tool_dispatch_policy.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/vendor_conversation_query.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/workspace_events.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/workspace_send_application.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/backend/workspace_transport.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_service.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/backend/local_config.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/backend/mcp_manager.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/backend/presentation.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/backend/terminal_delta_pump.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/backend/terminal_native_owner.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/backend/tool_dispatch_policy.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/backend/workspace_events.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/dependencies/desktop_session_terminal_inbox.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/dependencies/native_mcp_peer.rs"
+    },
+    {
+      "from": "src/backend/workspace_transport.rs",
+      "to": "src/dependencies/native_message_hub_owner.rs"
+    },
+    {
+      "from": "src/dependencies/desktop_session_terminal_inbox.rs",
+      "to": "src/backend/mod.rs"
+    },
+    {
+      "from": "src/dependencies/desktop_session_terminal_inbox.rs",
+      "to": "src/backend/terminal_delta_worker.rs"
+    },
+    {
+      "from": "src/dependencies/desktop_session_terminal_inbox.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/desktop_session_terminal_inbox.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/error_contract/mod.rs",
+      "to": "src/dependencies/error_contract/normalization.rs"
+    },
+    {
+      "from": "src/dependencies/error_contract/mod.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/error_contract/mod.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/intervention_queue.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/intervention_queue.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/intervention_queue.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/json_wire/mod.rs",
+      "to": "src/dependencies/json_wire/parser.rs"
+    },
+    {
+      "from": "src/dependencies/mcp_attachment_text.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/mcp_attachment_text.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/mcp_config.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/mcp_config.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/message_hub_channel.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/message_hub_channel.rs",
+      "to": "src/dependencies/message_hub_wire.rs"
+    },
+    {
+      "from": "src/dependencies/message_hub_wire.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/message_hub_wire.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/message_hub_wire.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/desktop_session_terminal_inbox.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/intervention_queue.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/mcp_attachment_text.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/mcp_config.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/message_hub_channel.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/message_hub_wire.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/native_file_lock.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/native_mcp_peer.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/native_message_hub_owner.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/native_session_tool_executor.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/parse_token.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/retry_parser.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/session_model_catalog.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/session_static_config.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/text_transcript.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/timeline_window.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/tool_lifecycle.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/tool_presentation_dispatcher.rs"
+    },
+    {
+      "from": "src/dependencies/mod.rs",
+      "to": "src/dependencies/tool_status_parser.rs"
+    },
+    {
+      "from": "src/dependencies/native_file_lock.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/native_file_lock.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/native_file_lock.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/native_mcp_peer.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/native_mcp_peer.rs",
+      "to": "src/dependencies/message_hub_channel.rs"
+    },
+    {
+      "from": "src/dependencies/native_mcp_peer.rs",
+      "to": "src/dependencies/message_hub_wire.rs"
+    },
+    {
+      "from": "src/dependencies/native_message_hub_owner.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/native_message_hub_owner.rs",
+      "to": "src/dependencies/message_hub_wire.rs"
+    },
+    {
+      "from": "src/dependencies/native_session_tool_executor.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/native_session_tool_executor.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/native_session_tool_executor.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/parse_token.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/parse_token.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/parse_token.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/retry_parser.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/retry_parser.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/retry_parser.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/session_model_catalog.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/session_model_catalog.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/session_static_config.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/session_static_config.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/session_static_config.rs",
+      "to": "src/dependencies/session_model_catalog.rs"
+    },
+    {
+      "from": "src/dependencies/text_transcript.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/text_transcript.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/text_transcript.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/timeline_window.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/timeline_window.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/timeline_window.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/tool_lifecycle.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/tool_lifecycle.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/dependencies/tool_presentation_dispatcher.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/tool_presentation_dispatcher.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/tool_presentation_dispatcher.rs",
+      "to": "src/dependencies/tool_lifecycle.rs"
+    },
+    {
+      "from": "src/dependencies/tool_presentation_dispatcher.rs",
+      "to": "src/dependencies/tool_status_parser.rs"
+    },
+    {
+      "from": "src/dependencies/tool_status_parser.rs",
+      "to": "src/dependencies/error_contract/mod.rs"
+    },
+    {
+      "from": "src/dependencies/tool_status_parser.rs",
+      "to": "src/dependencies/json_wire/mod.rs"
+    },
+    {
+      "from": "src/dependencies/tool_status_parser.rs",
+      "to": "src/dependencies/mod.rs"
+    },
+    {
+      "from": "src/lib.rs",
+      "to": "src/backend/mod.rs"
+    },
+    {
+      "from": "src/lib.rs",
+      "to": "src/dependencies/mod.rs"
+    }
+  ],
+  "asset_edges": [
+    {
+      "from": "src/dependencies/parse_token.rs",
+      "to": "assets/token.json",
+      "sha256": "35926dc42a75596b20150ade23c356f101086f9275bdce771942db21b19a9669"
+    },
+    {
+      "from": "src/dependencies/tool_status_parser.rs",
+      "to": "assets/tool_status.json",
+      "sha256": "3702f2428aaba7fa8a7498b81b5fb3a4a65934e5b61bca3b2d24e3df13a98f1c"
+    }
+  ],
+  "cycles": [
+    [
+      "src/backend/conversation_views.rs",
+      "src/backend/display_projection.rs",
+      "src/backend/draft_send_owner.rs",
+      "src/backend/file_changes_owner.rs",
+      "src/backend/file_undo.rs",
+      "src/backend/legacy_model.rs",
+      "src/backend/local_config.rs",
+      "src/backend/mcp_manager.rs",
+      "src/backend/mod.rs",
+      "src/backend/model_cache.rs",
+      "src/backend/model_catalog.rs",
+      "src/backend/model_registry.rs",
+      "src/backend/navigation_catalog.rs",
+      "src/backend/navigation_state.rs",
+      "src/backend/permission_catalog.rs",
+      "src/backend/presentation.rs",
+      "src/backend/repository_permission_owner.rs",
+      "src/backend/repository_store.rs",
+      "src/backend/root_endpoint_client.rs",
+      "src/backend/root_endpoint_client/cancellation.rs",
+      "src/backend/send_coordinator.rs",
+      "src/backend/send_model.rs",
+      "src/backend/send_runtime_bridge.rs",
+      "src/backend/session_tool_executor.rs",
+      "src/backend/storage_ready.rs",
+      "src/backend/terminal_command.rs",
+      "src/backend/terminal_delta_pump.rs",
+      "src/backend/terminal_delta_worker.rs",
+      "src/backend/terminal_log_directory.rs",
+      "src/backend/terminal_native_owner.rs",
+      "src/backend/terminal_reply_assembler.rs",
+      "src/backend/tool_approval_owner.rs",
+      "src/backend/tool_dispatch_policy.rs",
+      "src/backend/vendor_conversation_query.rs",
+      "src/backend/workspace_directory_validator.rs",
+      "src/backend/workspace_events.rs",
+      "src/backend/workspace_send_application.rs",
+      "src/backend/workspace_service.rs",
+      "src/backend/workspace_transport.rs",
+      "src/dependencies/desktop_session_terminal_inbox.rs",
+      "src/dependencies/error_contract/mod.rs",
+      "src/dependencies/intervention_queue.rs",
+      "src/dependencies/mcp_attachment_text.rs",
+      "src/dependencies/mcp_config.rs",
+      "src/dependencies/message_hub_channel.rs",
+      "src/dependencies/message_hub_wire.rs",
+      "src/dependencies/mod.rs",
+      "src/dependencies/native_file_lock.rs",
+      "src/dependencies/native_mcp_peer.rs",
+      "src/dependencies/native_message_hub_owner.rs",
+      "src/dependencies/native_session_tool_executor.rs",
+      "src/dependencies/parse_token.rs",
+      "src/dependencies/retry_parser.rs",
+      "src/dependencies/session_model_catalog.rs",
+      "src/dependencies/session_static_config.rs",
+      "src/dependencies/text_transcript.rs",
+      "src/dependencies/timeline_window.rs",
+      "src/dependencies/tool_lifecycle.rs",
+      "src/dependencies/tool_presentation_dispatcher.rs",
+      "src/dependencies/tool_status_parser.rs"
+    ]
+  ],
+  "topological_order": null,
+  "scope": "Conservative R005 static local references (including namespace traversal) plus R006 concrete new references; historical edges retained. Not a runtime closure proof. Cycles recomputed; dynamic ownership edges separately listed.",
+  "r006_runtime_ownership": [
+    {
+      "from": "WorkspaceService",
+      "to": "WorkspaceTransport",
+      "relation": "explicit candidate owns transport"
+    },
+    {
+      "from": "WorkspaceTransport",
+      "to": "NativeMessageHubOwner",
+      "relation": "owns server until MCP/inbox/pump close"
+    },
+    {
+      "from": "NativeMessageHubOwner",
+      "to": "installed native executable",
+      "relation": "blocking OS wait, binary ready, stdin EOF, joined exit"
+    },
+    {
+      "from": "PresentationOwner",
+      "to": "Root public HTTP/SSE",
+      "relation": "external stream; cursor and single explicit start"
+    },
+    {
+      "from": "WorkspaceService",
+      "to": "SendCoordinator terminal guard",
+      "relation": "active identity and duplicate fence"
+    },
+    {
+      "from": "WorkspaceService",
+      "to": "Native terminal command peer",
+      "relation": "external correlated reply; no producer frontier claim"
+    }
+  ]
+}

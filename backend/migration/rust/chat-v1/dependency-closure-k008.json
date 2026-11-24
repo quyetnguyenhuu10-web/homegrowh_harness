@@ -1,0 +1,3073 @@
+{
+  "record_id": "CHAT-DEPS-K008-STATIC",
+  "source_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "esbuild_version": "0.28.2",
+  "scope": "Desktop Chat backend and real terminal worker. Canonical authored TS/JS/JSON sources, not parent node_modules dist.",
+  "status": "STATIC_MODULE_GRAPH_NOT_SYMBOL_OR_RUNTIME_PROOF",
+  "entries": [
+    "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+    "package/chat-workspace/internal/session/src/terminal_delta.worker.ts"
+  ],
+  "counts": {
+    "nodes": 87,
+    "edges": 237,
+    "new_dependency_nodes": 50,
+    "nonzero_output_nodes": 75,
+    "external_specifiers": 17,
+    "cycles": 0
+  },
+  "nodes": [
+    {
+      "id": "package/error_contract/src/error.public.ts",
+      "sha256": "777ef8101ca5d31c002069de5dc42e78de5488591913851ba214825f90a09d98",
+      "bytes": 9149,
+      "emitted_bytes": 7343,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/desktop_protocol/src/chat_ui.ts",
+      "sha256": "bf197cd26749b31cd6ae618234f23be0b46b2b99902834d983c1a6074a3c0979",
+      "bytes": 2387,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/desktop_protocol/src/vendor_title.ts",
+      "sha256": "f089df6ff7e656f603ecc8dfa6837f4bf15615ce563edc7a7eac646daf44a863",
+      "bytes": 1376,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/desktop_protocol/src/protocol.public.ts",
+      "sha256": "27c67df1d7a140e63d9276274bfa3515de70062e0dcea2ff13d7aed6dc738998",
+      "bytes": 29956,
+      "emitted_bytes": 22359,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "sha256": "7c8c25ed300fe6d93186c095d051af7d1e467137a99236d5331e0008fdc48e33",
+      "bytes": 7757,
+      "emitted_bytes": 7336,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/conversation-timeline/src/error.ts",
+      "sha256": "48f7f447c7adf3af693a128ae0c5d4eb1d285584e2d1517e2c80344be73aaaf5",
+      "bytes": 1943,
+      "emitted_bytes": 1638,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/conversation-timeline/src/timeline.public.ts",
+      "sha256": "1136a617ab1c65e8ad9c16b5f7aa98b9ef71ac3d6f2fb56ae7466e4795329984",
+      "bytes": 7833,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/conversation-timeline/src/viewport.public.ts",
+      "sha256": "bb39ac657c04c00b8873f17547cdf10d4882eccc6fc44db7bbcee0df1e89dfdb",
+      "bytes": 4234,
+      "emitted_bytes": 3182,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/conversation-timeline/src/transcript.public.ts",
+      "sha256": "6b7fad178e5a8deccfd08b0ab06c5ee66277bc3d4ea5a287ba2e010756041f7f",
+      "bytes": 4554,
+      "emitted_bytes": 3700,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/conversation-timeline/src/index.ts",
+      "sha256": "e653a3bac38a8bf492aedec6fb7c647706bf0e5759178ad1a133f77e74aa3eef",
+      "bytes": 378,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-workspace/src/paging_limits.shared_leaf.ts",
+      "sha256": "10d66e544121b7f0a156fdeeb9665b3966442246132c5c617b87c776143668e1",
+      "bytes": 778,
+      "emitted_bytes": 58,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/chat-conversation-views.mjs",
+      "sha256": "af15c6a0be532293df6b0195e5b5a7f8058cea0685f611965e734dc01fc8f457",
+      "bytes": 12938,
+      "emitted_bytes": 12024,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/chat-local-config.mjs",
+      "sha256": "db9d7be3c152ed5cb332e1d61fda98ee1f8dcd31a587736502cf55f0ec3aa488",
+      "bytes": 5644,
+      "emitted_bytes": 5488,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-client/src/error.ts",
+      "sha256": "78fd6201071d50bbc747f9c4fa6d699beab232b5baf3402809713f3d364e9b95",
+      "bytes": 393,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-client/src/send.public.ts",
+      "sha256": "6eda07ed60d6d3e3238141e82e57f2c8d02be57d58952b293e05332d2107d6a5",
+      "bytes": 9870,
+      "emitted_bytes": 334,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/message_hub/ts/hub-channel.ts",
+      "sha256": "4b17ea81fb9a65eb676c79df0249ba978450bb73f397ea2e83b6b9f869f20ea4",
+      "bytes": 13210,
+      "emitted_bytes": 12543,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/message_hub/ts/channel.public.ts",
+      "sha256": "cc743a5522bef804f49f25244491b6ebb81bbbaa1e6e138a7cd38c1481031680",
+      "bytes": 348,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-workspace/internal/session/src/session.validate.ts",
+      "sha256": "bd5a324f1410d81c1698a6375b27de66db271159f09a726b022be1ec7d8e991d",
+      "bytes": 4648,
+      "emitted_bytes": 180,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/internal/session/src/session.codex_endpoint.ts",
+      "sha256": "31b73d7eba9190485aae8094afecabd13c27d3efd2acb2e1e18038da9bb93cc5",
+      "bytes": 709,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-workspace/internal/session/src/session.workspace_access.ts",
+      "sha256": "035962ce58f32aa961fd16fb396a7778b00bb96ed2c15d52815b851987e1c1ca",
+      "bytes": 1627,
+      "emitted_bytes": 1110,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/internal/session/src/retry_backoff.ts",
+      "sha256": "dcf47be1c57d01484e2cacbbfc8465befd866f426f23b88cec59913112a33d30",
+      "bytes": 653,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-workspace/internal/session/src/session.previous_context.ts",
+      "sha256": "9cf1a2aa9c98c8c28ba36aacb8ce61ceb773a28d239d4cbab4ecb99cd57becef",
+      "bytes": 2621,
+      "emitted_bytes": 47,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/internal/session/src/terminal_delta.shared_leaf.ts",
+      "sha256": "fa5f5e6385e807f5e98ca4311f38aa02248a57546dedb78eb6fc59fcc842469a",
+      "bytes": 8816,
+      "emitted_bytes": 7171,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/internal/session/src/session.public.ts",
+      "sha256": "530b0589d20c32b8af2e051bb956f655a2c00a03909bdffc7df4d15b4c1bd2c0",
+      "bytes": 53715,
+      "emitted_bytes": 358,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/mcp-workspace/src/error.shared_leaf.ts",
+      "sha256": "7815e6507fa2de5cf3469b03aa5fca76efb5b11704c6e8111d629596318ee500",
+      "bytes": 3170,
+      "emitted_bytes": 2302,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/mcp-workspace/src/record.shared_leaf.ts",
+      "sha256": "9cdee68b114bfeb69c103fbb6776e6e7218e79636fec0b1b64dee4c9eb484bee",
+      "bytes": 627,
+      "emitted_bytes": 107,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/mcp-workspace/src/validation.schemas.json",
+      "sha256": "be4854cdfd776db28ee137ca33f5368e96cd95ef3e42ccbaf8b368d0dc071cf1",
+      "bytes": 4586,
+      "emitted_bytes": 4384,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/mcp-workspace/src/validation.ts",
+      "sha256": "deee6b09b504773ff15f682867ca4c8b32c016b00ca9181f812656a0105ab4a4",
+      "bytes": 707,
+      "emitted_bytes": 499,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/mcp-workspace/src/mcp_store.ts",
+      "sha256": "01d0f5393dafb417f5988fbdf0d7bd910c5b573ae7e94dfb523e5801b9e37338",
+      "bytes": 7130,
+      "emitted_bytes": 6467,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/mcp-workspace/src/mcp.public.ts",
+      "sha256": "fba9679f339d17ef9a31395d005241dd560566710ee2c4ebd2087558f6c30091",
+      "bytes": 6984,
+      "emitted_bytes": 6383,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/mcp-workspace/index.ts",
+      "sha256": "5ad12159ada2b5067ab6edc1b95172225f96204eeb3f4f916ece4320c46d03a3",
+      "bytes": 415,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-client/src/intervention.public.ts",
+      "sha256": "033b83575423f2a29b04f5c7c463382ce6d0f881393274b0673c53fef9183acc",
+      "bytes": 12410,
+      "emitted_bytes": 10590,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/tool-status/src/json_failure.ts",
+      "sha256": "4b206d6b362c76ebc9612706ba6acf50f9618537f5f73ff69475e79b8954b71f",
+      "bytes": 7171,
+      "emitted_bytes": 6366,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/tool-status/src/tool_status.public.ts",
+      "sha256": "f1334c30e3a2c1e7a98a2f54769a81913f233d2393a5bb438bd302a03c4f6719",
+      "bytes": 28852,
+      "emitted_bytes": 25940,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/tool-status/tool_status.json",
+      "sha256": "3702f2428aaba7fa8a7498b81b5fb3a4a65934e5b61bca3b2d24e3df13a98f1c",
+      "bytes": 31511,
+      "emitted_bytes": 29920,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/parse-token/src/token.json",
+      "sha256": "35926dc42a75596b20150ade23c356f101086f9275bdce771942db21b19a9669",
+      "bytes": 4536,
+      "emitted_bytes": 4379,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/native-file-lock/src/error.ts",
+      "sha256": "8da2ae38910bbc73d8628ed01f56cbbfd72121729fef25af0e4ad2291d376445",
+      "bytes": 2176,
+      "emitted_bytes": 1881,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/native-file-lock/src/client.public.ts",
+      "sha256": "6e2ac3c6b84217c9185c2a4a054b43823b2b834c53db04ec29afe21dbeb34c98",
+      "bytes": 7626,
+      "emitted_bytes": 7398,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/native-file-lock/src/index.ts",
+      "sha256": "e896fbf395e580225002548eb032d66ea84a68cca6b351902e1df032be185bce",
+      "bytes": 171,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-workspace/src/backend/repository.permissions.ts",
+      "sha256": "d12cf0dfcb0f59946d1cff0419ee5a1b74090520a9fb5106fdec7cf254c8edc3",
+      "bytes": 18116,
+      "emitted_bytes": 14600,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/repository.public.ts",
+      "sha256": "244d8be0ffb75485fb6d815036df98b86463772d377593e7217411ed9e2a0158",
+      "bytes": 23872,
+      "emitted_bytes": 20603,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/model_registry.ts",
+      "sha256": "56b10ab5a49f68e6c75c894abb3622de6a1abb0e53426b4ac357104866bb3a83",
+      "bytes": 7521,
+      "emitted_bytes": 6107,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/model_catalog_cache.ts",
+      "sha256": "dad3860273a4181118bd3c0e75b0c37bfc7f8d76cc85b3cddd083e857c38af26",
+      "bytes": 1013,
+      "emitted_bytes": 322,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/model_catalog.public.ts",
+      "sha256": "46f0cd3bf1d0487782febfb18d8ad6b1f428264a13a77d290c476a0f94563be7",
+      "bytes": 12002,
+      "emitted_bytes": 7884,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "sha256": "78841f03432578e0bb23be8bd635bcde8b7eb8641e24545a8a4e872b0b8f7a97",
+      "bytes": 5647,
+      "emitted_bytes": 3979,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/uint64.shared_leaf.ts",
+      "sha256": "4ca1b45cc7aae3a3994655edb542b7974cbb45f82180c2dc9f2c66767487c7a9",
+      "bytes": 923,
+      "emitted_bytes": 210,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/commands.ts",
+      "sha256": "18c2f4a96fb68574581b6691dee265ee167ded839ff2c5d2c723c2b71a5c5ea3",
+      "bytes": 16513,
+      "emitted_bytes": 13438,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+      "sha256": "ae9109274d8137842a412656f192d09f17d67d02e694b577845233018d18b794",
+      "bytes": 12573,
+      "emitted_bytes": 9942,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/credential.ts",
+      "sha256": "17f8735be449657cc7c8b2d5a37781f2512603a4378c11b4f5bdab108368079f",
+      "bytes": 298,
+      "emitted_bytes": 129,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/events.ts",
+      "sha256": "ee3fd22fcfa4b2b08229ed89cb715495f285be0cff9612fc2fd9c586a7143abc",
+      "bytes": 7333,
+      "emitted_bytes": 5863,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/session_current.ts",
+      "sha256": "bbb79c77519953e7204bb30ba68e26ab835f56198e47345e3473e7ad0c1d2010",
+      "bytes": 752,
+      "emitted_bytes": 331,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/history_policy.ts",
+      "sha256": "7780f1e15eb1333f5e2cb71092359a5d37bc3723f0f3b62402a05aab19728fd4",
+      "bytes": 2401,
+      "emitted_bytes": 1597,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/image_history.ts",
+      "sha256": "a144ac9ccdc88677a0fa94fd9740c8572396f8de8d96e336f5c50af2c7523490",
+      "bytes": 5042,
+      "emitted_bytes": 3756,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/model_multimodal.ts",
+      "sha256": "b647303fc8c46c3f243237a193b63f02c3bcde7aba3ae461d7733a58a71932d5",
+      "bytes": 889,
+      "emitted_bytes": 553,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/runtime/hub-transport.ts",
+      "sha256": "264ce32ede9db924b91a4e70a787c1395f2a695f4da8e04ed43eb372b6aaaf18",
+      "bytes": 19484,
+      "emitted_bytes": 15348,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/runtime/process.ts",
+      "sha256": "8db04fe60b9d29a09e05c4d5bdf80aa039462b5cadbc4cf11f38c288a74e7937",
+      "bytes": 6592,
+      "emitted_bytes": 5120,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/settings.ts",
+      "sha256": "4d4ace46376f20970dd087c74038310bc183d17eb220b7378840fab6574f5ec2",
+      "bytes": 436,
+      "emitted_bytes": 154,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/session_api.public.ts",
+      "sha256": "f6fd1b41e4b17a7892151a6f12089e45ff4e219dc471db742cd59092f3240b71",
+      "bytes": 87058,
+      "emitted_bytes": 69513,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/session-runtime-v2/src/index.ts",
+      "sha256": "51396fa99e5c4cde68462f5de8ed620716ec9e3829d78a25219f6d7e54a40834",
+      "bytes": 802,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-workspace/src/backend/legacy_model.public.ts",
+      "sha256": "ed75308f47204efe5154b479270dd3ec19b6417f1eeef5c25fd990a1d93c0a63",
+      "bytes": 3929,
+      "emitted_bytes": 3285,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/permission_catalog.public.ts",
+      "sha256": "6948c9929f92bb2f40ffcd0834f6eedd7068006c4f2740ae20f1cbf639833efa",
+      "bytes": 1413,
+      "emitted_bytes": 930,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "sha256": "78a55aa2cf34de81c3568d506c92304a5b5790563e7f0c224610d654a6e91c41",
+      "bytes": 6838,
+      "emitted_bytes": 2291,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/fonts.public.ts",
+      "sha256": "3208ca76904e1ca9290aece3bee7bd9dbbf01a357962b099a48c7291d4b5456a",
+      "bytes": 12456,
+      "emitted_bytes": 11169,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "sha256": "8fb4dab2d1089623c42559ff0ca8108b1429370dfaf0c7fff0b8a510be739c4f",
+      "bytes": 30611,
+      "emitted_bytes": 28503,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/chat-terminal-logs.mjs",
+      "sha256": "02fc61bb046fcbb093b2bb5cb265dd8bd6d0d7b54af7eedfeb2c330a59cd2c82",
+      "bytes": 2539,
+      "emitted_bytes": 2277,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/chat-navigation-state.mjs",
+      "sha256": "1d0f50e1c911a0cb4fba080b007994606691e294bec792a806b628e66e9b9d56",
+      "bytes": 4861,
+      "emitted_bytes": 4528,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/chat-navigation-catalog.mjs",
+      "sha256": "584505688b263e890247a0fe18a0a01b905cad4f49dd0d6282dbd837d4d60c84",
+      "bytes": 1834,
+      "emitted_bytes": 1617,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "sha256": "572e31380f61e49646bc3fd933df39630f88f221913be5e6088d76e5f803c86a",
+      "bytes": 5432,
+      "emitted_bytes": 5462,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/tool_dispatch_policy.public.ts",
+      "sha256": "132cbc31ad63dc64db8360fc3d9443689e148e2a77bea955c3f1805b0e75d87d",
+      "bytes": 10799,
+      "emitted_bytes": 8406,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/terminal_native_owner.public.ts",
+      "sha256": "3b537f06d4d551e0dd17db752d4ba25a5183bc61da538e34ee2ac7f94ea925e3",
+      "bytes": 10990,
+      "emitted_bytes": 8734,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "sha256": "6f17573512cb404701da3516b38136e660c1392525a6535760dc8f5925232b9a",
+      "bytes": 28538,
+      "emitted_bytes": 24243,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "lib/parse-token/src/parse_token.public.ts",
+      "sha256": "896146ee9f16ae0338034bf12060f181cd505721c2c8abc4d0b74e9b8da105c1",
+      "bytes": 7879,
+      "emitted_bytes": 6495,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/presentation.public.ts",
+      "sha256": "d4526c29061e423406a8a24c2b01218aa1776a001cc9090d02f80605b6ad58b7",
+      "bytes": 33756,
+      "emitted_bytes": 26162,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/lib/conversation_list/src/vendor_conversations.public.ts",
+      "sha256": "2c9988061ff2cf9ea650029efa83307295312e6c42aca1ec748ffd5b4d36a19e",
+      "bytes": 1157,
+      "emitted_bytes": 855,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/file-change-ledger/src/error.ts",
+      "sha256": "8a0787838fab7eabd0fd553984a2d6d19fdf0fdd6559f84ce3366dfb78f3e2a5",
+      "bytes": 961,
+      "emitted_bytes": 744,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/file-change-ledger/src/ledger.public.ts",
+      "sha256": "98a103a00f1022c5b06befc0a97d07d67070e25fff7ddbed546e49cf3448c110",
+      "bytes": 4156,
+      "emitted_bytes": 3714,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/file-change-ledger/src/undo.public.ts",
+      "sha256": "9486d0e89ebe35f724e46fa18ea79b085f87c052d9d12a417df253cf4568876a",
+      "bytes": 2583,
+      "emitted_bytes": 2161,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/file-change-ledger/src/index.ts",
+      "sha256": "b17aa9522438abb267fce79b1d12c34a82108b9450048c6e0c8df8c0437f41fe",
+      "bytes": 270,
+      "emitted_bytes": 0,
+      "outputs": []
+    },
+    {
+      "id": "package/chat-workspace/src/backend/file_undo.shared_leaf.ts",
+      "sha256": "cdad511d477b4146767e437125dce250b2bae074deae3ed3ff927ca03056f6ce",
+      "bytes": 38742,
+      "emitted_bytes": 33796,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "sha256": "8b166861877b5f642c79fce332c3b8e86d2f3c51ad0060d156a5588dab2d1cef",
+      "bytes": 5762,
+      "emitted_bytes": 5122,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/src/backend/display_projection.public.ts",
+      "sha256": "80805b4d9eb2fe5c41688bd416114f11c1a648c872e3093bc60d17e195b92fab",
+      "bytes": 52706,
+      "emitted_bytes": 45543,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "sha256": "bdba8da8660ee9bb0b44d75a068cfac9c7f1dcdb37a483c3c997378e6c696274",
+      "bytes": 85674,
+      "emitted_bytes": 80897,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/root-endpoint-client.mjs",
+      "sha256": "3472bfb779dda5d36e3f9f925341c4958202677226376d6f6f686b189ebf2e3c",
+      "bytes": 7168,
+      "emitted_bytes": 6813,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+      "sha256": "d0561551ccc0d25ea85c2c676898195db6a61ae11de8c4f4c4130d9f6ffef901",
+      "bytes": 4631,
+      "emitted_bytes": 4104,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "sha256": "d3c60953e075c84e9ea2f7996e7ffaeb45cf4846aefed41c91097d9bcace7899",
+      "bytes": 6921,
+      "emitted_bytes": 6759,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+      "sha256": "ab1d4c1e700445c5c10466d309c9ef9621d6c86147ca51398dae12026083df41",
+      "bytes": 959,
+      "emitted_bytes": 870,
+      "outputs": [
+        "__dependency_graph_only/plugins/chat-workspace/scripts/workspace-backend-cli.js"
+      ]
+    },
+    {
+      "id": "package/chat-workspace/internal/session/src/terminal_delta.worker.ts",
+      "sha256": "12a7b78e6955e07574c671fe88c7b6c76135ec4cd1cf344ad5489f36637591b5",
+      "bytes": 2282,
+      "emitted_bytes": 1675,
+      "outputs": [
+        "__dependency_graph_only/package/chat-workspace/internal/session/src/terminal_delta.worker.js"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "package/desktop_protocol/src/protocol.public.ts",
+      "to": "package/desktop_protocol/src/chat_ui.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat_ui.js"
+    },
+    {
+      "from": "package/desktop_protocol/src/protocol.public.ts",
+      "to": "package/desktop_protocol/src/vendor_title.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./vendor_title.js"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "package/conversation-timeline/src/timeline.public.ts",
+      "to": "package/conversation-timeline/src/error.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.js"
+    },
+    {
+      "from": "package/conversation-timeline/src/viewport.public.ts",
+      "to": "package/conversation-timeline/src/error.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.js"
+    },
+    {
+      "from": "package/conversation-timeline/src/transcript.public.ts",
+      "to": "package/conversation-timeline/src/error.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.js"
+    },
+    {
+      "from": "package/conversation-timeline/src/index.ts",
+      "to": "package/conversation-timeline/src/timeline.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./timeline.public.js"
+    },
+    {
+      "from": "package/conversation-timeline/src/index.ts",
+      "to": "package/conversation-timeline/src/viewport.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./viewport.public.js"
+    },
+    {
+      "from": "package/conversation-timeline/src/index.ts",
+      "to": "package/conversation-timeline/src/transcript.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./transcript.public.js"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-conversation-views.mjs",
+      "to": "package/conversation-timeline/src/index.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/conversation-timeline"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-conversation-views.mjs",
+      "to": "package/chat-workspace/src/paging_limits.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/paging_limits.shared_leaf.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-local-config.mjs",
+      "to": "node:fs",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-local-config.mjs",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-local-config.mjs",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-local-config.mjs",
+      "to": "smol-toml",
+      "kind": "import-statement",
+      "external": true,
+      "original": "smol-toml"
+    },
+    {
+      "from": "package/chat-client/src/send.public.ts",
+      "to": "package/chat-client/src/error.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.js"
+    },
+    {
+      "from": "lib/message_hub/ts/hub-channel.ts",
+      "to": "node:child_process",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:child_process"
+    },
+    {
+      "from": "lib/message_hub/ts/channel.public.ts",
+      "to": "lib/message_hub/ts/hub-channel.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./hub-channel.js"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.validate.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.validate.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.workspace_access.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.workspace_access.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.previous_context.ts",
+      "to": "node:util",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:util"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/terminal_delta.shared_leaf.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/terminal_delta.shared_leaf.ts",
+      "to": "node:os",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:os"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "node:util",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:util"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "package/chat-workspace/internal/session/src/session.validate.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./session.validate.js"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "package/chat-workspace/internal/session/src/session.codex_endpoint.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./session.codex_endpoint.js"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "package/chat-workspace/internal/session/src/session.workspace_access.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./session.workspace_access.js"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "package/chat-workspace/internal/session/src/retry_backoff.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./retry_backoff.js"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "package/chat-workspace/internal/session/src/session.previous_context.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./session.previous_context.js"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "node:worker_threads",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:worker_threads"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/session.public.ts",
+      "to": "package/chat-workspace/internal/session/src/terminal_delta.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./terminal_delta.shared_leaf.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/validation.ts",
+      "to": "ajv/dist/2020.js",
+      "kind": "import-statement",
+      "external": true,
+      "original": "ajv/dist/2020.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/validation.ts",
+      "to": "lib/mcp-workspace/src/validation.schemas.json",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./validation.schemas.json"
+    },
+    {
+      "from": "lib/mcp-workspace/src/validation.ts",
+      "to": "lib/mcp-workspace/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp_store.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp_store.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp_store.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp_store.ts",
+      "to": "smol-toml",
+      "kind": "import-statement",
+      "external": true,
+      "original": "smol-toml"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp_store.ts",
+      "to": "lib/mcp-workspace/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp_store.ts",
+      "to": "lib/mcp-workspace/src/record.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./record.shared_leaf.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp_store.ts",
+      "to": "lib/mcp-workspace/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp.public.ts",
+      "to": "lib/mcp-workspace/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp.public.ts",
+      "to": "lib/mcp-workspace/src/record.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./record.shared_leaf.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp.public.ts",
+      "to": "lib/mcp-workspace/src/validation.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./validation.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp.public.ts",
+      "to": "lib/mcp-workspace/src/mcp_store.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./mcp_store.js"
+    },
+    {
+      "from": "lib/mcp-workspace/src/mcp.public.ts",
+      "to": "lib/mcp-workspace/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/mcp-workspace/index.ts",
+      "to": "lib/mcp-workspace/src/mcp.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./src/mcp.public.js"
+    },
+    {
+      "from": "lib/tool-status/src/tool_status.public.ts",
+      "to": "lib/tool-status/src/json_failure.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./json_failure.js"
+    },
+    {
+      "from": "package/native-file-lock/src/client.public.ts",
+      "to": "node:child_process",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:child_process"
+    },
+    {
+      "from": "package/native-file-lock/src/client.public.ts",
+      "to": "node:readline",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:readline"
+    },
+    {
+      "from": "package/native-file-lock/src/client.public.ts",
+      "to": "package/native-file-lock/src/error.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.js"
+    },
+    {
+      "from": "package/native-file-lock/src/index.ts",
+      "to": "package/native-file-lock/src/client.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./client.public.js"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.permissions.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.permissions.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "node:sqlite",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:sqlite"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "smol-toml",
+      "kind": "import-statement",
+      "external": true,
+      "original": "smol-toml"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "package/native-file-lock/src/index.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/native-file-lock"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/repository.public.ts",
+      "to": "package/chat-workspace/src/backend/repository.permissions.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./repository.permissions.js"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/model_catalog.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/model_catalog.public.ts",
+      "to": "package/chat-workspace/src/backend/model_registry.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./model_registry.js"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/model_catalog.public.ts",
+      "to": "package/chat-workspace/src/backend/model_catalog_cache.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./model_catalog_cache.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/commands.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/commands.ts",
+      "to": "lib/session-runtime-v2/src/uint64.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./uint64.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/commands.ts",
+      "to": "lib/session-runtime-v2/src/uint64.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./uint64.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+      "to": "node:child_process",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:child_process"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+      "to": "smol-toml",
+      "kind": "import-statement",
+      "external": true,
+      "original": "smol-toml"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/credential.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/credential.ts",
+      "to": "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./credential_runtime.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/events.ts",
+      "to": "lib/session-runtime-v2/src/uint64.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./uint64.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/events.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_current.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/runtime/hub-transport.ts",
+      "to": "node:child_process",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:child_process"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/runtime/hub-transport.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/runtime/hub-transport.ts",
+      "to": "cbor-x",
+      "kind": "import-statement",
+      "external": true,
+      "original": "cbor-x"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/runtime/hub-transport.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/runtime/process.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/settings.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/settings.ts",
+      "to": "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./credential_runtime.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/commands.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./commands.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/credential.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./credential.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/events.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./events.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/session_current.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./session_current.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "node:fs",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "smol-toml",
+      "kind": "import-statement",
+      "external": true,
+      "original": "smol-toml"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/history_policy.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./history_policy.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/image_history.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./image_history.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/model_multimodal.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./model_multimodal.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "node:child_process",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:child_process"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/runtime/hub-transport.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./runtime/hub-transport.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/commands.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./commands.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/events.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./events.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/error.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.shared_leaf.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/runtime/process.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./runtime/process.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/settings.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./settings.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/session_api.public.ts",
+      "to": "lib/session-runtime-v2/src/credential.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./credential.js"
+    },
+    {
+      "from": "lib/session-runtime-v2/src/index.ts",
+      "to": "lib/session-runtime-v2/src/session_api.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./session_api.public.js"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/legacy_model.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/legacy_model.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/legacy_model.public.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/permission_catalog.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/permission_catalog.public.ts",
+      "to": "smol-toml",
+      "kind": "import-statement",
+      "external": true,
+      "original": "smol-toml"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "to": "node:sqlite",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:sqlite"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/fonts.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/fonts.public.ts",
+      "to": "node:fs",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/fonts.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/fonts.public.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/fonts.public.ts",
+      "to": "node:stream/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:stream/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/fonts.public.ts",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/fonts.public.ts",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "to": "node:child_process",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:child_process"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "to": "node:readline",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:readline"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-terminal-logs.mjs",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-terminal-logs.mjs",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-navigation-state.mjs",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-navigation-state.mjs",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-navigation-state.mjs",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "to": "node:child_process",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:child_process"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "to": "lib/message_hub/ts/channel.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/message-hub/channel"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "to": "lib/mcp-workspace/index.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/mcp-workspace"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/tool_dispatch_policy.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/tool_dispatch_policy.public.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/tool_dispatch_policy.public.ts",
+      "to": "smol-toml",
+      "kind": "import-statement",
+      "external": true,
+      "original": "smol-toml"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/terminal_native_owner.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/terminal_native_owner.public.ts",
+      "to": "cbor-x",
+      "kind": "import-statement",
+      "external": true,
+      "original": "cbor-x"
+    },
+    {
+      "from": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "to": "lib/tool-status/src/tool_status.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/tool-status"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/presentation.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/presentation.public.ts",
+      "to": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/tool-presentation-dispatcher"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/presentation.public.ts",
+      "to": "lib/parse-token/src/parse_token.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/parse-token"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/presentation.public.ts",
+      "to": "package/conversation-timeline/src/index.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/conversation-timeline"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/presentation.public.ts",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/presentation.public.ts",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "package/file-change-ledger/src/ledger.public.ts",
+      "to": "package/file-change-ledger/src/error.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.js"
+    },
+    {
+      "from": "package/file-change-ledger/src/undo.public.ts",
+      "to": "package/file-change-ledger/src/error.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./error.js"
+    },
+    {
+      "from": "package/file-change-ledger/src/index.ts",
+      "to": "package/file-change-ledger/src/ledger.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./ledger.public.js"
+    },
+    {
+      "from": "package/file-change-ledger/src/index.ts",
+      "to": "package/file-change-ledger/src/undo.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./undo.public.js"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_undo.shared_leaf.ts",
+      "to": "node:child_process",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:child_process"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_undo.shared_leaf.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_undo.shared_leaf.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_undo.shared_leaf.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "to": "package/file-change-ledger/src/index.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/file-change-ledger"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "to": "package/chat-workspace/src/backend/file_undo.shared_leaf.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./file_undo.shared_leaf.js"
+    },
+    {
+      "from": "package/chat-workspace/src/backend/display_projection.public.ts",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "lib/message_hub/ts/channel.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/message-hub/channel"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/internal/session/src/session.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-session"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "lib/mcp-workspace/index.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/mcp-workspace"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-client/src/intervention.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/chat-client/intervention"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "node:fs",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "node:stream",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:stream"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "lib/tool-status/src/tool_status.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/tool-status"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "lib/tool-status/tool_status.json",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/tool-status/tool_status.json"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "lib/parse-token/src/token.json",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/parse-token/token.json"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/repository.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/repository.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/model_catalog.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/model_catalog.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "lib/session-runtime-v2/src/index.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/session-runtime-v2"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/legacy_model.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/legacy_model.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/permission_catalog.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/permission_catalog.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/storage_ready.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/fonts.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/fonts.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/native-file-lock/src/client.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/native-file-lock/src/client.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/session_tool_executor.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-terminal-logs.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-terminal-logs.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-local-config.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-local-config.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-navigation-state.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-navigation-state.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-navigation-catalog.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-navigation-catalog.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-mcp-peer.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/tool_dispatch_policy.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/tool_dispatch_policy.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/terminal_native_owner.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/terminal_native_owner.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/presentation.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/presentation.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/lib/conversation_list/src/vendor_conversations.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/lib/conversation_list/src/vendor_conversations.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/file_changes_owner.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/internal/session/src/session.workspace_access.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/internal/session/src/session.workspace_access.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/src/backend/display_projection.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "../../../package/chat-workspace/src/backend/display_projection.public.ts"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "to": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/tool-presentation-dispatcher"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/root-endpoint-client.mjs",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+      "to": "node:http",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:http"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+      "to": "package/desktop_protocol/src/protocol.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/desktop-protocol"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "node:crypto",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:crypto"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "node:fs/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs/promises"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "node:fs",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "node:fs",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:fs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "node:stream",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:stream"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "node:stream/promises",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:stream/promises"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-renderer-http.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-conversation-views.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-conversation-views.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-local-config.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-local-config.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "package/chat-client/src/send.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/chat-client/send"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./workspace-backend-service.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "plugins/chat-workspace/scripts/root-endpoint-client.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./root-endpoint-client.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "to": "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./chat-host-model-http.mjs"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+      "to": "node:url",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:url"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+      "to": "node:path",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:path"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+      "to": "package/error_contract/src/error.public.ts",
+      "kind": "import-statement",
+      "external": false,
+      "original": "@hh/error-contract"
+    },
+    {
+      "from": "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+      "to": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "kind": "import-statement",
+      "external": false,
+      "original": "./workspace-endpoint-cli.mjs"
+    },
+    {
+      "from": "package/chat-workspace/internal/session/src/terminal_delta.worker.ts",
+      "to": "node:worker_threads",
+      "kind": "import-statement",
+      "external": true,
+      "original": "node:worker_threads"
+    }
+  ],
+  "cycles": [],
+  "aliases": [
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "specifier": "@hh/chat-client/send",
+      "source": "package/chat-client/src/send.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/root-endpoint-client.mjs",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-conversation-views.mjs",
+      "specifier": "@hh/conversation-timeline",
+      "source": "package/conversation-timeline/src/index.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/message-hub/channel",
+      "source": "lib/message_hub/ts/channel.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/desktop-session",
+      "source": "package/chat-workspace/internal/session/src/session.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/mcp-workspace",
+      "source": "lib/mcp-workspace/index.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/chat-client/intervention",
+      "source": "package/chat-client/src/intervention.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/tool-status",
+      "source": "lib/tool-status/src/tool_status.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/tool-status/tool_status.json",
+      "source": "lib/tool-status/tool_status.json"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/parse-token/token.json",
+      "source": "lib/parse-token/src/token.json"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/session-runtime-v2",
+      "source": "lib/session-runtime-v2/src/index.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "specifier": "@hh/tool-presentation-dispatcher",
+      "source": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-navigation-state.mjs",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/presentation.public.ts",
+      "specifier": "@hh/tool-presentation-dispatcher",
+      "source": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "specifier": "@hh/message-hub/channel",
+      "source": "lib/message_hub/ts/channel.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "specifier": "@hh/tool-status",
+      "source": "lib/tool-status/src/tool_status.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/presentation.public.ts",
+      "specifier": "@hh/parse-token",
+      "source": "lib/parse-token/src/parse_token.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/fonts.public.ts",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/presentation.public.ts",
+      "specifier": "@hh/conversation-timeline",
+      "source": "package/conversation-timeline/src/index.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/fonts.public.ts",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "specifier": "@hh/file-change-ledger",
+      "source": "package/file-change-ledger/src/index.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/repository.public.ts",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "specifier": "@hh/mcp-workspace",
+      "source": "lib/mcp-workspace/index.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/presentation.public.ts",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/repository.public.ts",
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/presentation.public.ts",
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts"
+    },
+    {
+      "importer": "package/chat-workspace/src/backend/repository.public.ts",
+      "specifier": "@hh/native-file-lock",
+      "source": "package/native-file-lock/src/index.ts"
+    }
+  ],
+  "package_resolution": [
+    {
+      "specifier": "@hh/error-contract",
+      "source": "package/error_contract/src/error.public.ts",
+      "source_sha256": "777ef8101ca5d31c002069de5dc42e78de5488591913851ba214825f90a09d98",
+      "package_json": "package/error_contract/package.json",
+      "package_sha256": "0a272dd00d1cc6cb0f5585277f7794fcdaadb0a5dc50b9c1deac1183925c2579",
+      "basis": "package/error_contract/error.mjs + scripts/build.mjs canonical authored source",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+        "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+        "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+        "plugins/chat-workspace/scripts/root-endpoint-client.mjs",
+        "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+        "package/chat-workspace/src/backend/storage_ready.public.ts",
+        "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+        "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+        "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+        "package/chat-workspace/src/backend/fonts.public.ts",
+        "package/chat-workspace/src/backend/presentation.public.ts",
+        "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+        "package/chat-workspace/src/backend/repository.public.ts"
+      ],
+      "module_closure": [
+        "package/error_contract/src/error.public.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/desktop-protocol",
+      "source": "package/desktop_protocol/src/protocol.public.ts",
+      "source_sha256": "27c67df1d7a140e63d9276274bfa3515de70062e0dcea2ff13d7aed6dc738998",
+      "package_json": "package/desktop_protocol/package.json",
+      "package_sha256": "139e3d657fe038f64de3adc462eb4c2813f5c6a9e62e8aa0f4cc2335efece12a",
+      "basis": "build-backend explicit alias",
+      "callers": [
+        "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+        "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+        "package/chat-workspace/src/backend/storage_ready.public.ts",
+        "plugins/chat-workspace/scripts/chat-navigation-state.mjs",
+        "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+        "package/chat-workspace/src/backend/fonts.public.ts",
+        "package/chat-workspace/src/backend/repository.public.ts",
+        "package/chat-workspace/src/backend/presentation.public.ts"
+      ],
+      "module_closure": [
+        "package/desktop_protocol/src/chat_ui.ts",
+        "package/desktop_protocol/src/protocol.public.ts",
+        "package/desktop_protocol/src/vendor_title.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/conversation-timeline",
+      "source": "package/conversation-timeline/src/index.ts",
+      "source_sha256": "e653a3bac38a8bf492aedec6fb7c647706bf0e5759178ad1a133f77e74aa3eef",
+      "package_json": "package/conversation-timeline/package.json",
+      "package_sha256": "08a5c23d3dd53a11b8e235a8af470b89ba7c920fd2ce93be6ff73e2d063ed5e3",
+      "basis": "dist/index.js from src/index.ts",
+      "callers": [
+        "plugins/chat-workspace/scripts/chat-conversation-views.mjs",
+        "package/chat-workspace/src/backend/presentation.public.ts"
+      ],
+      "module_closure": [
+        "package/conversation-timeline/src/error.ts",
+        "package/conversation-timeline/src/index.ts",
+        "package/conversation-timeline/src/timeline.public.ts",
+        "package/conversation-timeline/src/transcript.public.ts",
+        "package/conversation-timeline/src/viewport.public.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/native-file-lock",
+      "source": "package/native-file-lock/src/index.ts",
+      "source_sha256": "e896fbf395e580225002548eb032d66ea84a68cca6b351902e1df032be185bce",
+      "package_json": "package/native-file-lock/package.json",
+      "package_sha256": "849ce84ba659a84b048cfc361eef1574911a6193299cfe51b1f062e748479f92",
+      "basis": "dist/index.js from src/index.ts",
+      "callers": [
+        "package/chat-workspace/src/backend/repository.public.ts"
+      ],
+      "module_closure": [
+        "package/native-file-lock/src/client.public.ts",
+        "package/native-file-lock/src/error.ts",
+        "package/native-file-lock/src/index.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/message-hub/channel",
+      "source": "lib/message_hub/ts/channel.public.ts",
+      "source_sha256": "cc743a5522bef804f49f25244491b6ebb81bbbaa1e6e138a7cd38c1481031680",
+      "package_json": "lib/message_hub/package.json",
+      "package_sha256": "c3287712ccffa098444faab7caf7830e00ff17b1a62aa513c31335c6af578d48",
+      "basis": "explicit exports ./channel",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+        "plugins/chat-workspace/scripts/chat-mcp-peer.mjs"
+      ],
+      "module_closure": [
+        "lib/message_hub/ts/channel.public.ts",
+        "lib/message_hub/ts/hub-channel.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/mcp-workspace",
+      "source": "lib/mcp-workspace/index.ts",
+      "source_sha256": "5ad12159ada2b5067ab6edc1b95172225f96204eeb3f4f916ece4320c46d03a3",
+      "package_json": "lib/mcp-workspace/package.json",
+      "package_sha256": "d6d918f19738ba675be07ee8df0ab47ef83f1ecb6984abe1999d7ea44fe38d81",
+      "basis": "dist/index.js from index.ts",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+        "plugins/chat-workspace/scripts/chat-mcp-peer.mjs"
+      ],
+      "module_closure": [
+        "lib/mcp-workspace/index.ts",
+        "lib/mcp-workspace/src/error.shared_leaf.ts",
+        "lib/mcp-workspace/src/mcp.public.ts",
+        "lib/mcp-workspace/src/mcp_store.ts",
+        "lib/mcp-workspace/src/record.shared_leaf.ts",
+        "lib/mcp-workspace/src/validation.schemas.json",
+        "lib/mcp-workspace/src/validation.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/tool-presentation-dispatcher",
+      "source": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "source_sha256": "6f17573512cb404701da3516b38136e660c1392525a6535760dc8f5925232b9a",
+      "package_json": "package/chat-workspace/internal/tool_presentation/package.json",
+      "package_sha256": "a1778e088cb61437e617436e176c0d227bdd67ac0ef6410f1ccbe404f6ef3256",
+      "basis": "build-backend explicit alias",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+        "package/chat-workspace/src/backend/presentation.public.ts"
+      ],
+      "module_closure": [
+        "lib/tool-status/src/json_failure.ts",
+        "lib/tool-status/src/tool_status.public.ts",
+        "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+        "package/error_contract/src/error.public.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/parse-token",
+      "source": "lib/parse-token/src/parse_token.public.ts",
+      "source_sha256": "896146ee9f16ae0338034bf12060f181cd505721c2c8abc4d0b74e9b8da105c1",
+      "package_json": "lib/parse-token/package.json",
+      "package_sha256": "dbb8cd35a3800ef40fa2691de81ac35c89890f9c21ed324bd61fdf49e4a65446",
+      "basis": "dist/parse_token.public.js from src",
+      "callers": [
+        "package/chat-workspace/src/backend/presentation.public.ts"
+      ],
+      "module_closure": [
+        "lib/parse-token/src/parse_token.public.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/file-change-ledger",
+      "source": "package/file-change-ledger/src/index.ts",
+      "source_sha256": "b17aa9522438abb267fce79b1d12c34a82108b9450048c6e0c8df8c0437f41fe",
+      "package_json": "package/file-change-ledger/package.json",
+      "package_sha256": "89a3c0361bb1851b46883c585281b99b1eab93a5bd0dc62e1aa32c36b330dbc6",
+      "basis": "dist/index.js from src/index.ts",
+      "callers": [
+        "package/chat-workspace/src/backend/file_changes_owner.public.ts"
+      ],
+      "module_closure": [
+        "package/file-change-ledger/src/error.ts",
+        "package/file-change-ledger/src/index.ts",
+        "package/file-change-ledger/src/ledger.public.ts",
+        "package/file-change-ledger/src/undo.public.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/desktop-session",
+      "source": "package/chat-workspace/internal/session/src/session.public.ts",
+      "source_sha256": "530b0589d20c32b8af2e051bb956f655a2c00a03909bdffc7df4d15b4c1bd2c0",
+      "package_json": "package/chat-workspace/internal/session/package.json",
+      "package_sha256": "a849d8cf252c2fedb7c5033ca3b6f06310fc6fd371c50d80175e7c044b8d4cd0",
+      "basis": "dist/session.public.js from src",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs"
+      ],
+      "module_closure": [
+        "package/chat-workspace/internal/session/src/retry_backoff.ts",
+        "package/chat-workspace/internal/session/src/session.codex_endpoint.ts",
+        "package/chat-workspace/internal/session/src/session.previous_context.ts",
+        "package/chat-workspace/internal/session/src/session.public.ts",
+        "package/chat-workspace/internal/session/src/session.validate.ts",
+        "package/chat-workspace/internal/session/src/session.workspace_access.ts",
+        "package/chat-workspace/internal/session/src/terminal_delta.shared_leaf.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/chat-client/intervention",
+      "source": "package/chat-client/src/intervention.public.ts",
+      "source_sha256": "033b83575423f2a29b04f5c7c463382ce6d0f881393274b0673c53fef9183acc",
+      "package_json": "package/chat-client/package.json",
+      "package_sha256": "21baca8eba7f0e6c4ebb1c8773dba9074df9fbda73c13bf4c8700978524dd292",
+      "basis": "build-backend explicit alias",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs"
+      ],
+      "module_closure": [
+        "package/chat-client/src/intervention.public.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/chat-client/send",
+      "source": "package/chat-client/src/send.public.ts",
+      "source_sha256": "6eda07ed60d6d3e3238141e82e57f2c8d02be57d58952b293e05332d2107d6a5",
+      "package_json": "package/chat-client/package.json",
+      "package_sha256": "21baca8eba7f0e6c4ebb1c8773dba9074df9fbda73c13bf4c8700978524dd292",
+      "basis": "exports ./send",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs"
+      ],
+      "module_closure": [
+        "package/chat-client/src/error.ts",
+        "package/chat-client/src/send.public.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/tool-status",
+      "source": "lib/tool-status/src/tool_status.public.ts",
+      "source_sha256": "f1334c30e3a2c1e7a98a2f54769a81913f233d2393a5bb438bd302a03c4f6719",
+      "package_json": "lib/tool-status/package.json",
+      "package_sha256": "7f8c2a9a4676d028073cc423b6d10ff77eac658fa27938b5a08132aae8e24235",
+      "basis": "dist/tool_status.public.js from src",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+        "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"
+      ],
+      "module_closure": [
+        "lib/tool-status/src/json_failure.ts",
+        "lib/tool-status/src/tool_status.public.ts"
+      ]
+    },
+    {
+      "specifier": "@hh/tool-status/tool_status.json",
+      "source": "lib/tool-status/tool_status.json",
+      "source_sha256": "3702f2428aaba7fa8a7498b81b5fb3a4a65934e5b61bca3b2d24e3df13a98f1c",
+      "package_json": "lib/tool-status/package.json",
+      "package_sha256": "7f8c2a9a4676d028073cc423b6d10ff77eac658fa27938b5a08132aae8e24235",
+      "basis": "build copies canonical JSON",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs"
+      ],
+      "module_closure": [
+        "lib/tool-status/tool_status.json"
+      ]
+    },
+    {
+      "specifier": "@hh/parse-token/token.json",
+      "source": "lib/parse-token/src/token.json",
+      "source_sha256": "35926dc42a75596b20150ade23c356f101086f9275bdce771942db21b19a9669",
+      "package_json": "lib/parse-token/package.json",
+      "package_sha256": "dbb8cd35a3800ef40fa2691de81ac35c89890f9c21ed324bd61fdf49e4a65446",
+      "basis": "build copies canonical JSON",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs"
+      ],
+      "module_closure": [
+        "lib/parse-token/src/token.json"
+      ]
+    },
+    {
+      "specifier": "@hh/session-runtime-v2",
+      "source": "lib/session-runtime-v2/src/index.ts",
+      "source_sha256": "51396fa99e5c4cde68462f5de8ed620716ec9e3829d78a25219f6d7e54a40834",
+      "package_json": "lib/session-runtime-v2/package.json",
+      "package_sha256": "33b292a1496622951e24b37f84f5c0251890c54c5124a687b6cf86962f8c7413",
+      "basis": "dist/index.js from src/index.ts",
+      "callers": [
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs"
+      ],
+      "module_closure": [
+        "lib/session-runtime-v2/src/commands.ts",
+        "lib/session-runtime-v2/src/credential.ts",
+        "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+        "lib/session-runtime-v2/src/error.shared_leaf.ts",
+        "lib/session-runtime-v2/src/events.ts",
+        "lib/session-runtime-v2/src/history_policy.ts",
+        "lib/session-runtime-v2/src/image_history.ts",
+        "lib/session-runtime-v2/src/index.ts",
+        "lib/session-runtime-v2/src/model_multimodal.ts",
+        "lib/session-runtime-v2/src/runtime/hub-transport.ts",
+        "lib/session-runtime-v2/src/runtime/process.ts",
+        "lib/session-runtime-v2/src/session_api.public.ts",
+        "lib/session-runtime-v2/src/session_current.ts",
+        "lib/session-runtime-v2/src/settings.ts",
+        "lib/session-runtime-v2/src/uint64.shared_leaf.ts"
+      ]
+    }
+  ],
+  "external": [
+    "ajv/dist/2020.js",
+    "cbor-x",
+    "node:child_process",
+    "node:crypto",
+    "node:fs",
+    "node:fs/promises",
+    "node:http",
+    "node:os",
+    "node:path",
+    "node:readline",
+    "node:sqlite",
+    "node:stream",
+    "node:stream/promises",
+    "node:url",
+    "node:util",
+    "node:worker_threads",
+    "smol-toml"
+  ],
+  "entry_closures": [
+    {
+      "entry": "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+      "nodes": [
+        "lib/mcp-workspace/index.ts",
+        "lib/mcp-workspace/src/error.shared_leaf.ts",
+        "lib/mcp-workspace/src/mcp.public.ts",
+        "lib/mcp-workspace/src/mcp_store.ts",
+        "lib/mcp-workspace/src/record.shared_leaf.ts",
+        "lib/mcp-workspace/src/validation.schemas.json",
+        "lib/mcp-workspace/src/validation.ts",
+        "lib/message_hub/ts/channel.public.ts",
+        "lib/message_hub/ts/hub-channel.ts",
+        "lib/parse-token/src/parse_token.public.ts",
+        "lib/parse-token/src/token.json",
+        "lib/session-runtime-v2/src/commands.ts",
+        "lib/session-runtime-v2/src/credential.ts",
+        "lib/session-runtime-v2/src/credential_runtime.shared_leaf.ts",
+        "lib/session-runtime-v2/src/error.shared_leaf.ts",
+        "lib/session-runtime-v2/src/events.ts",
+        "lib/session-runtime-v2/src/history_policy.ts",
+        "lib/session-runtime-v2/src/image_history.ts",
+        "lib/session-runtime-v2/src/index.ts",
+        "lib/session-runtime-v2/src/model_multimodal.ts",
+        "lib/session-runtime-v2/src/runtime/hub-transport.ts",
+        "lib/session-runtime-v2/src/runtime/process.ts",
+        "lib/session-runtime-v2/src/session_api.public.ts",
+        "lib/session-runtime-v2/src/session_current.ts",
+        "lib/session-runtime-v2/src/settings.ts",
+        "lib/session-runtime-v2/src/uint64.shared_leaf.ts",
+        "lib/tool-status/src/json_failure.ts",
+        "lib/tool-status/src/tool_status.public.ts",
+        "lib/tool-status/tool_status.json",
+        "package/chat-client/src/error.ts",
+        "package/chat-client/src/intervention.public.ts",
+        "package/chat-client/src/send.public.ts",
+        "package/chat-workspace/internal/session/src/retry_backoff.ts",
+        "package/chat-workspace/internal/session/src/session.codex_endpoint.ts",
+        "package/chat-workspace/internal/session/src/session.previous_context.ts",
+        "package/chat-workspace/internal/session/src/session.public.ts",
+        "package/chat-workspace/internal/session/src/session.validate.ts",
+        "package/chat-workspace/internal/session/src/session.workspace_access.ts",
+        "package/chat-workspace/internal/session/src/terminal_delta.shared_leaf.ts",
+        "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+        "package/chat-workspace/lib/conversation_list/src/vendor_conversations.public.ts",
+        "package/chat-workspace/src/backend/display_projection.public.ts",
+        "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+        "package/chat-workspace/src/backend/file_undo.shared_leaf.ts",
+        "package/chat-workspace/src/backend/fonts.public.ts",
+        "package/chat-workspace/src/backend/legacy_model.public.ts",
+        "package/chat-workspace/src/backend/model_catalog.public.ts",
+        "package/chat-workspace/src/backend/model_catalog_cache.ts",
+        "package/chat-workspace/src/backend/model_registry.ts",
+        "package/chat-workspace/src/backend/permission_catalog.public.ts",
+        "package/chat-workspace/src/backend/presentation.public.ts",
+        "package/chat-workspace/src/backend/repository.permissions.ts",
+        "package/chat-workspace/src/backend/repository.public.ts",
+        "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+        "package/chat-workspace/src/backend/storage_ready.public.ts",
+        "package/chat-workspace/src/backend/terminal_native_owner.public.ts",
+        "package/chat-workspace/src/backend/tool_dispatch_policy.public.ts",
+        "package/chat-workspace/src/paging_limits.shared_leaf.ts",
+        "package/conversation-timeline/src/error.ts",
+        "package/conversation-timeline/src/index.ts",
+        "package/conversation-timeline/src/timeline.public.ts",
+        "package/conversation-timeline/src/transcript.public.ts",
+        "package/conversation-timeline/src/viewport.public.ts",
+        "package/desktop_protocol/src/chat_ui.ts",
+        "package/desktop_protocol/src/protocol.public.ts",
+        "package/desktop_protocol/src/vendor_title.ts",
+        "package/error_contract/src/error.public.ts",
+        "package/file-change-ledger/src/error.ts",
+        "package/file-change-ledger/src/index.ts",
+        "package/file-change-ledger/src/ledger.public.ts",
+        "package/file-change-ledger/src/undo.public.ts",
+        "package/native-file-lock/src/client.public.ts",
+        "package/native-file-lock/src/error.ts",
+        "package/native-file-lock/src/index.ts",
+        "plugins/chat-workspace/scripts/chat-conversation-views.mjs",
+        "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+        "plugins/chat-workspace/scripts/chat-local-config.mjs",
+        "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+        "plugins/chat-workspace/scripts/chat-navigation-catalog.mjs",
+        "plugins/chat-workspace/scripts/chat-navigation-state.mjs",
+        "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+        "plugins/chat-workspace/scripts/chat-terminal-logs.mjs",
+        "plugins/chat-workspace/scripts/root-endpoint-client.mjs",
+        "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+        "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+        "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs"
+      ]
+    },
+    {
+      "entry": "package/chat-workspace/internal/session/src/terminal_delta.worker.ts",
+      "nodes": [
+        "package/chat-workspace/internal/session/src/terminal_delta.worker.ts"
+      ]
+    }
+  ],
+  "limitations": [
+    "Tree shaking is module-level output evidence only, NOT proof of actual function reachability or global side-effect absence.",
+    "Canonical aliases inferred from tracked package exports/build scripts; no claim installed artifact is identical.",
+    "Type-only imports, data-driven config files, dynamic imports, Worker URLs, process spawn and Native IPC require separate symbol/boundary maps.",
+    "No production build, tests, runtime execution or G2/G3 replay."
+  ]
+}

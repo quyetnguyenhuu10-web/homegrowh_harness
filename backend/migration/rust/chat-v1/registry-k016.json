@@ -1,0 +1,449 @@
+{
+  "record_id": "CHAT-V1-K016",
+  "source_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "branch": "rust-chat/knowledge-v1",
+  "prior_registry": {
+    "path": "registry-k015.json",
+    "sha256": "e0a7f1fe75d150e55baaa1031a0176fd16ef26cf08cd477ef59103f747480cae"
+  },
+  "policy": "K010 authoritative; absolute Chat independence; no Root implementation read/reuse, no polling, no TS fallback, no production edits, no commit",
+  "target_sha256": {
+    "Cargo.lock": "36fbe77b326cc5c5ba892d1a5235d5743a818e6a9bcbe0a65ec763dfb589b1ad",
+    "Cargo.toml": "65e2d9654c4e7d5791b424f02997c6d7b41509fd791ea9119c65cca515e6f361",
+    "src/backend/mod.rs": "e6ab4f878bd1c3102fab57bfa25777763fd06d8994e229de4de89b077ad437e8",
+    "src/backend/root_endpoint_client.rs": "9a83ab7e853d885ccdc307d7bd5dbb1d005332e4f0ad491b8a9415a8ca5d6e8b",
+    "src/backend/root_endpoint_client/cancellation.rs": "b0b3e1ead9edc8c9075b535fc49935264db2990230a4a131a53cb43b39895bba",
+    "src/backend/root_endpoint_client/http1.rs": "dd5891ad7d9ff074cc4fbcac250d4d78555d42b91ac0810e90079ec91d271441",
+    "src/dependencies/error_contract/mod.rs": "d267a93e94863d47ef6cf270acc55c2800368ee52d5a7806d7a826889ea27685",
+    "src/dependencies/error_contract/normalization.rs": "2e5fda1b883f5de69dd9c365625ae9a92586932a5439a030afaa37681c807a69",
+    "src/dependencies/json_wire/mod.rs": "47734440e26a7dc07bd186dbf9ed83244b64cad622039440883cb80694ae1b93",
+    "src/dependencies/json_wire/parser.rs": "23d33dce3fd481d4eddae2eb4c2c7053927f294d122a502ecd675368ca56d7d4",
+    "src/dependencies/mod.rs": "589da507013fe67037d7e09c72c3fdd240cffdf8bd7d92ad1b5449fa2125da90",
+    "src/dependencies/retry_parser.rs": "4b690b61b90d8fe13f5027b7b56ffb963ef416e65bb5f190151ec19fa423361c",
+    "src/lib.rs": "962da67842ec9fe2c56529d4e4e7de1772a4757621ee9e45dddf884b904f8620",
+    "tests/error_contract.rs": "f0713cbc602a0870dd42e9a76dea7a954ddc374e32a2f62485ae3fca7995b4c5",
+    "tests/json_wire.rs": "17b6a539db4341c1bd1c928987b36e97fde4148a96be7d004077c33028ec83de",
+    "tests/retry_parser.rs": "48d9fb8fc1397bc5d14c2f197ef17da17ffb6644750f039a1f880ad963c69af4",
+    "tests/root_endpoint_client.rs": "52b48069d7647c9516b424ecf2206fbe9ffca68f78eb431c46ea4030f9200c38",
+    "tests/root_endpoint_headers.rs": "092ed94d7c754afe7782030de55e55e92205a1cb4b31bef8a4684ecd4e9afcc1",
+    "tests/root_endpoint_tls.rs": "d312962bb1a4a2491c3247c8a34b09de33b72a9271e6dd0e4e2a039d6749948e"
+  },
+  "changed_files": [
+    {
+      "path": "src/backend/root_endpoint_client.rs",
+      "prior": "15d2a097f1e802eaac70d8894299597d01ec225adb24537637fb43653b39f9f8",
+      "current": "9a83ab7e853d885ccdc307d7bd5dbb1d005332e4f0ad491b8a9415a8ca5d6e8b",
+      "change": "modified"
+    },
+    {
+      "path": "src/backend/root_endpoint_client/cancellation.rs",
+      "prior": null,
+      "current": "b0b3e1ead9edc8c9075b535fc49935264db2990230a4a131a53cb43b39895bba",
+      "change": "added"
+    },
+    {
+      "path": "src/backend/root_endpoint_client/http1.rs",
+      "prior": "a46cfd86f75084a7534287aeada73e06dcd9de808b6a68bbc936533389778150",
+      "current": "dd5891ad7d9ff074cc4fbcac250d4d78555d42b91ac0810e90079ec91d271441",
+      "change": "modified"
+    },
+    {
+      "path": "src/dependencies/mod.rs",
+      "prior": "b50101e20d793c91be29b98d4a51921486015695a121caa70ac14976c8b0e4e8",
+      "current": "589da507013fe67037d7e09c72c3fdd240cffdf8bd7d92ad1b5449fa2125da90",
+      "change": "modified"
+    },
+    {
+      "path": "src/dependencies/retry_parser.rs",
+      "prior": null,
+      "current": "4b690b61b90d8fe13f5027b7b56ffb963ef416e65bb5f190151ec19fa423361c",
+      "change": "added"
+    },
+    {
+      "path": "tests/retry_parser.rs",
+      "prior": null,
+      "current": "48d9fb8fc1397bc5d14c2f197ef17da17ffb6644750f039a1f880ad963c69af4",
+      "change": "added"
+    },
+    {
+      "path": "tests/root_endpoint_client.rs",
+      "prior": "b6d1bd9615a45b02e11c9194fdc62492aa0a87482c9456b8b4c4e301e18b3b80",
+      "current": "52b48069d7647c9516b424ecf2206fbe9ffca68f78eb431c46ea4030f9200c38",
+      "change": "modified"
+    },
+    {
+      "path": "tests/root_endpoint_tls.rs",
+      "prior": null,
+      "current": "d312962bb1a4a2491c3247c8a34b09de33b72a9271e6dd0e4e2a039d6749948e",
+      "change": "added"
+    }
+  ],
+  "dag": {
+    "edges": [
+      {
+        "from": "src/lib.rs",
+        "to": "src/backend/mod.rs"
+      },
+      {
+        "from": "src/lib.rs",
+        "to": "src/dependencies/mod.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/root_endpoint_client.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/root_endpoint_client.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/root_endpoint_client.rs",
+        "to": "src/backend/root_endpoint_client/http1.rs"
+      },
+      {
+        "from": "src/backend/root_endpoint_client.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/error_contract/mod.rs",
+        "to": "src/dependencies/error_contract/normalization.rs"
+      },
+      {
+        "from": "src/dependencies/error_contract/mod.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/json_wire/mod.rs",
+        "to": "src/dependencies/json_wire/parser.rs"
+      },
+      {
+        "to": "src/backend/root_endpoint_client/cancellation.rs",
+        "from": "src/backend/root_endpoint_client.rs"
+      },
+      {
+        "to": "src/dependencies/error_contract/mod.rs",
+        "from": "src/backend/root_endpoint_client/cancellation.rs"
+      },
+      {
+        "to": "src/dependencies/retry_parser.rs",
+        "from": "src/dependencies/mod.rs"
+      },
+      {
+        "to": "src/dependencies/error_contract/mod.rs",
+        "from": "src/dependencies/retry_parser.rs"
+      },
+      {
+        "to": "src/dependencies/json_wire/mod.rs",
+        "from": "src/dependencies/retry_parser.rs"
+      }
+    ],
+    "cycles": 0,
+    "topological_order": [
+      "src/lib.rs",
+      "src/backend/mod.rs",
+      "src/dependencies/mod.rs",
+      "src/backend/root_endpoint_client.rs",
+      "src/dependencies/retry_parser.rs",
+      "src/backend/root_endpoint_client/cancellation.rs",
+      "src/backend/root_endpoint_client/http1.rs",
+      "src/dependencies/error_contract/mod.rs",
+      "src/dependencies/error_contract/normalization.rs",
+      "src/dependencies/json_wire/mod.rs",
+      "src/dependencies/json_wire/parser.rs"
+    ],
+    "scope": "Authored module inclusion/inter-owner graph; private parent types not separate ownership cycles",
+    "nodes": [
+      "src/backend/mod.rs",
+      "src/backend/root_endpoint_client.rs",
+      "src/backend/root_endpoint_client/cancellation.rs",
+      "src/backend/root_endpoint_client/http1.rs",
+      "src/dependencies/error_contract/mod.rs",
+      "src/dependencies/error_contract/normalization.rs",
+      "src/dependencies/json_wire/mod.rs",
+      "src/dependencies/json_wire/parser.rs",
+      "src/dependencies/mod.rs",
+      "src/dependencies/retry_parser.rs",
+      "src/lib.rs"
+    ]
+  },
+  "validation": {
+    "retry_parser_integration": 6,
+    "exit": 0,
+    "failed": 0,
+    "error_integration": 9,
+    "log": {
+      "path": "p01a/evidence-k016/cargo-test.stdout.txt",
+      "sha256": "097d7e64eb368b2b4c07b2fef0936587225b70641ef3bfb5fe67edd5c48ca718"
+    },
+    "command": "cargo fmt --check; cargo test --locked",
+    "unit": 3,
+    "note": "Authored tests only, TLS parent test includes actual child process scenarios",
+    "tls_integration": 2,
+    "passed": 49,
+    "root_endpoint_integration": 20,
+    "json_wire_integration": 4,
+    "tls_scenarios": 10,
+    "header_integration": 5
+  },
+  "cargo_metadata": {
+    "registry": 144,
+    "local": 1,
+    "command": "cargo metadata --manifest-path package/chat-workspace/rust/Cargo.toml --locked --format-version 1",
+    "exit": 0,
+    "other": 0,
+    "manifest_lock_changed": false
+  },
+  "reverse_dependency_impact": [
+    "P01A all 19 routes accept reasonful/legacy read-only signal; transport admission error/stream cancellation mapping affected; existing JSON body read failure policy unchanged",
+    "TLS constructor inherits extra CA once; authenticated HTTPS and hostname/trust verification unchanged",
+    "Retry Parser new local pure owner, actual Display caller will consume after migration; JSON/Error dependency edges only",
+    "Depth probe reveals genuine Rust MAX_DEPTH mismatch; no target depth code changed in K016"
+  ],
+  "p01a": {
+    "C002": {
+      "expanded": "6/8",
+      "origins": "30/30",
+      "frozen_B": "46/46",
+      "C": "44/46",
+      "new_differential": "15/16",
+      "report": "../chat-p01a-g5-k014-c002/.local/verification/g5-k014/report.json",
+      "target": "K013",
+      "routes": "19/19",
+      "mime": "PASS",
+      "private_ca": "0/1",
+      "sha256": "0814eca16eabc8654f707aec126d8b4b88066e862e9564f5b9c41675698a93fc",
+      "outside_build": "34/34",
+      "frozen_A": "46/46",
+      "tls_untrusted": "1/1 calibrated"
+    },
+    "G5": "OPEN; K012/K013 frozen failures and K014 scoped PASS retained; C005 new target verification started",
+    "unresolved": [
+      "Independent K016 informational/private CA/abort delta",
+      "TLS first HTTPS constructor vs Node process startup, bundled roots and optional trust switches not fully certified",
+      "arbitrary unstructured WireValue/JS runtime abort reasons not certified; structured and native JSON reasons implemented",
+      "genuine JSON depth 128 divergence (source actual 129–16384 parse, 2048 send) needs iterative safe parse/serialize/clone/drop and error cause handling",
+      "full reachable third-party/native no-polling audit",
+      "G6 actual caller substitution"
+    ],
+    "G6": "NOT_RUN",
+    "G4": "K016 source implemented TLS private CA and structured cancellation reasons, authored 49/49",
+    "C003": {
+      "summary_sha256": "179c94bd9a57b430b78640e2c4ac75c64827beda6741f791b0804c42cf623753",
+      "summary": "../chat-p01a-g5-k014-c003/.local/verification/g5-k014-json/summary.json",
+      "lock": "p01a/json-target-lock-k014.json",
+      "counts": {
+        "frozen": 35,
+        "heldout": 24,
+        "sourcePassed": 59,
+        "targetPassed": 59,
+        "exactTrace": 59,
+        "semanticOnly": 0,
+        "numberObservationChecks": 13,
+        "nativeChecks": 1,
+        "firstDivergence": null
+      },
+      "target": "pre-informational K014 JSON snapshot, 15 pins",
+      "worktree": "chat-p01a-g5-k014-c003",
+      "request": "p01a/test-request-g5-json-k014.md",
+      "status": "Scoped PASS accepted by A for exact pinned pre-informational JSON snapshot; no full G5 claim",
+      "artifacts": {
+        "summary.json": "179c94bd9a57b430b78640e2c4ac75c64827beda6741f791b0804c42cf623753",
+        "baseline.json": "ad99addf942dbadab66e8232875e469729226d0a9f57dade8876ff27ff39dcf6",
+        "target.json": "0441a8157694cdcb3a8ce90ec8239b6ce3b393cfbcd68db040c2897921983e1e",
+        "fixture-lock.json": "b2a9ab8d157677a963f03f316dc3c6fff7468966dc6a99def337a0f2b52e7014",
+        "post-pins.json": "dc1df8f9fa48896f0e2af8a49e06ce67fdf3c848cc3a672d41caf2495e4de2fb",
+        "target-unit-tests.txt": "292a7189c808758d1d688e24c66c41176b0ac56db2d1e8b02c49e22c4bb1ef8c",
+        "build.txt": "fcffe7f73911d0e9c89e1ed858b9289a9765cc37dc34c0df2a760d7900575e64",
+        "target.stdout.txt": "9caf0d0169d2114deb46f67df0fe3a282b1b505cc7c6fe91902b4afae7492740"
+      },
+      "commands": [
+        "node .local/verification/g5-k014-json/runner.mjs",
+        "cargo build --locked --manifest-path .local/verification/g5-k014-json/adapter-crate/Cargo.toml --bin c003",
+        "node .local/verification/g5-k014-json/runner.mjs .local/verification/g5-k014-json/adapter-crate/target/debug/c003.exe",
+        "node .local/verification/g5-k014-json/verify-observation.mjs",
+        "cargo test --locked --manifest-path .local/verification/g5-k014-json/adapter-crate/Cargo.toml"
+      ],
+      "exits": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "authored_tests": "37/37 separately"
+    },
+    "G3": "historical scoped PASS unchanged",
+    "C005": {
+      "status": "STARTED; no accepted target result yet",
+      "branch": "rust-chat/k016-g5-c005",
+      "target_lock": "p01a/target-lock-k016.json",
+      "worktree": "chat-k016-g5-c005",
+      "request": "p01a/test-request-g5-delta-k016.md",
+      "lock_sha256": "b415657096132c9c8fe6a97d593b36de48c8a2678e894ba0801fac873993f0ba"
+    },
+    "baseline_defect": {
+      "probe": "p01a/evidence-k016/abort-source-probe.stdout.txt",
+      "sha256": "c81babf05c237a0839f8317fa36ce402793c8034ed27341ba54cd409e905ab29",
+      "decision": "preserve supplied six-field HHError, no fake JS stack accessor; raw source probe retained",
+      "status": "EVIDENCED_NONBLOCKING",
+      "id": "FETCH_ABORT_REASON_STACK_MUTATION"
+    }
+  },
+  "error_contract": {
+    "C004": {
+      "command": "cargo test --locked --offline -- --nocapture --test-threads=1",
+      "passed": 12,
+      "exit": 0,
+      "sha256": "fa826f6a1cbc2b6684c4c8bad36cea8cde8e1dffde76255c34c8bf1cecfc51e3",
+      "report": "../chat-error-k014-g5-c004/.local/verification/g5-k014/report.md",
+      "failed": 0
+    },
+    "G5": "K013 C004 scoped 12/12 PASS; K014 wire API reverse impact and actual new API production substitution open",
+    "unresolved": [
+      "Native CBOR projection",
+      "bounded APIs actual caller integration",
+      "K014 wire representation reverse impact"
+    ],
+    "G6": "NOT_RUN",
+    "G2_G3": "historical scoped 21/21 PASS",
+    "G4": "current authored tests 9/9 PASS"
+  },
+  "retry_parser": {
+    "G3": "ACCEPTED scoped: independent direct behavior/caller/held-out and actual closure audit PASS; raw frozen 102/103 FAIL retained as proven verifier defect under user authorization",
+    "G6": "NOT_RUN",
+    "B": {
+      "worktree": "chat-retry-k014-b001",
+      "test_sha256": "16e7cc7f343c588e56cc709145f33c0fae090f89666a876d67ad336edc720827",
+      "exits": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "built_sha256": "eac27d38f9be8389d95d02c3d16d94dc5b47c2220cde4afe449e7e66eb2c7683",
+      "tests": "6/6",
+      "commands": [
+        "npm ci --no-audit --no-fund",
+        "npm run build",
+        "npm run typecheck",
+        "node --test tests/retry.test.mjs tests/retry-reconstruction.test.mjs"
+      ],
+      "source_sha256": "6dc7b05b67948a63a317f622a80e2da54fb64e4641b79430bb8238d7e00c9547"
+    },
+    "C002_worktree": "chat-retry-k014-g3-c002",
+    "G2_report": {
+      "public_passed": 103,
+      "original_passed": 2,
+      "sha256": "4b88b2b11c4e46964c1f858ca5b2abcd74ba78bd59693f8a88a7e9808fe3ac3e",
+      "held_out_passed": 10,
+      "exit": 0,
+      "path": "../chat-retry-k014-g2-c001/.local/verification/retry-k014-g2-c001/baseline-summary.md"
+    },
+    "G2": "accepted scoped PASS",
+    "G5": "C005 STARTED, separate scoped request; no acceptance yet",
+    "G4": "IMPLEMENTED; authored 6/6 PASS",
+    "G0_G1": "source pins/knowledge locked",
+    "C002": {
+      "public_exit": 1,
+      "public_trace_sha256": "ea1ae84c07bb61e4955d91b3ec60b897d5e579e14dc4d666406cfc1d052fc5bb",
+      "heldout_exit": 0,
+      "emit_exit": 0,
+      "heldout": "10/10 byte-identical",
+      "independent_manual_closure": "PASS; no delegate/Root/polling/external edge",
+      "actual_display": "9/9",
+      "report": "../chat-retry-k014-g3-c002/.local/verification/retry-k014-g3-c002/verification-summary.md",
+      "original": "2/2",
+      "original_exit": 0,
+      "public": "102/103",
+      "static": "1/2 frozen",
+      "build_manifest_sha256": "a0e34022e24de493f2bb64526852740572a6c4b93314295a9b12d4c0eff3bf19",
+      "typecheck_exit": 0,
+      "first_divergence": "public.mjs:40:199 negative:pure-closure hardcodes exact legacy private helper names",
+      "direct": "92/92",
+      "sha256": "b3efbdc79a0bdb3f42fd31ae57f3a8170884be1419e4249143651a16d9865f34"
+    },
+    "G3_decision": {
+      "sha256": "6f917fbe0011fc284d0c9fe21ee5dfb9f66cdb00efedb4037a3d708028814709",
+      "classification": "VERIFIER_DEFECT",
+      "path": "dependency-knowledge/retry-parser-g4-k016.md"
+    },
+    "limit": "Native typed u64 view not actual Native decoder; arbitrary JS BigInt beyond native wire not certified, Display caller not ported"
+  },
+  "audit": {
+    "evidence": "zero-polling-delta-k016.md",
+    "third_party_full": "OPEN",
+    "Root": "no local Root edge; external peer only",
+    "production": "unchanged",
+    "known_npm_environment": "unchanged; not rerun",
+    "authored_polling": "none identified in scoped delta; actual I/O/waker/one-shot cause publication, finite catalog retry only"
+  },
+  "local_evidence_sha256": {
+    "p01a/evidence-k016/abort-source-probe.mjs": "e1de47f9015e2efc225af350febe5ad201a16f90341e5b5fa1c520d3e02ff310",
+    "p01a/evidence-k016/abort-source-probe.stdout.txt": "c81babf05c237a0839f8317fa36ce402793c8034ed27341ba54cd409e905ab29",
+    "p01a/evidence-k016/cargo-test.stdout.txt": "097d7e64eb368b2b4c07b2fef0936587225b70641ef3bfb5fe67edd5c48ca718",
+    "p01a/evidence-k016/depth-source-probe.mjs": "74be1a7f8da498294448b0a45d0916e8c57ddc8f529f5e4d09abb1f5b55df7f0",
+    "p01a/evidence-k016/depth-source-probe.stdout.txt": "a83ea83d186b5d1bbdd9a4ba8a047b0b5c01d9096b7512ee615828599912f587",
+    "p01a/abort-contract-k016.md": "d1a8901adaaa0f2219d4e9740a2e39e368f09a4ba29e82c6977daf6a3561455e",
+    "p01a/depth-contract-k016.md": "27f6df9efdf8c5fcb36bf9daa4072399ba37c21e96665efddfbfe8a1aa26ae0a",
+    "p01a/target-lock-k016.json": "b415657096132c9c8fe6a97d593b36de48c8a2678e894ba0801fac873993f0ba",
+    "p01a/test-request-g5-delta-k016.md": "f6829163e47800119df8bfbd1306bd6df8efe654766d67a95432da1f8bcba89b",
+    "p01a/tls-trust-contract-k016.md": "568b50356d3a1d9e474826065b54368f2f98eb07552a2609f423d6c188ce6802",
+    "dependency-knowledge/retry-parser-g4-k016.md": "6f917fbe0011fc284d0c9fe21ee5dfb9f66cdb00efedb4037a3d708028814709",
+    "dependency-knowledge/retry-parser-g5-request-k016.md": "049b4960adf0a0ee797265a3c6c977f41026aa09f3284ba9ec846274547bf4be",
+    "dependency-knowledge/timeline-window-g3-request-k016.md": "dd2c335d3c516d9500f8530b4edc63ff1fcbc4ed52a1bac460d55f29af8259f3",
+    "dependency-knowledge/timeline-window-lock-k016.json": "681d6ad43bc8810867c9dda4e5def11149769ff46015887cda1d77a4e50a5563",
+    "dependency-knowledge/timeline-window-test-request-k016.md": "da81fc550de934f307b3e418b02082c8c99099111fb863386587efc04d893a9f",
+    "zero-polling-delta-k016.md": "f1e176e68e12a84456de1164fc3550fdd327ce7e73c75f5c14ad03954627e8d7"
+  },
+  "accepted_publics_added": 0,
+  "deleted_dossiers": 0,
+  "note": "User authorizes continued implementation where baseline/verifier defect is proven; retain raw failures and do not waive genuine target divergence.",
+  "viewport": {
+    "G4": "NOT_STARTED",
+    "B": {
+      "tests": "24/24",
+      "historical_direct_test": "23/24 exit 1, existing artifact test requires npm_execpath",
+      "worktree": "chat-viewport-k016-b001",
+      "commands": [
+        "npm ci --ignore-scripts --no-audit --no-fund",
+        "npm run typecheck",
+        "npm run build",
+        "npm test"
+      ],
+      "exits": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "source_sha256": "8d41602237de3ca667bc10789adb00c6035dab35cd179e0c467c8f53940d2b33",
+      "dist_sha256": "7c316eaabc0988450abbd222484bc698a1270ea8e74fec3de4840a51ed6d9e1e",
+      "test_sha256": "29bebc52afa7f2788917b55b7e9e5e6bf8c25d754d8d40f5048e00ea94f856ae"
+    },
+    "G0_G1": "locked timeline-window dossier and eight pins",
+    "G3": "B complete 24/24 npm test; C002 independent started",
+    "G5": "NOT_RUN",
+    "G2": "ACCEPTED scoped 45/45 actual +4/4 original",
+    "C002_worktree": "chat-viewport-k016-g3-c002",
+    "G2_report": {
+      "architecture": 1,
+      "original_passed": 4,
+      "sha256": "3afbede036ac9e9f8009f6ed7501565d4a8785599b575faa619dc33f3ec35565",
+      "compiler": "NOT_RUN in C001",
+      "direct": 34,
+      "exit": 0,
+      "original_exit": 0,
+      "path": "../chat-viewport-k016-g2-c001/.g2-c001-private/report.md",
+      "caller": 10
+    },
+    "G6": "NOT_RUN"
+  }
+}

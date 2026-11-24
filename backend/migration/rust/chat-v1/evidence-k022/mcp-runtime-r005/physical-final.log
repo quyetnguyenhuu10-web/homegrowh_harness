@@ -1,0 +1,76 @@
+   Compiling hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 23s
+     Running tests\native_mcp_manager.rs (target\debug\deps\native_mcp_manager-83c2f7c65aa48c6c.exe)
+
+running 1 test
+Native \\?\D:\homegrowh_harness\executable\homegrowth_harness.exe SHA256 before=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+Node fixture executable=C:\nvm4w\nodejs\node.exe
+Native Hub ready pid=23788 endpoint=\\.\pipe\hh-native-mcp-24b38011-f090-42a0-9ed7-da70273a401f
+Native RPC failure {"source":"mcp_server","operation":"tools/call","type":"json_rpc_error","message":"original fixture error","data":[{"response":{"error":{"code":-32602,"data":{"retained":42},"message":"original fixture error"},"id":"9560f7ef-9084-4089-8aad-647fb3090410.7","jsonrpc":"2.0"},"server_id":"a90a2640-1524-418d-af37-9431918ec485"}],"causes":[]}
+message_hub:read_frame:system_error: ReadFile failed
+message_hub:catalog read_frame:{"system_errorrevision": ReadFile failed
+:1,"servers":[]}
+catalog {"revision":3,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":false}]}
+catalog {"revision":4,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":5,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":6,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":false}]}
+catalog {"revision":7,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":8,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":true}]}
+Native observer error {"source":"mcp_server","operation":"tools/call","type":"json_rpc_error","message":"original fixture error","data":[{"response":{"error":{"code":-32602,"data":{"retained":42},"message":"original fixture error"},"id":"9560f7ef-9084-4089-8aad-647fb3090410.7","jsonrpc":"2.0"},"server_id":"a90a2640-1524-418d-af37-9431918ec485"}],"causes":[]}
+Native observer error {"source":"mcp_runtime","operation":"tools","type":"not_connected","message":"MCP is not connected","data":[{"server_id":"a90a2640-1524-418d-af37-9431918ec485"}],"causes":[]}
+Native observer error {"source":"mcp_runtime","operation":"call","type":"stale_generation","message":"MCP was disconnected or reconnected; load its tools again","data":[{"server_id":"a90a2640-1524-418d-af37-9431918ec485"}],"causes":[]}
+message_hub:read_frame:system_error: ReadFile failed
+catalog {"message_hub:read_framerevision"::1system_error: ,ReadFile failed"
+servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":false}]}
+catalog {"revision":3,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":4,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":6,"servers":[{"id":"a90a2640-1524-418d-af37-9431918ec485","name":"Physical fixture","description":"Native stdio","connected":false}]}
+Native Hub exit=exit code: 0
+Native SHA256 after=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+test installed_native_mcp_manager_stdio_lifecycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.70s
+
+     Running tests\native_mcp_peer.rs (target\debug\deps\native_mcp_peer-2e4521842e2748fc.exe)
+
+running 1 test
+Native executable=\\?\D:\homegrowh_harness\executable\homegrowth_harness.exe sha256=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+message_hub:read_frame:system_error: ReadFile failed
+actual startup failure: {"source":"desktop_mcp","operation":"service_exit","type":"validation_error","message":"Native MCP service exited","data":[{"code":2,"signal":null,"diagnostics":"{\"causes\":[],\"data\":[],\"message\":\"Expected endpoint, commands address, events address, instance identity and worker count\",\"operation\":\"arguments\",\"source\":\"mcp_runtime\",\"type\":\"validation_error\"}\r\n"}],"causes":[{"source":"mcp_runtime","operation":"arguments","type":"validation_error","message":"Expected endpoint, commands address, events address, instance identity and worker count","data":[],"causes":[]}]}
+actual correlated Native error: {"source":"mcp_runtime","operation":"tools","type":"not_connected","message":"MCP is not connected","data":[{"server_id":"absent"}],"causes":[]}
+message_hub:write_frame:system_error: WriteFile failed
+message_hub:read_frame:system_error: ReadFile failed
+message_hub:read_frame:system_erroractual events: [: Object ReadFile failed{
+"conversation_id": String(""), "error": Object {"causes": Array [], "data": Array [Object {"server_id": String("absent")}], "message": String("MCP is not connected"), "operation": String("tools"), "source": String("mcp_runtime"), "type": String("not_connected")}, "type": String("error")}]
+Native SHA256 after=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+test actual_native_mcp_ready_request_error_and_close ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests\native_workspace_transport.rs (target\debug\deps\native_workspace_transport-baa371d0fb245084.exe)
+
+running 1 test
+Native path=\\?\D:\homegrowh_harness\executable\homegrowth_harness.exe SHA256 before=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+Native Hub ready pid=5164 endpoint=\\.\pipe\hh-native-workspace-cff544dc-e731-4d2d-a95c-1d5151a64ce4
+message_hub:read_frame:system_error: ReadFile failed
+Native duplicate {"source":"message_hub","operation":"register","type":"address_in_use","message":"Address has an active owner","data":[{"address":"desktop.terminal.delta.bf8793e3-a52a-4ff7-9a72-2b7521a6cdc4"}],"causes":[]}
+TEST PRODUCER id=message-1 frame={"conversationId":"fixture-conversation","terminalId":"term-fixture","kind":"output","bytesBase64":"AP+AQUJD"}
+TEST PRODUCER id=message-2 frame={"conversationId":"fixture-conversation","terminalId":"term-fixture","kind":"completed","bytesBase64":""}
+message_hub:read_frame:system_error: ReadFile failed
+Physical terminal inbox closed; no Native producer frontier or persistence proof
+message_hub:read_frame:system_error: ReadFile failed
+Native duplicate {"source":"message_hub","operation":"register","type":"address_in_use","message":"Address has an active owner","data":[{"address":"desktop.terminal.delta.ea374a0b-495d-4309-b755-1efc83a57dfc"}],"causes":[]}
+Native duplicate {"source":"message_hub","operation":"register","type":"address_in_use","message":"Address has an active owner","data":[{"address":"mcp.fc7b1c1c-c860-4f7f-9f6c-1bf781590ff6.commands"}],"causes":[]}
+message_hub:read_frame:system_error: ReadFile failed
+message_hub:read_frame:system_error: ReadFile failedmessage_hub:write_frame:system_error: WriteFile failed
+
+message_hub:read_frame:system_error: ReadFile failed
+message_hub:read_frame:system_error: ReadFile failed
+Workspace event mcp_catalog: {"revision":1,"servers":[]}
+Physical WorkspaceTransport registered and disposed; presentation pump not started
+Native Hub EOF exit=exit code: 0
+Native SHA256 after=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+test installed_native_workspace_registration_and_terminal_delivery ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+

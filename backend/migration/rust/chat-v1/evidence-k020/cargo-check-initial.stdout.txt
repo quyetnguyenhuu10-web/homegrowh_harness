@@ -1,0 +1,31 @@
+     Locking 9 packages to latest Rust 1.95.0 compatible versions
+      Adding base64 v0.22.1 (available: v0.23.1)
+      Adding block-buffer v0.10.4
+      Adding cpufeatures v0.2.17
+      Adding crypto-common v0.1.7
+      Adding digest v0.10.7
+      Adding generic-array v0.14.7
+      Adding sha2 v0.10.9 (available: v0.11.1)
+      Adding typenum v1.20.1
+      Adding version_check v0.9.5
+   Compiling version_check v0.9.5
+    Checking typenum v1.20.1
+    Checking cpufeatures v0.2.17
+    Checking base64 v0.22.1
+   Compiling generic-array v0.14.7
+    Checking crypto-common v0.1.7
+    Checking block-buffer v0.10.4
+    Checking digest v0.10.7
+    Checking sha2 v0.10.9
+    Checking hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+warning: unused import: `WireObject`
+ --> src\backend\display_projection.rs:6:17
+  |
+6 |     json_wire::{WireObject, WireText, WireValue as W},
+  |                 ^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hh-chat-backend` (lib) generated 1 warning (1 duplicate)
+warning: `hh-chat-backend` (lib test) generated 1 warning (run `cargo fix --lib -p hh-chat-backend --tests` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.96s

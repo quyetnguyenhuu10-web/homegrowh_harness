@@ -1,0 +1,42 @@
+    Checking hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+error[E0283]: type annotations needed
+   --> src\backend\repository_permission_owner.rs:166:35
+    |
+166 |     let Some(W::Object(r)) = root.get_mut(&"repository".into()) else {
+    |                                   ^^^^^^^ -------------------- type must be known at this point
+    |                                   |
+    |                                   cannot infer type of the type parameter `Q` declared on the method `get_mut`
+    |
+    = note: cannot satisfy `_: std::hash::Hash`
+note: required by a bound in `IndexMap::<K, V, S>::get_mut`
+   --> C:\Users\HP\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\indexmap-2.14.2\src\map.rs:895:21
+    |
+893 |     pub fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
+    |            ------- required by a bound in this associated function
+894 |     where
+895 |         Q: ?Sized + Hash + Equivalent<K>,
+    |                     ^^^^ required by this bound in `IndexMap::<K, V, S>::get_mut`
+help: consider specifying the generic argument
+    |
+166 |     let Some(W::Object(r)) = root.get_mut::<Q>(&"repository".into()) else {
+    |                                          +++++
+
+error[E0283]: type annotations needed
+   --> src\backend\repository_permission_owner.rs:166:35
+    |
+166 |     let Some(W::Object(r)) = root.get_mut(&"repository".into()) else {
+    |                                   ^^^^^^^               ---- type must be known at this point
+    |                                   |
+    |                                   cannot infer type of the type parameter `Q` declared on the method `get_mut`
+    |
+    = note: multiple `impl`s satisfying `_: From<&str>` found in the following crates: `bytes`, `winnow`:
+            - impl From<&'static str> for bytes::Bytes;
+            - impl From<&'static str> for winnow::error::StrContextValue;
+    = note: required for `&str` to implement `Into<_>`
+help: consider specifying the generic argument
+    |
+166 |     let Some(W::Object(r)) = root.get_mut::<Q>(&"repository".into()) else {
+    |                                          +++++
+
+For more information about this error, try `rustc --explain E0283`.
+error: could not compile `hh-chat-backend` (lib) due to 2 previous errors

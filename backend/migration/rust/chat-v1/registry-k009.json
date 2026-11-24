@@ -1,0 +1,118 @@
+{
+  "record_id": "CHAT-V1-K009",
+  "supersedes": "CHAT-V1-K008",
+  "prior_registry_sha256": "8df2527f030dc5befae7bfcc120c3d9d288bcba83e5f2283b491ef84b26a6781",
+  "source_revision": "ed4190677a5e5e9d3db0b2af3f2229fad3f4b9fe",
+  "source_branch": "fix/chat-conversation-tools",
+  "source_status": "UNCOMMITTED_SOURCE_REPAIR",
+  "source_worktree": "D:\\homegrowh_harness\\.local\\worktrees\\chat-conversation-tools",
+  "status": "TWO_PROVEN_TOOLS_SOURCE_REPAIR_CANDIDATE_NATIVE_INTEGRATION_UNVERIFIED_THIRD_UNKNOWN",
+  "policy_sha256": "78c003757f4e13b7d25deb74eb5c7acdd1c964e8676769fc98e8f61ac8e67cd8",
+  "keep": [
+    "SendMessage",
+    "ListConversations"
+  ],
+  "unknown": [
+    "third conversation tool: no verified name or schema"
+  ],
+  "source_delta": [
+    {
+      "path": "backend/internal/session/src/session.public.ts",
+      "sha256": "f9718fa4dec6e8f87a6258978451c6a051f8a547d9c105ee224b296079940f40"
+    },
+    {
+      "path": "backend/internal/session/tests/session.test.mjs",
+      "sha256": "c806a6b9c98c43d4d5313696bc2b22826f57256868346ed48938b7f05378f32e"
+    },
+    {
+      "path": "docs/CONVERSATION_STANDARD_TOOLS.md",
+      "sha256": "ed3f82113a17721b2f16c4af37c9b2fd44e9538b78e79e17389f4a03ffed4817"
+    },
+    {
+      "path": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "sha256": "5c0f061ad528b515eacded23d9397cfe8922471ef2e480403754ca318d71e4b4"
+    },
+    {
+      "path": "package/sessions_v2/CMakeLists.txt",
+      "sha256": "89cd81edc481f28a279bb3c93d3585f380a4057029b67c621e6e25933eb50136"
+    },
+    {
+      "path": "package/sessions_v2/include/session_v2",
+      "sha256": "d356515ee5a0265f108fb7268570a7d85a2dd7dafa7067cee4736d379e91a961"
+    },
+    {
+      "path": "package/sessions_v2/src/session/approve_tool.execute.support_public.cpp",
+      "sha256": "ad5ca497d161e87f8465c19532cfe7756fa788ad462672cc560e42161826ccd0"
+    },
+    {
+      "path": "package/sessions_v2/src/session/approve_tool.public.cpp",
+      "sha256": "2d7c8117b575948a2d03a75c624a8a93ebdc1c60e7cb525fad0bc6f84a987529"
+    },
+    {
+      "path": "package/sessions_v2/src/session/session_runtime_contract.shared_leaf.h",
+      "sha256": "f61b309d839b674f41865051ada349a4c6fe6016bfc872b54b4ce3ac141d0f76"
+    },
+    {
+      "path": "package/sessions_v2/src/session/streaming_turn.cpp",
+      "sha256": "d85fdcde0a5e8326c5585007944f9b0389a9dea94fd40520adac26d948736bf8"
+    },
+    {
+      "path": "package/sessions_v2/src/tool/execute_extensions.shared_leaf.cpp",
+      "sha256": "a22984f7854bf19760bc6cd6cb2230264c0e896e43fd5b0b377332480e430473"
+    },
+    {
+      "path": "package/sessions_v2/src/tool/execute_extensions.shared_leaf.h",
+      "sha256": "40e5b4684e98d67b9da8cd569ad7804ec00a37c43d823afd66ed7aa45c9f0d38"
+    },
+    {
+      "path": "package/sessions_v2/tests/conversation_remote_session_test.cpp",
+      "sha256": "98ec7c3697a1dcfd0ebab1dbd83185a253752bbed1366e10fe719a790805aa21"
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "sha256": "2e609edd5c3f1ee32a2f20defd7911f89bac0cfbb3b6fc21b3fc74ae715370ca"
+    },
+    {
+      "path": "plugins/chat-workspace/test/conversation-tools-executor.test.mjs",
+      "sha256": "3d9337b493659f903936b571a8e1408e39ec12e5b7396b7bef7f5a018b89c8cd"
+    }
+  ],
+  "knowledge": [
+    {
+      "path": "public-knowledge/conversation-send-message-k009.md",
+      "sha256": "1b991e36be7898dba6c129540175a852f3653c61887ff812d5a5d1c4ae4d9638"
+    },
+    {
+      "path": "public-knowledge/conversation-list-k009.md",
+      "sha256": "af260fa559153412768347a8a2011afa9b5655dd3671ea6d0b510a6f20479239"
+    },
+    {
+      "path": "conversation-tools-impact-k009.md",
+      "sha256": "d17e747ed7065d3935e7280ce2fa549db65f72c523ec0f4e5f868ed7a086e07a"
+    }
+  ],
+  "verification": {
+    "root_ts_focused": {
+      "passed": 5,
+      "failed": 0,
+      "scope": "Mock Session registry, prepared path direct and Execute no staging; legacy explicit staging",
+      "baseline_stale_assertions": 2,
+      "note": "Two legacy assertions expected result_message wrapper inside opcode 17 value; baseline reproduced identical failure; corrected to raw staged value"
+    },
+    "chat_executor_focused": {
+      "passed": 3,
+      "failed": 0,
+      "scope": "Actual executor and ToolStatus with injected callbacks/fake native child; not real service admission"
+    },
+    "native_fixture": "CMAKE_CONFIGURE_PASS; DEPENDENCY_BUILD_STOPPED_BEFORE_NATIVE_FIXTURE; CTEST_NOT_RUN; owned build terminated, exit 1",
+    "real_chat_root_native_integration": "NOT_RUN",
+    "migration_gates": "NOT_RUN"
+  },
+  "blockers": [
+    "third tool identity unknown",
+    "actual Native/Chat integration proof pending",
+    "Rust Root staging policy delta required",
+    "K008 zero polling blockers remain"
+  ],
+  "historical_evidence": "K008 and earlier registry/evidence unchanged"
+}

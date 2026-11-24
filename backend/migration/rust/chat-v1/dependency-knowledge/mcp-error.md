@@ -1,0 +1,18 @@
+# Dependency Public — mcpError (and internal error helpers)
+Base: `6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4`. Source-only; all tests NOT RUN. SHA-256 full files; relevant source ranges below.
+## Source lock
+- `lib/mcp-workspace/index.ts` — 3–5 — `5AD12159ADA2B5067AB6EDC1B95172225F96204EEB3F4F916ECE4320C46D03A3`
+- `lib/mcp-workspace/src/mcp.public.ts` — 2,9,11–14 — `FBA9679F339D17EF9A31395D005241DD560566710EE2C4EBD2087558F6C30091`
+- `lib/mcp-workspace/src/error.shared_leaf.ts` — 1–48 — `7815E6507FA2DE5CF3469B03AA5FCA76EFB5B11704C6E8111D629596318EE500`
+- `lib/mcp-workspace/src/error.contract.ts` — 1–10 — `EB734C0C6398A1E0D4363C23448C8D4B3863CC83096F8EC2D8F3BFF47DE2811A`
+- `lib/mcp-workspace/src/mcp_store.ts` — 5,15,21,37,45–52 — `01D0F5393DAFB417F5988FBDF0D7BD910C5B573AE7E94DFB523E5801B9E37338`
+- `lib/mcp-workspace/src/validation.ts` — 3,10–12 — `DEEE6B09B504773FF15F682867CA4C8B32C016B00CA9181F812656A0105AB4A4`
+- `plugins/chat-workspace/scripts/chat-mcp-peer.mjs` — 7–8,25–31,38–39,79–87 — `572E31380F61E49646BC3FD933DF39630F88F221913BE5E6088D76E5F803C86A`
+- `lib/mcp-workspace/tests/direct.test.ts` — 43–55,107–116,137–157 — `639D2FE6702F259983B29994983A96222F3A2F991845A3B13CE789F83BADB1BB`
+## Export/use map and exact shape
+Package root reexports mcpError via mcp.public.ts; store also reexports same function. Chat native peer imports mcpError for protocol/delivery/startup/service-exit/close failures, uses canonical @hh/error-contract is_hh_error/normalize_error separately. Manager/store/validation use local shared leaf is_hh_error/normalize_error (not identical canonical implementation). mcpError(operation,message,data=[]):HHError constructs {source:"desktop_mcp",operation,type:"validation_error",message,data,causes:[]}; callers may spread then set causes for aggregate. No runtime type validation; original data retained. Six-field schema declaration error.contract.ts. 
+Internal is_hh_error checks object, own descriptors exactly six keys and value descriptors, first4 strings, data/causes arrays, recursively nested causes not direct self; indirect cycles not guarded, access exceptions not caught. normalize_error preserves valid HHError identity. Else collect own nonaccessor descriptors excluding cause/errors, primitive/null unchanged; undefined tag, BigInt decimal tag, other types coarse value_type. Error cause and AggregateError.errors recursively normalized except direct self. Message Error.message or string or "Thrown value"; type SyntaxError protocol_error, errno+syscall system_error, AggregateError aggregate_error, else exception; data [details,...context.data], causes nested. Differences from canonical error contract: no full object encoding, stack accessor skipped, cycle weaknesses, looser system type check. Do not pretend identical implementation; Rust unified error representation preserve actual native structured diagnostics and context, legacy parity explicitly tested/decided; no fabricated OS code or stack. 
+## ZERO POLLING and ownership
+Pure synchronous envelope constructors/descriptor recursion; no polling, I/O or lifecycle. Rust deterministic typed six-field error, bound recursive causes, no cycle, forward native envelope unchanged, preserve transport errors with actual OS source. Do not turn native error into success. 
+## Tests (NOT RUN)
+direct.test.ts 43–55 error event forwarded identity,107–116 native failure unchanged and next operation works,137–145 original+cleanup causes,147–157 storage error retained; fake-peer original error includes nested Win32 cause. Add malformed nested error, unknown fields, accessor/cycle, normalization primitive and errno/cause, exact original data preservation, distinction local and canonical helpers. No tests executed.

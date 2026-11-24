@@ -1,0 +1,64 @@
+{
+  "record_id": "CHAT-P01A-K001",
+  "source_revision": "d80794a49294935bea0d372989e49ffdb3ca5933",
+  "round": "C001",
+  "status": "LOCKED_FOR_BASELINE_ONLY",
+  "inputs": [
+    {
+      "path": "plugins/chat-workspace/scripts/root-endpoint-client.mjs",
+      "sha256": "a16ed8f6a672ffd7850f5db0e2ef0363dfc20c45f03b3e50ea44210728d0fbf7"
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "sha256": "d3c60953e075c84e9ea2f7996e7ffaeb45cf4846aefed41c91097d9bcace7899"
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/chat-conversation-views.mjs",
+      "sha256": "af15c6a0be532293df6b0195e5b5a7f8058cea0685f611965e734dc01fc8f457"
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/build-backend.mjs",
+      "sha256": "5438fa8888c4e939f7a46dee5c0ba3989d8e4463f34ff42254fc993b76f33825"
+    },
+    {
+      "path": "package/error_contract/src/error.public.ts",
+      "sha256": "777ef8101ca5d31c002069de5dc42e78de5488591913851ba214825f90a09d98"
+    },
+    {
+      "path": "package/error_contract/error.mjs",
+      "sha256": "d041e1f7d8b28455a93d872dd2469522f4aa657a8638a22b33ae06cc8a6e4804"
+    },
+    {
+      "path": "package/error_contract/package.json",
+      "sha256": "0a272dd00d1cc6cb0f5585277f7794fcdaadb0a5dc50b9c1deac1183925c2579"
+    },
+    {
+      "path": "backend/src/root_api_wire.contract.ts",
+      "sha256": "e04ecbd6d4f525491730789a7517c02c2d6c839f36ac41d6eda81d8461e82b05"
+    },
+    {
+      "path": "docs/ERROR_SCHEMA.md",
+      "sha256": "ef6f255aefa14fa5a1198851b2fe88dc231e1aefcf01af5e965f1560f1f555bd"
+    },
+    {
+      "path": "plugins/chat-workspace/test/root-endpoint-connection-recovery.test.mjs",
+      "sha256": "ce9d553710591a137ca46806f06b17945259623c65c6d23fd48a9c6228e19153"
+    },
+    {
+      "path": "plugins/chat-workspace/test/workspace-http-remote-auth.test.mjs",
+      "sha256": "2984811c39ad36b0422c18d92cf6d2a193e88332afac45b11aa964848c29b019"
+    },
+    {
+      "path": "plugins/chat-workspace/test/workspace-session-send-http.test.mjs",
+      "sha256": "d665cd3e6be830d9f3c1b437a4aee85923c5871cab4c90fb771fac351d778675"
+    },
+    {
+      "path": "backend/migration/rust/chat-v1/p01a/knowledge-v1.md",
+      "sha256": "9e6a9508bf0d09cd959d502a1b80cbaecb543a62e8b948e1da53eb3dc6de4ac5"
+    },
+    {
+      "path": "backend/migration/rust/chat-v1/p01a/test-request-c001.md",
+      "sha256": "34e257c76001b27830870b6326309cf99c338ec35fb557bce032a4688120e9eb"
+    }
+  ]
+}

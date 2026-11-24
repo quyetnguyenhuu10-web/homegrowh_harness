@@ -1,0 +1,31 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const root=process.cwd(), out=path.join(root,'backend/migration/rust/chat-v1');
+const require=createRequire(import.meta.url);
+const esbuild=require(process.env.CHAT_GRAPH_ESBUILD || 'D:/homegrowh_harness/host/desktop/node_modules/esbuild');
+const files=execFileSync('git',['ls-files','-z'],{cwd:root,encoding:'utf8'}).split('\0').filter(Boolean);
+const pkgs=new Map();
+for(const f of files.filter(p=>p.endsWith('/package.json'))){try{const m=JSON.parse(fs.readFileSync(f)); if(m.name?.startsWith('@hh/')){if(!pkgs.has(m.name))pkgs.set(m.name,[]);pkgs.get(m.name).push({path:f,exports:m.exports??null,main:m.main??null})}}catch{}}
+const sha=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+const entry='plugins/chat-workspace/scripts/workspace-backend-cli.mjs';
+const worker='package/chat-workspace/internal/session/src/terminal_delta.worker.ts';
+const result=await esbuild.build({absWorkingDir:root,entryPoints:[entry,worker],outdir:'__graph_output_only',write:false,bundle:true,platform:'node',format:'esm',target:'node24',packages:'external',metafile:true,logLevel:'silent'});
+const nodes=Object.entries(result.metafile.inputs).map(([p,v])=>({id:p,source_sha256:sha(p),bytes:v.bytes,role:p===entry?'entry':p===worker?'worker-entry':'local-runtime-source'}));
+const edges=Object.entries(result.metafile.inputs).flatMap(([from,v])=>v.imports.map(i=>({from,to:i.path,kind:i.kind,external:!!i.external,original:i.original??i.path})));
+const sourceSet=new Set(nodes.map(n=>n.id));
+const adj=new Map(nodes.map(n=>[n.id,[]]));
+for(const e of edges)if(!e.external&&sourceSet.has(e.to))adj.get(e.from).push(e.to);
+const cycles=[],visited=new Set(),active=[];
+function dfs(n){if(active.includes(n)){cycles.push([...active.slice(active.indexOf(n)),n]);return;}if(visited.has(n))return;active.push(n);for(const t of adj.get(n)??[])dfs(t);active.pop();visited.add(n)}
+for(const n of adj.keys())dfs(n);
+const externals=[...new Set(edges.filter(e=>e.external).map(e=>e.to))].sort().map(id=>{const name=id.startsWith('@hh/')?id.split('/').slice(0,2).join('/'):null;return {id,kind:name?'repository-public-boundary':id.startsWith('node:')?'os-runtime':'third-party',package_candidates:name?pkgs.get(name)??[]:[],status:name?'contract-review-required':'external'}});
+const slices=['workspace-backend-cli.mjs','workspace-endpoint-cli.mjs','workspace-backend-service.mjs','root-endpoint-client.mjs','chat-conversation-views.mjs','chat-renderer-http.mjs','chat-host-model-http.mjs','presentation.public.ts','display_projection.public.ts','terminal_native_owner.public.ts','file_changes_owner.public.ts','repository.public.ts','model_catalog.public.ts','session_tool_executor.public.ts','tool_dispatch_policy.public.ts','fonts.public.ts','terminal_delta.worker.ts'];
+const closure=(n)=>{const a=new Set();function visit(x){if(a.has(x))return;a.add(x);for(const y of adj.get(x)??[])visit(y)}visit(n);return [...a].sort()};
+const sliceRoots=nodes.filter(n=>slices.some(s=>n.id.endsWith('/'+s))).map(n=>({root:n.id,local_closure:closure(n.id),boundary_ids:[...new Set(edges.filter(e=>e.external&&closure(n.id).includes(e.from)).map(e=>e.to))].sort()}));
+const contractFiles=['CONTRACT.md','AGENTS.md','docs/ENGINEERING_RULES.md','docs/ERROR_SCHEMA.md','docs/CHAT_WORKSPACE_RENDERER_BACKEND.md','package/desktop_protocol/src/protocol.contract.ts','package/desktop_protocol/src/protocol.public.ts','backend/src/root_api_wire.contract.ts','plugins/chat-workspace/plugin.json','plugins/chat-workspace/scripts/build-backend.mjs','skill/public-contract-migration/SKILL.md'];
+const manifest={record_id:'CHAT-V1-G0-STATIC-001',source_revision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),status:'UNVERIFIED',method:'esbuild static in-memory bundle with all bare packages external; no execution, no emitted build output; type-only/dynamic call edges, alias contract, native sidecars and owner-level audit remain open',esbuild_version:esbuild.version,entrypoints:[entry,worker],nodes,edges,cycles,externals,slices:sliceRoots,contract_files:contractFiles.map(p=>({path:p,sha256:sha(p)})),unknown_edges:['bare @hh package implementation stops at contract; aliases as in build-backend.mjs','dynamic require / process spawn / worker URLs / callback dependencies not exhaustively resolved','type-only imports not guaranteed in metafile; see protocol contracts','owner isolation and external boundary behavior not certified by static scan']};
+fs.mkdirSync(out,{recursive:true});fs.writeFileSync(path.join(out,'dependency_manifest.json'),JSON.stringify(manifest,null,2)+'\n');
+console.log(JSON.stringify({nodes:nodes.length,edges:edges.length,external:externals.length,cycles:cycles.length,slices:sliceRoots.length,repoBoundaries:externals.filter(e=>e.kind==='repository-public-boundary').map(e=>e.id),unresolved:externals.filter(e=>e.kind==='repository-public-boundary'&&!e.package_candidates.length).map(e=>e.id)},null,2));

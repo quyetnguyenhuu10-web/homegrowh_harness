@@ -1,0 +1,307 @@
+{
+  "counts": {
+    "native": {
+      "total": 7,
+      "exact": 5,
+      "steps": 30,
+      "exactSteps": 28
+    },
+    "repository": {
+      "total": 10,
+      "exact": 8,
+      "steps": 67,
+      "exactSteps": 65
+    },
+    "permission": {
+      "total": 7,
+      "exact": 7,
+      "steps": 46,
+      "exactSteps": 46
+    },
+    "terminal": {
+      "total": 6,
+      "exact": 5,
+      "steps": 12,
+      "exactSteps": 11
+    }
+  },
+  "diffs": [
+    {
+      "owner": "native",
+      "name": "after-close",
+      "steps": [
+        {
+          "step": "read",
+          "first": {
+            "path": "$.error.data.0",
+            "source": {
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\after-close\\repo.json"
+            }
+          },
+          "source": {
+            "error": {
+              "source": "desktop_file_lock",
+              "operation": "read",
+              "type": "state_error",
+              "message": "File lock is closing or closed",
+              "data": [
+                {
+                  "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\after-close\\repo.json"
+                },
+                {
+                  "stack": "Error: File lock is closing or closed\n    at failure (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\native-file-lock\\src\\error.ts:15:71)\n    at fault (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\native-file-lock\\src\\client.public.ts:18:5)\n    at send (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\native-file-lock\\src\\client.public.ts:77:69)\n    at Object.read (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\native-file-lock\\src\\client.public.ts:100:30)\n    at file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:23:47\n    at run (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:15:49)\n    at file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:23:25\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"
+                }
+              ],
+              "causes": []
+            }
+          },
+          "target": {
+            "error": {
+              "source": "desktop_file_lock",
+              "operation": "read",
+              "type": "state_error",
+              "message": "File lock is closing or closed",
+              "data": [],
+              "causes": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "owner": "native",
+      "name": "missing-executable",
+      "steps": [
+        {
+          "step": "open-missing-executable",
+          "first": {
+            "path": "$.error.type",
+            "source": "dependency_error",
+            "target": "system_error"
+          },
+          "source": {
+            "error": {
+              "source": "desktop_file_lock",
+              "operation": "spawn",
+              "type": "dependency_error",
+              "message": "spawn D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\missing-executable\\missing.exe ENOENT",
+              "data": [
+                {
+                  "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\missing-executable\\repo.json",
+                  "executable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\missing-executable\\missing.exe"
+                },
+                {
+                  "message": "spawn D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\missing-executable\\missing.exe ENOENT",
+                  "errno": -4058,
+                  "code": "ENOENT",
+                  "syscall": "spawn D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\missing-executable\\missing.exe",
+                  "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\missing-executable\\missing.exe",
+                  "spawnargs": [
+                    "--",
+                    "file_lock"
+                  ],
+                  "name": "Error"
+                }
+              ],
+              "causes": []
+            }
+          },
+          "target": {
+            "error": {
+              "source": "desktop_file_lock",
+              "operation": "spawn",
+              "type": "system_error",
+              "message": "The system cannot find the file specified. (os error 2)",
+              "data": [
+                {
+                  "kind": "NotFound",
+                  "code": 2,
+                  "category": "system"
+                },
+                {
+                  "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\native\\missing-executable\\repo.json"
+                }
+              ],
+              "causes": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "owner": "repository",
+      "name": "duplicate-orphan",
+      "steps": [
+        {
+          "step": "link:orphan",
+          "first": {
+            "path": "$.native",
+            "source": {
+              "stack": "Error: EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\duplicate-orphan\\metadata\\orphan'\n    at async mkdir (node:internal/fs/promises:916:10)\n    at async Object.link (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\chat-workspace\\src\\backend\\repository.public.ts:205:5)\n    at async run (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:15:43)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:38:77",
+              "message": "EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\duplicate-orphan\\metadata\\orphan'",
+              "errno": -4075,
+              "code": "EEXIST",
+              "syscall": "mkdir",
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\duplicate-orphan\\metadata\\orphan"
+            }
+          },
+          "source": {
+            "native": {
+              "stack": "Error: EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\duplicate-orphan\\metadata\\orphan'\n    at async mkdir (node:internal/fs/promises:916:10)\n    at async Object.link (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\chat-workspace\\src\\backend\\repository.public.ts:205:5)\n    at async run (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:15:43)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:38:77",
+              "message": "EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\duplicate-orphan\\metadata\\orphan'",
+              "errno": -4075,
+              "code": "EEXIST",
+              "syscall": "mkdir",
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\duplicate-orphan\\metadata\\orphan"
+            }
+          },
+          "target": {
+            "error": {
+              "source": "chat_workspace_repository",
+              "operation": "repository_link",
+              "type": "system_error",
+              "message": "Cannot create a file when that file already exists. (os error 183)",
+              "data": [
+                {
+                  "kind": "AlreadyExists",
+                  "code": 183,
+                  "category": "system"
+                },
+                {
+                  "api": "mkdir",
+                  "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\duplicate-orphan\\metadata\\orphan",
+                  "code": 183
+                }
+              ],
+              "causes": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "owner": "repository",
+      "name": "model-sidecar",
+      "steps": [
+        {
+          "step": "model-read",
+          "first": {
+            "path": "$.error.causes.0.type",
+            "source": "protocol_error",
+            "target": "exception"
+          },
+          "source": {
+            "error": {
+              "source": "chat_workspace_repository",
+              "operation": "model_active",
+              "type": "state_error",
+              "message": "Cannot parse saved model selection",
+              "data": [
+                {
+                  "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\model-sidecar\\metadata\\chat\\model_active.json"
+                }
+              ],
+              "causes": [
+                {
+                  "source": "chat_workspace_repository",
+                  "operation": "model_active",
+                  "type": "protocol_error",
+                  "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+                  "data": [
+                    {
+                      "name": "SyntaxError",
+                      "stack": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at JSON.parse (<anonymous>)\n    at Object.readActiveModel (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\chat-workspace\\src\\backend\\repository.public.ts:323:35)\n    at async run (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:15:43)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:38:77",
+                      "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+                    }
+                  ],
+                  "causes": []
+                }
+              ]
+            }
+          },
+          "target": {
+            "error": {
+              "source": "chat_workspace_repository",
+              "operation": "model_active",
+              "type": "state_error",
+              "message": "Cannot parse saved model selection",
+              "data": [
+                {
+                  "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\model-sidecar\\metadata\\chat\\model_active.json"
+                }
+              ],
+              "causes": [
+                {
+                  "source": "chat_workspace_repository",
+                  "operation": "model_active",
+                  "type": "exception",
+                  "message": "expected JSON string at byte 1",
+                  "data": [
+                    {
+                      "api": "JSON.parse",
+                      "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\repository\\model-sidecar\\metadata\\chat\\model_active.json"
+                    },
+                    {
+                      "payload": "{"
+                    }
+                  ],
+                  "causes": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "owner": "terminal",
+      "name": "missing",
+      "steps": [
+        {
+          "step": "resolve",
+          "first": {
+            "path": "$.native",
+            "source": {
+              "stack": "Error: ENOENT: no such file or directory, lstat 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\terminal\\missing\\metadata\\chat'\n    at async lstat (node:internal/fs/promises:1086:18)\n    at async Promise.all (index 1)\n    at async resolveChatTerminalDirectory (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/plugins/chat-workspace/scripts/chat-terminal-logs.mjs:32:70)\n    at async run (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:15:43)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:93:1",
+              "message": "ENOENT: no such file or directory, lstat 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\terminal\\missing\\metadata\\chat'",
+              "errno": -4058,
+              "code": "ENOENT",
+              "syscall": "lstat",
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\terminal\\missing\\metadata\\chat"
+            }
+          },
+          "source": {
+            "native": {
+              "stack": "Error: ENOENT: no such file or directory, lstat 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\terminal\\missing\\metadata\\chat'\n    at async lstat (node:internal/fs/promises:1086:18)\n    at async Promise.all (index 1)\n    at async resolveChatTerminalDirectory (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/plugins/chat-workspace/scripts/chat-terminal-logs.mjs:32:70)\n    at async run (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:15:43)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-source.mjs:93:1",
+              "message": "ENOENT: no such file or directory, lstat 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\terminal\\missing\\metadata\\chat'",
+              "errno": -4058,
+              "code": "ENOENT",
+              "syscall": "lstat",
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\terminal\\missing\\metadata\\chat"
+            }
+          },
+          "target": {
+            "error": {
+              "source": "chat_workspace",
+              "operation": "executor_terminal_logs",
+              "type": "system_error",
+              "message": "The system cannot find the file specified. (os error 2)",
+              "data": [
+                {
+                  "kind": "NotFound",
+                  "code": 2,
+                  "category": "system"
+                },
+                {
+                  "api": "lstat",
+                  "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-data\\terminal\\missing\\metadata\\chat"
+                }
+              ],
+              "causes": []
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

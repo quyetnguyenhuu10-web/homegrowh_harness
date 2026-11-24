@@ -1,0 +1,398 @@
+{
+  "source": 49,
+  "rust": 49,
+  "results": [
+    {
+      "id": "stdio-valid",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "stdio-no-optional",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "stdio-empty-command",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "stdio-nul",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "stdio-bad-env",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "stdio-forbidden-env",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "stdio-auth",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "stdio-new-version",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "http-valid",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "http-local",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "http-invalid",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "outcomeEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "http-ftp",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "http-auth",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "http-whitespace",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "http-unsupported-version",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-valid",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-dot",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-duplicate",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-host",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-http",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-query",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-percent",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-traversal",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "tunnel-long",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-missing",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-empty",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-other",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-valid",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-invalid-table",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-invalid-entry",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-invalid-connected",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-invalid-name",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-invalid-description",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-empty-id",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-long-id",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-invalid-toml",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "outcomeEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-proto",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-date",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "outcomeEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-large-int",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "outcomeEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "read-directory",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "outcomeEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "write-empty",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "write-replace",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "write-multi",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "write-quote",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "write-null",
+      "status": "NOT_RUN",
+      "rawLineExact": false,
+      "outcomeEqual": false,
+      "beforeEqual": true,
+      "afterEqual": false
+    },
+    {
+      "id": "write-directory",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "outcomeEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "write-nested",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "items-default",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    },
+    {
+      "id": "items-integer-order",
+      "status": "PASS",
+      "rawLineExact": true,
+      "outcomeEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true
+    }
+  ]
+}

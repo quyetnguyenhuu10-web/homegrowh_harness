@@ -1,0 +1,7 @@
+# K021 independent substitution request
+
+Use isolated snapshot, verify every target/input pin before and after. Freeze independent cases before reading candidate. Run actual source Public/caller and actual Rust, not reconstructed oracle; controlled external ports are allowed but never claim actual peer receipt from them. Preserve raw traces, all HHError fields, side effects and command exits, compare exact and classify differences. No Root implementation reads, no production edits/commit, no polling, no TS fallback in target. Cargo offline -j 1.
+
+C001 scope: repository SQLite schema/row order/link/orphan/duplicate/rollback/stage/recovery/active model; native lock and permission owner actual installed file-lock if explicitly available (contended second handle, same-handle read, commit, rollback, actual close); core service create compensation, deletion proof, catalog revision, close, vendor/model routing; terminal path and Send model preparation where possible. Separate actual native executable hash and evidence from controlled port traces.
+
+C002 scope: tool policy/lease, intervention queue exact UTF16/caps/proofs/handoff, MCP attachment; coordinator admission ordering, duplicate fingerprint, ambiguous receipt, marker before ACK, release failure, permission-write and Undo fence. No claim of actual production Send until concrete executor and hooks wired. Explicitly mark every omitted case NOT_RUN. Prior raw failures not overwritten.

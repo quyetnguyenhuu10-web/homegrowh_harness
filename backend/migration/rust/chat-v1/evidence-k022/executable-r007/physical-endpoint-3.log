@@ -1,0 +1,46 @@
+   Compiling hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.55s
+     Running tests\native_chat_endpoint.rs (target\debug\deps\native_chat_endpoint-260580f074ae2856.exe)
+
+running 2 tests
+HH_ROOT_DIST: \\?\D:\homegrowh_harness\backend\dist\root.mjs SHA256 before=eb1fa7dadac715a7fded57fad6344c116796958c4efedcbb0bc6bbba7d4717bf
+HH_NATIVE_EXECUTABLE: \\?\D:\homegrowh_harness\executable\homegrowth_harness.exe SHA256 before=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+Rust Chat binary: \\?\D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust\target\debug\hh-chat-backend.exe SHA256 before=7404836380cc15faa44ed82415f1f3f343d84f0875da5c6550bcd242f43da4f1
+HH_CHAT_SEND_PROTOCOL_FIXTURE: \\?\D:\homegrowh_harness\.local\worktrees\chat-rust-migration\backend\migration\rust\chat-v1\evidence-k022\executable-r007\send-protocol\registry.json SHA256 before=0cf28556816d8dda82f4065907656bbbfcfe028ad937c5b675b3f2dce8a3f561
+Local provider fixture actual readiness pid=55988
+Root actual readiness pid=37820
+Rust Chat actual readiness pid=30632
+{"source":"session_api","operation":"build_session_config","type":"validation_error","message":"Trusted static_config runtime policy does not match this Send","data":[{"field":"static_config.runtime.runtime_path"}],"causes":[]}
+
+thread 'installed_chat_endpoint_send' (2140) panicked at tests\native_chat_endpoint.rs:858:9:
+assertion `left == right` failed: {"kind":"send_finished","conversationId":"fixture-chat-endpoint","sendId":"fixture-native-send","status":"failed","error":{"source":"session_api","operation":"build_session_config","type":"validation_error","message":"Trusted static_config runtime policy does not match this Send","data":[{"field":"static_config.runtime.runtime_path"}],"causes":[]}}
+  left: String("failed")
+ right: "completed"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+{"source":"session_api","operation":"build_session_config","type":"validation_error","message":"Trusted static_config runtime policy does not match this Send","data":[{"field":"static_config.runtime.runtime_path"}],"causes":[]}
+{"source":"chat_workspace","operation":"executor.send","type":"validation_error","message":"Cannot close Workspace with active Sends, Undo or permission writes","data":[],"causes":[]}
+\\?\D:\homegrowh_harness\.local\worktrees\chat-rust-migration\backend\migration\rust\chat-v1\evidence-k022\executable-r007\send-protocol\registry.json SHA256 after failure=0cf28556816d8dda82f4065907656bbbfcfe028ad937c5b675b3f2dce8a3f561
+\\?\D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust\target\debug\hh-chat-backend.exe SHA256 after failure=7404836380cc15faa44ed82415f1f3f343d84f0875da5c6550bcd242f43da4f1
+\\?\D:\homegrowh_harness\executable\homegrowth_harness.exe SHA256 after failure=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+\\?\D:\homegrowh_harness\backend\dist\root.mjs SHA256 after failure=eb1fa7dadac715a7fded57fad6344c116796958c4efedcbb0bc6bbba7d4717bf
+test installed_chat_endpoint_send ... FAILED
+HH_ROOT_DIST: \\?\D:\homegrowh_harness\backend\dist\root.mjs SHA256 before=eb1fa7dadac715a7fded57fad6344c116796958c4efedcbb0bc6bbba7d4717bf
+HH_NATIVE_EXECUTABLE: \\?\D:\homegrowh_harness\executable\homegrowth_harness.exe SHA256 before=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+Rust Chat binary: \\?\D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust\target\debug\hh-chat-backend.exe SHA256 before=7404836380cc15faa44ed82415f1f3f343d84f0875da5c6550bcd242f43da4f1
+Root actual readiness pid=36632
+Rust Chat actual readiness pid=47308
+Rust Chat stdin EOF exit=exit code: 0
+Root stdin EOF exit=exit code: 0
+\\?\D:\homegrowh_harness\backend\dist\root.mjs SHA256 after=eb1fa7dadac715a7fded57fad6344c116796958c4efedcbb0bc6bbba7d4717bf
+\\?\D:\homegrowh_harness\executable\homegrowth_harness.exe SHA256 after=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+\\?\D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust\target\debug\hh-chat-backend.exe SHA256 after=7404836380cc15faa44ed82415f1f3f343d84f0875da5c6550bcd242f43da4f1
+test installed_chat_endpoint_smoke ... ok
+
+failures:
+
+failures:
+    installed_chat_endpoint_send
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.06s
+
+error: test failed, to rerun pass `--test native_chat_endpoint`

@@ -1,0 +1,36 @@
+[package]
+name = "hh-chat-backend"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64 = "0.22.1"
+compression-codecs = { version = "0.4.48", default-features = false, features = ["brotli", "zstd"] }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+bytes = "1"
+futures-util = "0.3"
+http-body-util = "0.1"
+indexmap = "2.14.2"
+hyper = { version = "1", default-features = false, features = ["client", "server", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+percent-encoding = "2"
+regex = "1.12.4"
+ryu-js = "1.0.4"
+rusqlite = { version = "0.38.0", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision", "raw_value"] }
+sha2 = "0.10.9"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net", "io-util", "fs", "signal", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+toml = { version = "0.8.23", features = ["preserve_order"] }
+url = "2"
+uuid = { version = "1.23.3", features = ["v4"] }
+webpki-roots = "1"
+
+[dev-dependencies]
+async-compression = { version = "0.4", default-features = false, features = ["tokio", "gzip", "zlib", "brotli", "deflate", "zstd"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto"] }
+
+[workspace]

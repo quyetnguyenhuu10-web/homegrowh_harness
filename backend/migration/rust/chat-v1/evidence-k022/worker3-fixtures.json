@@ -1,0 +1,304 @@
+{
+  "native": [
+    {
+      "name": "rollback",
+      "steps": [
+        "read",
+        "write:pending",
+        "read",
+        "close",
+        "bytes"
+      ]
+    },
+    {
+      "name": "commit-restore",
+      "steps": [
+        "write:committed",
+        "commit",
+        "write:temporary",
+        "restore",
+        "read",
+        "close",
+        "bytes"
+      ]
+    },
+    {
+      "name": "contention",
+      "steps": [
+        "open-second",
+        "read",
+        "close",
+        "reopen",
+        "close"
+      ]
+    },
+    {
+      "name": "fifo",
+      "steps": [
+        "parallel-write:first,read,write:second,read",
+        "close",
+        "bytes"
+      ]
+    },
+    {
+      "name": "after-close",
+      "steps": [
+        "close",
+        "read",
+        "close"
+      ]
+    },
+    {
+      "name": "missing-file",
+      "steps": [
+        "open-missing"
+      ]
+    },
+    {
+      "name": "missing-executable",
+      "steps": [
+        "open-missing-executable"
+      ]
+    }
+  ],
+  "repository": [
+    {
+      "name": "link-order",
+      "steps": [
+        "link:b:vendor-one",
+        "link:a",
+        "list",
+        "metadata:b",
+        "schema",
+        "bytes:b",
+        "close",
+        "reopen",
+        "list"
+      ]
+    },
+    {
+      "name": "invalid-identities",
+      "steps": [
+        "link:../escape",
+        "link:bad-vendor:UPPER",
+        "relative-repo",
+        "list"
+      ]
+    },
+    {
+      "name": "duplicate-orphan",
+      "steps": [
+        "link:chat",
+        "duplicate:chat",
+        "mkdir:orphan",
+        "link:orphan",
+        "list",
+        "files"
+      ]
+    },
+    {
+      "name": "model-sidecar",
+      "steps": [
+        "link:chat",
+        "model-read",
+        "model-write-low",
+        "model-read",
+        "model-write-none",
+        "model-read",
+        "model-bytes",
+        "model-invalid",
+        "model-malformed",
+        "model-read",
+        "files"
+      ]
+    },
+    {
+      "name": "stage-rollback",
+      "steps": [
+        "link:chat",
+        "stage",
+        "list",
+        "model-read",
+        "finalize-before-delete",
+        "rollback",
+        "metadata:chat",
+        "files"
+      ]
+    },
+    {
+      "name": "unlink",
+      "steps": [
+        "link:chat",
+        "unlink",
+        "list",
+        "files",
+        "unlink"
+      ]
+    },
+    {
+      "name": "recover",
+      "steps": [
+        "link:chat",
+        "close",
+        "rename-fixed-tombstone:chat",
+        "mkdir-fixed-tombstone:ghost",
+        "reopen",
+        "list",
+        "files",
+        "metadata:chat"
+      ]
+    },
+    {
+      "name": "rename",
+      "steps": [
+        "link:chat",
+        "rename-trim",
+        "bytes:chat",
+        "rename-blank",
+        "rename-long",
+        "bytes:chat"
+      ]
+    },
+    {
+      "name": "metadata-mismatch",
+      "steps": [
+        "link:chat",
+        "overwrite-identity",
+        "metadata:chat",
+        "stage",
+        "list",
+        "files"
+      ]
+    },
+    {
+      "name": "close",
+      "steps": [
+        "link:chat",
+        "close",
+        "close",
+        "list"
+      ]
+    }
+  ],
+  "permission": [
+    {
+      "name": "defaults",
+      "steps": [
+        "link",
+        "access",
+        "mode",
+        "loopback",
+        "folders",
+        "inspect",
+        "bytes"
+      ]
+    },
+    {
+      "name": "lease",
+      "steps": [
+        "link",
+        "save-network",
+        "save-loopback",
+        "acquire",
+        "access",
+        "mode",
+        "loopback",
+        "inspect",
+        "second-acquire",
+        "release",
+        "bytes",
+        "access"
+      ]
+    },
+    {
+      "name": "selection-race",
+      "steps": [
+        "link",
+        "acquire-wrong-network",
+        "acquire-wrong-loopback",
+        "bytes"
+      ]
+    },
+    {
+      "name": "commit-snapshot",
+      "steps": [
+        "link",
+        "save-send",
+        "access",
+        "mode",
+        "loopback",
+        "folders",
+        "bytes"
+      ]
+    },
+    {
+      "name": "bad-mode",
+      "steps": [
+        "link",
+        "save-invalid-mode",
+        "bytes"
+      ]
+    },
+    {
+      "name": "folders",
+      "steps": [
+        "link",
+        "save-folders",
+        "folders",
+        "save-duplicate",
+        "save-relative",
+        "remove-folder",
+        "inspect",
+        "prune",
+        "bytes"
+      ]
+    },
+    {
+      "name": "bad-saved-access",
+      "steps": [
+        "link",
+        "overwrite-access",
+        "access",
+        "bytes"
+      ]
+    }
+  ],
+  "terminal": [
+    {
+      "name": "valid-absent-logs",
+      "id": "chat",
+      "model": "owned",
+      "setup": "directory"
+    },
+    {
+      "name": "valid-present-logs",
+      "id": "chat",
+      "model": "owned",
+      "setup": "logs-directory"
+    },
+    {
+      "name": "invalid-id",
+      "id": "../escape",
+      "model": "owned",
+      "setup": "directory"
+    },
+    {
+      "name": "escape",
+      "id": "chat",
+      "model": "outside",
+      "setup": "directory"
+    },
+    {
+      "name": "missing",
+      "id": "chat",
+      "model": "owned",
+      "setup": "missing"
+    },
+    {
+      "name": "logs-file",
+      "id": "chat",
+      "model": "owned",
+      "setup": "logs-file"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+   Compiling typenum v1.20.1
+   Compiling generic-array v0.14.7
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.48s
+     Running unittests src\lib.rs (package\chat-workspace\rust\target\debug\deps\hh_chat_backend-974c486538f558ad.exe)
+
+running 44 tests
+test backend::legacy_model::tests::projects_selection_and_respects_first_match ... ok
+test backend::legacy_model::tests::missing_null_unknown_and_unsupported_are_distinct ... ok
+test backend::model_cache::tests::latest_snapshot_detached_hits_and_exact_forwarding ... ok
+test backend::display_projection::tests::provider_snapshots_and_file_identity ... ok
+test backend::model_registry::tests::atomic_claim_and_replacement_with_validator_error ... ok
+test backend::model_registry::tests::rejects_invalid_definitions_and_detaches_reads ... ok
+test backend::display_projection::tests::retry_waiting_does_not_invent_native_attempt ... ok
+test backend::model_registry::tests::reserve_reset_conflict_order_and_retained_claim ... ok
+test backend::permission_catalog::tests::preserves_order_and_exact_wire_shape ... ok
+test backend::permission_catalog::tests::rejects_shape_and_invalid_choices ... ok
+test backend::display_projection::tests::duration_reconciles_late_first_ai_marker_without_seal ... ok
+test backend::permission_catalog::tests::reads_real_file_and_preserves_missing_io_error ... ok
+test backend::storage_ready::tests::historical_identity_match_is_order_independent_but_strict ... ok
+test backend::display_projection::tests::summary_cannot_reopen_after_provider_replay ... ok
+test backend::workspace_directory_validator::tests::malformed_selection_is_null_before_io ... ok
+test backend::storage_ready::tests::empty_init_is_read_only_and_nonempty_directory_fails ... ok
+test dependencies::error_contract::tests::captures_actual_os_code ... ok
+test backend::local_config::tests::overrides_and_invalid_id_leave_storage_uncreated ... ok
+test backend::local_config::tests::discovers_and_provisions_only_local_storage ... ok
+test dependencies::error_contract::tests::exact_recursive_envelope_and_open_data ... ok
+test backend::local_config::tests::native_override_does_not_bypass_invalid_runtime_schema ... ok
+test backend::model_catalog::tests::scoped_open_and_fifo_persist_only_selection ... ok
+test backend::model_catalog::tests::extension_projection_revision_and_active_fence ... ok
+test backend::workspace_directory_validator::tests::real_directory_validation_without_grant_inference ... ok
+test backend::local_config::tests::malformed_protocol_and_os_failure_keep_original_causes ... ok
+test dependencies::tool_presentation_dispatcher::tests::ack_failure_propagates_and_replay_does_not_duplicate_bytes ... ok
+test dependencies::tool_presentation_dispatcher::tests::dedup_and_failed_user_message_are_owner_scoped ... ok
+test dependencies::tool_presentation_dispatcher::tests::identity_is_json_tuple_and_base64_fragments ... ok
+test dependencies::tool_presentation_dispatcher::tests::real_tool_snapshot_result_and_native_delivery_order ... ok
+test backend::model_catalog::tests::bootstrap_cache_refresh_and_private_fields ... ok
+test dependencies::tool_presentation_dispatcher::tests::terminal_cursor_replay_and_no_fake_completion ... ok
+test dependencies::tool_status_parser::tests::canonical_project_pending_and_normalized_result ... ok
+test dependencies::tool_status_parser::tests::parse_identity_batch_mcp_and_image ... ok
+test backend::local_config::tests::windows_config_dto_paths_use_native_separators ... ok
+test dependencies::tool_status_parser::tests::compile_rejects_invalid_expression_and_decode_keeps_cause ... ok
+test dependencies::session_model_catalog::tests::duplicate_provider_rejected ... ok
+test dependencies::session_model_catalog::tests::model_summary_uses_protocol_vendor_and_selection ... ok
+test dependencies::session_model_catalog::tests::active_model_lookup_error_has_one_context_object ... ok
+test dependencies::session_static_config::tests::volatile_override_keeps_settings_and_uses_explicit_transport ... ok
+test dependencies::session_static_config::tests::maps_all_local_config_and_filters_both_image_tool_groups ... ok
+test dependencies::session_model_catalog::tests::setter_retains_comments_and_only_changes_selected_table ... ok
+test dependencies::session_static_config::tests::duplicate_definitions_and_io_errors_are_not_success ... ok
+test backend::storage_ready::tests::sqlite_validation_and_native_failure_provenance ... ok
+test backend::root_endpoint_client::tls_tests::authenticated_tls_verifies_certificate_and_hostname ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.24s
+

@@ -1,0 +1,13 @@
+{"input":"9007199254740993","serialized":"9007199254740992","number":"9007199254740992","negativeZero":false,"safeInteger":false,"codeUnits":null,"keys":null}
+{"input":"18446744073709551615","serialized":"18446744073709552000","number":"18446744073709552000","negativeZero":false,"safeInteger":false,"codeUnits":null,"keys":null}
+{"input":"-0","serialized":"0","number":"0","negativeZero":true,"safeInteger":true,"codeUnits":null,"keys":null}
+{"input":"1e400","serialized":"null","number":"Infinity","negativeZero":false,"safeInteger":false,"codeUnits":null,"keys":null}
+{"input":"1e-400","serialized":"0","number":"0","negativeZero":false,"safeInteger":true,"codeUnits":null,"keys":null}
+{"input":"\"\\ud800\"","serialized":"\"\\ud800\"","number":null,"negativeZero":false,"safeInteger":false,"codeUnits":[55296],"keys":null}
+{"input":"\"\\udc00\"","serialized":"\"\\udc00\"","number":null,"negativeZero":false,"safeInteger":false,"codeUnits":[56320],"keys":null}
+{"input":"\"\\ud83d\\ude00\"","serialized":"\"😀\"","number":null,"negativeZero":false,"safeInteger":false,"codeUnits":[55357,56832],"keys":null}
+{"input":"{\"\\ud800\":1,\"\\ufffd\":2}","serialized":"{\"\\ud800\":1,\"�\":2}","number":null,"negativeZero":false,"safeInteger":false,"codeUnits":null,"keys":["\ud800","�"]}
+{"input":"{\"2\":1,\"1\":2,\"x\":3}","serialized":"{\"1\":2,\"2\":1,\"x\":3}","number":null,"negativeZero":false,"safeInteger":false,"codeUnits":null,"keys":["1","2","x"]}
+{"input":"{\"x\":1,\"x\":2}","serialized":"{\"x\":2}","number":null,"negativeZero":false,"safeInteger":false,"codeUnits":null,"keys":["x"]}
+{"input":"\"18446744073709551615\"","serialized":"\"18446744073709551615\"","number":null,"negativeZero":false,"safeInteger":false,"codeUnits":[49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,53],"keys":null}
+{"input":"{\"$serde_json::private::Number\":\"7\"}","serialized":"{\"$serde_json::private::Number\":\"7\"}","number":null,"negativeZero":false,"safeInteger":false,"codeUnits":null,"keys":["$serde_json::private::Number"]}

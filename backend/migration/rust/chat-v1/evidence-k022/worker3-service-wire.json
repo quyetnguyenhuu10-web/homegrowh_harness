@@ -1,0 +1,199 @@
+[
+  {
+    "name": "create-and-proof-delete",
+    "http": [
+      {
+        "method": "POST",
+        "path": "/v1/conversations",
+        "args": {
+          "conversationId": "chat"
+        }
+      },
+      {
+        "reply": {
+          "value": {
+            "id": "chat",
+            "title": "Fixture chat",
+            "directory": "R:/fixture/chat",
+            "databaseFile": "conversation.db"
+          },
+          "error": null
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/v1/conversation/delete",
+        "args": {
+          "conversationId": "chat"
+        }
+      },
+      {
+        "reply": {
+          "value": {
+            "deletedId": "wrong"
+          },
+          "error": null
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/v1/conversation/delete",
+        "args": {
+          "conversationId": "chat"
+        }
+      },
+      {
+        "reply": {
+          "value": {
+            "deletedId": "chat"
+          },
+          "error": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "create-compensation",
+    "http": [
+      {
+        "method": "POST",
+        "path": "/v1/conversations",
+        "args": {
+          "conversationId": "orphan"
+        }
+      },
+      {
+        "reply": {
+          "value": {
+            "id": "orphan",
+            "title": "Fixture orphan",
+            "directory": "R:/fixture/orphan",
+            "databaseFile": "conversation.db"
+          },
+          "error": null
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/v1/conversation/delete",
+        "args": {
+          "conversationId": "orphan"
+        }
+      },
+      {
+        "reply": {
+          "value": {
+            "deletedId": "orphan"
+          },
+          "error": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "compensation-failure",
+    "http": [
+      {
+        "method": "POST",
+        "path": "/v1/conversations",
+        "args": {
+          "conversationId": "orphan"
+        }
+      },
+      {
+        "reply": {
+          "value": {
+            "id": "orphan",
+            "title": "Fixture orphan",
+            "directory": "R:/fixture/orphan",
+            "databaseFile": "conversation.db"
+          },
+          "error": null
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/v1/conversation/delete",
+        "args": {
+          "conversationId": "orphan"
+        }
+      },
+      {
+        "reply": {
+          "value": null,
+          "error": {
+            "source": "fixture_peer",
+            "operation": "delete",
+            "type": "fixture_error",
+            "message": "controlled rollback rejection",
+            "data": [
+              {
+                "id": "orphan"
+              }
+            ],
+            "causes": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "stale-catalog",
+    "http": [
+      {
+        "method": "POST",
+        "path": "/v1/conversations",
+        "args": {
+          "conversationId": "chat"
+        }
+      },
+      {
+        "reply": {
+          "value": {
+            "id": "chat",
+            "title": "Fixture chat",
+            "directory": "R:/fixture/chat",
+            "databaseFile": "conversation.db"
+          },
+          "error": null
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/v1/conversations",
+        "args": {}
+      },
+      {
+        "method": "POST",
+        "path": "/v1/conversations",
+        "args": {
+          "conversationId": "second"
+        }
+      },
+      {
+        "reply": {
+          "value": {
+            "id": "second",
+            "title": "Fixture second",
+            "directory": "R:/fixture/second",
+            "databaseFile": "conversation.db"
+          },
+          "error": null
+        }
+      },
+      {
+        "reply": {
+          "value": [
+            {
+              "id": "chat",
+              "title": "Fixture chat",
+              "directory": "R:/fixture/chat",
+              "databaseFile": "conversation.db"
+            }
+          ],
+          "error": null
+        }
+      }
+    ]
+  }
+]

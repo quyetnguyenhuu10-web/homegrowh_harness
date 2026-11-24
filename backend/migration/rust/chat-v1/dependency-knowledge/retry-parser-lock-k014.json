@@ -1,0 +1,14 @@
+{
+  "id": "RETRY-K014-G2",
+  "revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "scope": "DEP-RETRY-PARSER only; neutral dependency + actual Chat caller, no Root implementation",
+  "source_sha256": {
+    "backend/tests/request-retry.test.ts": "9f8f7ffa3061edd0f0414ea1b1386ed4ddae8d5a0521fe5a6860f517302f5570",
+    "lib/tool-status/src/retry.contract.ts": "8391b9a20659d4788f6955f07e250e7a0ea3f348d7bcdce8c476b5f09c87241d",
+    "lib/tool-status/src/tool_status.public.ts": "f1334c30e3a2c1e7a98a2f54769a81913f233d2393a5bb438bd302a03c4f6719",
+    "lib/tool-status/tests/retry.test.mjs": "7978453472cd54d6377adc02392c1e3af364a138237a3abe0db7e016c032dfaa",
+    "package/chat-workspace/src/backend/display_projection.public.ts": "80805b4d9eb2fe5c41688bd416114f11c1a648c872e3093bc60d17e195b92fab",
+    "backend/migration/rust/chat-v1/dependency-knowledge/retry-parser.md": "7669ed5061f5d4aed39c731cbb5a3ba893828d0a34b477f9ee3d0e5dca0141f3",
+    "plugins/chat-workspace/scripts/workspace-backend-service.mjs": "bdba8da8660ee9bb0b44d75a068cfac9c7f1dcdb37a483c3c997378e6c696274"
+  }
+}

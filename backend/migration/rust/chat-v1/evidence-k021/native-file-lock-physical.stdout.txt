@@ -1,0 +1,9 @@
+   Compiling hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.01s
+     Running tests\native_file_lock.rs (package\chat-workspace\rust\target\debug\deps\native_file_lock-c1c3cb7d556828b9.exe)
+
+running 1 test
+test installed_native_lock_and_repository_permission_transaction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "encode_text_limit",
+    "source": "encode_text_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tText too large\t0\t0",
+    "rust": "encode_text_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tBinary field exceeds limit\t0\t0"
+  },
+  {
+    "id": "encode_payload_limit",
+    "source": "encode_payload_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tPayload too large\t0\t0",
+    "rust": "encode_payload_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tBinary field exceeds limit\t0\t0"
+  },
+  {
+    "id": "encode_array_limit",
+    "source": "encode_array_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tError array exceeds limit\t0\t0",
+    "rust": "encode_array_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tError collection exceeds limit\t0\t0"
+  },
+  {
+    "id": "encode_object_limit",
+    "source": "encode_object_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tError object exceeds limit\t0\t0",
+    "rust": "encode_object_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tError collection exceeds limit\t0\t0"
+  },
+  {
+    "id": "encode_diagnostic_limit",
+    "source": "encode_diagnostic_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tToo many error diagnostics or causes\t0\t0",
+    "rust": "encode_diagnostic_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tError collection exceeds limit\t0\t0"
+  },
+  {
+    "id": "encode_cause_count_limit",
+    "source": "encode_cause_count_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tToo many error diagnostics or causes\t0\t0",
+    "rust": "encode_cause_count_limit\tERR\tmessage_hub\tencode_frame\tprotocol_error\tError collection exceeds limit\t0\t0"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "frozen": 162,
+  "source": 162,
+  "rust": 162,
+  "strictPass": 162,
+  "strictFail": 0,
+  "pins": 11,
+  "changedPins": 0,
+  "sourceSuccess": 44,
+  "rustSuccess": 44
+}

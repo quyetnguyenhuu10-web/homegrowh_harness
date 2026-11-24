@@ -1,0 +1,26 @@
+{
+  "id": "CHAT-K016-G5",
+  "revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "target_sha256": {
+    "Cargo.lock": "36fbe77b326cc5c5ba892d1a5235d5743a818e6a9bcbe0a65ec763dfb589b1ad",
+    "Cargo.toml": "65e2d9654c4e7d5791b424f02997c6d7b41509fd791ea9119c65cca515e6f361",
+    "src/backend/mod.rs": "e6ab4f878bd1c3102fab57bfa25777763fd06d8994e229de4de89b077ad437e8",
+    "src/backend/root_endpoint_client.rs": "9a83ab7e853d885ccdc307d7bd5dbb1d005332e4f0ad491b8a9415a8ca5d6e8b",
+    "src/backend/root_endpoint_client/cancellation.rs": "b0b3e1ead9edc8c9075b535fc49935264db2990230a4a131a53cb43b39895bba",
+    "src/backend/root_endpoint_client/http1.rs": "dd5891ad7d9ff074cc4fbcac250d4d78555d42b91ac0810e90079ec91d271441",
+    "src/dependencies/error_contract/mod.rs": "d267a93e94863d47ef6cf270acc55c2800368ee52d5a7806d7a826889ea27685",
+    "src/dependencies/error_contract/normalization.rs": "2e5fda1b883f5de69dd9c365625ae9a92586932a5439a030afaa37681c807a69",
+    "src/dependencies/json_wire/mod.rs": "47734440e26a7dc07bd186dbf9ed83244b64cad622039440883cb80694ae1b93",
+    "src/dependencies/json_wire/parser.rs": "23d33dce3fd481d4eddae2eb4c2c7053927f294d122a502ecd675368ca56d7d4",
+    "src/dependencies/mod.rs": "589da507013fe67037d7e09c72c3fdd240cffdf8bd7d92ad1b5449fa2125da90",
+    "src/dependencies/retry_parser.rs": "4b690b61b90d8fe13f5027b7b56ffb963ef416e65bb5f190151ec19fa423361c",
+    "src/lib.rs": "962da67842ec9fe2c56529d4e4e7de1772a4757621ee9e45dddf884b904f8620",
+    "tests/error_contract.rs": "f0713cbc602a0870dd42e9a76dea7a954ddc374e32a2f62485ae3fca7995b4c5",
+    "tests/json_wire.rs": "17b6a539db4341c1bd1c928987b36e97fde4148a96be7d004077c33028ec83de",
+    "tests/retry_parser.rs": "48d9fb8fc1397bc5d14c2f197ef17da17ffb6644750f039a1f880ad963c69af4",
+    "tests/root_endpoint_client.rs": "52b48069d7647c9516b424ecf2206fbe9ffca68f78eb431c46ea4030f9200c38",
+    "tests/root_endpoint_headers.rs": "092ed94d7c754afe7782030de55e55e92205a1cb4b31bef8a4684ecd4e9afcc1",
+    "tests/root_endpoint_tls.rs": "d312962bb1a4a2491c3247c8a34b09de33b72a9271e6dd0e4e2a039d6749948e"
+  },
+  "scope": "P01A delta and independent Retry Parser slice"
+}

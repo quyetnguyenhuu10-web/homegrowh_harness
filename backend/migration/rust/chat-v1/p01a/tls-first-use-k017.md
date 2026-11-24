@@ -1,0 +1,5 @@
+# K017 TLS first-use correction
+
+C005 independent K016 report SHA256 6cff16cb278e2e40763e2873b17b93643c652c09fe555fe0d771cd60715c0402 demonstrates real target mismatch: after constructor but before first handshake, unlink extra CA file; Node A/B rejects, K016 Rust accepts. After first TLS use all retain trust. This is not a baseline defect. K016 evidence retained unchanged.
+
+K017 captures inherited NODE_EXTRA_CA_CERTS path at first HTTPS constructor, defers contents read and verified config creation until actual TLS use, caches process roots and per-client result once. Pre-abort does not load contents. Standard TLS chain/name checks remain. Authored actual child-process cases include removal before first use, creation before first use, and pre-cancel before first use then removal; existing post-first-use persistence retained (13 scenarios total). No polling, no trust bypass, no retry added. Startup ordering vs Node process-launch env snapshot and all optional system-trust switches remain uncertified. Fresh independent K017 delta not run; P01A G5 remains OPEN, full reachable dependency audit and G6 also open.

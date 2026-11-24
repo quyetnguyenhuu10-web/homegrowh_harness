@@ -1,0 +1,19 @@
+# Baseline plan (draft, not issued Test Request)
+Record CHAT-V1-TEST-DRAFT-001. Exact source d80794a49294935bea0d372989e49ffdb3ca5933. No formal baseline execution or independent verifier result yet. Author-only catalog diagnostic: navigation-diagnostic.log, exit 1, 1 pass/1 fail; resolve source/contract mismatch before issue. Before issue: reconcile live source delta; complete G0/G1 contract/owner closure; freeze knowledge, source read map, fixtures, commands, scope and hashes. Gatekeeper prepares fresh isolated source and candidate worktrees, not worker. Run only one bounded baseline round per slice; classify real failures from evidence; do not cycle indefinitely or touch Root migration gates.
+
+|Suite|Existing source test candidates|Acceptance focus|
+|---|---|---|
+|B01|plugins/chat-workspace/test/chat-host-model-http.test.mjs; chat-renderer-extension-csp.test.mjs; root-endpoint-connection-recovery.test.mjs|loopback auth, route restrictions, retry policy, errors, CSP|
+|B02|plugins/chat-workspace/test/chat-conversation-duration-seal.test.mjs; workspace-service-process.test.mjs; workspace-session-send-http.test.mjs|real service process, views, SSE, native EOF vs seal|
+|B03|plugins/chat-workspace/test/chat-local-config.test.mjs; chat-navigation-catalog.test.mjs; chat-navigation-state.test.mjs; package/chat-workspace/tests/repository-split.node.mjs; model-catalog-ownership.test.ts|local config, durable metadata, model/permission ownership|
+|B04|package/chat-workspace/tests/tool-policy-native-owner.node.mjs; session-tool-executor-permissions.test.ts; tool-dispatch-raw.test.ts; backend/tests/root-tool-execution-bridge.test.mjs|real executor lease, permission, tool request replay, cancellation|
+|B05|backend/tests/presentation-cross-process.test.mjs; package/chat-workspace/tests/presentation-terminal-root.test.ts; terminal-native-owner.test.ts; plugins/chat-workspace/test/chat-conversation-duration-seal.test.mjs|ordered cursor, terminal ACK, native byte payload, seal|
+|B06|package/chat-workspace/tests/file-changes-owner.test.ts; file-undo.test.ts; custom-fonts-routes.test.ts|local Undo and fonts, filesystem failure/cleanup|
+|B07|backend/tests/root-without-chat-isolation.test.mjs; root-process-isolation.test.mjs; plugins/chat-workspace/test/architecture-boundaries.test.ts|negative ownership boundary, independent startup/shutdown|
+
+Each test source needs inspection for actual coverage and legacy classification. Do not assume old backend/tests exercise current physical Chat. Existing commands: npm --prefix plugins/chat-workspace run build:backend (includes Root build; isolated worktree only), npm run verify:quick, npm run verify:semantic, package/chat-workspace test (Bun), plugin node:test and Bun suites. Select by dependency reverse impact; do not run all reflexively. Fixture state: unique temp root, workspace root, DB, port, runtime/native process; capture baseline original logs/HTTP/SSE/event/DB/permissions/cleanup, exact command, exit code, fixture and source hash; preserve HHError and identities. No real user data.
+Held-out independently frozen by C before candidate access: malformed/oversized UTF-8, SSE split/gap/replay/epoch/stalled consumer, cancel before/after admission, duplicate tool request with ACK failure, concurrent view close/Send, native EOF before seal and lost seal recovery, PTY persistence failure before ACK, partial terminal CBOR, crash during local link/Undo/permission write; exact expected must derive from source/contract, no fabricated oracle. Negative suite only on replacements for obsolete owner/route paths; keep A legacy diagnostics separate.
+
+Matrix baseline A / same-language B / Rust C / substitution / integration: ALL NOT RUN. Status BLOCKED for formal gate until source closure + isolated executable baseline; no current approval for G4 under skill.
+
+

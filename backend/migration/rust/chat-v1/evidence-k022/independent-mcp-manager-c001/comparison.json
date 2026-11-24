@@ -1,0 +1,665 @@
+{
+  "source": 20,
+  "rust": 20,
+  "rows": [
+    {
+      "id": "empty-list-close",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "stored-list",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "create-http",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "openEqual": true,
+      "traceEqual": false,
+      "stepsEqual": false,
+      "beforeEqual": true,
+      "afterEqual": false,
+      "stepResults": [
+        {
+          "op": "create",
+          "outcomeEqual": false,
+          "diskEqual": false,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": false,
+          "diskEqual": false,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": false,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "duplicate",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "create",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "invalid-create",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "create",
+          "outcomeEqual": false,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "connect-disconnect",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "connect",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "connect",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "missing",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "connect",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "invalid-id",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "connect",
+          "outcomeEqual": false,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "native-error-recovery",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "connect",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "connect",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "wrong-confirmation",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "connect",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": false,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "state-generation",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "native-error-event",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "closed-event",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "event",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "restore-once",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "restore",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "restore",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "restore-failure",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "restore",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "restore",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "rollback-success",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "connect",
+          "outcomeEqual": false,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "rollback-failure",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "connect",
+          "outcomeEqual": false,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "disconnect-write-fail",
+      "status": "FAIL",
+      "rawLineExact": false,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": false,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "connect",
+          "outcomeEqual": false,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "close-retry",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": [
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "list",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        },
+        {
+          "op": "close",
+          "outcomeEqual": true,
+          "diskEqual": true,
+          "traceLengthEqual": true
+        }
+      ]
+    },
+    {
+      "id": "open-publish-fail",
+      "status": "PASS",
+      "rawLineExact": true,
+      "openEqual": true,
+      "traceEqual": true,
+      "stepsEqual": true,
+      "beforeEqual": true,
+      "afterEqual": true,
+      "stepResults": []
+    }
+  ]
+}
