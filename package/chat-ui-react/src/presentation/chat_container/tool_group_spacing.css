@@ -583,13 +583,15 @@
   padding-inline-start: var(--tool-header-inline-inset, 2px);
   background: transparent;
   border: 0;
-  color: #a3a3a3;
+  /* Follow Personalization's Tool text color once a preference is supplied.
+   * The default palette remains unchanged when no override is selected. */
+  color: var(--chat-tool-color, #a3a3a3);
   text-align: left;
-  font: 500 14.5px/1.55 var(--hh-interface-font);
+  font: 500 14.5px/1.55 var(--chat-tool-font, var(--hh-interface-font));
   cursor: pointer;
 }
 .hh-chat-container .execute-reason-label:hover,
-.hh-chat-container .execute-reason-label:focus-visible { color: #b7b7b7; }
+.hh-chat-container .execute-reason-label:focus-visible { color: var(--chat-tool-color, #b7b7b7); }
 .hh-chat-container .execute-reason-label:focus-visible {
   outline: 1px solid #929292;
   outline-offset: 2px;
@@ -603,7 +605,7 @@
   display: block;
   width: var(--goal-size);
   height: var(--goal-size);
-  color: #b4b4b4;
+  color: var(--chat-tool-color, #b4b4b4);
   pointer-events: none;
 }
 .hh-chat-container .execute-reason-marker::before {

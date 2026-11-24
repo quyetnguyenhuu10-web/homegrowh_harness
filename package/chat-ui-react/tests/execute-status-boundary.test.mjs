@@ -89,12 +89,15 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
   ].find(path => path && existsSync(path))
   if (!chrome) { t.skip("Chromium not installed"); return }
   const dir = await mkdtemp(join(tmpdir(), "hh-execute-status-boundary-"))
-  const css = ["styles.css", "theme.css", "bubble_group_spacing.css", "tool_group_spacing.css"]
+  const css = ["styles.css", "theme.css", "bubble_group_spacing.css", "tool_group_spacing.css",
+    "../tools/styles.css", "text_appearance.css"]
     .map(name => `<link rel="stylesheet" href="${new URL("../dist/presentation/chat_container/" + name, import.meta.url).href}">`)
-    .join("")
+    .join("") + `<style>#appearance-test .hh-chat-container {
+      --chat-tool-color: #3264c8; --chat-tool-font: monospace;
+    }</style>`
   const fixture = join(dir, "transcript.html")
   const html = renderStatusBoundaries()
-  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${html.mixed}<section id="symmetry">${html.symmetric}</section></body></html>`)
+  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${html.mixed}<section id="symmetry">${html.symmetric}</section><section id="appearance-test">${html.first}</section></body></html>`)
   const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-gpu",
     "--disable-extensions", "--remote-debugging-port=0", "--allow-file-access-from-files",
     `--user-data-dir=${dir}`, pathToFileURL(fixture).href], { stdio: "ignore", windowsHide: true })
@@ -177,6 +180,18 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
     assert.ok(Math.abs(visual.markerGap) <= 4,
       `Goal marker must stay aligned with the first status label (offset ${visual.markerGap}px)`)
     assert.equal(visual.railTop, "27.4875px")
+    const statusAppearance = JSON.parse(await evaluate(`JSON.stringify((()=>{
+      const root = document.getElementById('appearance-test')
+      const label = getComputedStyle(root.querySelector('.execute-reason-label'))
+      const marker = getComputedStyle(root.querySelector('.execute-reason-marker'))
+      const child = getComputedStyle(root.querySelector('.tool-title'))
+      return { labelColor: label.color, labelFont: label.fontFamily,
+        markerColor: marker.color, childColor: child.color, childFont: child.fontFamily }
+    })())`))
+    assert.deepEqual(statusAppearance, {
+      labelColor: "rgb(50, 100, 200)", labelFont: "monospace",
+      markerColor: "rgb(50, 100, 200)", childColor: "rgb(50, 100, 200)", childFont: "monospace",
+    }, "Execute status text and Goal must honor Personalization's Tool font/color in WebContents")
     assert.deepEqual(values, {
       userToAi: "8px", thinkingToTools: "12px", toolToReply: "12px",
       replyToTools: "12px", toolToUser: "36px",
