@@ -129,6 +129,7 @@ export function isRequest(value: unknown): value is DesktopRequest {
       : value.action === "repositories" ? true
       : value.action === "query" ? value.repositoryPath === undefined || typeof value.repositoryPath === "string" && !!value.repositoryPath
       : ["create", "list"].includes(String(value.action)) && typeof value.repositoryPath === "string" && !!value.repositoryPath)
+  if (value.method === "get_ui_preferences") return true
   if (value.method === "set_ui_preferences") return object(value.preferences)
     && (value.preferences.locale === "vi" || value.preferences.locale === "en")
     && typeof value.preferences.showTodoList === "boolean"

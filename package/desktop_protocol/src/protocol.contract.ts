@@ -455,6 +455,10 @@ export type DesktopRequest = {
   method: "set_collapsed_repositories";
   paths: string[];
 } | {
+  /** Lightweight, read-only recovery of appearance after a suspended
+   * WebContentsView misses an SSE preferences event. */
+  method: "get_ui_preferences";
+} | {
   method: "set_ui_preferences";
   preferences: {
     locale: "vi" | "en";
@@ -757,8 +761,11 @@ export type HostEvent =
   | { type: "catalog"; conversations: Conversation[] }
   | { type: "model_catalog"; models: Model[]; revision: number; modelCatalogToken?: string }
   | { type: "mcp_catalog"; servers: McpServer[]; revision: number }
-  /** Persisted color update for every live renderer, including isolated chat views. */
-  | { type: "ui_preferences_changed"; webKeywordColor: string }
+  /** Complete, persisted appearance snapshot for every renderer. Electron
+   * WebContentsViews do not share the Personalization renderer's JS store.
+   * The old color-only field remains available during mixed-version restarts. */
+  | { type: "ui_preferences_changed"; webKeywordColor: string;
+      preferences?: NonNullable<Bootstrap["uiPreferences"]> }
   | { type: "workspace_access_requested"; approval: WorkspaceAccessApproval }
   | { type: "workspace_access_resolved"; conversationId: string; requestId: string }
   | { type: "extension_deploy_requested"; approval: ExtensionDeployApproval }

@@ -1149,9 +1149,15 @@ export function createWorkspaceBackendService({ callRoot, sendSession, emit, roo
         publishWorkspaceCatalog()
         return { id: created.flat.id, repositoryPath: created.link.repositoryPath }
       }
+      if (request.method === "get_ui_preferences")
+        return navigation.preferences()
       if (request.method === "set_ui_preferences") {
         const result = await navigation.setPreferences(request.preferences)
-        emit("ui_preferences_changed", { webKeywordColor: result.webKeywordColor ?? "" })
+        // Every isolated WebContentsView has its own renderer store. Broadcast
+        // the entire persisted snapshot, not just the Web search keyword color.
+        emit("ui_preferences_changed", {
+          webKeywordColor: result.webKeywordColor ?? "", preferences: result,
+        })
         return result
       }
       if (request.method === "rename_conversation") {

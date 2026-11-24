@@ -39,7 +39,7 @@ import { menuItems } from "@hh/chat-ui-react/menu-data"
 import { filesystemPermissionOptions, hostLoopbackPermissionOptions } from "@hh/chat-ui-react/permissions"
 import { resolveVscodeIconsTreeIcon } from "@hh/file-explorer-icons"
 import type { ConversationNavigationItem, ConversationNavigationRequest } from "@hh/chat-ui-react/navigation"
-import { error, object, isRenderItem, type ActiveModelSelection, type Bootstrap, type ChatInput, type Conversation, type DesktopNavigationLocation,
+import { error, object, isRenderItem, isRequest, type ActiveModelSelection, type Bootstrap, type ChatInput, type Conversation, type DesktopNavigationLocation,
   type DesktopBridge, type DesktopRequest, type DesktopResync, type HostEvent,
   type FilesystemMode, type WorkspaceAccessApproval, type ExtensionDeployApproval, type TerminalUnsandboxedApproval, type PersistenceIssue,
   type QueuedUserMessage } from "@hh/desktop-protocol"
@@ -57,11 +57,10 @@ import { createUiSendOwner, type RecoverableSend } from "./send_owner.js"
 import { ConversationLoading } from "./conversation_loading.js"
 import { McpWorkspace, type McpWorkspaceRequest } from "@hh/chat-ui-react/mcp"
 import { PersonalizationWorkspace } from "@hh/chat-ui-react/personalization"
-import { getUserBubbleColor, setUserBubbleColor, getTextAppearance, setTextAppearance,
-  getWebKeywordColor, setWebKeywordColor, DEFAULT_TEXT_APPEARANCE } from "@hh/chat-ui-react/appearance"
-import { setTodoListVisible, getTodoListVisible } from "@hh/chat-ui-react/appearance"
-import { setThinkingVisible, getThinkingVisible } from "@hh/chat-ui-react/appearance"
-import { setLocale, useLocale } from "@hh/chat-ui-react/locale"
+import { applyUiPreferencesSnapshot } from "./ui_preferences.shared_leaf.js"
+import { getUserBubbleColor, getTextAppearance, setTextAppearance,
+  getWebKeywordColor, setWebKeywordColor, getTodoListVisible, getThinkingVisible } from "@hh/chat-ui-react/appearance"
+import { useLocale } from "@hh/chat-ui-react/locale"
 
 /** The mounted Desktop runtime composes its own state ports. The standalone
  * state Public API remains available to SDK/tests and both share the sole
@@ -214,6 +213,10 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   const [ui] = useState(() => createDesktopUiState({ error, isRenderItem }))
   const [historyReadiness] = useState(createHistoryReadiness)
   const appearanceWrites = useRef<Promise<void>>(Promise.resolve())
+  // A late bootstrap/focus read must never roll back a live SSE update or a
+  // newer local Personalization edit from another in-flight write.
+  const appearanceVersion = useRef(0)
+  const pendingAppearanceWrites = useRef(0)
   const resyncCurrent = useRef<() => void>(() => {})
   const [banner] = useState(createErrorBanner)
   const [fontLibrary] = useState(() => createUploadedFontLibrary(desktop, undefined, normalize_error, error))
@@ -542,9 +545,36 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   useEffect(() => {
     let live = true
     let initialView: string | undefined
+    let preferenceRecovery: Promise<void> | null = null
+    const recoverPreferences = () => {
+      if (preferenceRecovery) return
+      const version = appearanceVersion.current
+      const request = appearanceWrites.current
+        .then(() => call({ method: "get_ui_preferences" }))
+        .then(value => {
+          if (!live || version !== appearanceVersion.current
+            || pendingAppearanceWrites.current > 0) return
+          const candidate = { method: "set_ui_preferences" as const, preferences: value }
+          if (!isRequest(candidate))
+            throw error("get_ui_preferences", "Chat Backend returned invalid appearance preferences")
+          appearanceVersion.current++
+          applyUiPreferencesSnapshot(candidate.preferences, setMaxRequestRetries)
+        })
+      preferenceRecovery = request
+      void request.catch(report).finally(() => {
+        if (preferenceRecovery === request) preferenceRecovery = null
+      })
+    }
     const receive = (event: HostEvent) => {
       if (event.type === "ui_preferences_changed") {
-        setWebKeywordColor(event.webKeywordColor)
+        appearanceVersion.current++
+        // A local edit has already updated this renderer synchronously. Old
+        // serialized writes must not flicker that new selection backwards.
+        if (pendingAppearanceWrites.current === 0) {
+          if (event.preferences)
+            applyUiPreferencesSnapshot(event.preferences, setMaxRequestRetries)
+          else setWebKeywordColor(event.webKeywordColor)
+        }
         return
       }
       // Consent is Host-owned state and has no transcript/client-store
@@ -742,7 +772,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       // approvals after its reconnection too, without resetting visible
       // approvals merely because one HTTP request temporarily failed.
       if (event.type === "resync_required") {
-        void refreshApprovals(); refreshMcp()
+        void refreshApprovals(); refreshMcp(); recoverPreferences()
         if (!secondary) void refreshNavigationActivities().catch(report)
       }
     })
@@ -756,7 +786,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       })
     })
     const onFocus = () => {
-      resync.resync(); void refreshApprovals(); refreshMcp()
+      resync.resync(); void refreshApprovals(); refreshMcp(); recoverPreferences()
       if (!secondary) void refreshNavigationActivities().catch(report)
       const active = ui.current()
       if (active) void refreshDrafts(active.owner).catch(report)
@@ -766,18 +796,13 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     window.addEventListener("pageshow", onFocus)
     document.addEventListener("visibilitychange", onVisible)
     refreshMcp()
+    const bootstrapAppearanceVersion = appearanceVersion.current
     void call({ method: "bootstrap" }).then(async value => {
       if (!live) return undefined
       if (!isBootstrap(value)) throw error("bootstrap", "Desktop returned invalid menu data")
-      setTextAppearance(value.uiPreferences?.textAppearance ?? DEFAULT_TEXT_APPEARANCE)
-      setWebKeywordColor(value.uiPreferences?.webKeywordColor ?? "")
-      if (value.uiPreferences) {
-        setMaxRequestRetries(value.uiPreferences.maxRequestRetries ?? 0)
-        setLocale(value.uiPreferences.locale)
-        setTodoListVisible(value.uiPreferences.showTodoList)
-        setThinkingVisible(value.uiPreferences.showThinking !== false)
-        setUserBubbleColor(value.uiPreferences.userBubbleColor)
-      }
+      if (appearanceVersion.current === bootstrapAppearanceVersion
+        && pendingAppearanceWrites.current === 0)
+        applyUiPreferencesSnapshot(value.uiPreferences, setMaxRequestRetries)
       modelRevision.current = Math.max(modelRevision.current, value.modelCatalogRevision ?? 0)
       setBootstrap(value); setConversations(value.conversations)
       for (const { conversationId, issue } of value.persistenceIssues ?? []) {
@@ -1087,12 +1112,15 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     // rapid UI edits so a slower request cannot overwrite a later selection.
     const textAppearance = getTextAppearance()
     const webKeywordColor = getWebKeywordColor()
+    appearanceVersion.current++
+    pendingAppearanceWrites.current++
     const next = appearanceWrites.current.then(async () => {
       await call({ method: "set_ui_preferences",
         preferences: { locale: nextLocale, showTodoList, showThinking: nextShowThinking, userBubbleColor,
           textAppearance, webKeywordColor, maxRequestRetries: nextMaxRetries } })
     })
     appearanceWrites.current = next.catch(report)
+    void appearanceWrites.current.then(() => { pendingAppearanceWrites.current-- })
   }
   const applicationView = activeAppView === "mcp" ? { name: "mcp" as const, onHome: leaveApplicationView, content: <>
     <McpWorkspace servers={mcpServers} pendingConnections={pendingMcpConnections}
