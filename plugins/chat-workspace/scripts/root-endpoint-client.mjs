@@ -117,7 +117,9 @@ export function createRootEndpointClient(rawEndpoint, token, transport = fetch) 
       }
       if (!response.ok || !response.body
         || !/^text\/event-stream(?:;|$)/i.test(response.headers.get("Content-Type") ?? "")) {
-        await response.body?.cancel()
+        // A non-OK response may already have been consumed by response.json().
+        // Cancelling its locked stream would mask the protocol error below.
+        if (response.body && !response.body.locked) await response.body.cancel()
         throw fail("session_events", "Root did not open the requested event stream", [{ status: response.status }])
       }
       return response.body

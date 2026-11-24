@@ -63,3 +63,51 @@ test("an aborted Root catalog request is never retried", async () => {
     cause => cause.operation === "/v1/conversations")
   assert.equal(calls, 1)
 })
+
+test("Root SSE HTTP failures with consumed bodies preserve the protocol error", async () => {
+  for (const body of ['{"error":{"message":"unstructured"}}', 'not JSON', '']) {
+    const response = new Response(body, { status: 503 })
+    const client = createRootEndpointClient(root, undefined, () => response)
+    await assert.rejects(client.events(), cause => {
+      assert.deepEqual(cause, {
+        source: "chat", operation: "session_events", type: "protocol_error",
+        message: "Root did not open the requested event stream",
+        data: [{ status: 503 }], causes: [],
+      })
+      return true
+    })
+    assert.equal(response.bodyUsed, true)
+  }
+})
+
+test("Root SSE forwards a valid HTTP error with its nested causes unchanged", async () => {
+  const error = {
+    source: "root", operation: "session_events", type: "dependency_error",
+    message: "Session unavailable", data: [{ status: 503 }],
+    causes: [{ source: "sessions_v2", operation: "open", type: "state_error",
+      message: "Session closed", data: [], causes: [] }],
+  }
+  const client = createRootEndpointClient(root, undefined,
+    () => Response.json({ value: null, error }, { status: 503 }))
+  await assert.rejects(client.events(), cause => {
+    assert.deepEqual(cause, error)
+    return true
+  })
+})
+
+test("Root SSE cancels an unused invalid-MIME body and returns HHError", async () => {
+  let cancelled = 0
+  const response = new Response(new ReadableStream({ cancel() { cancelled++ } }), {
+    headers: { "Content-Type": "application/json" },
+  })
+  const client = createRootEndpointClient(root, undefined, () => response)
+  await assert.rejects(client.events(), cause => {
+    assert.deepEqual(cause, {
+      source: "chat", operation: "session_events", type: "protocol_error",
+      message: "Root did not open the requested event stream",
+      data: [{ status: 200 }], causes: [],
+    })
+    return true
+  })
+  assert.equal(cancelled, 1)
+})
