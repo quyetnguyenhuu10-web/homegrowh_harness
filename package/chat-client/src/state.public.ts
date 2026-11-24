@@ -276,6 +276,26 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
       if (current === null) contextUsage.set({ used: null, limit })
     },
     current: () => current,
+    draftBuffer() {
+      if (current) throw error("draft", "Close the previous view before creating a draft")
+      return renderBuffer
+    },
+    promoteDraft(owner: string, viewId: string, input: { id: string; text: string; images?: ImageAttachment[] }) {
+      if (current || !owner || !viewId) throw error("promote", "Invalid draft promotion")
+      const before = renderBuffer.snapshot()
+      const original = before.find(row => row.type === "user" && row.inputId === input.id)
+      if (!original || original.type !== "user") throw error("promote", "Missing first Send row")
+      current = { owner, viewId, buffer: renderBuffer }
+      const row: ChatRenderItem = settledRow(owner, { ...original, content: input.text,
+        activeSessionId: input.id, images: input.images })
+      if (visibleSendRow(owner, row)) {
+        const rows = pending.get(owner) ?? new Map<string, ChatRenderItem>()
+        rows.set(input.id, row); pending.set(owner, rows)
+        reconcileRows(renderBuffer, before.map(item => item === original ? row : item))
+      } else reconcileRows(renderBuffer, before.filter(item => item !== original))
+      contextUsage.set(usageByConversation.get(owner) ?? { used: null, limit: defaultContextLimit })
+      return current
+    },
     closeView() {
       current = null
       renderBuffer.clear()

@@ -11,7 +11,13 @@ export type ReasonSegment = {
   children: ToolRow[]
 }
 export type LegacyToolSegment = { kind: "legacy"; children: ToolRow[] }
-export type ExecuteReasonSegment = ReasonSegment | LegacyToolSegment
+export type ErrorSegment = { kind: "error"; row: Extract<ChatRenderItem, { type: "error" }> }
+export type SessionControlSegment = { kind: "control"; row: ToolRow }
+export type ExecuteReasonSegment = ReasonSegment | LegacyToolSegment | ErrorSegment | SessionControlSegment
+
+export function isSessionControlRow(row: ChatRenderItem): row is ToolRow & { name: "cancel" | "retry" } {
+  return row.type === "tool" && (row.name === "cancel" || row.name === "retry")
+}
 
 export function isExecuteReasonRow(row: ChatRenderItem): row is ToolRow & {
   name: "execute_reason"; payload: { statusMessage?: string; reason?: string }
@@ -37,6 +43,28 @@ function rowStatusMessage(row: ToolRow): string {
  * runs instead of being assigned to the preceding reason speculatively.
  */
 export function groupExecuteReasonRows(rows: readonly ChatRenderItem[]): ExecuteReasonSegment[] | null {
+  if (rows.some(row => row.type === "error" || isSessionControlRow(row))) {
+    // A status event is a chronological boundary: equal status text on opposite
+    // sides must not merge and move later tools ahead of the error.
+    const result: ExecuteReasonSegment[] = []
+    let pending: ToolRow[] = []
+    const flush = () => {
+      if (pending.length) result.push(...(groupExecuteReasonRows(pending)
+        ?? [{ kind: "legacy", children: pending }]))
+      pending = []
+    }
+    for (const row of rows) {
+      if (row.type === "error") {
+        flush()
+        result.push({ kind: "error", row })
+      } else if (isSessionControlRow(row)) {
+        flush()
+        result.push({ kind: "control", row })
+      } else if (row.type === "tool") pending.push(row)
+    }
+    flush()
+    return result
+  }
   const parents = rows.filter(isExecuteReasonRow)
   if (!parents.length) return null
   const byReason = new Map<string, ReasonSegment>()

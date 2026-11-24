@@ -6,7 +6,10 @@ import { RUNNING_SWEEP_MS } from "./sweep_velocity.shared_leaf.js"
 import { measureSweepTextLines, sweepLineKeyframes } from "./sweep_line_path.shared_leaf.js"
 import type { ChatRenderItem } from "./types.contract.js";
 
-/** Presentation-only runs. Any non-tool row ends the current scroll region. */
+/** Errors are execution timeline peers, never tool invocations or statistics. */
+function executionRow(row: ChatRenderItem | undefined): boolean {
+  return row?.type === "error" || row?.type === "tool"
+}
 export function groupToolRuns(rows: readonly ChatRenderItem[],
   retainedGroupStarts?: ReadonlySet<string>,
   retainedGroupEnds?: ReadonlySet<string>,
@@ -14,14 +17,12 @@ export function groupToolRuns(rows: readonly ChatRenderItem[],
   const groups: ChatRenderItem[][] = []
   for (const row of rows) {
     const last = groups.at(-1)
-    // Cancel is a lifecycle separator, not one more item in the scrollable
-    // tool transcript. Retry belongs with adjacent tools, even when its
-    // connection status changes; cancel must stay visible outside the group.
+    // Cancel and retry are peer status branches inside the execution run,
+    // never children of a collapsible ToolGroupScroll.
     // A newly prepended/extended page must not merge across the boundaries
     // of an existing mounted tool group. The old DOM group's identity and
     // contents are the two-edge page transaction's geometric reference.
-    if (row.type === "tool" && row.name !== "cancel"
-      && last?.[0]?.type === "tool" && last[0].name !== "cancel"
+    if (executionRow(row) && last && executionRow(last[0])
       && !(retainedGroupStarts?.has(rowId?.(row) ?? row.id ?? ""))
       && !(retainedGroupEnds?.has(rowId?.(last.at(-1)!) ?? last.at(-1)?.id ?? ""))) last.push(row)
     else groups.push([row])

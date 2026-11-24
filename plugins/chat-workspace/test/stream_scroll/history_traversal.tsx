@@ -3,7 +3,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { selectionCore } from '../../../../package/chat-workspace/src/ui/presentation.public.js'
 import { setThinkingVisible } from '../../../../package/chat-ui-react/src/presentation/personalization/appearance.shared_leaf.js'
-import { createDesktopUiState } from '../../../../package/chat-workspace/src/ui/state.js'
+import { createDesktopUiState } from '../../../../package/chat-workspace/src/ui/state.public.js'
+import { error, isRenderItem } from '@hh/desktop-protocol'
 import { createIndexedHistoryPaging } from '../../../../package/chat-workspace-web/src/backend/paging.js'
 import { createTimelineWindow } from '@hh/conversation-timeline/viewport'
 import { ChatContainer } from '../support/composed_chat_container.js'
@@ -26,7 +27,7 @@ async function mount(mode: 'mixed' | 'tool-runs' | 'tools-only', delay: number, 
     mode === 'tools-only' || i % 240 < 180 ? {id:'run-'+i,type:'tool',name:'read',payload:{filePath:'history/row-'+i+'.ts',output:'file '+i,success:true}}
       : {id:'run-'+i,type:'reply',content:'Message '+i+'\n\n'+('Retained historical paragraph. '.repeat(i%5===0?40:5))})
   const positions = new Map(history.map((row,i)=>[row.id,i]))
-  const client=createDesktopUiState()
+  const client=createDesktopUiState({error,isRenderItem})
   const view=client.open('history-a','history-view')
   const buffer=view.buffer
   // The standalone Web Chat Host owns this paging adapter. Its only cursor is
@@ -95,7 +96,15 @@ async function mount(mode: 'mixed' | 'tool-runs' | 'tools-only', delay: number, 
       const mounted=new Map(Array.from(node.querySelectorAll<HTMLElement>('.transcript-row[data-row-id]:not(.tool-group)'),row=>[row.dataset.rowId,row]))
       for(const candidate of anchorAudit.candidates){const row=mounted.get(candidate.id);if(row){const after=row.getBoundingClientRect().top-(bounds?.top??0);retainedAnchor={id:candidate.id,before:candidate.y,after,error:after-candidate.y+(inputTravel-anchorAudit.travel)};break}}
     }
-    return {retainedAnchor,induced,inducedPhases,innerScroll,visibleFirst:visible[0],visibleLast:visible.at(-1),first:positions.get(rows[0]?.id),last:positions.get(rows.at(-1)?.id),count:rows.length,
+    const staged=document.querySelector<HTMLDivElement>('.chat-transcript--staged')
+    const rulers=staged&&node?Array.from(node.querySelectorAll<HTMLElement>('.transcript-inner > .transcript-row[data-row-id]')).flatMap(row=>{
+      const rect=row.getBoundingClientRect(), top=rect.top-(bounds?.top??0), bottom=rect.bottom-(bounds?.top??0)
+      if(bottom<=0||top>=node.clientHeight)return []
+      const next=Array.from(staged.querySelectorAll<HTMLElement>('.transcript-inner > .transcript-row[data-row-id]')).find(r=>r.dataset.rowId===row.dataset.rowId)
+      const nextRect=next?.getBoundingClientRect(), nextTop=staged.getBoundingClientRect().top
+      return [{id:row.dataset.rowId,top,bottom,nextTop:nextRect&&nextRect.top-nextTop,nextBottom:nextRect&&nextRect.bottom-nextTop,padding:getComputedStyle(row).paddingBottom,nextPadding:next&&getComputedStyle(next).paddingBottom}]
+    }):undefined
+    return {rulers,retainedAnchor,induced,inducedPhases,innerScroll,visibleFirst:visible[0],visibleLast:visible.at(-1),first:positions.get(rows[0]?.id),last:positions.get(rows.at(-1)?.id),count:rows.length,
       top:node?.scrollTop,maximum:node?node.scrollHeight-node.clientHeight:0,phase:region?.dataset.pagePhase,
       pending,requests:trace.length,errors:[...errors],trace:trace.slice(-16)}
   }

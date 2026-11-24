@@ -25,6 +25,8 @@ test("late SSE history cannot create a transient new-chat frame after HTTP open 
   expect(render()).not.toContain('class="empty-chat"')
   // Tool streaming or a stale response must not claim the initial page exists.
   expect(ready.acceptRender(view.viewId, { type: "append", items: [] })).toBe(false)
+  expect(ready.acceptRender(view.viewId, { ...initial([]), response: { requestId: 9, hasMore: false } } as ChatRenderBufferChange)).toBe(false)
+  expect(ready.acceptRender(view.viewId, { ...initial([]), response: { requestId: 0, hasMore: false, rejected: true } } as ChatRenderBufferChange)).toBe(false)
   expect(ready.acceptRender("old-view", initial([]))).toBe(false)
   expect(render()).not.toContain('class="empty-chat"')
 

@@ -910,6 +910,24 @@ impl RootOperations for RootCoordinator {
     fn history_stream(&self, route: Route, input: ValidatedJson) -> crate::transport::HistoryStreamFuture<'_> {
         Box::pin(async move {
             use base64::Engine as _;
+            if route == Route::DisplayHistory {
+                let request=crate::display_history::DisplayRequest::parse(input.value)?;
+                let guard=self.0.lifecycle.clone().read_owned().await;
+                if self.0.closing.load(Ordering::Acquire) {return Err(fault("display_history","unavailable","Root is shutting down"));}
+                let catalog=self.0.catalog.clone();
+                let (tx,rx)=tokio::sync::mpsc::channel::<String>(1);
+                let (ready_tx,ready_rx)=tokio::sync::oneshot::channel();
+                tokio::task::spawn_blocking(move || {
+                    let _guard=guard;
+                    let store=catalog.owner(request.conversation.as_str()).and_then(|owner|ConversationEventStore::open(&owner));
+                    match store {
+                        Ok(store)=>crate::display_history::produce(store,request,tx,ready_tx),
+                        Err(e)=>{let _=ready_tx.send(Err(e));}
+                    }
+                });
+                ready_rx.await.map_err(|_|fault("display_history","system_error","Display history producer exited before opening"))??;
+                return Ok(rx);
+            }
             let value = input.value;
             let lookup = route == Route::LookupHistory;
             let invalid = || fault(if lookup {"history_lookup"} else {"history_stream"}, "validation_error", "Invalid history request");

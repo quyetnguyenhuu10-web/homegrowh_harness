@@ -269,7 +269,7 @@ pub fn is_hh_error(value: &Value) -> bool {
     check(value, 0)
 }
 
-fn hh_error_from_value(value: &Value) -> Option<HHError> {
+pub(crate) fn hh_error_from_value(value: &Value) -> Option<HHError> {
     if !is_hh_error(value) {
         return None;
     }

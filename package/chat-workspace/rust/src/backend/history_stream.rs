@@ -79,20 +79,24 @@ struct Record {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Range {
     pub selector: &'static str,
-    pub start: Option<u64>,
+    pub start: Option<String>,
     pub snapshot: Option<u64>,
+    pub revision: Option<String>,
     pub count: usize,
 }
 impl Range {
     pub fn latest(count: usize) -> Self {
-        Self { selector: "latest", start: None, snapshot: None, count }
+        Self { selector: "latest", start: None, snapshot: None, revision: None, count }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bounds {
     pub snapshot: u64,
+    pub revision: String,
     pub first: Option<u64>,
     pub last: Option<u64>,
+    pub first_id: Option<String>,
+    pub last_id: Option<String>,
     pub older: bool,
     pub newer: bool,
 }
@@ -105,22 +109,35 @@ impl Bounds {
                 None => Err(fault("Missing history boundary")),
             }
         }
+        fn optional_id(frame: &W, name: &str) -> R<Option<String>> {
+            match frame.get(name) {
+                Some(W::Null) => Ok(None),
+                Some(v) => v.as_str().filter(|s|!s.is_empty()).map(|s|Some(s.to_owned()))
+                    .ok_or_else(||fault("Invalid history row ID")),
+                None => Err(fault("Missing history row ID")),
+            }
+        }
         let bounds = Self {
             snapshot: cursor(frame, "snapshotPosition")?,
+            revision: text(frame,"snapshotRevision")?.to_owned(),
             first: optional(frame, "firstPosition")?,
             last: optional(frame, "lastPosition")?,
+            first_id: optional_id(frame,"firstRowId")?,
+            last_id: optional_id(frame,"lastRowId")?,
             older: frame.get("hasOlder").and_then(W::as_bool).ok_or_else(|| fault("Missing history older flag"))?,
             newer: frame.get("hasNewer").and_then(W::as_bool).ok_or_else(|| fault("Missing history newer flag"))?,
         };
-        if bounds.first.is_some() != bounds.last.is_some() ||
-            bounds.first.zip(bounds.last).is_some_and(|(f,l)| f == 0 || f > l || l > bounds.snapshot) {
+        if bounds.revision.is_empty() || bounds.first.is_some() != bounds.last.is_some() ||
+            bounds.first.is_some()!=bounds.first_id.is_some() || bounds.last.is_some()!=bounds.last_id.is_some() ||
+            bounds.first.zip(bounds.last).is_some_and(|(f,l)| f > l) {
             return Err(fault("Invalid history boundaries"));
         }
         Ok(bounds)
     }
     pub fn value(&self) -> W {
-        serde_json::json!({"snapshotPosition":self.snapshot.to_string(),
+        serde_json::json!({"snapshotPosition":self.snapshot.to_string(),"snapshotRevision":self.revision,
             "firstPosition":self.first.map(|n|n.to_string()), "lastPosition":self.last.map(|n|n.to_string()),
+            "firstRowId":self.first_id,"lastRowId":self.last_id,
             "hasOlder":self.older,"hasNewer":self.newer}).into()
     }
 }
@@ -130,9 +147,10 @@ pub struct HistoryReader<'a> {
     cancel: CancellationToken,
     snapshot: Option<u64>,
     range: Range,
-    lookup: Option<W>,
     bounds: Option<Bounds>,
-    after: u64,
+    after: Option<u64>,
+    last_id: Option<String>,
+    ids: std::collections::HashSet<String>,
     count: usize,
     page: Option<Frames>,
     done: bool,
@@ -140,21 +158,8 @@ pub struct HistoryReader<'a> {
 }
 impl<'a> HistoryReader<'a> {
     pub fn new(root: &'a RootEndpointClient, conversation: &'a str, cancel: CancellationToken, range: Range) -> Self {
-        Self { root, conversation, cancel, snapshot: range.snapshot, range, lookup:None, bounds: None, after: 0, count: 0, page: None, done: false, record: None }
-    }
-    pub fn tool_lookup(root: &'a RootEndpointClient, conversation: &'a str, cancel: CancellationToken,
-        snapshot:u64,before:u64,run:&str,call:&str,turn:Option<&str>) -> Self {
-        let mut reader = Self::new(root,conversation,cancel,Range {
-            selector:"tool_snapshot",start:Some(before),snapshot:Some(snapshot),count:1,
-        });
-        let mut request = serde_json::json!({"conversationId":conversation,"snapshotPosition":snapshot.to_string(),
-            "beforePosition":before.to_string(),"runId":run,"callId":call});
-        if let Some(turn)=turn { request["turnId"]=serde_json::json!(turn); }
-        reader.lookup=Some(request.into());
-        reader
-    }
-    pub fn current_cursor(&self) -> R<(u64,u64)> {
-        Ok((self.snapshot.ok_or_else(||fault("Missing history snapshot"))?,self.after))
+        Self { root, conversation, cancel, snapshot: range.snapshot, range, bounds: None, after: None,
+            last_id:None,ids:Default::default(),count: 0, page: None, done: false, record: None }
     }
     pub fn bounds(&self) -> R<&Bounds> {
         if !self.done { return Err(fault("History range incomplete")); }
@@ -162,18 +167,18 @@ impl<'a> HistoryReader<'a> {
     }
     fn identity(&self, frame: &W) -> R<()> {
         if text(frame, "conversationId")? != self.conversation ||
-            Some(cursor(frame, "snapshotPosition")?) != self.snapshot {
+            Some(cursor(frame, "snapshotPosition")?) != self.snapshot ||
+            self.bounds.as_ref().is_none_or(|b| text(frame,"snapshotRevision").ok()!=Some(b.revision.as_str())) {
             return Err(fault("History stream identity or snapshot changed"));
         }
         Ok(())
     }
     async fn open_page(&mut self) -> R<()> {
         let mut request = serde_json::json!({"conversationId":self.conversation,"selector":self.range.selector,"rowCount":self.range.count});
-        if let Some(start) = self.range.start { request["startRow"] = serde_json::json!(start.to_string()); }
+        if let Some(start) = &self.range.start { request["startRow"] = serde_json::json!(start); }
         if let Some(snapshot) = self.snapshot { request["snapshotPosition"] = serde_json::json!(snapshot.to_string()); }
-        let body = if let Some(lookup)=self.lookup.take() {
-            self.root.history_lookup(lookup,&self.cancel).await?
-        } else { self.root.history_stream(request.into(), &self.cancel).await? };
+        if let Some(revision)=&self.range.revision {request["snapshotRevision"]=serde_json::json!(revision);}
+        let body = self.root.history_rows(request.into(), &self.cancel).await?;
         let mut page = Frames::new(body);
         let frame = page.next().await?.ok_or_else(|| fault("Missing history_begin"))?;
         if text(&frame, "kind")? == "history_error" {
@@ -186,14 +191,9 @@ impl<'a> HistoryReader<'a> {
         let bounds = Bounds::parse(&frame)?;
         let snapshot = bounds.snapshot;
         if self.snapshot.is_some_and(|s| s != snapshot) { return Err(fault("History snapshot changed")); }
-        if let Some(start) = self.range.start {
-            let valid = match self.range.selector {
-                "before" | "tool_snapshot" => bounds.last.is_none_or(|p| p < start),
-                "after" => bounds.first.is_none_or(|p| p > start),
-                "start" => bounds.first.is_none_or(|p| p >= start),
-                _ => false,
-            };
-            if !valid { return Err(fault("History selector boundary mismatch")); }
+        if self.range.revision.as_ref().is_some_and(|r|r!=&bounds.revision) {return Err(fault("History snapshot revision changed"));}
+        if self.range.selector=="start" && bounds.first_id.as_ref()!=self.range.start.as_ref() {
+            return Err(fault("History inclusive start row mismatch"));
         }
         self.snapshot = Some(snapshot);
         self.bounds = Some(bounds);
@@ -215,7 +215,7 @@ impl<'a> HistoryReader<'a> {
                     let offset = size(&frame, "offset")?;
                     let total = size(&frame, "totalBytes")?;
                     let bounds = self.bounds.as_ref().unwrap();
-                    if position <= self.after || bounds.first.is_none_or(|f| position < f) ||
+                    if self.after.is_some_and(|p|position<=p) || bounds.first.is_none_or(|f| position < f) ||
                         bounds.last.is_none_or(|l| position > l) ||
                         (self.count == 0 && bounds.first != Some(position)) ||
                         self.count >= self.range.count || total == 0 {
@@ -234,14 +234,17 @@ impl<'a> HistoryReader<'a> {
                         let record = self.record.take().unwrap();
                         let data = std::str::from_utf8(&record.bytes).map_err(|_| fault("Invalid history record UTF-8"))?;
                         let pair = W::parse_js(data).map_err(|_| fault("Invalid history record JSON"))?;
-                        let event = pair.get("event").ok_or_else(|| fault("Missing history event"))?;
-                        let event_position = event.get("row_position").and_then(W::as_number)
-                            .and_then(|n| n.safe_u64()).map(Ok)
-                            .unwrap_or_else(|| cursor(event, "row_position"))?;
-                        if event_position != position || pair.get("fragment").is_none() {
-                            return Err(fault("History event durable position mismatch"));
+                        let id=text(&pair,"rowId")?;
+                        let row=pair.get("row").ok_or_else(||fault("Missing normalized history row"))?;
+                        if id.is_empty() || cursor(&pair,"ordinal")?!=position ||
+                            text(row,"id")?!=id || text(row,"type")?.is_empty() ||
+                            (self.count==0 && bounds.first_id.as_deref()!=Some(id)) ||
+                            (matches!(self.range.selector,"before"|"after") && self.range.start.as_deref()==Some(id)) ||
+                            !self.ids.insert(id.to_owned()) {
+                            return Err(fault("Normalized history row identity mismatch"));
                         }
-                        self.after = position;
+                        self.last_id=Some(id.to_owned());
+                        self.after = Some(position);
                         self.count += 1;
                         return Ok(Some(pair));
                     }
@@ -250,7 +253,7 @@ impl<'a> HistoryReader<'a> {
                     let bounds = self.bounds.as_ref().unwrap();
                     if self.record.is_some() || text(&frame,"selector")? != self.range.selector ||
                         &Bounds::parse(&frame)? != bounds || size(&frame,"rowCount")? != self.count ||
-                        bounds.last != (self.count > 0).then_some(self.after) {
+                        bounds.last != self.after || bounds.last_id!=self.last_id {
                         return Err(fault("History completion does not match applied records"));
                     }
                     if self.page.as_mut().unwrap().next().await?.is_some() { return Err(fault("Unexpected data after history_end")); }

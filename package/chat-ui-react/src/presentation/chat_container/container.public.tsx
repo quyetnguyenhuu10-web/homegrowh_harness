@@ -49,7 +49,7 @@ import { mdAiColorSwatchPlugin, mdAiFileLinePlugin } from "./md_ai_decorations.j
 import { attachMdAiHeaderLabels } from "./md_ai_header.js"
 import { ChatTranscriptSkeleton } from "./skeleton.shared_leaf.js"
 import { ToolGroupScroll, expandReadToolRows, groupToolRuns, statisticsSweepStates } from "./tool_group_scroll.js"
-import { groupExecuteReasonRows, type ReasonSegment } from "./execute_reason_group.js"
+import { groupExecuteReasonRows, type ReasonSegment, type ErrorSegment, type SessionControlSegment } from "./execute_reason_group.js"
 import { latestAnimatedExecuteCallId } from "./execute_goal_activity.js"
 import { GoalFlagIcon } from "./goal_flag_icon.js"
 export { groupExecuteReasonRows } from "./execute_reason_group.js"
@@ -182,7 +182,7 @@ function renderChatItem(item: ChatRenderItem, terminalRequestBuffer?: TerminalRe
   onRateSession?: ChatContainerOptions["onRateSession"],
   sendUserStarts?: ReadonlyMap<string, number>) {
   switch (item.type) {
-    case "error": return <SendErrorRow item={item} copyText={copyText} onCopyError={onCopyError}/>
+    case "error": return <div className="execute-reason-run"><SendErrorRow item={item} copyText={copyText} onCopyError={onCopyError}/></div>
     case "file_changes": return <FileChanges item={item} onUndo={onUndoFiles}/>
     case "generated_image":
       return <div className="message assistant generated-image-message">
@@ -239,12 +239,13 @@ function renderChatItem(item: ChatRenderItem, terminalRequestBuffer?: TerminalRe
 
 /** A correlated failure is a standalone execution timeline branch, not a
  * fabricated tool invocation. Keep its raw payload accessible after retraction. */
-export function SendErrorRow({ item, copyText, onCopyError }: {
+export function SendErrorRow({ item, rowId, copyText, onCopyError }: {
   item: Extract<ChatRenderItem, { type: "error" }>
+  rowId?: string
   copyText?: (text: string) => Promise<void>
   onCopyError?: (cause: unknown) => void
 }) {
-  const [expanded, setExpanded] = useState(true)
+  const [expanded, setExpanded] = useState(false)
   const [copied, setCopied] = useCopyFeedback()
   const generation = useRef(0)
   const bodyId = useId()
@@ -265,25 +266,26 @@ export function SendErrorRow({ item, copyText, onCopyError }: {
       onCopyError?.(cause)
     }
   }
-  return <div className="execute-reason-run send-error-run">
-    <section className="execute-reason-branch send-error-branch" data-send-id={item.sendId}>
+  return <section className="execute-reason-branch send-error-branch" data-row-id={rowId ?? item.id} data-send-id={item.sendId}>
       <span className="execute-reason-marker send-error-marker" aria-hidden="true">
         <svg viewBox="0 0 12 12" fill="none" stroke="currentColor"><circle cx="5.5" cy="6.5" r="5"/>
           <path strokeLinecap="round" d="M5.5 3.5v3"/><circle cx="5.5" cy="9" r="1" stroke="none" fill="currentColor"/></svg>
       </span>
       <button type="button" className="execute-reason-label send-error-label" aria-expanded={expanded}
         aria-controls={bodyId} onClick={toggle}>
-        <span>{item.error.message}</span><span className="send-error-chevron"><Icon name="chevron" size={14}/></span>
+        <span className="send-error-summary">{item.error.message}</span>
+        <svg className="send-error-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
       </button>
       <div id={bodyId} className="send-error-bubble" hidden={!expanded}>
-        <button type="button" className="send-error-copy" onClick={() => { void copy() }}
+        <div className="send-error-output">
+        <button type="button" className="shell-tool__copy send-error-copy" onClick={() => { void copy() }}
           aria-label={copied ? "Đã sao chép" : "Sao chép chi tiết lỗi"} title={copied ? "Đã sao chép" : "Sao chép chi tiết lỗi"}>
           <Icon name={copied ? "check" : "copy"} size={14}/>
         </button>
         <pre>{raw}</pre>
+        </div>
       </div>
     </section>
-  </div>
 }
 
 /** Keep stable DOM rows mounted while the Render Buffer updates one other ID.
@@ -414,7 +416,7 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
     if (reasonSegments.length === 0) return null
     // Separate contiguous reason sections from legacy groups so that a
     // direct/unreasoned tool never gets an inherited connector above it.
-    const sections: ({ kind: "reasons"; groups: ReasonSegment[] } |
+    const sections: ({ kind: "reasons"; groups: (ReasonSegment | ErrorSegment | SessionControlSegment)[] } |
       Extract<(typeof reasonSegments)[number], { kind: "legacy" }>)[] = []
     for (const segment of reasonSegments) {
       if (segment.kind === "legacy") { sections.push(segment); continue }
@@ -430,8 +432,19 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
     return <div className="transcript-row transcript-row--tool transcript-row--ai-bubble-group execute-status-tool-run"
       data-row-id={rowId}>
       {sections.map(section => section.kind === "reasons"
-      ? <div className="execute-reason-run" key={renderRowId(section.groups[0].parent)}>
-          {section.groups.map(group => <ExecuteReasonSection key={renderRowId(group.parent)}
+      ? <div className="execute-reason-run" key={renderRowId(section.groups[0].kind === "reason" ? section.groups[0].parent : section.groups[0].row)}>
+          {section.groups.map(group => group.kind === "error"
+            ? <SendErrorRow key={renderRowId(group.row)} rowId={renderRowId(group.row)} item={group.row}
+                copyText={copyText} onCopyError={onCopyError}/>
+            : group.kind === "control"
+            ? <Fragment key={chatRowReactKey(group.row, renderRowId(group.row))}>
+                {group.row.name === "cancel" && isCancelPayload(group.row.payload)
+                  ? cancelTool(group.row.payload, renderRowId(group.row))
+                  : group.row.name === "retry" && isRetryPayload(group.row.payload)
+                    ? retryTool(group.row.payload, renderRowId(group.row))
+                    : <section className="execute-reason-branch session-control-branch" data-row-id={renderRowId(group.row)}><span className="execute-reason-label">Invalid {group.row.name} payload</span></section>}
+              </Fragment>
+            : <ExecuteReasonSection key={renderRowId(group.parent)}
             group={group} rowId={renderRowId}
             animated={activeExecuteCallId !== null
               && group.parentRows.some(row => row.callId === activeExecuteCallId)}>
@@ -642,7 +655,7 @@ export function ChatContainer(options: ChatContainerOptions) {
       <div className="transcript-inner">
         {active && pageDirection === "older" && <ChatPagePlaceholder phase={pagePhase as "requested" | "delayed" | "received" | "rejected"}
           direction="older" onRetry={transcript.retryPage}/>}
-        {items.length === 0 && (options.transcriptLoading ? <ChatTranscriptSkeleton spinnerOnly/>
+        {items.length === 0 && !options.transcriptOverlay && (options.transcriptLoading ? <ChatTranscriptSkeleton spinnerOnly/>
           : options.requestBuffer && transcript.edgeProof && (transcript.hasOlder || transcript.hasNewer)
           ? <div className="empty-chat">
               {transcript.hasOlder && <button type="button" disabled={transcript.pageProgress.phase === "requested" || transcript.pageProgress.phase === "delayed" || transcript.pageProgress.phase === "received"}

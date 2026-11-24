@@ -17,6 +17,7 @@ pub mod error;
 pub mod event_store;
 mod external_tool;
 pub mod history;
+mod display_history;
 pub mod http;
 pub mod identity;
 pub mod journal;

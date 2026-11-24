@@ -11,6 +11,7 @@ use crate::dependencies::{
     json_wire::WireValue as W,
 };
 use bytes::Bytes;
+use base64::{Engine,engine::general_purpose::STANDARD};
 use futures_util::{StreamExt, stream};
 use http_body_util::{BodyExt, Full, StreamBody, combinators::UnsyncBoxBody};
 use hyper::{
@@ -46,7 +47,10 @@ type Reply = Response<Body>;
 const JSON_LIMIT: usize = 16 * 1024 * 1024;
 const FONT_LIMIT: usize = 8 * 1024 * 1024;
 const SSE_CLIENTS: usize = 64;
-const SSE_LIMIT: usize = 32 * 1024 * 1024;
+// Queue raw logical events; fragmentation happens on demand at the socket.
+// The original decoder admits at most 64 MiB per event, 256 KiB per part.
+const SSE_LIMIT: usize = 64 * 1024 * 1024;
+const EVENT_PART: usize = 256 * 1024;
 const PREFIX: &str = "/chat/";
 const CSP: &str = concat!(
     "default-src 'none'; script-src 'self' http://127.0.0.1:*; ",
@@ -132,16 +136,19 @@ fn host_headers(res: &mut Reply) {
     h(res, header::CACHE_CONTROL, "no-store");
     h(res, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
 }
-fn packet(status: u16, result: R<W>, renderer: bool) -> Reply {
+fn result_value(result: R<W>, renderer: bool) -> W {
     let value = match result {
         Ok(v) => obj([("value", v), ("error", W::Null)]),
         Err(e) => obj([("value", W::Null), ("error", error_value(&e))]),
     };
-    let value = if renderer {
+    if renderer {
         renderer_json(&value)
     } else {
         value
-    };
+    }
+}
+fn packet(status: u16, result: R<W>, renderer: bool) -> Reply {
+    let value=result_value(result,renderer);
     let mut res = response(status, full(value.to_json()));
     h(
         &mut res,
@@ -153,6 +160,27 @@ fn packet(status: u16, result: R<W>, renderer: bool) -> Reply {
     } else {
         host_headers(&mut res);
     }
+    res
+}
+/// Original renderer page decoder consumes sequential base64 parts followed
+/// by an exact count/byte proof. A disconnected response has no completion.
+fn page_packet(result:R<W>) -> Reply {
+    let bytes=Bytes::from(result_value(result,true).to_json());
+    let body=StreamBody::new(stream::unfold((bytes,0usize,0usize,false), |(bytes,offset,index,ended)|async move {
+        if ended {return None;}
+        if offset==bytes.len() {
+            let frame=Bytes::from(format!("event: page-end\nid: {index}\ndata: {index}:{}\n\n",bytes.len()));
+            return Some((Ok::<_,BodyError>(Frame::data(frame)),(bytes,offset,index,true)));
+        }
+        let end=offset.saturating_add(EVENT_PART).min(bytes.len());
+        let frame=Bytes::from(format!("event: page-part\nid: {index}\ndata: {}\n\n",STANDARD.encode(&bytes[offset..end])));
+        Some((Ok::<_,BodyError>(Frame::data(frame)),(bytes,end,index+1,false)))
+    })).boxed_unsync();
+    let mut res=response(200,body);
+    renderer_headers(&mut res);
+    h(&mut res,header::CONTENT_TYPE,"text/event-stream; charset=utf-8");
+    h(&mut res,HeaderName::from_static("x-accel-buffering"),"no");
+    h(&mut res,header::CACHE_CONTROL,"no-store, no-transform");
     res
 }
 fn deny(status: u16, op: &str, msg: &str, renderer: bool) -> Reply {
@@ -171,6 +199,7 @@ fn exact_header(headers: &HeaderMap, key: &str, value: &str) -> bool {
 struct Queued {
     bytes: Bytes,
     pending: Arc<AtomicUsize>,
+    fragment_id: Option<String>,
 }
 impl AsRef<[u8]> for Queued {
     fn as_ref(&self) -> &[u8] {
@@ -186,6 +215,7 @@ struct Subscriber {
     send: mpsc::UnboundedSender<Queued>,
     pending: Arc<AtomicUsize>,
     cancel: CancellationToken,
+    failed: Arc<Mutex<Option<String>>>,
 }
 struct EventState {
     closed: bool,
@@ -211,14 +241,20 @@ impl RendererEvents {
         }
     }
     pub fn emit(&self, value: W) {
-        let frame = Bytes::from(format!("data: {}\n\n", renderer_json(&value).to_json()));
+        let json=renderer_json(&value).to_json();
+        let too_large=json.len()>SSE_LIMIT;
+        let fragment_id=(json.len()>EVENT_PART).then(||uuid::Uuid::new_v4().simple().to_string());
+        let frame=if fragment_id.is_some() {Bytes::from(json)} else {Bytes::from(format!("data: {json}\n\n"))};
         let mut state = self.state.lock().unwrap();
         state.clients.retain(|_, client| {
             if client.cancel.is_cancelled() || client.send.is_closed() {
                 return false;
             }
             let pending = client.pending.load(Ordering::Acquire);
-            if frame.len() > SSE_LIMIT.saturating_sub(pending) {
+            if too_large || frame.len() > SSE_LIMIT.saturating_sub(pending) {
+                *client.failed.lock().unwrap()=Some(if too_large {
+                    "Chat renderer event exceeds decoder budget".into()
+                } else {"Chat renderer SSE subscriber exceeded queue budget".into()});
                 client.cancel.cancel();
                 return false;
             }
@@ -228,6 +264,7 @@ impl RendererEvents {
                 .send(Queued {
                     bytes: frame.clone(),
                     pending: client.pending.clone(),
+                    fragment_id:fragment_id.clone(),
                 })
                 .is_ok()
         });
@@ -241,11 +278,13 @@ impl RendererEvents {
         state.next = state.next.checked_add(1)?;
         let (send, recv) = mpsc::unbounded_channel();
         let pending = Arc::new(AtomicUsize::new(0));
+        let failed=Arc::new(Mutex::new(None));
         let bytes = Bytes::from_static(b": connected\n\n");
         pending.fetch_add(bytes.len(), Ordering::AcqRel);
         send.send(Queued {
             bytes,
             pending: pending.clone(),
+            fragment_id:None,
         })
         .ok()?;
         state.clients.insert(
@@ -254,6 +293,7 @@ impl RendererEvents {
                 send,
                 pending,
                 cancel: cancel.clone(),
+                failed:failed.clone(),
             },
         );
         Some(Subscription {
@@ -261,6 +301,8 @@ impl RendererEvents {
             id,
             recv,
             cancel,
+            failed,
+            active:None,
         })
     }
     fn close(&self) {
@@ -276,13 +318,35 @@ struct Subscription {
     id: u64,
     recv: mpsc::UnboundedReceiver<Queued>,
     cancel: CancellationToken,
+    failed: Arc<Mutex<Option<String>>>,
+    active: Option<(Queued,usize)>,
 }
 impl Subscription {
     async fn next(&mut self) -> Option<Result<Frame<Bytes>, BodyError>> {
-        tokio::select! {biased;
-            _=self.cancel.cancelled()=>None,
-            next=self.recv.recv()=>next.map(|q|Ok(Frame::data(Bytes::from_owner(q))))
+        if self.cancel.is_cancelled() {
+            self.active=None;
+            return self.failed.lock().unwrap().take().map(|message|Err(io::Error::other(message).into()));
         }
+        if self.active.is_none() {
+            let queued=tokio::select! {biased;
+                _=self.cancel.cancelled()=>return self.failed.lock().unwrap().take().map(|message|Err(io::Error::other(message).into())),
+                next=self.recv.recv()=>next?,
+            };
+            if queued.fragment_id.is_none() {return Some(Ok(Frame::data(Bytes::from_owner(queued))));}
+            self.active=Some((queued,0));
+        }
+        let (queued,index)=self.active.as_mut().expect("active event");
+        let bytes=queued.bytes.len();
+        let total=bytes.div_ceil(EVENT_PART);
+        let start=*index*EVENT_PART;
+        let end=(start+EVENT_PART).min(bytes);
+        let frame=Bytes::from(format!("data: {}\n\n",serde_json::json!({
+            "type":"hh_event_fragment","id":queued.fragment_id.as_ref().expect("fragment identity"),
+            "index":*index,"total":total,"bytes":bytes,"data":STANDARD.encode(&queued.bytes[start..end])
+        })));
+        *index+=1;
+        if *index==total {self.active=None;}
+        Some(Ok(Frame::data(frame)))
     }
 }
 impl Drop for Subscription {
@@ -765,6 +829,8 @@ async fn renderer(
         return sse(events, cancel);
     }
     if path == "api" && req.method() == Method::POST {
+        let accepts_page_sse=req.headers().get_all(header::ACCEPT).iter().any(|v|
+            v.to_str().is_ok_and(|s|s.split(',').any(|m|m.trim().split(';').next()==Some("text/event-stream"))));
         if !utf8_json_type(req.headers()) {
             return deny(
                 415,
@@ -791,7 +857,9 @@ async fn renderer(
         let Some(command) = value.get("request").filter(|r| allowed_renderer(r)) else {
             return deny(400, "chat_request", "Invalid renderer command", true);
         };
-        return packet(200, workspace.request(command.clone()).await, true);
+        let page=command.get("method").and_then(W::as_str)==Some("page") && accepts_page_sse;
+        let result=workspace.request(command.clone()).await;
+        return if page {page_packet(result)} else {packet(200,result,true)};
     }
     if path == "directory" && get {
         let query = |name: &str| {
@@ -976,9 +1044,73 @@ mod tests {
         assert!(events.subscribe(CancellationToken::new()).is_some());
         events.emit(s(&"x".repeat(SSE_LIMIT)));
         assert!(sub.cancel.is_cancelled());
+        assert!(sub.next().await.unwrap().is_err());
         assert!(sub.next().await.is_none());
         events.close();
         assert!(events.subscribe(CancellationToken::new()).is_none());
+    }
+    #[tokio::test]
+    async fn fragmented_event_is_ordered_and_exact() {
+        let events=Arc::new(RendererEvents::new());
+        let mut sub=events.subscribe(CancellationToken::new()).unwrap();
+        sub.next().await.unwrap().unwrap();
+        let value=W::from(serde_json::json!({"type":"render","text":"a😀".repeat(EVENT_PART)}));
+        let original=renderer_json(&value).to_json().into_bytes();
+        events.emit(value);
+        events.emit(W::from(serde_json::json!({"type":"next"})));
+        let total=original.len().div_ceil(EVENT_PART);
+        assert!(total>2);
+        let mut reconstructed=Vec::new();
+        let mut identity=None;
+        for i in 0..total {
+            let data=sub.next().await.unwrap().unwrap().into_data().unwrap();
+            let line=std::str::from_utf8(&data).unwrap().strip_prefix("data: ").unwrap().strip_suffix("\n\n").unwrap();
+            let v:serde_json::Value=serde_json::from_str(line).unwrap();
+            assert_eq!(v["type"],"hh_event_fragment");
+            assert_eq!(v["index"],i);
+            assert_eq!(v["total"],total);
+            assert_eq!(v["bytes"],original.len());
+            let id=v["id"].as_str().unwrap();
+            assert!(id.len()==32 && id.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)));
+            if let Some(expected)=&identity {assert_eq!(id,expected);} else {identity=Some(id.to_owned());}
+            let bytes=STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+            assert_eq!(bytes.len(),EVENT_PART.min(original.len()-i*EVENT_PART));
+            reconstructed.extend(bytes);
+        }
+        assert_eq!(reconstructed,original);
+        assert_eq!(sub.next().await.unwrap().unwrap().into_data().unwrap(),Bytes::from_static(b"data: {\"type\":\"next\"}\n\n"));
+    }
+    #[tokio::test]
+    async fn page_sse_parts_and_end_reconstruct_result_including_error() {
+        let huge=W::from(serde_json::json!({"rows":[{"id":"row","type":"assistant","text":"a😀".repeat(EVENT_PART)}]}));
+        for result in [Ok(huge),Err(fault("page","fixture failure"))] {
+            let original=result_value(result.clone(),true).to_json().into_bytes();
+            let mut reply=page_packet(result);
+            assert_eq!(reply.headers()[header::CONTENT_TYPE],"text/event-stream; charset=utf-8");
+            let mut bytes=Vec::new();
+            let mut parts=0usize;
+            let mut done=false;
+            while let Some(frame)=reply.body_mut().frame().await {
+                let frame=frame.unwrap().into_data().unwrap();
+                let frame=std::str::from_utf8(&frame).unwrap().strip_suffix("\n\n").unwrap();
+                let lines:Vec<_>=frame.split('\n').collect();
+                assert_eq!(lines.len(),3);
+                assert_eq!(lines[1],format!("id: {parts}"));
+                assert!(!done);
+                if lines[0]=="event: page-part" {
+                    let part=STANDARD.decode(lines[2].strip_prefix("data: ").unwrap()).unwrap();
+                    assert!(!part.is_empty() && part.len()<=EVENT_PART);
+                    bytes.extend(part);
+                    parts+=1;
+                } else {
+                    assert_eq!(lines[0],"event: page-end");
+                    assert_eq!(lines[2],format!("data: {parts}:{}",bytes.len()));
+                    done=true;
+                }
+            }
+            assert!(done && parts>0);
+            assert_eq!(bytes,original);
+        }
     }
     #[test]
     fn request_filters_and_numeric_projection() {

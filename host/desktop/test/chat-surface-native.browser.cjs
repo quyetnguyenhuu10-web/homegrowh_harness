@@ -47,12 +47,13 @@ async function run() {
     outfile: resolve(temp, "chat_surface_preload.cjs") })
   writeFileSync(resolve(temp, "parent_preload.cjs"),
     'const{contextBridge,ipcRenderer}=require("electron");' +
-    'const actions=[];const uiActions=[];' +
+    'const actions=[];const uiActions=[];const promotions=[];' +
+    'ipcRenderer.on("desktop:chat-surface-promoted",(_event,value)=>promotions.push(value));' +
     'ipcRenderer.on("desktop:chat-surface-overview-action",(_event,action)=>actions.push(action));' +
     'ipcRenderer.on("desktop:chat-surface-ui-action",(_event,action)=>uiActions.push(action));' +
     'contextBridge.exposeInMainWorld("nativeTest",{' +
       'invoke:(name,...args)=>ipcRenderer.invoke(name,...args),' +
-      'overviewActions:()=>actions,uiActions:()=>uiActions});')
+      'overviewActions:()=>actions,uiActions:()=>uiActions,promotions:()=>promotions});')
 
   const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
@@ -352,6 +353,44 @@ async function run() {
     assert.equal(closed.error,null,JSON.stringify(closed.error))
     assert.equal(owner.count(),0)
     assert.equal(child.isDestroyed(),true)
+    // Exercise the real native promotion IPC and guest preload. Backend
+    // receipts here are a controlled fixture, not a real provider Send.
+    const draft = {surfaceId:"native-first-send",slotId:"draft-slot",
+      conversationId:"",kind:"primary",draftRepositoryPath:temp}
+    assert.ok((await invoke(parent,"desktop:chat-surface-open",
+      {...draft,kind:"sidebar"})).error)
+    assert.equal((await invoke(parent,"desktop:chat-surface-open",draft)).error,null)
+    const draftView=parent.contentView.children.find(candidate=>candidate.webContents)
+    const draftGuest=draftView.webContents
+    assert.equal((await invoke(parent,"desktop:chat-surface-await-ready",draft.surfaceId)).error,null)
+    const pid=draftGuest.getOSProcessId()
+    await draftGuest.executeJavaScript('window.originalScroller=document.getElementById("scroller");window.originalScroller.scrollTop=40')
+    await assert.rejects(draftGuest.executeJavaScript('window.hhChatSurface.promote("new-chat")'))
+    const {ipcMain}=require("electron")
+    ipcMain.handle("desktop:chat-request",(event,request)=>{
+      owner.assertChatSender(event)
+      const result={value:request.method==="create"?{id:"new-chat",repositoryPath:temp}:
+        {accepted:true,sendId:request.input.id},error:null}
+      owner.recordDraftRequest(event,request,result)
+      return result
+    })
+    try {
+      await draftGuest.executeJavaScript(`window.desktopNative.requestChat(${JSON.stringify({
+        method:"create",repositoryPath:temp,select:false,intentId:"draft-intent"})})`)
+      await assert.rejects(draftGuest.executeJavaScript('window.hhChatSurface.promote("new-chat")'))
+      await draftGuest.executeJavaScript('window.desktopNative.requestChat({method:"send",input:{conversationId:"new-chat",id:"first"}})')
+      await assert.rejects(draftGuest.executeJavaScript('window.hhChatSurface.promote("wrong-chat")'))
+      await draftGuest.executeJavaScript('window.hhChatSurface.promote("new-chat")')
+      assert.equal((await draftGuest.executeJavaScript("window.hhChatSurface.context()")).conversationId,"new-chat")
+      assert.equal(draftGuest.getOSProcessId(),pid)
+      assert.equal(parent.contentView.children.find(candidate=>candidate.webContents),draftView)
+      assert.equal(await draftGuest.executeJavaScript('window.originalScroller===document.getElementById("scroller") && window.originalScroller.scrollTop===40'),true)
+      assert.deepEqual(await parent.webContents.executeJavaScript("window.nativeTest.promotions()"),
+        [{surfaceId:draft.surfaceId,conversationId:"new-chat"}])
+      await assert.rejects(draftGuest.executeJavaScript('window.hhChatSurface.promote("new-chat")'))
+    } finally { ipcMain.removeHandler("desktop:chat-request") }
+    assert.equal((await invoke(parent,"desktop:chat-surface-close",draft.surfaceId)).error,null)
+    assert.equal(owner.count(),0)
     owner.destroy()
     owner = registerChatSurfaceNativeOwner({
       protocol: { error, object, isChatUIProps, isChatUIAction },

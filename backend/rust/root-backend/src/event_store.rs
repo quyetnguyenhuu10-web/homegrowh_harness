@@ -139,7 +139,7 @@ impl ConversationEventStore {
         &self.path
     }
 
-    fn writer(&self) -> Result<Connection, HHError> {
+    pub(crate) fn writer(&self) -> Result<Connection, HHError> {
         let db = Connection::open(&self.path).map_err(|e| sqlite("open", e))?;
         db.busy_timeout(Duration::from_millis(5000))
             .map_err(|e| sqlite("open", e))?;
@@ -148,7 +148,7 @@ impl ConversationEventStore {
         Ok(db)
     }
 
-    fn reader(&self) -> Result<Connection, HHError> {
+    pub(crate) fn reader(&self) -> Result<Connection, HHError> {
         let db = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| sqlite("read", e))?;
         db.busy_timeout(Duration::from_millis(5000))
@@ -213,6 +213,8 @@ impl ConversationEventStore {
         // triggers; existing records are indexed exclusively by explicit
         // maintenance, never as a side effect of history restoration.
         tx.execute_batch(include_str!("history_identity_schema.sql"))
+            .map_err(|e| sqlite("initialize", e))?;
+        tx.execute_batch(include_str!("display_history_schema.sql"))
             .map_err(|e| sqlite("initialize", e))?;
         tx.commit().map_err(|e| sqlite("initialize", e))?;
         Ok(())
@@ -1053,7 +1055,40 @@ impl ConversationEventStore {
         row: &rusqlite::Row<'_>,
         rules: Option<&crate::protocol::ProtocolRules>,
     ) -> Result<(Value, Option<Value>, bool), HHError> {
+        let event = Self::decode_runtime_row(row)?;
         let mut changed = false;
+        let invalid = || {
+            error(
+                "read_canonical_events",
+                "validation_error",
+                "Invalid stored event or canonical fragment",
+            )
+        };
+        let parse = |text: &str| serde_json::from_str::<Value>(text).map_err(|_| invalid());
+        let stored = row.get::<_, Option<String>>(15)
+            .map_err(|e| sqlite("read_canonical_events", e))?;
+        let fragment = match stored.as_deref() {
+            Some(s) => match parse(s) {
+                Ok(v) if crate::protocol::is_canonical_event(&v) => Some(v),
+                _ if rules.is_some() => {
+                    changed = true;
+                    crate::protocol::canonicalize_event(&event, rules.unwrap())?
+                }
+                _ => return Err(invalid()),
+            },
+            None => {
+                let fragment = rules
+                    .map(|r| crate::protocol::canonicalize_event(&event, r))
+                    .transpose()?
+                    .flatten();
+                changed |= fragment.is_some();
+                fragment
+            }
+        };
+        Ok((event, fragment, changed))
+    }
+
+    pub(crate) fn decode_runtime_row(row: &rusqlite::Row<'_>) -> Result<Value, HHError> {
         let invalid = || {
             error(
                 "read_canonical_events",
@@ -1108,26 +1143,7 @@ impl ConversationEventStore {
             }
         }
         crate::protocol::validate_runtime_event(&event)?;
-        let stored = opt_str(15)?;
-        let fragment = match stored.as_deref() {
-            Some(s) => match parse(s) {
-                Ok(v) if crate::protocol::is_canonical_event(&v) => Some(v),
-                _ if rules.is_some() => {
-                    changed = true;
-                    crate::protocol::canonicalize_event(&event, rules.unwrap())?
-                }
-                _ => return Err(invalid()),
-            },
-            None => {
-                let fragment = rules
-                    .map(|r| crate::protocol::canonicalize_event(&event, r))
-                    .transpose()?
-                    .flatten();
-                changed |= fragment.is_some();
-                fragment
-            }
-        };
-        Ok((event, fragment, changed))
+        Ok(event)
     }
 
     /// Freeze an append-only row-position boundary. Existing raw rows are
@@ -1324,6 +1340,19 @@ impl ConversationEventStore {
         terminal_id: &str,
         command_id: u64,
     ) -> Result<Value, HHError> {
+        let mut db = self.reader()?;
+        let tx = db
+            .transaction()
+            .map_err(|e| sqlite("read_terminal_stream", e))?;
+        let value = Self::read_terminal_stream_in(&tx, terminal_id, command_id)?;
+        tx.commit().map_err(|e| sqlite("read_terminal_stream", e))?;
+        Ok(value)
+    }
+    pub(crate) fn read_terminal_stream_in(
+        db: &Connection,
+        terminal_id: &str,
+        command_id: u64,
+    ) -> Result<Value, HHError> {
         if terminal_id.is_empty()
             || terminal_id.encode_utf16().count() > 256
             || command_id == 0
@@ -1335,18 +1364,14 @@ impl ConversationEventStore {
                 "Invalid terminal stream identity",
             ));
         }
-        let mut db = self.reader()?;
-        let tx = db
-            .transaction()
-            .map_err(|e| sqlite("read_terminal_stream", e))?;
-        let state: Option<i64> = tx.query_row(
+        let state: Option<i64> = db.query_row(
             "SELECT completed FROM terminal_command_streams WHERE terminal_id=?1 AND command_id=?2",
             params![terminal_id,command_id as i64], |r| r.get(0)
         ).optional().map_err(|e| sqlite("read_terminal_stream",e))?;
         let mut chunks = Vec::new();
         let mut size = 0usize;
         {
-            let mut statement = tx.prepare("SELECT bytes FROM terminal_stream_chunks WHERE terminal_id=?1 AND command_id=?2 ORDER BY id DESC LIMIT 2048")
+            let mut statement = db.prepare("SELECT bytes FROM terminal_stream_chunks WHERE terminal_id=?1 AND command_id=?2 ORDER BY id DESC LIMIT 2048")
                 .map_err(|e| sqlite("read_terminal_stream",e))?;
             let mut rows = statement
                 .query(params![terminal_id, command_id as i64])
@@ -1360,7 +1385,6 @@ impl ConversationEventStore {
                 chunks.push(chunk);
             }
         }
-        tx.commit().map_err(|e| sqlite("read_terminal_stream", e))?;
         let mut bytes = Vec::with_capacity(size);
         for chunk in chunks.into_iter().rev() {
             bytes.extend(chunk);

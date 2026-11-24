@@ -168,6 +168,12 @@ ipcRenderer.on("desktop:chat-surface-navigation", (_event, value: unknown) => {
     detail: { surfaceId: value.surfaceId, intent: value.intent as ChatSurfaceNavigationIntent },
   }))
 })
+const promotedSurfaceListeners = new Set<(value: { surfaceId: string; conversationId: string }) => void>()
+ipcRenderer.on("desktop:chat-surface-promoted", (_event, value: unknown) => {
+  if (!object(value) || typeof value.surfaceId !== "string" || typeof value.conversationId !== "string") return
+  const promoted = { surfaceId: value.surfaceId, conversationId: value.conversationId }
+  for (const listener of promotedSurfaceListeners) listener(promoted)
+})
 ipcRenderer.on("desktop:chat-surface-escape", () => {
   if (document.documentElement.dataset.hhHostNativeEscapeCapture === "true")
     dismissHostOverlayFromNativeChild?.()
@@ -477,6 +483,10 @@ contextBridge.exposeInMainWorld("desktopNative", {
     ipcRenderer.invoke("desktop:chat-request", request),
   shellReady: () => shellReady,
   chatSurfaces: {
+    onPromoted: (listener: (value: { surfaceId: string; conversationId: string }) => void) => {
+      promotedSurfaceListeners.add(listener)
+      return () => { promotedSurfaceListeners.delete(listener) }
+    },
     open: async (descriptor: ChatSurfaceDescriptor) => {
       if (!workspaceContributions.ownsView("chat-workspace"))
         throw error("chat_surface_open", "No mounted Chat Workspace owns the conversation")

@@ -24,7 +24,11 @@ function renderStatusBoundaries() {
     'const first=render([msg("user","first-user","First user"),parent("first","Inspecting"),child("first",0),msg("reply","first-reply","Reply")])',
     'const orphan=render([msg("thinking","orphan-thinking","Thinking"),parent("orphan","Rejected"),msg("reply","orphan-reply","Reply")])',
     'const legacy=render([msg("thinking","legacy-thinking","Thinking"),child("historic",0),msg("reply","legacy-reply","Reply")])',
-    'console.log(JSON.stringify({mixed,symmetric,first,orphan,legacy}))',
+    'const err={type:"error",id:"error-row",sendId:"send",error:{source:"chat_workspace",operation:"chat_request",type:"protocol_error",message:"Invalid renderer command",data:[],causes:[]}}',
+    'const errorRun=render([msg("reply","before-error","Before"),parent("err-a","Inspect backend configuration"),child("err-a",1),err,parent("err-b","Investigate renderer command contract"),child("err-b",2),msg("reply","after-error","After")])',
+    'const errorOnly=render([err])',
+    'const controls=render([parent("control-a","Inspect"),child("control-a",1),{type:"tool",id:"retry",name:"retry",payload:{status:"running",attempt:1,maximum:3,turnId:"t"}},err,{type:"tool",id:"cancel",name:"cancel",payload:{status:"completed"}}])',
+    'console.log(JSON.stringify({mixed,symmetric,first,orphan,legacy,errorRun,errorOnly,controls}))',
     'process.exit(0)',
   ].join("\n")
   const result = spawnSync("bun", ["-e", program], {
@@ -53,6 +57,32 @@ test("a continuous stream of repeated/new statuses and legacy tools has one oute
   assert.doesNotMatch(legacy, /execute-status-tool-run/,
     "Fully legacy runs retain the original single ToolGroupScroll boundary")
   assert.equal((legacy.match(/class="transcript-row transcript-row--tool transcript-row--ai-bubble-group tool-group"/g) ?? []).length, 1)
+})
+
+test("demo Error is a peer of the Goal branches within one outer timeline", () => {
+  const { errorRun, errorOnly } = renderStatusBoundaries()
+  assert.equal((errorRun.match(/class="execute-reason-run"/g) ?? []).length, 1)
+  assert.equal((errorRun.match(/class="execute-status-tool-run"|ai-bubble-group execute-status-tool-run"/g) ?? []).length, 1)
+  assert.equal((errorRun.match(/class="execute-reason-branch"/g) ?? []).length, 2)
+  assert.equal((errorRun.match(/class="execute-reason-branch send-error-branch"/g) ?? []).length, 1)
+  assert.match(errorRun, /Inspect backend configuration[\s\S]*Invalid renderer command[\s\S]*Investigate renderer command contract/)
+  assert.match(errorRun, /class="shell-tool__copy send-error-copy"/)
+  assert.match(errorRun, /class="send-error-chevron" viewBox="0 0 24 24"/)
+  assert.match(errorRun, /class="execute-reason-label send-error-label" aria-expanded="false"/)
+  assert.match(errorRun, /class="send-error-bubble" hidden=""/)
+  assert.match(errorOnly, /class="execute-reason-branch send-error-branch"/)
+  assert.doesNotMatch(errorOnly, /tool-group__statistics/)
+})
+
+test("Cancel and Retry use the same timeline as Goal and Error, without a divider", () => {
+  const {controls}=renderStatusBoundaries()
+  assert.equal((controls.match(/class="execute-reason-run"/g)??[]).length,1)
+  assert.match(controls,/class="execute-reason-branch session-control-branch retry-tool" data-status="running" data-row-id="retry"/)
+  assert.match(controls,/class="execute-reason-branch session-control-branch cancel-tool" data-status="completed" data-row-id="cancel"/)
+  assert.match(controls,/Inspect[\s\S]*data-row-id="retry"[\s\S]*Invalid renderer command[\s\S]*data-row-id="cancel"/)
+  assert.doesNotMatch(controls,/cancel-tool__line|tool-group__statistics/)
+  const css=readFileSync(new URL("../src/presentation/tools/cancel/styles.css",import.meta.url),"utf8")
+  assert.doesNotMatch(css,/border-top|::before|::after/)
 })
 
 test("status run alone owns the tool-to-AI boundary and nested scrollers are compact", () => {
@@ -90,14 +120,14 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
   if (!chrome) { t.skip("Chromium not installed"); return }
   const dir = await mkdtemp(join(tmpdir(), "hh-execute-status-boundary-"))
   const css = ["styles.css", "theme.css", "bubble_group_spacing.css", "tool_group_spacing.css",
-    "../tools/styles.css", "text_appearance.css"]
+    "../tools/styles.css", "../tools/shell/styles.css", "text_appearance.css"]
     .map(name => `<link rel="stylesheet" href="${new URL("../dist/presentation/chat_container/" + name, import.meta.url).href}">`)
     .join("") + `<style>#appearance-test .hh-chat-container {
       --chat-tool-color: #3264c8; --chat-tool-font: monospace;
     }</style>`
   const fixture = join(dir, "transcript.html")
   const html = renderStatusBoundaries()
-  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${html.mixed}<section id="symmetry">${html.symmetric}</section><section id="appearance-test">${html.first}</section></body></html>`)
+  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${html.mixed}<section id="symmetry">${html.symmetric}</section><section id="appearance-test">${html.first}</section><section id="error-demo">${html.errorRun}</section></body></html>`)
   const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-gpu",
     "--disable-extensions", "--remote-debugging-port=0", "--allow-file-access-from-files",
     `--user-data-dir=${dir}`, pathToFileURL(fixture).href], { stdio: "ignore", windowsHide: true })
@@ -139,6 +169,30 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
     }).then(response => response.result?.result?.value)
     for (let i = 0; i < 40 && await evaluate("document.readyState") !== "complete"; i++)
       await sleep(100)
+    await t.test("Error follows the demo's Goal typography, marker geometry, rail and Terminal copy", async () => {
+      const actual = JSON.parse(await evaluate(`JSON.stringify((()=>{
+        const root=document.getElementById('error-demo'),get=s=>root.querySelector(s),style=s=>getComputedStyle(get(s))
+        const goal=style('.execute-reason-branch:not(.send-error-branch) .execute-reason-label')
+        const error=style('.send-error-label'),marker=style('.send-error-marker')
+        const copy=style('.send-error-copy'),rail=getComputedStyle(get('.execute-reason-run'),'::before')
+        const pre=style('.send-error-bubble pre')
+        const run=get('.execute-reason-run'),railX=run.getBoundingClientRect().left+parseFloat(rail.left)+parseFloat(rail.width)/2
+        const svg=get('.send-error-marker svg'),circleCenter=new DOMPoint(5.5,6.5).matrixTransform(svg.getScreenCTM()).x
+        const markerBox=get('.execute-reason-branch:not(.send-error-branch) .execute-reason-marker').getBoundingClientRect()
+        return {sameFont:error.fontFamily===goal.fontFamily&&error.fontSize===goal.fontSize&&error.fontWeight===goal.fontWeight,
+          fontSize:error.fontSize,weight:error.fontWeight,markerWidth:marker.width,markerTop:marker.top,
+          markerColor:marker.color,rail:rail.display,railTop:rail.top,
+          chevronWidth:style('.send-error-chevron').width,copyWidth:copy.width,copyVisibility:copy.visibility,
+          copyOpacity:copy.opacity,preFont:pre.fontSize,preMaxHeight:pre.maxHeight,
+          headerPadding:error.paddingTop,railAligned:Math.abs(railX-circleCenter)<0.01&&Math.abs(railX-markerBox.left-markerBox.width/2)<0.01,
+          collapsed:get('.send-error-label').getAttribute('aria-expanded')==='false'&&style('.send-error-bubble').display==='none',
+          chevronTransform:style('.send-error-chevron').transform}
+      })())`))
+      assert.deepEqual(actual,{sameFont:true,fontSize:"14.5px",weight:"500",markerWidth:"18px",
+        markerTop:"11.2375px",markerColor:"rgb(217, 139, 139)",rail:"block",railTop:"15px",
+        chevronWidth:"14px",copyWidth:"26px",copyVisibility:"hidden",copyOpacity:"0",preFont:"12px",preMaxHeight:"240px",headerPadding:"9px",
+        railAligned:true,collapsed:true,chevronTransform:"none"})
+    })
     const values = JSON.parse(await evaluate(`JSON.stringify((()=>{
       const root = document.body.firstElementChild
       const all = selector => [...root.querySelectorAll(selector)]

@@ -37,7 +37,7 @@ const retry = (status: "running" | "completed" | "failed", id = "retry-1"): Chat
   },
 })
 
-test("retry joins adjacent tools inside one scrolling group, before and after native completion", () => {
+test("retry is a peer of adjacent tool groups, before and after native completion", () => {
   for (const status of ["running", "completed", "failed"] as const) {
     const rows = [tool("first"), retry(status), tool("last")]
     const groups = groupToolRuns(rows)
@@ -50,18 +50,18 @@ test("retry joins adjacent tools inside one scrolling group, before and after na
     const html = renderToStaticMarkup(createElement(ChatContainer, { selectionCore,
       renderBuffer: createChatRenderBuffer(rows), inputBuffer: { push() {} },
     }))
-    expect(html.match(/class="tool-group__scroll"/g)).toHaveLength(1)
-    expect(html.match(/class="tool-group__content"/g)).toHaveLength(1)
+    expect(html.match(/class="tool-group__scroll"/g)).toHaveLength(2)
+    expect(html.match(/class="tool-group__content"/g)).toHaveLength(2)
     expect(html).toContain('data-row-id="retry-1"')
-    expect(html).toContain(`class="tool-row retry-tool" data-status="${status}"`)
+    expect(html).toContain(`class="execute-reason-branch session-control-branch retry-tool" data-status="${status}"`)
     const inside = html.slice(html.indexOf('class="tool-group__content"'))
     expect(inside.indexOf('data-row-id="first"')).toBeLessThan(inside.indexOf('data-row-id="retry-1"'))
     expect(inside.indexOf('data-row-id="retry-1"')).toBeLessThan(inside.indexOf('data-row-id="last"'))
-    expect(html).toContain('class="tool-group__stat-name">Retry</span>')
+    expect(html).not.toContain('class="tool-group__stat-name">Retry</span>')
   }
 })
 
-test("retry may start a tool group, but reply, user and cancel still split groups", () => {
+test("retry and cancel are peer timeline branches; reply and user split runs", () => {
   const cancellation: ChatRenderItem = { type: "tool", id: "stop", name: "cancel",
     payload: { status: "running" } }
   const rows: ChatRenderItem[] = [retry("running"), tool("a"),
@@ -69,13 +69,13 @@ test("retry may start a tool group, but reply, user and cancel still split group
     tool("b"), retry("failed", "retry-2"), cancellation, tool("c"),
     { type: "user", id: "next", content: "next" }, retry("completed", "retry-3")]
   expect(groupToolRuns(rows).map(group => group.map(item => item.id))).toEqual([
-    ["retry-1", "a"], ["answer"], ["b", "retry-2"], ["stop"],
-    ["c"], ["next"], ["retry-3"],
+    ["retry-1", "a"], ["answer"], ["b", "retry-2", "stop", "c"],
+    ["next"], ["retry-3"],
   ])
   const html = renderToStaticMarkup(createElement(ChatContainer, { selectionCore,
     renderBuffer: createChatRenderBuffer(rows), inputBuffer: { push() {} },
   }))
-  expect(html.match(/class="tool-group__scroll"/g)).toHaveLength(4)
+  expect(html.match(/class="tool-group__scroll"/g)).toHaveLength(3)
   const cancelAt = html.indexOf('data-row-id="stop"')
   expect(cancelAt).toBeGreaterThan(0)
   expect(html.slice(0, cancelAt)).toContain('data-row-id="retry-2"')

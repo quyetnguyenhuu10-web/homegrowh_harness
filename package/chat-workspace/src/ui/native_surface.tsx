@@ -5,6 +5,7 @@ export type ChatSurfaceRequest = {
   surfaceId: string
   slotId: string
   conversationId: string
+  draftRepositoryPath?: string
   kind: "primary" | "sidebar" | "vendor"
   vendorExtensionId?: string
 }
@@ -84,7 +85,7 @@ export function useNativeChatSurface(request: ChatSurfaceRequest | null,
       if (deadline) clearTimeout(deadline)
       if (opening) closeOnce()
     }
-  }, [request?.surfaceId, request?.slotId, request?.conversationId, request?.kind,
+  }, [request?.surfaceId, request?.slotId, request?.conversationId, request?.kind, request?.draftRepositoryPath,
     request?.vendorExtensionId])
   // A native mounting error is surfaced through the error banner, NEVER by
   // replacing the isolated viewport with a Host React ChatContainer.

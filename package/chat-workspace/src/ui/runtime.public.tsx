@@ -128,6 +128,7 @@ type UiWorkspacePageState = WorkspacePageState<ReturnType<typeof createChatSendO
 
 type ChatSurfaceContext = { surfaceId: string; slotId: string; conversationId: string;
   kind: "primary" | "sidebar" | "vendor";
+  draftRepositoryPath?: string;
   vendorExtensionId?: string }
 type VendorExtensionId = string
 const vendorExtensionId = (value: string | undefined): string | undefined => value
@@ -135,6 +136,7 @@ declare global { interface Window {
   desktop: DesktopBridge
   hhChatSurface?: {
     context(): Promise<ChatSurfaceContext>
+    promote?(conversationId: string): Promise<void>
     navigate?(intent: { type: "new_conversation"; repositoryPath: string }): Promise<void>
     ready?(): Promise<void>
     onBeforeClose?(handler: () => Promise<void>): () => void
@@ -210,6 +212,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   const [primaryProjection] = useState(() => createPrimaryProjection(!secondary))
   const { sendOwner, recoveredSends, setRecoveredSends } = shared
   const submissions = useRef(new Set<Promise<unknown>>())
+  const closingSurface = useRef(false)
   const { locale, t } = useLocale()
   useEffect(() => { if (!secondary) window.desktopNative?.setLanguage?.(locale) }, [locale])
   const [ui] = useState(() => createDesktopUiState({ error, isRenderItem }))
@@ -234,6 +237,9 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     images: Map<string, { file: File; url: string }>; permissions: Record<string, string | boolean> }
   const newChatRef = useRef<NewChat | null>(null)
   const [newChat, setNewChat] = useState<NewChat | null>(null)
+  const [primaryDraft, setPrimaryDraft] = useState<{ intentId: string; repositoryPath: string } | null>(null)
+  const primaryDraftRef = useRef<typeof primaryDraft>(null)
+  const [promotedViewId, setPromotedViewId] = useState<string | null>(null)
   const [newChatRecovery, setNewChatRecovery] = useState<{ revision: number; input: RecoverableSend }>()
   const [view, setView] = useState<ReturnType<typeof ui.open> | null>(null)
   // Only a backend receipt after SQLite's last write/seal may unlock a
@@ -331,6 +337,13 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   // A newly keyed ChatContainer must never interpret an uninitialized loading
   // receipt as an already restored (empty) history window.
   const waitingForView = !!view && (loading?.viewId !== view.viewId || !loading.historyReady)
+  const historyFailure = loading?.viewId === view?.viewId ? loading?.failure : undefined
+  const openedHistoryView = useRef<string | null>(null)
+  const failHistory = (viewId: string, cause: unknown) => {
+    if (ui.current()?.viewId !== viewId) return
+    const failure = object(cause) && typeof cause.message === "string" ? cause.message : "Không thể tải hội thoại"
+    setLoading(current => current?.viewId === viewId ? { ...current, failure } : current)
+  }
   useEffect(() => { if (!secondary) { document.documentElement.dataset.desktopShellReady = "true"; onInitialFrame() } }, [])
   const call = async (request: DesktopRequest) => {
     const result = await desktop.request(request)
@@ -340,6 +353,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     return result.value
   }
   const releaseNativeView = useCallback(async () => {
+    closingSurface.current = true
+    await Promise.allSettled([...submissions.current])
     const released = ui.current()
     if (!released) return
     const result = await desktop.request({ method: "release_view",
@@ -362,11 +377,15 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     const original = normalize_error(cause, { source: "desktop", operation: "ui" })
     banner.show(original.message, JSON.stringify(original, null, 2), "error")
   }
-  const nativePrimary = useNativeChatSurface(!secondary && panelSlots && view ? {
+  const nativePrimary = useNativeChatSurface(!secondary && panelSlots && primaryDraft ? {
+    surfaceId: `hh-chat-primary:${primaryDraft.intentId}`,
+    slotId: `hh-native-primary-content-${primaryDraft.intentId}`,
+    conversationId: "", draftRepositoryPath: primaryDraft.repositoryPath, kind: "primary",
+  } : !secondary && panelSlots && view ? {
     surfaceId: `hh-chat-primary:${view.viewId}`,
     slotId: `hh-native-primary-content-${view.viewId}`,
     conversationId: view.owner, kind: "primary",
-  } : null, () => { if (view) setReadyView(view.viewId) }, report)
+  } : null, () => { setReadyView(view?.viewId ?? primaryDraft?.intentId ?? null) }, report)
   // The Host has no transcript rendering branch; native load failures are
   // errors rather than permission to instantiate a second ChatContainer.
   // Child guests alone hold the 120-row render window.
@@ -386,9 +405,10 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     applyActivitySnapshot(snapshot, receipt => {
       // An isolated WebContentsView owns only its mounted conversation. It
       // must recover a missed terminal receipt without changing other views.
-      if (secondaryConversationId && receipt.conversationId !== secondaryConversationId) return
-      if (secondaryConversationId && receipt.status !== "running"
-        && ui.activity.isRunning(secondaryConversationId)) recoveredGuestTerminal = true
+      const guestOwner = ui.current()?.owner ?? secondaryConversationId
+      if (secondary && guestOwner && receipt.conversationId !== guestOwner) return
+      if (secondary && guestOwner && receipt.status !== "running"
+        && ui.activity.isRunning(guestOwner)) recoveredGuestTerminal = true
       ui.receive({ type: "activity", activity: receipt })
       if (receipt.status !== "running")
         sendOwner.terminal(receipt.conversationId, receipt.sendId,
@@ -400,8 +420,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   }
   useEffect(() => {
     let disposed = false, timer: number | undefined
-    const hasRunningSend = () => secondaryConversationId
-      ? ui.activity.isRunning(secondaryConversationId)
+    const hasRunningSend = () => secondary
+      ? !!ui.current() && ui.activity.isRunning(ui.current()!.owner)
       : conversations.some(conversation => ui.activity.isRunning(conversation.id))
     const schedule = () => {
       if (timer !== undefined) window.clearTimeout(timer)
@@ -485,12 +505,18 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   }, [])
   useEffect(() => { if (secondary) resyncCurrent.current() }, [activation])
   const showNewChat = (repositoryPath: string) => {
+    ui.closeView()
     const next: NewChat = { intentId: crypto.randomUUID(), repositoryPath,
-      buffer: createChatRenderBuffer<ChatRenderItem>([]), pending: false, images: new Map(), permissions: {} }
+      buffer: ui.draftBuffer(), pending: false, images: new Map(), permissions: {} }
+    setPromotedViewId(null)
+    if (!secondary && panelSlots) {
+      const grant = { intentId: next.intentId, repositoryPath }
+      primaryDraftRef.current = grant
+      setPrimaryDraft(grant)
+    }
     newChatRef.current = next
     setNewChat(next)
     setNewChatRecovery(undefined)
-    ui.closeView()
     ui.navigation.open(null, repositoryPath)
     setView(null); setLoading(null); setOpenedModel(null); setOpenedAccess(null)
     setOpenedFilesystem(null); setOpenedHostLoopback(null); setOpenedReadOnlyFolders(null)
@@ -504,7 +530,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     if (Array.isArray(remembered.repositoryPaths)) setRepositoryPaths(remembered.repositoryPaths as string[])
     showNewChat(remembered.repositoryPath)
   }
-  const open = async (conversation: Conversation, recordHistory = true) => {
+  const open = async (conversation: Conversation, recordHistory = true,
+    promotion?: { draft: NewChat; input: ChatInput }, keepPrimaryDraft = false) => {
     if (!secondary && conversation.chat_vendor && window.desktopNative.vendorConversations) {
       await window.desktopNative.vendorConversations.open(conversation)
       if (recordHistory) window.desktopNative.navigationVisit({ view: "home", conversationId: conversation.id })
@@ -522,6 +549,10 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
     }
     setStartupError("")
+    if (!keepPrimaryDraft) {
+      primaryDraftRef.current = null
+      setPrimaryDraft(null)
+    }
     newChatRef.current = null
     setNewChat(null)
     setOpenedModel(null)
@@ -530,7 +561,12 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     setOpenedHostLoopback(null)
     setOpenedReadOnlyFolders(null)
     setReadonlyDirectoryChange(null)
-    const next = ui.open(conversation.id, `${++sequence.current}:${crypto.randomUUID()}`)
+    const next = promotion
+      ? ui.promoteDraft(conversation.id, promotion.draft.intentId, promotion.input)
+      : ui.open(conversation.id, `${++sequence.current}:${crypto.randomUUID()}`)
+    setPromotedViewId(promotion ? next.viewId : null)
+    if (keepPrimaryDraft) setReadyView(next.viewId)
+    openedHistoryView.current = null
     historyReadiness.begin(next.viewId)
     setPersistenceWarning(ui.persistenceIssue(conversation.id))
     ui.navigation.open(conversation.id, conversation.repositoryPath)
@@ -539,6 +575,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     try {
       const restored = await call({ method: "open", conversationId: conversation.id, viewId: next.viewId, ...(secondary ? { secondary: true } : {}) })
       if (!isActiveModel(restored)) throw error("open", "Desktop did not restore the conversation model")
+      if (ui.current()?.viewId !== next.viewId) return
+      openedHistoryView.current = next.viewId
       // HTTP confirms model restoration, not that SSE delivered history.
       // Recover a missed first SSE frame through the existing resync.
       if (historyReadiness.waitingFor(next.viewId)) resyncCurrent.current()
@@ -565,10 +603,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
       void refreshDrafts(conversation.id).catch(report)
     } catch (cause) {
-      const failure = object(cause) && typeof cause.message === "string" ? cause.message
-        : "Không thể tải hội thoại"
-      setLoading(current => current?.viewId === next.viewId
-        ? { ...current, failure } : current)
+      failHistory(next.viewId, cause)
       throw cause
     }
   }
@@ -609,10 +644,22 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
       // Consent is Host-owned state and has no transcript/client-store
       // projection. Its events are handled by this Desktop view below.
+      try {
       if (event.type !== "send_persisted"
         && event.type !== "terminal_unsandboxed_requested"
         && event.type !== "terminal_unsandboxed_resolved"
         && (event.type !== "render" || primaryProjection.acceptsRender())) ui.receive(event)
+      } catch (cause) {
+        if (event.type === "render" && historyReadiness.waitingFor(event.viewId))
+          failHistory(event.viewId, cause)
+        throw cause
+      }
+      if (event.type === "render" && ui.current()?.owner === event.conversationId
+        && ui.current()?.viewId === event.viewId
+        && primaryProjection.acceptsRender()
+        && historyReadiness.acceptRender(event.viewId, event.change))
+        setLoading(current => current?.viewId === event.viewId
+          ? { ...current, historyReady: true, failure: undefined } : current)
       if (event.type === "send_persisted"
         && /^[1-9]\d*$/.test(event.throughPosition)) {
         sealedSends.current.set(`${event.conversationId}\0${event.sendId}`, {
@@ -625,12 +672,6 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       // The same receipt is reapplied only to that row, without repainting the
       // transcript or changing its scroll anchoring/other tool groups.
       if (event.type === "render") applySealedSends(event.conversationId)
-      if (event.type === "render" && ui.current()?.owner === event.conversationId
-        && ui.current()?.viewId === event.viewId
-        && primaryProjection.acceptsRender()
-        && historyReadiness.acceptRender(event.viewId, event.change))
-        setLoading(current => current?.viewId === event.viewId
-          ? { ...current, historyReady: true, failure: undefined } : current)
       if (event.type === "activity" && event.activity.status !== "running")
         sendOwner.terminal(event.activity.conversationId, event.activity.sendId,
           event.activity.status, event.activity.retractUserMessage === true)
@@ -707,13 +748,32 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     const resync = createResyncController<HostEvent, DesktopResync>({
       current: () => primaryProjection.offloaded() ? null : ui.current(),
       async request(conversationId, viewId) {
-        const value = await call({ method: "resync", conversationId, viewId })
-        if (value === null) return null
-        if (!isResync(value)) throw error("resync", "Invalid Chat Workspace catch-up snapshot")
-        return value
+        try {
+          const value = await call({ method: "resync", conversationId, viewId })
+          if (value === null) {
+            if (openedHistoryView.current === viewId && historyReadiness.waitingFor(viewId))
+              throw error("resync", "Chat Backend không trả về lịch sử đã mở")
+            return null
+          }
+          if (!isResync(value)) throw error("resync", "Invalid Chat Workspace catch-up snapshot")
+          return value
+        } catch (cause) {
+          if (openedHistoryView.current === viewId && historyReadiness.waitingFor(viewId))
+            failHistory(viewId, cause)
+          throw cause
+        }
       },
       apply(snapshot, changes) {
-        if (primaryProjection.offloaded() || !ui.resync(snapshot, changes)) return
+        if (primaryProjection.offloaded()) return
+        try {
+          if (!ui.resync(snapshot, changes)) return
+        } catch (cause) {
+          if (historyReadiness.waitingFor(snapshot.viewId)) failHistory(snapshot.viewId, cause)
+          throw cause
+        }
+        if (historyReadiness.acceptResync(snapshot.viewId))
+          setLoading(current => current?.viewId === snapshot.viewId
+            ? { ...current, historyReady: true, failure: undefined } : current)
         applySealedSends(snapshot.conversationId)
         for (const activity of snapshot.activities)
           if (activity.status !== "running")
@@ -725,9 +785,6 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         // is used by live events, so focus/resync never duplicates a banner.
         for (const notice of snapshot.errorNotices ?? [])
           showHostError(notice.error, notice.id)
-        if (historyReadiness.acceptResync(snapshot.viewId))
-          setLoading(current => current?.viewId === snapshot.viewId
-            ? { ...current, historyReady: true, failure: undefined } : current)
         void refreshDrafts(snapshot.conversationId).catch(report)
         if (!changes.catalog) setConversations(previous => previous.length === snapshot.conversations.length
           && previous.every((item, index) => item.id === snapshot.conversations[index]?.id
@@ -846,6 +903,11 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       for (const event of value.activeSends) ui.activity.observe(event)
       const model = value.models.find(item => item.model_id === value.activeModelId)
       ui.setDefaultContextLimit(model?.context_limit ?? 0)
+      if (secondary && !secondaryConversationId && activation && "draftRepositoryPath" in activation
+        && typeof activation.draftRepositoryPath === "string") {
+        showNewChat(activation.draftRepositoryPath)
+        return undefined
+      }
       const selected = value.conversations.find(item => item.id === (secondaryConversationId ?? value.selectedId))
       if (!selected && !secondary && value.newChatRepositoryPath) {
         showNewChat(value.newChatRepositoryPath)
@@ -996,13 +1058,20 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   }
   useEffect(() => {
     if (secondary || !window.desktopNative?.chatSurfaces) return
+    const stopPromotion = window.desktopNative.chatSurfaces.onPromoted?.(value => {
+      const grant = primaryDraftRef.current
+      if (!grant || value.surfaceId !== `hh-chat-primary:${grant.intentId}` || !value.conversationId) return
+      const actual = { id: value.conversationId, repositoryPath: grant.repositoryPath,
+        title: t("composer.newConversation") }
+      void open(actual, true, undefined, true).catch(report)
+    })
     const receive = (event: Event) => {
       const detail = (event as CustomEvent<{ surfaceId?: unknown; intent?: unknown }>).detail
       if (typeof detail?.surfaceId !== "string" || !object(detail.intent)
         || detail.intent.type !== "new_conversation" || typeof detail.intent.repositoryPath !== "string") return
       const surfaceId = detail.surfaceId
       const request = { type: "new_conversation" as const, repositoryPath: detail.intent.repositoryPath }
-      if (surfaceId === `hh-chat-primary:${view?.viewId}`) {
+      if (surfaceId === `hh-chat-primary:${primaryDraftRef.current?.intentId ?? view?.viewId}`) {
         void navigate(request).catch(report)
       } else if (surfaceId.startsWith("hh-chat-sidebar:")) {
         void rememberNewChat(request.repositoryPath).catch(report)
@@ -1013,7 +1082,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
     }
     window.addEventListener("hh:chat-surface-navigation", receive)
-    return () => window.removeEventListener("hh:chat-surface-navigation", receive)
+    return () => { stopPromotion?.(); window.removeEventListener("hh:chat-surface-navigation", receive) }
   }, [secondary, view?.viewId, conversations, shared])
   const send = (input: ChatInput, onPrepared?: () => void) => {
     const result = sendOwner.dispatch(input, {
@@ -1048,7 +1117,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     }
     return result
   }
-  const submitNewChat = async (draft: NewChat, input: ChatInput, onPrepared?: () => void): Promise<boolean> => {
+  const submitNewChatInternal = async (draft: NewChat, input: ChatInput, onPrepared?: () => void): Promise<boolean> => {
     if (newChatRef.current !== draft || draft.pending) return false
     const frozen = structuredClone(input)
     const permissions = { ...draft.permissions }
@@ -1102,10 +1171,18 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
       sendOwner.wasFailed(frozen.id, actual.id)
       window.localStorage.removeItem(journal)
-      for (const image of draft.images.values()) URL.revokeObjectURL(image.url)
-      draft.images.clear()
-      if (newChatRef.current === draft) {
-        try { await open(actual) } catch (cause) { report(cause) }
+      if (newChatRef.current === draft && !closingSurface.current) {
+        try {
+          if (secondary) {
+            if (!window.hhChatSurface?.promote) throw error("promote", "Native draft promotion is unavailable")
+            await window.hhChatSurface.promote(actual.id)
+          }
+          await open(actual, !secondary, { draft, input: bound })
+        } catch (cause) { report(cause) }
+      }
+      if (newChatRef.current !== draft || closingSurface.current) {
+        for (const image of draft.images.values()) URL.revokeObjectURL(image.url)
+        draft.images.clear()
       }
       return true
     } catch (cause) {
@@ -1123,6 +1200,12 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       report(original)
       return false
     }
+  }
+  const submitNewChat = (draft: NewChat, input: ChatInput, onPrepared?: () => void) => {
+    const submitted = submitNewChatInternal(draft, input, onPrepared)
+    submissions.current.add(submitted)
+    void submitted.then(() => submissions.current.delete(submitted), () => submissions.current.delete(submitted))
+    return submitted
   }
   const openMcp = (recordHistory = true) => {
     if (activeAppView === "mcp") return
@@ -1388,9 +1471,13 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
       void navigate({ type: "new_conversation", repositoryPath: selected.repositoryPath }).catch(report)
     }}
-    transcriptLoading={waitingForView} composerLoading={composerAvailabilityState.loading}
+    transcriptLoading={waitingForView && promotedViewId !== view.viewId}
+    composerLoading={composerAvailabilityState.loading && promotedViewId !== view.viewId}
     transcriptOverlay={loading?.viewId === view.viewId && loading.failure
-      ? <ConversationLoading failure={loading.failure}/> : undefined}
+      ? <ConversationLoading failure={loading.failure} onRetry={() => {
+          const conversation = conversations.find(item => item.id === view.owner)
+          if (conversation) void open(conversation, false).catch(report)
+        }}/> : undefined}
     onReady={onChatReady} onLoadError={cause => report(normalize_error(cause,
       { source: "ui", operation: "load_region" }))}
     // The outer ChatContainer is keyed by viewId already. Do not discard a
@@ -1429,8 +1516,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         try { await call({ method: "edit_draft", conversationId: view.owner, draftId, text }) }
         catch (cause) { report(cause); throw cause }
       },
-    }} canSend={composerAvailabilityState.canSend && !undoLocked[view.owner]
-      && (!vendorId || selectionAvailable)}
+    }} canSend={(!waitingForView || promotedViewId !== view.viewId) && composerAvailabilityState.canSend && !undoLocked[view.owner]
+      && !historyFailure && (!vendorId || selectionAvailable)}
     canCancel={composerAvailabilityState.canCancel}
      onPause={async () => {
        const active = ui.activity.running(view.owner)
@@ -1565,7 +1652,28 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     composerItems={composerItems} errorBanner={banner}
     persistenceWarning={persistenceWarning ? { pending: persistenceWarning.pending } : null}
     copyText={copyText} mountOverviewAction={secondary ? undefined : window.desktopNative?.mountOverviewAction}
-    scrollMode="tui" streamAnimation="flowtoken-fade"/> : <ChatContainerSkeleton showHeader={!secondary}/>
+    scrollMode="tui" streamAnimation="flowtoken-fade"/> : newChat && secondary
+    ? <ChatContainer loadContainer={loadChatContainer} selectionCore={selectionCore}
+        key={newChat.intentId} composerSelectionKey={newChat.intentId} renderBuffer={newChat.buffer}
+        conversationTitle={t("composer.newConversation")} showHeader={false}
+        composerItems={composerItems} workspacePath={newChat.repositoryPath}
+        inputBuffer={{ push: (input, prepared) => submitNewChat(newChat, input, prepared) }}
+        onReady={onNativeReady} onLoadError={report} errorBanner={banner}
+        recoveredSend={newChatRecovery} canSend={!newChat.pending}
+        connectedMcpServers={connectedMcpServers} onAddPanelOpen={refreshMcp}
+        onPermissionSelectionChange={(field, value) => { newChat.permissions[field] = value }}
+        onAccessSelectionChange={value => { newChat.permissions.access = value }}
+        onHostLoopbackSelectionChange={value => { newChat.permissions.host_loopback = value }}
+        uploadImage={desktop.uploadImage ? async (file, progress) => {
+          const id = "staged-" + crypto.randomUUID()
+          newChat.images.set(id, { file, url: URL.createObjectURL(file) })
+          progress(file.size, file.size)
+          return { id, mime: file.type, size: file.size }
+        } : undefined}
+        imageUrl={id => newChat.images.get(id)?.url ?? ""}
+        onImageError={(_message, cause) => report(cause)} copyText={copyText}
+        scrollMode="tui" streamAnimation="flowtoken-fade"/>
+    : <ChatContainerSkeleton showHeader={!secondary}/>
   if (!bootstrap && startupError) return <div className="hh-loading-error" role="alert">
     <p>{startupError}</p><ErrorBanner banner={banner} copyText={copyText}/>
   </div>
@@ -1590,16 +1698,17 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       chat: panelSlots.chat, application: panelSlots.application } : undefined}
     onWorkspaceFrameChange={window.desktopNative?.setWorkspaceFrame}>
     {/* One viewport owns the shared render buffer; each view resets paging and scroll state. */}
-    {view ? <NativePrimaryChatShell
-      title={conversations.find(item => item.id === view.owner)?.title ?? t("composer.newConversation")}
+    {view || primaryDraft ? <NativePrimaryChatShell
+      title={conversations.find(item => item.id === view?.owner)?.title ?? t("composer.newConversation")}
       newChatLabel={t("nav.newChat")}
       newChatIcon={<Icon name="square-pen" size={18}/>}
       onNewConversation={() => {
-        const selected = conversations.find(item => item.id === view.owner)
+        const selected = conversations.find(item => item.id === view?.owner)
         if (selected) void navigate({ type: "new_conversation", repositoryPath: selected.repositoryPath }).catch(report)
+        else if (primaryDraft) void rememberNewChat(primaryDraft.repositoryPath).catch(report)
       }}
       mountOverviewAction={window.desktopNative?.mountOverviewAction}
-      slotId={`hh-native-primary-content-${view.viewId}`}/> : newChat
+      slotId={`hh-native-primary-content-${primaryDraft?.intentId ?? view?.viewId}`}/> : newChat
       ? <ChatContainer loadContainer={loadChatContainer} selectionCore={selectionCore}
           key={newChat.intentId} renderBuffer={newChat.buffer} conversationTitle={t("composer.newConversation")}
           showHeader composerItems={composerItems} workspacePath={newChat.repositoryPath}
@@ -1869,7 +1978,9 @@ if (new URLSearchParams(window.location.search).has("hh_chat_surface")) {
     const context = await window.hhChatSurface.context()
     if (!context || typeof context.surfaceId !== "string" || !context.surfaceId
       || typeof context.slotId !== "string" || !context.slotId
-      || typeof context.conversationId !== "string" || !context.conversationId
+      || typeof context.conversationId !== "string"
+      || (!context.conversationId && (context.kind !== "primary"
+        || typeof context.draftRepositoryPath !== "string" || !context.draftRepositoryPath))
       || !["primary", "sidebar", "vendor"].includes(context.kind))
       throw error("native_chat_surface", "Host supplied an invalid child surface grant")
     const outlet = document.getElementById("root")

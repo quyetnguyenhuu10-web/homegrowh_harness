@@ -235,7 +235,9 @@ async function run() {
       else throw error("chat_request", "Chat Workspace surface owner is unavailable")
       if (!isRequest(request) || request.method === "shutdown")
         throw error("chat_request", "Invalid or forbidden Chat Workspace request")
-      return await sendChat(request)
+      const result = await sendChat(request)
+      if (event.sender !== contents) chatSurfaceOwner?.recordDraftRequest(event, request, result)
+      return result
     } catch (cause) { return resultError(cause, "chat_request") }
   })
   registerDesktopUpdateNativeOwner({

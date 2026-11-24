@@ -2515,7 +2515,10 @@ impl WorkspaceService {
     pub async fn read_history(&self, conversation: &str, range: super::history_stream::Range) -> R<W> {
         let _admit = self.ready("history").await?;
         self.repository.require_link(conversation)?;
-        self.presentation.project_history(&self.root, conversation, self.cancel.child_token(), range).await
+        let mut reader = super::history_stream::HistoryReader::new(&self.root,conversation,self.cancel.child_token(),range);
+        let mut rows=Vec::new();
+        while let Some(record)=reader.next_record().await? {rows.push(record);}
+        Ok(obj([("rows",W::Array(rows)),("bounds",reader.bounds()?.value())]))
     }
     pub async fn read_send_states(&self, conversation: &str, sends: &[WireText]) -> R<W> {
         let _admit = self.ready("read_send_states").await?;

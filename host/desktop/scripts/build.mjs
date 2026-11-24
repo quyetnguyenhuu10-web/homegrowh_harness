@@ -80,7 +80,8 @@ await build({ entryPoints: { main: `${root}/src/desktop_host.public.ts`,
 // The Chat Workspace browser resolver loads the workspace's built SDK, not
 // its npm file: install. Rebuild from source before bundling the renderer so
 // restored scroll/controller contracts cannot mix with stale generated JS.
-await npmBuild(resolve(root, "../../package/chat-ui-react"))
+for (const name of ["chat-client", "chat-presentation-core", "chat-ui-react"])
+  await npmBuild(resolve(root, "../../package", name))
 const renderer = spawnSync(process.execPath, ["scripts/build-desktop.mjs"], {
   cwd: `${root}/../../plugins/chat-workspace`, stdio: "inherit", windowsHide: true,
 })

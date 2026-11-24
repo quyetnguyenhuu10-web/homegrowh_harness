@@ -27,7 +27,7 @@
     "demo:execute-reason:test": "node --test demo/execute-reason/fixture.test.mjs",
     "demo:production-web": "node scripts/dev-production-web.ts",
     "demo:scroll-lab": "node scripts/dev-scroll-lab.ts",
-    "build:ui-sdk": "npm --prefix ../../package/desktop_protocol run build && npm --prefix ../../package/file-explorer-icons run build && npm --prefix ../../package/chat-ui-react run build"
+    "build:ui-sdk": "npm --prefix ../../package/desktop_protocol run build && npm --prefix ../../package/file-explorer-icons run build && npm --prefix ../../package/chat-client run build && npm --prefix ../../package/chat-presentation-core run build && npm --prefix ../../package/chat-ui-react run build"
   },
   "dependencies": {
     "@hh/plugin": "file:../../package/plugin",

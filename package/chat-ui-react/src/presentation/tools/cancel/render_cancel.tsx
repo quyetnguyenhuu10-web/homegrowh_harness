@@ -9,10 +9,14 @@ export function cancelStatusText(state: CancelRenderPayload) {
 }
 
 /** A single row, updated in place by its owning tool handle. */
-export function cancelTool(state: CancelRenderPayload) {
-  return <section className="tool-row cancel-tool" data-status={state.status}>
-    <div className="cancel-tool__line" role="status" aria-live="polite">
-      <span className="tool-title cancel-tool__text">{cancelStatusText(state)}</span>
+export function cancelTool(state: CancelRenderPayload, rowId?: string) {
+  const branch = <section className="execute-reason-branch session-control-branch cancel-tool" data-status={state.status} data-row-id={rowId}>
+    <span className="execute-reason-marker session-control-marker" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
+    </span>
+    <div className="execute-reason-label session-control-label" role="status" aria-live="polite">
+      <span className="cancel-tool__text">{cancelStatusText(state)}</span>
     </div>
   </section>
+  return rowId === undefined ? <div className="execute-reason-run">{branch}</div> : branch
 }

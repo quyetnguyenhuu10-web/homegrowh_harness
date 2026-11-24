@@ -113,6 +113,8 @@ export type ChatSurfaceDescriptor = {
   slotId: string;
   conversationId: string;
   kind: "primary" | "sidebar" | "vendor";
+  /** An unbound primary surface has no conversation ID until its first Send. */
+  draftRepositoryPath?: string;
   /** Only a sidebar whose authoritative conversation has chat_vendor may set
    * this identity. It receives the already-mounted extension's UI contributions
    * in the native sidebar guest; it does not create another conversation or Session. */
@@ -129,6 +131,7 @@ export type ChatSurfaceBounds = {
 export type ChatSurfacePort = {
   open(surface: ChatSurfaceDescriptor): Promise<void>;
   close(surfaceId: string): Promise<void>;
+  onPromoted?(listener: (value: { surfaceId: string; conversationId: string }) => void): () => void;
 };
 export type ChatSurfaceNavigationIntent = {
   type: "new_conversation";

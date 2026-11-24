@@ -89,6 +89,32 @@ test("failed Execute parents with no child never produce empty Goal headers", ()
     "Old/unreasoned tools retain their original statistics path")
 })
 
+test("errors are chronological timeline branches, never deduplicated Goal labels or tool children", () => {
+  const first = parent("before", "Same status")
+  const last = parent("after", "Same status")
+  const firstChild = child("before", "0")
+  const lastChild = child("after", "0")
+  const error = { type: "error", id: "error:1", sendId: "s",
+    error: { source: "chat_workspace", operation: "chat_request", type: "protocol_error",
+      message: "Invalid renderer command", data: [], causes: [] } }
+  const grouped = groupExecuteReasonRows([first, firstChild, error, last, lastChild])
+  assert.deepEqual(grouped.map(group => group.kind), ["reason", "error", "reason"])
+  assert.equal(grouped[1].row, error)
+  assert.deepEqual(grouped[0].children, [firstChild])
+  assert.deepEqual(grouped[2].children, [lastChild])
+  assert.deepEqual(groupExecuteReasonRows([error]), [{ kind: "error", row: error }])
+})
+
+test("session controls remain chronological peers, not Goal children", () => {
+  const a=parent("a","Inspect"), b=parent("b","Inspect")
+  const r={type:"tool",name:"retry",id:"r",payload:{status:"running",attempt:1,maximum:3,turnId:"t"}}
+  const c={type:"tool",name:"cancel",id:"c",payload:{status:"completed"}}
+  const result=groupExecuteReasonRows([a,child("a","0"),r,b,child("b","0"),c])
+  assert.deepEqual(result.map(x=>x.kind),["reason","control","reason","control"])
+  assert.equal(result[1].row,r)
+  assert.equal(result[3].row,c)
+})
+
 test("per-reason group owns its own scroller without a second statistics header", () => {
   const scroll = readFileSync(new URL("../src/presentation/chat_container/tool_group_scroll.tsx", import.meta.url), "utf8")
   const ui = readFileSync(new URL("../src/presentation/chat_container/container.public.tsx", import.meta.url), "utf8")
@@ -101,5 +127,6 @@ test("per-reason group owns its own scroller without a second statistics header"
   assert.match(ui, /section\.groups\.map/)
   assert.match(css, /execute-reason-run:not\(:has\(\.execute-reason-children:not\(\[hidden\]\) \.tool-group\)\)::before/)
   assert.match(css, /\.execute-reason-marker::before/)
-  assert.match(css, /inset: 45\.4875px auto 8px 8px/)
+  assert.match(css, /inset: 45\.4875px auto 8px calc\(var\(--execute-rail-center\) - var\(--execute-rail-width\) \/ 2\)/)
+  assert.match(css, /left: calc\(var\(--execute-rail-center\) - var\(--execute-content-inset\) - var\(--goal-size\) \/ 2\)/)
 })

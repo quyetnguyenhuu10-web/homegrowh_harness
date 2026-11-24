@@ -5,6 +5,7 @@ import type { ClientChange as ChatRenderBufferChange } from "./types.js"
  * streaming updates are NOT evidence that historical paging has finished. */
 function initialWindow(change: ChatRenderBufferChange): boolean {
   if (change.type !== "batch") return false
+  if (change.response && (change.response.rejected || change.response.requestId !== 0)) return false
   return change.mutations.some(mutation => mutation.type === "clear")
     && change.mutations.some(mutation => mutation.type === "append")
 }

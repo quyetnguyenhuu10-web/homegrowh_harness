@@ -18,8 +18,9 @@ type NativeBridge = {
   requestChat?(request: import("@hh/desktop-protocol/types").DesktopRequest): Promise<Result>
   chatSurfaces?: {
     open(input: { surfaceId: string; slotId: string; conversationId: string;
-      kind: "primary" | "sidebar" | "vendor" }): Promise<void>
+      kind: "primary" | "sidebar" | "vendor"; draftRepositoryPath?: string }): Promise<void>
     close(surfaceId: string): Promise<void>
+    onPromoted?(listener: (value: { surfaceId: string; conversationId: string }) => void): () => void
   }
   vendorConversations?: {
     register(port: import("@hh/desktop-protocol/types").VendorConversationWorkspacePort): () => void
@@ -105,7 +106,7 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
   const base = new URL(assetBase)
   const chatOwned = new Set([
     "panel_context", "terminal_finish_early",
-    "send", "get_access", "set_access", "set_permission",
+    "create", "send", "get_access", "set_access", "set_permission",
     "get_filesystem_mode", "set_filesystem_mode", "get_host_loopback",
     "set_host_loopback", "get_read_only_folders", "set_read_only_folders",
     "mcp_list", "mcp_create", "mcp_connect", "set_collapsed_repositories", "undo_files",
@@ -163,11 +164,17 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
       stream.onopen = () => {
         // EventSource handles transient disconnects itself. It never replays
         // events missed while suspended, so the next open requires catch-up.
-        if (opened || interrupted) listener({ type: "resync_required" })
+        if (opened || interrupted) {
+          fragments.reset()
+          listener({ type: "resync_required" })
+        }
         opened = true; interrupted = false
       }
       stream.onerror = () => {
         interrupted = true
+        // Reconnected subscriptions start at a new logical event boundary.
+        // Never join an incomplete fragment from the old connection to it.
+        fragments.reset()
         if (stopped || stream.readyState !== EventSource.CLOSED) return
         listener({ type: "error", error: error("event_stream",
           "Chat Workspace event connection closed") })

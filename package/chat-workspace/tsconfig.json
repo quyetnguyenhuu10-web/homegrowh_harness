@@ -4,8 +4,93 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "paths": {
-      "@hh/desktop-protocol": ["../desktop_protocol/src/protocol.public.ts"],
-      "@hh/desktop-protocol/types": ["../desktop_protocol/src/protocol.contract.ts"]
+      "@hh/desktop-protocol": [
+        "../desktop_protocol/src/protocol.public.ts"
+      ],
+      "@hh/desktop-protocol/types": [
+        "../desktop_protocol/src/protocol.contract.ts"
+      ],
+      "@hh/chat-client": [
+        "../chat-client/dist/index.d.ts"
+      ],
+      "@hh/chat-client/types": [
+        "../chat-client/dist/types.d.ts"
+      ],
+      "@hh/chat-client/*": [
+        "../chat-client/dist/*.public.d.ts"
+      ],
+      "@hh/chat-presentation-core": [
+        "../chat-presentation-core/dist/index.d.ts"
+      ],
+      "@hh/chat-presentation-core/*": [
+        "../chat-presentation-core/dist/*.public.d.ts"
+      ],
+      "@hh/chat-ui-react": [
+        "../chat-ui-react/dist/presentation/index.d.ts"
+      ],
+      "@hh/chat-ui-react/types": [
+        "../chat-ui-react/dist/presentation/chat_container/types.public.d.ts"
+      ],
+      "@hh/chat-ui-react/composer": [
+        "../chat-ui-react/dist/presentation/chat_container/composer.public.d.ts"
+      ],
+      "@hh/chat-ui-react/container": [
+        "../chat-ui-react/dist/presentation/chat_container/container.public.d.ts"
+      ],
+      "@hh/chat-ui-react/header": [
+        "../chat-ui-react/dist/presentation/chat_container/header.public.d.ts"
+      ],
+      "@hh/chat-ui-react/lazy": [
+        "../chat-ui-react/dist/presentation/chat_container/lazy.public.d.ts"
+      ],
+      "@hh/chat-ui-react/skeleton": [
+        "../chat-ui-react/dist/presentation/chat_container/skeleton.public.d.ts"
+      ],
+      "@hh/chat-ui-react/navigation": [
+        "../chat-ui-react/dist/presentation/navigation/navigation.public.d.ts"
+      ],
+      "@hh/chat-ui-react/navigation/state": [
+        "../chat-ui-react/dist/presentation/navigation/state.public.d.ts"
+      ],
+      "@hh/chat-ui-react/navigation/activity": [
+        "../chat-ui-react/dist/presentation/navigation/activity.public.d.ts"
+      ],
+      "@hh/chat-ui-react/navigation/layout": [
+        "../chat-ui-react/dist/presentation/navigation/navigation.public.d.ts"
+      ],
+      "@hh/chat-ui-react/mcp": [
+        "../chat-ui-react/dist/presentation/panel_mcp/workspace.public.d.ts"
+      ],
+      "@hh/chat-ui-react/personalization": [
+        "../chat-ui-react/dist/presentation/personalization/workspace.public.d.ts"
+      ],
+      "@hh/chat-ui-react/appearance": [
+        "../chat-ui-react/dist/presentation/personalization/appearance.public.d.ts"
+      ],
+      "@hh/chat-ui-react/locale": [
+        "../chat-ui-react/dist/i18n/locale.public.d.ts"
+      ],
+      "@hh/chat-ui-react/menu-data": [
+        "../chat-ui-react/dist/presentation/chat_container/menu_data.public.d.ts"
+      ],
+      "@hh/chat-ui-react/permissions": [
+        "../chat-ui-react/dist/presentation/chat_container/permission_options.public.d.ts"
+      ],
+      "@hh/chat-ui-react/loading": [
+        "../chat-ui-react/dist/presentation/chat_container/loading_region.public.d.ts"
+      ],
+      "@hh/chat-ui-react/typography": [
+        "../chat-ui-react/dist/presentation/inline_typography.public.d.ts"
+      ],
+      "@hh/chat-ui-react/error-banner": [
+        "../chat-ui-react/dist/presentation/error_banner/banner.public.d.ts"
+      ],
+      "@hh/chat-ui-react/tool-types": [
+        "../chat-ui-react/dist/presentation/tool_renderer.types.d.ts"
+      ],
+      "@hh/chat-ui-react/selection-port": [
+        "../chat-ui-react/dist/presentation/chat_container/selection_port.d.ts"
+      ]
     },
     "jsx": "react-jsx",
     "strict": true,

@@ -18,6 +18,9 @@ type Surface = {
   view?: WebContentsView
   lastBorderRadius?: number
   ready: boolean
+  closing?: boolean
+  draftCreatedId?: string
+  draftSendAccepted?: boolean
   createdAt: number
   timeline: { stage: string; ms: number; detail?: string }[]
   reserve: 0 | 344
@@ -30,12 +33,17 @@ type Surface = {
 type GuestParams = { src?: string; partition?: string; preload?: string }
 const validId = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9:_-]{0,159}$/.test(value)
+const validConversationId = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/.test(value)
 export function isChatSurfaceDescriptor(value: unknown): value is ChatSurfaceDescriptor {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false
   const descriptor = value as Record<string, unknown>
   return validId(descriptor.surfaceId) && validId(descriptor.slotId)
-    && typeof descriptor.conversationId === "string"
-    && /^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/.test(descriptor.conversationId)
+    && (validConversationId(descriptor.conversationId) && descriptor.draftRepositoryPath === undefined
+      || descriptor.conversationId === "" && descriptor.kind === "primary"
+        && typeof descriptor.draftRepositoryPath === "string"
+        && descriptor.draftRepositoryPath.length <= 4096 && !descriptor.draftRepositoryPath.includes("\0")
+        && isAbsolute(descriptor.draftRepositoryPath))
     && (descriptor.kind === "primary" || descriptor.kind === "sidebar" || descriptor.kind === "vendor")
     && (descriptor.vendorExtensionId === undefined
       || descriptor.kind === "sidebar" && (typeof descriptor.vendorExtensionId === "string" && /^[a-z][a-z0-9-]{0,127}$/.test(descriptor.vendorExtensionId)))
@@ -108,7 +116,7 @@ export function registerChatSurfaceNativeOwner(deps: {
     disposed = true
     for (const id of [...surfaces.keys()]) remove(id)
     for (const channel of ["open", "await-ready", "close", "context", "ready",
-      "release-done", "system", "navigate", "overlay-escape", "overview-reserve", "geometry",
+      "release-done", "system", "navigate", "promote", "overlay-escape", "overview-reserve", "geometry",
       "overview-present", "overview-action", "ui-state", "ui-action"])
       ipcMain.removeHandler(`desktop:chat-surface-${channel}`)
   }
@@ -381,6 +389,7 @@ export function registerChatSurfaceNativeOwner(deps: {
     if (!validId(surfaceId)) throw error("chat_surface_close", "Invalid surface identity")
     const surface = surfaces.get(surfaceId)
     if (!surface) return true
+    surface.closing = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let releaseFailure: unknown = null
     try {
@@ -413,6 +422,23 @@ export function registerChatSurfaceNativeOwner(deps: {
     const surface = assertChild(event)
     mark(surface, "child-context-requested")
     return surface.descriptor
+  })
+  handle("desktop:chat-surface-promote", "chat_surface_promote", (event, conversationId) => {
+    const surface = assertChild(event)
+    const descriptor = surface.descriptor
+    if (surface.closing || descriptor.kind !== "primary" || descriptor.conversationId
+      || !descriptor.draftRepositoryPath || !validConversationId(conversationId)
+      || surface.draftCreatedId !== conversationId || !surface.draftSendAccepted)
+      throw error("chat_surface_promote", "Draft has no matching accepted first Send")
+    if ([...surfaces.values()].some(other => other !== surface && other.active
+      && other.descriptor.conversationId === conversationId))
+      throw error("chat_surface_promote", "Conversation already owns another native surface")
+    const { draftRepositoryPath: _draft, ...bound } = descriptor
+    surface.descriptor = { ...bound, conversationId }
+    mark(surface, "draft-promoted")
+    if (!window.webContents.isDestroyed()) window.webContents.send("desktop:chat-surface-promoted",
+      { surfaceId: descriptor.surfaceId, conversationId })
+    return true
   })
   handle("desktop:chat-surface-ready", "chat_surface_ready", event => {
     const surface = assertChild(event)
@@ -506,6 +532,22 @@ export function registerChatSurfaceNativeOwner(deps: {
     clear: () => { for (const id of [...surfaces.keys()]) remove(id) },
     count: () => surfaces.size,
     assertChatSender: (event: IpcMainInvokeEvent) => assertChild(event).descriptor,
+    // Called only by the trusted desktop:chat-request dispatcher after the
+    // backend replies; never accept a guest's self-reported creation/Send.
+    recordDraftRequest(event: IpcMainInvokeEvent, request: unknown, result: Result) {
+      const surface = [...surfaces.values()].find(candidate => candidate.active && candidate.guest === event.sender)
+      if (!surface || !surface.descriptor.draftRepositoryPath || surface.descriptor.conversationId
+        || result.error || !object(request) || !object(result.value)) return
+      if (request.method === "create" && request.select === false
+        && request.repositoryPath === surface.descriptor.draftRepositoryPath
+        && validConversationId(result.value.id)) {
+        if (surface.draftCreatedId && surface.draftCreatedId !== result.value.id) return
+        surface.draftCreatedId = result.value.id
+      } else if (request.method === "send" && object(request.input)
+        && surface.draftCreatedId && request.input.conversationId === surface.draftCreatedId
+        && typeof request.input.id === "string" && result.value.sendId === request.input.id
+        && result.value.accepted === true) surface.draftSendAccepted = true
+    },
     authorizeWebview,
     bindWebview,
   }

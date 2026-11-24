@@ -539,8 +539,12 @@
 }
 /* Each status owns a child scroller and goal marker, not a second outer row. */
 .hh-chat-container .execute-reason-run {
+  --execute-rail-center: 8px;
+  --execute-rail-width: 1px;
+  --execute-marker-size: 18px;
+  --execute-content-inset: 22px;
   position: relative;
-  padding: 9px 0 0 22px;
+  padding: 9px 0 0 var(--execute-content-inset);
 }
 /* At the first status of a continuous run, the previous AI reply already
  * owns the 12px boundary. Do not stack the run's 9px top inset and the
@@ -564,8 +568,8 @@
 .hh-chat-container .execute-reason-run::before {
   content: "";
   position: absolute;
-  inset: 45.4875px auto 8px 8px;
-  width: 1px;
+  inset: 45.4875px auto 8px calc(var(--execute-rail-center) - var(--execute-rail-width) / 2);
+  width: var(--execute-rail-width);
   background: #393939;
 }
 .hh-chat-container .execute-reason-run:not(:has(.execute-reason-children:not([hidden]) .tool-group))::before {
@@ -597,10 +601,10 @@
   outline-offset: 2px;
 }
 .hh-chat-container .execute-reason-marker {
-  --goal-size: 18px;
+  --goal-size: var(--execute-marker-size);
   position: absolute;
   z-index: 1;
-  left: -23px;
+  left: calc(var(--execute-rail-center) - var(--execute-content-inset) - var(--goal-size) / 2);
   top: 11.2375px;
   display: block;
   width: var(--goal-size);
@@ -632,19 +636,32 @@
   --tool-heading-color: #888888;
 }
 
-.hh-chat-container .send-error-run { padding-top: 0; }
-.hh-chat-container .send-error-marker { color: #d98b8b; top: 2.2375px; }
-.hh-chat-container .send-error-label { display: flex; align-items: center; gap: 6px; padding-top: 0; }
-.hh-chat-container .send-error-label > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.hh-chat-container .send-error-chevron { display: inline-flex; flex: none; color: #959595; transition: transform 150ms ease; }
+.hh-chat-container .send-error-marker { color: #d98b8b; display: grid; place-items: center; }
+.hh-chat-container .send-error-marker svg { transform: translateX(0.75px); }
+.hh-chat-container .send-error-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hh-chat-container .send-error-label:hover { color: var(--chat-tool-color, #c3c3c3); }
+.hh-chat-container .send-error-summary { min-width: 0; overflow-wrap: anywhere; }
+.hh-chat-container .send-error-chevron { width: 14px; height: 14px; flex: none; color: #959595; transition: transform 150ms ease; }
 .hh-chat-container .send-error-label[aria-expanded="true"] .send-error-chevron { transform: rotate(90deg); }
+/* Demo: a single continuous rail through adjacent Goal/Error branches.
+ * Preserve the original Goal-only run geometry and tool typography. */
+.hh-chat-container .execute-reason-run:has(> :is(.send-error-branch, .session-control-branch)):has(> .execute-reason-branch + .execute-reason-branch)::before {
+  display: block;
+  inset: 15px auto 18px calc(var(--execute-rail-center) - var(--execute-rail-width) / 2);
+}
+.hh-chat-container .execute-reason-run:has(> :is(.send-error-branch, .session-control-branch)) .execute-reason-marker::before {
+  left: calc(50% - 1px); top: -8px; height: 34px;
+}
+.hh-chat-container .session-control-label { cursor: default; overflow-wrap: anywhere; }
+.hh-chat-container .session-control-label:hover { color: var(--chat-tool-color, #a3a3a3); }
 .hh-chat-container .send-error-bubble { position: relative; border: 1px solid #383838; border-radius: 10px; background: #202020; overflow: hidden; }
+.hh-chat-container .send-error-bubble[hidden] { display: none; }
+.hh-chat-container .send-error-output { position: relative; min-width: 0; }
 .hh-chat-container .send-error-bubble pre { margin: 0; padding: 12px 40px 12px 12px; max-height: 240px; overflow: auto; color: #bcbcbc; font: 12px/1.65 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.hh-chat-container .send-error-copy { position: absolute; top: 5px; right: 6px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; color: #a4a4a4; background: #303030; opacity: 0; pointer-events: none; cursor: pointer; transition: opacity 120ms ease; }
-.hh-chat-container .send-error-bubble:hover .send-error-copy,
-.hh-chat-container .send-error-bubble:focus-within .send-error-copy,
-.hh-chat-container .send-error-copy:focus-visible { opacity: 1; pointer-events: auto; }
-.hh-chat-container .send-error-copy:hover { color: #fff; background: #3b3b3b; }
+.hh-chat-container .send-error-output:hover > .shell-tool__copy,
+.hh-chat-container .send-error-output:focus-within > .shell-tool__copy {
+  opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s;
+}
 @media (prefers-reduced-motion: reduce) {
-  .hh-chat-container .send-error-chevron, .hh-chat-container .send-error-copy { transition: none; }
+  .hh-chat-container .send-error-chevron { transition: none; }
 }

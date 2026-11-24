@@ -435,6 +435,11 @@ impl RootEndpointClient {
     ) -> Result<ByteStream, HhError> {
         self.history_sse("/v1/conversation/history/stream",input,cancel.into()).await
     }
+    pub async fn history_rows(
+        &self, input: Value, cancel: impl Into<RequestSignal>,
+    ) -> Result<ByteStream, HhError> {
+        self.history_sse("/v1/conversation/history/rows",input,cancel.into()).await
+    }
     pub async fn history_lookup(
         &self, input: Value, cancel: impl Into<RequestSignal>,
     ) -> Result<ByteStream, HhError> {

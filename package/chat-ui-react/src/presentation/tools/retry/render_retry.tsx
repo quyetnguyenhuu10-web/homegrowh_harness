@@ -31,7 +31,7 @@ function ConnectingWifiIcon() {
 }
 
 /** Native retry is a Session control, not a model tool. One row for all attempts. */
-function RetryIndicator({ state }: { state: RetryRenderPayload }) {
+function RetryIndicator({ state, rowId }: { state: RetryRenderPayload; rowId?: string }) {
   const [nowMs, setNowMs] = useState(Date.now)
   const waiting = state.status === "running" && state.waitUntilMs !== undefined
   useEffect(() => {
@@ -49,9 +49,7 @@ function RetryIndicator({ state }: { state: RetryRenderPayload }) {
     : state.status === "failed" ? "tool.retry.failed"
       : countingDown ? "tool.retry.running" : "tool.retry.connecting",
   { attempt: state.attempt, maximum: state.maximum })
-  return <section className="tool-row retry-tool" data-status={state.status}>
-    <div className="tool-header" role="status" aria-live="polite">
-      <span className="tool-indicator" title={translate("tool.retry.title")}>
+  const indicator = <>
         {state.status === "running" ? <ConnectingWifiIcon/> : <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           {state.status === "completed" ? <>
@@ -65,18 +63,26 @@ function RetryIndicator({ state }: { state: RetryRenderPayload }) {
             <path d="M9 16a5 5 0 0 1 5.8-.6M12 20h.01M2 2l20 20"/>
           </>}
         </svg>}
-      </span>
-      <span className="tool-heading__primary"><span className="tool-title">{title}</span>
+  </>
+  const label = <><span>{title}</span>
         {countingDown && <>
           <span aria-hidden="true"> · </span>
           <span>{translate("tool.retry.seconds", { seconds: remainingSeconds })}</span>
         </>}
-      </span>
+  </>
+  if (rowId !== undefined) return <section className="execute-reason-branch session-control-branch retry-tool" data-status={state.status} data-row-id={rowId}>
+    <span className="execute-reason-marker session-control-marker" title={translate("tool.retry.title")} aria-hidden="true">{indicator}</span>
+    <div className="execute-reason-label session-control-label" role="status" aria-live="polite">{label}</div>
+  </section>
+  return <section className="tool-row retry-tool" data-status={state.status}>
+    <div className="tool-header" role="status" aria-live="polite">
+      <span className="tool-indicator" title={translate("tool.retry.title")}>{indicator}</span>
+      <span className="tool-heading__primary"><span className="tool-title">{label}</span></span>
     </div>
   </section>
 }
 
 /** Keep renderTool a hook-free dispatcher: retry has its own React component clock. */
-export function retryTool(state: RetryRenderPayload) {
-  return <RetryIndicator state={state}/>
+export function retryTool(state: RetryRenderPayload, rowId?: string) {
+  return <RetryIndicator state={state} rowId={rowId}/>
 }

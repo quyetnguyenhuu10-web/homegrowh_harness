@@ -19,6 +19,14 @@ type PageFrame = {
 }
 type StagedPage = { requestId: number; direction: ChatPageDirection; rows: readonly ChatRenderItem[]; pane: number }
 
+// Inter-row spacing belongs to the adjacency of the current page, not to
+// the retained content. In particular a tail reply gains AI-to-user padding
+// when a newer page appends a user row. Measure the content edge, otherwise
+// the two rulers demand translations differing by exactly that padding.
+function rowContentBottom(row: HTMLElement, box = row.getBoundingClientRect()): number {
+  return box.bottom - (Number.parseFloat(getComputedStyle(row).paddingBottom) || 0);
+}
+
 export function initialHistoryCommitted(loading: boolean, mounted: readonly ChatRenderItem[], latest: readonly ChatRenderItem[]) {
   return !loading && mounted.length === latest.length && (mounted.length === 0 || mounted[0] === latest[0] && mounted.at(-1) === latest.at(-1));
 }
@@ -180,7 +188,7 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     const full: BoundaryRow[] = [];
     for (const row of node.querySelectorAll<HTMLElement>(".transcript-inner > .transcript-row[data-row-id]")) {
       const box = row.getBoundingClientRect();
-      const top = box.top - viewportTop, bottom = box.bottom - viewportTop;
+      const top = box.top - viewportTop, bottom = rowContentBottom(row, box) - viewportTop;
       const id = row.dataset.rowId;
       if (!id || bottom <= 0 || top >= viewportHeight || bottom <= top) continue;
       const candidate = { id, top, bottom };
@@ -241,6 +249,18 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
         }
       }
     }
+    // Execute status/error disclosures are peers inside a run. Match their
+    // stable row IDs, rather than the run's first row or child index.
+    const nextBranches = new Map(Array.from(nextPane.querySelectorAll<HTMLElement>(
+      ".execute-reason-branch[data-row-id]"), row => [row.dataset.rowId, row]));
+    for (const branch of oldPane.querySelectorAll<HTMLElement>(".execute-reason-branch[data-row-id]")) {
+      const before = branch.querySelector<HTMLButtonElement>(".execute-reason-label[aria-expanded]");
+      const after = nextBranches.get(branch.dataset.rowId)?.querySelector<HTMLButtonElement>(".execute-reason-label[aria-expanded]");
+      if (before && after && before.getAttribute("aria-expanded") !== after.getAttribute("aria-expanded")) {
+        after.click();
+        changed = true;
+      }
+    }
     return changed;
   };
   const rebaseFrameIfOldPaneMoved = (): void => {
@@ -254,7 +274,7 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     const movedTop = !!(top && saved.topFull && Math.abs(
       top.getBoundingClientRect().top - viewportTop - saved.topFull.distance) > 1);
     const movedBottom = !!(bottom && saved.bottomFull && Math.abs(
-      node.clientHeight - (bottom.getBoundingClientRect().bottom - viewportTop)
+      node.clientHeight - (rowContentBottom(bottom) - viewportTop)
         - saved.bottomFull.distance) > 1);
     if (node.clientHeight !== saved.viewportHeight || movedTop || movedBottom)
       pageFrame.current = capturePageFrame();
@@ -266,16 +286,28 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     if (Math.abs(height - frame.viewportHeight) > 1) return false;
     const byId = new Map(Array.from(node.querySelectorAll<HTMLElement>(
       ".transcript-inner > .transcript-row[data-row-id]"), row => [row.dataset.rowId, row]));
-    const topRow = frame.topFull ? byId.get(frame.topFull.id) : null;
-    const bottomRow = frame.bottomFull ? byId.get(frame.bottomFull.id) : null;
-    // A complete row which disappears is a broken page identity contract, not
-    // permission to sacrifice the corresponding edge measurement.
-    if (frame.topFull && !topRow || frame.bottomFull && !bottomRow) return false;
-    const targetTop = topRow && frame.topFull
-      ? node.scrollTop + topRow.getBoundingClientRect().top - top - frame.topFull.distance : null;
-    const targetBottom = bottomRow && frame.bottomFull
-      ? node.scrollTop + bottomRow.getBoundingClientRect().bottom - top
-        - (height - frame.bottomFull.distance) : null;
+    // A short viewport can show the entire old 240-row window (collapsed
+    // tool groups). Paging legitimately evicts some fully visible rows.
+    // Retain both rulers whenever their source rows survive. Only replace an
+    // evicted ruler with another actually retained complete visible row.
+    // A retained ID missing from the staged DOM is still a contract failure.
+    const nextIds = new Set(stagedPageRef.current?.rows.map(renderRowId) ?? []);
+    if (frame.topFull && nextIds.has(frame.topFull.id) && !byId.has(frame.topFull.id)
+      || frame.bottomFull && nextIds.has(frame.bottomFull.id) && !byId.has(frame.bottomFull.id)) return false;
+    const retainedFull = frame.visible.filter(row =>
+      row.top >= -0.5 && row.bottom <= frame.viewportHeight + 0.5 && byId.has(row.id));
+    const first = retainedFull[0], last = retainedFull.at(-1);
+    const topFull = frame.topFull && byId.has(frame.topFull.id) ? frame.topFull
+      : first ? {id:first.id,distance:first.top} : null;
+    const bottomFull = frame.bottomFull && byId.has(frame.bottomFull.id) ? frame.bottomFull
+      : last ? {id:last.id,distance:frame.viewportHeight-last.bottom} : null;
+    const topRow = topFull ? byId.get(topFull.id) : null;
+    const bottomRow = bottomFull ? byId.get(bottomFull.id) : null;
+    const targetTop = topRow && topFull
+      ? node.scrollTop + topRow.getBoundingClientRect().top - top - topFull.distance : null;
+    const targetBottom = bottomRow && bottomFull
+      ? node.scrollTop + rowContentBottom(bottomRow) - top
+        - (height - bottomFull.distance) : null;
     // Both rulers describe ONE translation in the same geometry. If they
     // disagree, staging is not ready: never choose/average one and move on.
     if (targetTop !== null && targetBottom !== null && Math.abs(targetTop - targetBottom) > 1)
@@ -291,13 +323,19 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
       }
     }
     if (target === null) return frame.visible.length === 0;
-    node.scrollTop = Math.max(0, Math.min(Math.max(0, node.scrollHeight - height),
-      target));
-    if (topRow && frame.topFull
-      && Math.abs(topRow.getBoundingClientRect().top - top - frame.topFull.distance) > 1)
+    const boundedTarget = Math.max(0, Math.min(Math.max(0, node.scrollHeight - height), target));
+    // A short page (notably a collapsed tool-run viewport) may have no
+    // physical scroll range to preserve the old coordinate. Both retained
+    // rulers still have to agree on one translation, but at the physical
+    // limit verify their common displacement instead of waiting forever
+    // for an impossible scrollTop. Ordinary pages retain the exact anchors.
+    const boundaryDisplacement = target - boundedTarget;
+    node.scrollTop = boundedTarget;
+    if (topRow && topFull
+      && Math.abs(topRow.getBoundingClientRect().top - top - topFull.distance - boundaryDisplacement) > 1)
       return false;
-    if (bottomRow && frame.bottomFull
-      && Math.abs(height - (bottomRow.getBoundingClientRect().bottom - top) - frame.bottomFull.distance) > 1)
+    if (bottomRow && bottomFull
+      && Math.abs(height - (rowContentBottom(bottomRow) - top) - bottomFull.distance + boundaryDisplacement) > 1)
       return false;
     restoreToolPages(node, frame.tools);
     return true;

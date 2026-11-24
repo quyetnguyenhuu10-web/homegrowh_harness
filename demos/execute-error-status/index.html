@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Execute error status — UI demo</title>
+  <style>
+    :root { color-scheme: dark; --bg:#191919; --rail:#393939; --status:#a3a3a3; --tool:#888; --error:#d98b8b; font:14.5px/1.55 Arial, sans-serif; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:#e2e2e2; }
+    main { width:min(720px, calc(100% - 44px)); margin:0 auto; padding:92px 0 48px; }
+    .reply { margin:0 0 12px; font-size:16px; line-height:1.65; }
+    .reply:last-child { margin:12px 0 0; }
+    .timeline { position:relative; padding-left:22px; }
+    .timeline::before { content:""; position:absolute; width:1px; top:15px; bottom:18px; left:8px; background:var(--rail); }
+    .branch { position:relative; margin:0 0 13px; }
+    .branch:last-child { margin-bottom:0; }
+    .marker { position:absolute; left:-23px; top:11.2375px; width:18px; height:18px; display:grid; place-items:center; z-index:1; color:#b4b4b4; }
+    .marker::before { content:""; position:absolute; left:8px; top:-8px; width:2px; height:34px; background:var(--bg); }
+    .marker svg { position:relative; display:block; width:18px; height:18px; }
+    .marker.error { color:var(--error); }
+    .timeline > .branch:first-child > summary .marker { top:2.2375px; }
+    .timeline > .branch:first-child > summary { padding-top:0; }
+    summary { list-style:none; cursor:pointer; display:flex; gap:6px; align-items:center; color:var(--status); padding:9px 0 9px 2px; font-weight:500; min-width:0; }
+    summary::-webkit-details-marker { display:none; }
+    summary:hover { color:#c3c3c3; }
+    summary:focus-visible, button:focus-visible { outline:1px solid #929292; outline-offset:3px; }
+    .chevron { width:14px; height:14px; flex:none; color:#959595; transition:transform 150ms ease; }
+    details[open] > summary .chevron { transform:rotate(90deg); }
+    .tools { max-height:240px; overflow:auto; }
+    .tool { min-height:25px; display:flex; align-items:center; gap:6px; padding:1px 0 1px 2px; color:var(--tool); font-weight:500; white-space:nowrap; overflow:hidden; }
+    .tool svg { width:18px; height:18px; flex:none; opacity:.82; }
+    .tool span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    .error-bubble { position:relative; border:1px solid #383838; border-radius:10px; background:#202020; overflow:hidden; }
+    .error-output { position:relative; min-width:0; }
+    .copy { position:absolute; top:5px; right:6px; z-index:1; display:grid; place-items:center; width:26px; height:26px; padding:0; border:0; border-radius:5px; color:#a4a4a4; background:#303030; opacity:0; visibility:hidden; pointer-events:none; transition:opacity 120ms ease, visibility 0s linear 120ms; cursor:pointer; }
+    .error-output:hover > .copy, .error-output:focus-within > .copy { opacity:1; visibility:visible; pointer-events:auto; transition-delay:0s; }
+    .copy:hover { color:#fff; background:#3b3b3b; }
+    .copy:focus-visible { outline:2px solid #a2a2a2; opacity:1; visibility:visible; }
+    .copy svg { width:14px; height:14px; }
+    pre { margin:0; padding:12px 40px 12px 12px; max-height:240px; overflow:auto; color:#bcbcbc; font:12px/1.65 Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .key { color:#aaa; }
+    @media(prefers-reduced-motion:reduce) { .chevron, .copy { transition:none; } }
+  </style>
+</head>
+<body>
+<main aria-label="Execute error status demo">
+  <p class="reply">I’ll check the backend connection and verify the current runtime.</p>
+  <section class="timeline" aria-label="Execution timeline">
+    <details class="branch" open>
+      <summary><span class="marker" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13V2l8 4-8 4"/><path d="M20.561 10.222a9 9 0 1 1-12.55-5.29"/><path d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/></svg></span>Inspect backend configuration</summary>
+      <div class="tools">
+        <div class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m11.5 23.5-9-5v-17l9 5 9-5v17z"/><path d="M2.5 4.227.5 3.5v17l11 3 11-3v-17l-2 .727"/></svg><span>Read runtime.public.tsx</span></div>
+        <div class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 8 4 4-4 4m6 0h4"/></svg><span>Ran for 2s&nbsp; git status --short</span></div>
+      </div>
+    </details>
+    <details class="branch error-branch" open>
+      <summary><span class="marker error" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12"><g fill="none" stroke="currentColor"><circle cx="5.5" cy="6.5" r="5"/><path stroke-linecap="round" d="M5.5 3.5v3"/></g><circle cx="5.5" cy="9" r="1" fill="currentColor"/></svg>
+      </span>Invalid renderer command <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary>
+      <div class="error-bubble">
+        <div class="error-output">
+        <button class="copy" type="button" title="Sao chép chi tiết lỗi" aria-label="Sao chép chi tiết lỗi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+        <pre id="error-json">{
+  "source": "chat_workspace",
+  "operation": "chat_request",
+  "type": "protocol_error",
+  "message": "Invalid renderer command",
+  "data": [],
+  "causes": []
+}</pre>
+        </div>
+      </div>
+    </details>
+    <details class="branch" open>
+      <summary><span class="marker" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13V2l8 4-8 4"/><path d="M20.561 10.222a9 9 0 1 1-12.55-5.29"/><path d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/></svg></span>Investigate renderer command contract</summary>
+      <div class="tools">
+        <div class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m11.5 23.5-9-5v-17l9 5 9-5v17z"/><path d="M2.5 4.227.5 3.5v17l11 3 11-3v-17l-2 .727"/></svg><span>Read protocol.contract.ts</span></div>
+      </div>
+    </details>
+  </section>
+  <p class="reply">The renderer command was rejected. I’m checking the protocol contract.</p>
+</main>
+<script>
+  const button = document.querySelector('.copy');
+  const icon = button.querySelector('svg');
+  const copyNodes = icon.innerHTML;
+  const checkNodes = '<path d="M20 6 9 17l-5-5"/>';
+  const error = document.querySelector('#error-json');
+  const branch = document.querySelector('.error-branch');
+  let reset;
+  let mount = 0;
+  function setCopied(success) {
+    clearTimeout(reset);
+    reset = undefined;
+    icon.innerHTML = success ? checkNodes : copyNodes;
+    const title = success ? 'Đã sao chép' : 'Sao chép chi tiết lỗi';
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    if (success) reset = setTimeout(() => setCopied(false), 1500);
+  }
+  branch.addEventListener('toggle', () => {
+    if (!branch.open) {
+      mount++;
+      setCopied(false);
+    }
+  });
+  button.addEventListener('click', async () => {
+    const currentMount = mount;
+    let success = false;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(error.textContent);
+      success = true;
+    } catch {
+      const field = document.createElement('textarea');
+      field.value = error.textContent;
+      field.style.cssText = 'position:fixed;opacity:0';
+      document.body.append(field);
+      field.select();
+      try { success = document.execCommand('copy'); }
+      catch { success = false; }
+      finally { field.remove(); button.focus(); }
+    }
+    if (currentMount === mount && branch.open) setCopied(success);
+  });
+</script>
+</body>
+</html>

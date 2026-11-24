@@ -596,7 +596,7 @@ async fn process_request(
     } else {
         None
     };
-    if matches!(plan.route, Route::StreamHistory | Route::LookupHistory) {
+    if matches!(plan.route, Route::StreamHistory | Route::LookupHistory | Route::DisplayHistory) {
         let Some(owner) = &shared.operations else {
             return failure(503, "history_stream", "unavailable", "History stream owner is not installed");
         };

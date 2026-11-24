@@ -31,8 +31,22 @@ test("browser build aliases unify SDK and caller React peers, including JSX subp
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { useLocale } from "@hh/chat-ui-react/locale"
+import { createChatClientState } from "@hh/chat-client/state"
+import { createChatSendOwner } from "@hh/chat-client/send"
+import { createChatRenderBuffer } from "@hh/chat-presentation-core/buffers"
+import { isRenderItem, isRequest } from "@hh/desktop-protocol"
 function View() { const { locale } = useLocale(); return createElement("span", null, locale) }
 if (renderToStaticMarkup(createElement(View)) !== "<span>vi</span>") throw Error("Peer render failed")
+const buffer = createChatRenderBuffer([])
+const state = createChatClientState({createRenderBuffer:()=>buffer,maxRenderRows:240,
+  navigation:{open(){}},activity:{observe(){},forget(){}},contextUsage:{set(){}},
+  isRow:isRenderItem,error:(operation,message)=>({source:"fixture",operation,type:"test",message,data:[],causes:[]})})
+if(typeof state.closeView!=="function" || typeof buffer.historyEdges!=="function") throw Error("Stale Chat SDK artifact")
+const storage={getItem:()=>null,setItem(){}}
+if(typeof createChatSendOwner(storage,()=>{}).markDispatched!=="function") throw Error("Stale Send SDK artifact")
+const row={type:"error",id:"e",sendId:"s",error:{source:"fixture",operation:"history",type:"test",message:"fixture",data:[],causes:[]}}
+if(!isRenderItem(row)||!isRequest({method:"remember_repository",repositoryPath:"D:/fixture"}))
+  throw Error("Stale desktop protocol")
 console.log("single-react-peer")
 // This isolated render probe has no application lifetime. React's browser
 // scheduler may retain MessageChannel handles in a Node/Bun host.

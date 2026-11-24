@@ -544,7 +544,7 @@ test("every tool uses its own visible md_ai-style symbol, including aliases and 
   for (const item of toolRows) {
     const html = renderToStaticMarkup(renderTool(item.name, item.payload))
     if (item.name === "cancel") {
-      expect(html).toContain('class="cancel-tool__line"')
+      expect(html).toContain('class="execute-reason-branch session-control-branch cancel-tool"')
       expect(html).not.toContain('data-tool-icon=')
       continue
     }
@@ -650,11 +650,11 @@ test("each tool surfaces real result information without requiring expansion", (
   expect(outputOf("demo-read-failed")).toContain('class="tool-result-error">Access denied</div>')
 })
 
-test("Cancel is one centered text label between real lines and no disclosure", () => {
+test("Cancel is a timeline status with an icon and no divider or disclosure", () => {
   const running = renderToStaticMarkup(renderTool("cancel", { status: "running" }))
   const completed = renderToStaticMarkup(renderTool("cancel", { status: "completed" }))
-  expect(running).toContain('class="tool-row cancel-tool" data-status="running"')
-  expect(running).toContain('class="cancel-tool__line" role="status" aria-live="polite"')
+  expect(running).toContain('class="execute-reason-branch session-control-branch cancel-tool" data-status="running"')
+  expect(running).toContain('class="execute-reason-label session-control-label" role="status" aria-live="polite"')
   expect(running).toContain("Stopping session")
   expect(completed).toContain('data-status="completed"')
   expect(completed).toContain("Session stopped")
@@ -666,9 +666,8 @@ test("Cancel is one centered text label between real lines and no disclosure", (
     expect(html).not.toContain("---------")
   }
   const css = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/tools/cancel/styles.css"), "utf8")
-  expect(css).toContain(".cancel-tool__line::before")
-  expect(css).toContain(".cancel-tool__line::after")
-  expect(css).toContain("border-top: 1px solid")
+  expect(css).not.toContain(".cancel-tool__line")
+  expect(css).not.toContain("border-top")
   const toolCss = readFileSync(join(import.meta.dir, "../../../package/chat-ui-react/src/presentation/tools/styles.css"), "utf8")
   expect(toolCss).toContain(".chat-thinking__title, .cancel-tool__text")
   expect(toolCss).toContain("animation: tool-heading-sweep var(--tool-sweep-pass) linear infinite")

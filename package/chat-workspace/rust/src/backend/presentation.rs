@@ -494,6 +494,9 @@ impl SseDecoder {
 struct State {
     dispatcher: ToolPresentationDispatcher,
     transcripts: HashMap<SendIdentity, ActiveTranscript>,
+    // Only active Sends: retain the previous lifecycle row so successive
+    // native receipts update the same stable identity, exactly as history.
+    controls: HashMap<SendIdentity, HashMap<WireText, W>>,
     received: HashMap<SendIdentity, u64>,
     finished: IndexSet<SendIdentity>,
     cursor: Cursor,
@@ -551,6 +554,7 @@ impl PresentationOwner {
             state: Mutex::new(State {
                 dispatcher,
                 transcripts: HashMap::new(),
+                controls: HashMap::new(),
                 received: HashMap::new(),
                 finished: IndexSet::new(),
                 cursor: Cursor::default(),
@@ -680,6 +684,7 @@ impl PresentationOwner {
             match control {
                 Some(Control::SendFinished) => {
                     let identity = SendIdentity::from_frame(&frame)?;
+                    state.controls.remove(&identity);
                     if !state.finished.insert(identity) {
                         None
                     } else {
@@ -709,6 +714,50 @@ impl PresentationOwner {
         for row in rows {
             self.render
                 .render(&id.conversation_id, &id.send_id, text_row(row), true, at)?;
+        }
+        Ok(())
+    }
+    fn project_session_control(&self, state: &mut State, id: &SendIdentity, event: &W) -> R<()> {
+        let source = string(event, "source");
+        let kind = string(event, "type");
+        let cancel = source == Some("sessions_v2")
+            && matches!(kind, Some("cancel_started" | "cancel_finished" | "cancel_failed"));
+        let retry = source == Some("sessions_v2")
+            && matches!(kind, Some("request_retry_started" | "request_retry_attempt_failed"
+                | "request_retry_finished" | "request_retry_failed" | "request_retry_exhausted"));
+        let waiting = source == Some("chat_workspace") && kind == Some("retry_waiting");
+        let settled = source == Some("chat_workspace") && kind == Some("retry_display_settled");
+        if !(cancel || retry || waiting || settled) { return Ok(()); }
+        let at = event.get("timestamp_ms").and_then(timestamp)
+            .ok_or_else(|| stream_fault("Invalid Session control timestamp"))?;
+        let owner = &id.conversation_id;
+        let send = &id.send_id;
+        let rows = state.controls.entry(id.clone()).or_default();
+        let row = if cancel {
+            let candidate = display::cancel_row(owner, send, event, at, None)?;
+            let previous = candidate.as_ref().and_then(|r| text(r,"id")).and_then(|key| rows.get(key));
+            // A delayed start cannot reopen a terminal Cancel receipt.
+            if kind == Some("cancel_started") && previous.is_some_and(|p|
+                p.get("payload").and_then(|p| string(p,"status")).is_some_and(|s| s != "running")) {
+                None
+            } else { display::cancel_row(owner, send, event, at, previous)? }
+        } else if waiting {
+            let key = event.get("data").and_then(|d| text(d,"origin_turn_id"))
+                .map(|origin| display::retry_row_id(owner, send, origin));
+            display::retry_waiting_row(owner, send, event, at, key.as_ref().and_then(|k| rows.get(k)))?
+        } else if settled {
+            display::retry_settled_row(owner, send, event)?
+        } else if let Some(key) = display::retry_event_row_id(owner, send, event)? {
+            let previous = rows.get(&key);
+            display::retry_attempt_failure_row(owner, send, event, at, previous)?
+                .or(display::retry_row(owner, send, event, at, previous)?)
+        } else { None };
+        if let Some(mut row) = row {
+            let key = nonempty(&row, "id").ok_or_else(|| stream_fault("Session control lacks row identity"))?;
+            put(&mut row,"sendId",tx(send));
+            if rows.get(&key).is_some_and(|p| p.to_json() == row.to_json()) { return Ok(()); }
+            self.render.render(owner, send, row.clone(), true, Some(at))?;
+            rows.insert(key, row);
         }
         Ok(())
     }
@@ -906,6 +955,7 @@ impl PresentationOwner {
             &id.send_id,
             std::slice::from_ref(event),
         )?;
+        self.project_session_control(state, &id, event)?;
         self.hooks.observe_file_changes(&id, event)?;
         let data = event.get("data");
         if string(event, "source") == Some("host_desktop")
@@ -1299,38 +1349,6 @@ impl PresentationOwner {
         }
         Ok(true)
     }
-    /// Apply each authoritative Root record before requesting the next record.
-    /// The projection retains row state, but never retains the raw history array.
-    pub async fn project_history(
-        &self,
-        root: &super::root_endpoint_client::RootEndpointClient,
-        conversation: &str,
-        cancel: CancellationToken,
-        range: super::history_stream::Range,
-    ) -> R<W> {
-        let owner = WireText::from(conversation);
-        let access = Arc::new(RootDisplayAccess {
-            owner: owner.clone(),
-            root: self.root.clone(),
-            cancel: cancel.clone(),
-            lookup: Some(RangeLookup {client:root.clone(),parser:self.tools.clone(),cursor:SyncMutex::new(None)}),
-        });
-        let mut builder = DisplayProjection::new(owner, self.tools.clone(), access.clone(), now);
-        let mut reader = super::history_stream::HistoryReader::new(root, conversation, cancel, range);
-        while let Some(pair) = reader.next_record().await? {
-            let event = pair.get("event").ok_or_else(|| fault("history_stream", "Missing Root event"))?;
-            if !display::is_display_event(event) {
-                return Err(fault("history_stream", "Invalid Root display event"));
-            }
-            *access.lookup.as_ref().expect("range lookup").cursor.lock().unwrap() = Some(reader.current_cursor()?);
-            builder.event(event).await?;
-        }
-        let mut result = builder.changes();
-        if let W::Object(ref mut fields) = result {
-            fields.insert("bounds".into(), reader.bounds()?.value());
-        }
-        Ok(result)
-    }
     pub async fn display_delta(&self, input: &W) -> R<W> {
         let owner = identity(input, "conversationId")?;
         let (Some(events), Some(terminals)) = (
@@ -1352,7 +1370,6 @@ impl PresentationOwner {
             owner: owner.clone(),
             root: self.root.clone(),
             cancel: self.shutdown.child_token(),
-            lookup: None,
         });
         let mut builder = DisplayProjection::new(owner, self.tools.clone(), access, now);
         for event in events {
@@ -1425,6 +1442,7 @@ impl PresentationOwner {
         let mut state = self.state.lock().await;
         state.dispatcher.dispose();
         state.transcripts.clear();
+        state.controls.clear();
         state.received.clear();
         state.finished.clear();
         self.render.clear();
@@ -1435,29 +1453,10 @@ struct RootDisplayAccess {
     owner: WireText,
     root: Arc<dyn PresentationRoot>,
     cancel: CancellationToken,
-    lookup: Option<RangeLookup>,
-}
-struct RangeLookup {
-    client: RootEndpointClient,
-    parser: Arc<ToolStatusParser>,
-    cursor: SyncMutex<Option<(u64,u64)>>,
 }
 impl DisplayAccess for RootDisplayAccess {
-    fn tool(&self, identity: ToolIdentity) -> BoxFuture<'_, R<Option<W>>> {
-        Box::pin(async move {
-            let Some(lookup)=&self.lookup else {return Ok(None);};
-            let (Some(run),Some(call))=(identity.run_id.as_ref().and_then(WireText::as_str),
-                identity.call_id.as_ref().and_then(WireText::as_str)) else {return Ok(None);};
-            let (snapshot,before)=(*lookup.cursor.lock().unwrap()).ok_or_else(||fault("history_lookup","Missing current range cursor"))?;
-            let conversation=self.owner.as_str().ok_or_else(||fault("history_lookup","Invalid conversation identity"))?;
-            let mut reader=super::history_stream::HistoryReader::tool_lookup(&lookup.client,conversation,self.cancel.child_token(),
-                snapshot,before,run,call,identity.turn_id.as_ref().and_then(WireText::as_str));
-            let Some(pair)=reader.next_record().await? else {return Ok(None);};
-            let event=pair.get("event").ok_or_else(||fault("history_lookup","Missing tool snapshot event"))?;
-            let tool=display::lookup_tool_snapshot(&self.owner,&lookup.parser,event,&identity)?;
-            if reader.next_record().await?.is_some() {return Err(fault("history_lookup","Multiple tool snapshots returned"));}
-            Ok(Some(tool))
-        })
+    fn tool(&self, _: ToolIdentity) -> BoxFuture<'_, R<Option<W>>> {
+        Box::pin(async { Ok(None) })
     }
     fn row(&self, _: WireText) -> BoxFuture<'_, R<Option<W>>> {
         Box::pin(async { Ok(None) })
@@ -1599,6 +1598,48 @@ mod tests {
             decoder.take_line(&mut two).unwrap().unwrap().unwrap(),
             ("abc".into(), "\"é\"".into())
         );
+    }
+    #[tokio::test]
+    async fn session_controls_are_live_stable_rows_before_history_or_send_finished() {
+        let (owner, hooks, tx) = fixture();
+        owner.start().await.unwrap();
+        let id = SendIdentity::new("conv", "send").unwrap();
+        owner.begin(&id, &ProviderProfile {
+            vendor: "openai".into(), endpoint: "chat_completions".into(),
+        }).await.unwrap();
+        let events = [
+            ("chat_workspace", "retry_waiting", serde_json::json!({"upcoming_attempt":1,"maximum":3,"failed_turn_id":"1","origin_turn_id":"1","wait_until_ms":5000})),
+            ("sessions_v2", "request_retry_started", serde_json::json!({"turn_id":2,"origin_turn_id":1,"attempt":1,"maximum":3})),
+            ("sessions_v2", "request_retry_finished", serde_json::json!({"turn_id":2,"origin_turn_id":1,"attempt":1,"maximum":3})),
+            ("sessions_v2", "cancel_started", serde_json::json!({"command_id":7})),
+            ("sessions_v2", "cancel_finished", serde_json::json!({"command_id":7})),
+        ];
+        for (i, (source, kind, data)) in events.into_iter().enumerate() {
+            let seq = (i+1) as u64;
+            let envelope = serde_json::json!({"conversationId":"conv","sendId":"send","event":{
+                "kind":"event","source":source,"type":kind,"sequence":seq,"timestamp_ms":seq*10,"level":2,
+                "references":[{"type":"desktop_run_id","value":"send"}],"data":data
+            }});
+            tx.send(Ok(frame(seq, &envelope.to_string()))).unwrap();
+            owner.checkpoint(&id, Some(seq)).await.unwrap();
+            let emitted = hooks.emitted.lock().unwrap();
+            let rows: Vec<_> = emitted.iter().filter(|(name,_)| name == "presentation.render").map(|(_,v)| v).collect();
+            assert_eq!(rows.len(), i+1, "must emit live before the next event");
+            let last = rows.last().unwrap();
+            let row = last.get("row").unwrap();
+            assert_eq!(string(row,"id"), Some(if i < 3 {"retry:conv:send:1"} else {"cancel:conv:send:7"}));
+            assert_eq!(string(row,"sendId"),Some("send"));
+            assert_eq!(last.get("initial").and_then(W::as_bool),Some(i==0 || i==3));
+            let payload = row.get("payload").unwrap();
+            assert_eq!(string(payload,"status"),Some(if i==2 || i==4 {"completed"} else {"running"}));
+            if i<3 {
+                assert_eq!(payload.get("attempt").and_then(safe),Some(if i==0 {0} else {1}));
+            }
+            if i==0 { assert_eq!(payload.get("waitUntilMs").and_then(safe),Some(5000)); }
+            assert_eq!(row.get("lifecycle").and_then(|l|l.get("startedAtMs")).and_then(safe),Some(if i<3 {10} else {40}));
+        }
+        assert!(hooks.controls.lock().unwrap().is_empty());
+        owner.close().await.unwrap();
     }
     #[tokio::test]
     async fn native_count_eof_is_not_send_finished_and_close_wakes_barrier() {

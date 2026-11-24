@@ -40,15 +40,23 @@ as model.staticConfig.conversation.context_prompt for each Send; it is not read
 from Root's filesystem. Updating the asset and rebuilding Chat does not require
 rebuilding Root.
 
-History is requested through Root's bounded SSE range API. Chat owns the
-viewport: 30 durable event records per request, at most two retained ranges
-(90 projected rows per range including file changes), and a 60-row live
-overlay, with a 240-row overall viewport budget. Older/newer requests use
-Root-issued exclusive boundaries; initial open uses the latest selector.
-After live-overlay overflow, a durable Send seal triggers a bounded latest
-refresh. There is no whole-history replay fallback. Root must support the
-range and indexed tool-snapshot lookup APIs; legacy histories with missing
-correlation indexes require Root's explicit migration before cross-range
-tool restoration. Other cross-range context (user, duration, retry,
-retraction and terminal) is not yet fully restored; exact live ordering
-before seal and detached-view convergence still require verification.
+History is requested through Root's normalized display-row SSE range API
+(`POST /v1/conversation/history/rows`). Chat owns the viewport: 120 render
+rows per request and a 240-render-row window. Initial open uses the latest
+selector; older/newer requests use the stable exclusive row ID boundary.
+The reader validates ordinal order, row identity, snapshot position and
+revision, and completion. Adjacent requests deliberately use a fresh snapshot
+at the stable anchor, so concurrent mutation of retained rows is not a
+snapshot-consistent read. No raw whole-history replay or reconstruction is
+used by the Chat history path. Chat overlays matching local file-change rows;
+local-only legacy file changes need a canonical Root placement before they
+can participate in durable pagination. Active live rows remain bounded;
+exact convergence across concurrent mutations and long active Sends requires
+further integration verification.
+
+Renderer page RPCs accepting SSE use ordered `page-part` frames (256 KiB
+decoded payload per part) and a `page-end` byte/count proof. Renderer event
+payloads over 256 KiB use the original `hh_event_fragment` envelope.
+The event subscriber queue is bounded by 64 MiB of logical payload, with
+at most one fragment encoded on demand per subscriber. Overflow is a
+transport failure, not a successful truncated event.

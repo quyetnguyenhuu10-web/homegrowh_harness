@@ -84,6 +84,38 @@ test("headless state has one bounded caller viewport and ignores stale views", (
   assert.deepEqual(second.buffer.snapshot(), [])
 })
 
+test("first Send promotes the draft buffer in place, preserves its row and ignores stale history", () => {
+  const ui = state()
+  const buffer = ui.draftBuffer()
+  buffer.push({ type: "user", id: "s", inputId: "s", content: "first", timestampMs: 42 })
+  const originalClear = buffer.clear
+  let clears = 0
+  buffer.clear = () => { clears++; originalClear.call(buffer) }
+  buffer.reconcileSnapshot = rows => {
+    // The production buffer reconciles without a clear notification.
+    buffer.trimEnd(buffer.snapshot().length)
+    buffer.append(rows)
+  }
+  const promoted = ui.promoteDraft("a", "v", { id: "s", text: "first" })
+  assert.equal(promoted.buffer, buffer)
+  assert.equal(ui.current(), promoted)
+  assert.equal(buffer.snapshot()[0].timestampMs, 42)
+  assert.equal(clears, 0)
+  ui.receive(render([reply("stale")], "a", "old"))
+  ui.resync(snapshot([]))
+  assert.deepEqual(buffer.snapshot().map(row => row.id), ["s"])
+  ui.receive({ ...render([]), change: { type: "batch", mutations: [
+    { type: "clear" }, { type: "append", items: [
+      { type: "user", id: "native-s", inputId: "s", content: "first" }, reply("r")
+    ] }
+  ] } })
+  assert.deepEqual(buffer.snapshot().map(row => row.id), ["native-s", "r"])
+  assert.equal(clears, 0)
+  ui.resync(snapshot([{ type: "user", id: "native-s", inputId: "s", content: "first" }, reply("r")]))
+  assert.deepEqual(buffer.snapshot().map(row => row.id), ["native-s", "r"])
+  assert.equal(clears, 0)
+})
+
 test("older paging trims the live end, not newly prepended historical rows", () => {
   const ui = state(), view = ui.open("a", "v")
   ui.receive(render([reply("3"), reply("4"), reply("5"), reply("6")]))

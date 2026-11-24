@@ -56,7 +56,56 @@ value into Native registration without rewriting or reading a guide file.
 The existing exact Send fingerprint includes the guide; retries retain the
 admitted configuration and changed guide invalidates previous context reuse.
 
-## Durable history row ranges (HISTORY-001)
+## Normalized display rows (HISTORY-001)
+
+For display restoration, authenticated POST `/v1/conversation/history/rows`
+uses the original durable `display_cache_rows(row_id, ordinal, row_json)`
+contract. Its JSON request is:
+
+```json
+{"conversationId":"example","selector":"latest","rowCount":120}
+```
+
+The selectors are `start` (inclusive), `after` (exclusive), `before`
+(exclusive, nearest rows), `latest` and `earliest`. The anchored selectors
+require `startRow`, the actual stable display row ID, rather than a raw
+event position. All selectors return ascending ordinals. Count is 1–1024;
+Root has no Chat page or viewport state.
+
+Unpinned requests synchronize Root's persistent display cache. The pure
+Rust reducer and Tool Status DSL are Root-owned source/assets in
+`src/display_projection`; no Chat process, source tree or TypeScript runtime
+is required. Each transaction consumes at most 64 source events and 64
+terminal changes, with keyed prior-row/tool access and persistent
+checkpoints. A repeated display ID updates its row without moving its
+ordinal. A structural raw-event mutation rebuilds the derived cache; an
+unproven prior cache is never returned as a current Root projection.
+
+SSE `history_begin` and `history_end` carry conversationId, selector,
+snapshotPosition (raw durable checkpoint, decimal string), snapshotRevision
+(opaque string), firstPosition/lastPosition (display ordinals, decimal
+strings), firstRowId/lastRowId (stable display IDs), hasOlder and hasNewer.
+Empty bounds are null. End adds actual rowCount. The 48 KiB decoded
+`history_chunk` framing uses rowPosition as the display ordinal and carries
+snapshotPosition, snapshotRevision, offset, totalBytes, and bytesBase64.
+The assembled UTF-8 JSON record is `{rowId,ordinal,row}`; ordinal is a
+decimal string. A history_error frame preserves the six-field error.
+
+To pin subsequent navigation, echo both snapshotPosition and
+snapshotRevision. The revision contains the cached source revision,
+mutation epoch, terminal revision and derived row generation; clients
+must treat it as opaque. If another refresh or structural mutation
+invalidates the snapshot, the request fails with HTTP 409 (or a stream error
+if it changed after begin). Root does not mislabel newer rows with an older
+snapshot. Read transactions are released between emitted records.
+
+The raw history/lookup routes below remain available to other callers.
+Their legacy raw-tool index migration is not required for normalized rows.
+The separate legacy Send-proof repair that synthesized historical duration
+rows or seals is not performed automatically by this new reducer; full
+parity for repaired-only ancient histories requires a bounded repair port.
+
+## Raw durable history row ranges (HISTORY-001)
 
 Authenticated POST `/v1/conversation/history/stream` accepts a JSON object
 with `conversationId`, `selector`, `rowCount` (integer 1–1024), optional

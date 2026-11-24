@@ -67,6 +67,10 @@ contextBridge.exposeInMainWorld("hhChatSurface", {
     const result: Result<true> = await ipcRenderer.invoke("desktop:chat-surface-ready")
     if (result.error) throw result.error
   },
+  async promote(conversationId: string): Promise<void> {
+    const result: Result<true> = await ipcRenderer.invoke("desktop:chat-surface-promote", conversationId)
+    if (result.error) throw result.error
+  },
   onBeforeClose(listener: () => Promise<void> | void): () => void {
     if (typeof listener !== "function") throw new Error("Chat Surface release handler is required")
     beforeClose = listener
