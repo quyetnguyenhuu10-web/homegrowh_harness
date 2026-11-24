@@ -1,0 +1,1579 @@
+//! Chat-owned live presentation. Root remains the external durable/event peer.
+//! Transport cursor, native event count, EOF and durable Send receipt are separate.
+use super::{
+    display_projection::{
+        self as display, DisplayAccess, DisplayProjection, DisplayTerminalChange, ToolIdentity,
+    },
+    root_endpoint_client::{ByteStream, RootEndpointClient},
+};
+use crate::dependencies::{
+    error_contract::{HhError, WireHhError},
+    json_wire::{WireText, WireValue as W},
+    parse_token::{TokenChannel, TokenDeltaParser},
+    text_transcript::{
+        TextChannel, TextFragment, TextIdentity, TextRow, TextRowKind, TextStatus, TextTranscript,
+    },
+    tool_lifecycle::NativeCommand,
+    tool_presentation_dispatcher::{
+        DispatcherUi, TerminalBatch, TerminalFrameKind, ToolHistory, ToolPresentationDispatcher,
+    },
+    tool_status_parser::ToolStatusParser,
+};
+use futures_util::{StreamExt, future::BoxFuture};
+use indexmap::IndexSet;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex as SyncMutex},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    sync::{Mutex, Notify},
+    task::JoinHandle,
+    time::{Instant, timeout_at},
+};
+use tokio_util::sync::CancellationToken;
+
+pub type PresentationResult<T> = Result<T, WireHhError>;
+type R<T> = PresentationResult<T>;
+const MAX_FRAME: usize = 16 * 1024 * 1024;
+const MAX_SAFE: u64 = 9_007_199_254_740_991;
+const BARRIER: Duration = Duration::from_secs(30);
+
+fn fault(op: &str, message: &str) -> WireHhError {
+    HhError::new("chat_workspace", op, "protocol_error", message).into()
+}
+fn stream_fault(message: &str) -> WireHhError {
+    fault("presentation_stream", message)
+}
+fn st(s: &str) -> W {
+    W::String(s.into())
+}
+fn tx(t: &WireText) -> W {
+    W::String(t.clone())
+}
+fn num(n: u64) -> W {
+    serde_json::json!(n).into()
+}
+fn obj<const N: usize>(a: [(&str, W); N]) -> W {
+    W::Object(a.into_iter().map(|(k, v)| (k.into(), v)).collect())
+}
+fn put(v: &mut W, k: &str, value: W) {
+    if let W::Object(o) = v {
+        o.insert(k.into(), value);
+    }
+}
+fn text<'a>(v: &'a W, k: &str) -> Option<&'a WireText> {
+    v.get(k)?.as_text()
+}
+fn string<'a>(v: &'a W, k: &str) -> Option<&'a str> {
+    text(v, k)?.as_str()
+}
+fn nonempty(v: &W, k: &str) -> Option<WireText> {
+    text(v, k).filter(|t| !t.utf16().is_empty()).cloned()
+}
+fn safe(v: &W) -> Option<u64> {
+    let n = v.as_number()?;
+    n.safe_u64().or_else(|| {
+        let f = n.native_number()?.as_f64()?;
+        (f.is_finite() && f.fract() == 0.0 && f >= 0.0 && f <= MAX_SAFE as f64).then_some(f as u64)
+    })
+}
+fn decimal(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
+}
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis().min(MAX_SAFE as u128) as u64)
+}
+fn valid_identity(t: &WireText, field: &str) -> R<()> {
+    let u = t.utf16();
+    if u.is_empty() || u.len() > 160 || u.iter().any(|c| *c <= 31 || *c == 127) {
+        return Err(fault("presentation_identity", &format!("Invalid {field}")));
+    }
+    if field == "conversationId"
+        && !t.as_str().is_some_and(|s| {
+            let mut b = s.bytes();
+            b.next().is_some_and(|b| b.is_ascii_alphanumeric())
+                && b.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        })
+    {
+        return Err(fault("presentation_identity", "Invalid conversationId"));
+    }
+    Ok(())
+}
+fn identity(v: &W, k: &str) -> R<WireText> {
+    let t = text(v, k).ok_or_else(|| fault("presentation_identity", &format!("Invalid {k}")))?;
+    valid_identity(t, k)?;
+    Ok(t.clone())
+}
+fn exact_keys(v: &W, allowed: &[&str]) -> bool {
+    v.as_object().is_some_and(|o| {
+        o.keys()
+            .all(|k| k.as_str().is_some_and(|s| allowed.contains(&s)))
+    })
+}
+fn timestamp(v: &W) -> Option<u64> {
+    if let Some(s) = v.as_str() {
+        let s = s.trim();
+        if s.is_empty() {
+            return Some(0);
+        }
+        let f = s.parse::<f64>().ok()?;
+        return (f.is_finite() && f.fract() == 0.0 && f >= 0.0 && f <= MAX_SAFE as f64)
+            .then_some(f as u64);
+    }
+    safe(v)
+}
+fn decode(s: &str, op: &str) -> R<W> {
+    W::parse_js(s).map_err(|e| HhError::from_std_error("chat_workspace", op, &e).into())
+}
+fn decode_wire(t: &WireText, op: &str) -> R<W> {
+    let source: String = char::decode_utf16(t.utf16().iter().copied())
+        .map(|c| match c {
+            Ok(c) => c.to_string(),
+            Err(e) => format!("\\u{:04x}", e.unpaired_surrogate()),
+        })
+        .collect();
+    decode(&source, op)
+}
+fn error_value(e: &WireHhError) -> W {
+    obj([
+        ("source", tx(&e.source)),
+        ("operation", tx(&e.operation)),
+        ("type", tx(&e.kind)),
+        ("message", tx(&e.message)),
+        ("data", W::Array(e.data.clone())),
+        (
+            "causes",
+            W::Array(e.causes.iter().map(error_value).collect()),
+        ),
+    ])
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SendIdentity {
+    pub conversation_id: WireText,
+    pub send_id: WireText,
+}
+impl SendIdentity {
+    pub fn new(conversation_id: impl Into<WireText>, send_id: impl Into<WireText>) -> R<Self> {
+        let s = Self {
+            conversation_id: conversation_id.into(),
+            send_id: send_id.into(),
+        };
+        s.validate()?;
+        Ok(s)
+    }
+    fn from_frame(v: &W) -> R<Self> {
+        Self::new(identity(v, "conversationId")?, identity(v, "sendId")?)
+    }
+    fn validate(&self) -> R<()> {
+        valid_identity(&self.conversation_id, "conversationId")?;
+        valid_identity(&self.send_id, "sendId")
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProviderProfile {
+    pub vendor: WireText,
+    pub endpoint: WireText,
+}
+
+/// External Root transport. The production implementation invokes the actual
+/// Chat-local HTTP/SSE client; tests may inject a transport fixture.
+pub trait PresentationRoot: Send + Sync {
+    fn events(
+        &self,
+        after: Option<String>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, R<ByteStream>>;
+    fn terminal_history(&self, input: W, cancel: CancellationToken) -> BoxFuture<'_, R<W>>;
+    fn terminal_output(&self, input: W, cancel: CancellationToken) -> BoxFuture<'_, R<W>>;
+}
+impl PresentationRoot for RootEndpointClient {
+    fn events(
+        &self,
+        after: Option<String>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, R<ByteStream>> {
+        Box::pin(async move { RootEndpointClient::events(self, after.as_deref(), &cancel).await })
+    }
+    fn terminal_history(&self, input: W, cancel: CancellationToken) -> BoxFuture<'_, R<W>> {
+        Box::pin(async move { RootEndpointClient::terminal_history(self, input, &cancel).await })
+    }
+    fn terminal_output(&self, input: W, cancel: CancellationToken) -> BoxFuture<'_, R<W>> {
+        Box::pin(async move { RootEndpointClient::terminal_output(self, input, &cancel).await })
+    }
+}
+/// Callbacks are synchronous notifications, delivered in source order. They
+/// must not block waiting for an owner operation. Send and file-change owners
+/// retain their own authority; these callbacks never release a lease or seal.
+pub trait PresentationHooks: Send + Sync {
+    fn emit(&self, event: &str, payload: W) -> R<()>;
+    fn owns_send(&self, _id: &SendIdentity) -> bool {
+        true
+    }
+    fn on_send_finished(&self, _frame: W) -> R<()> {
+        Ok(())
+    }
+    fn on_tool_request(&self, _frame: W) -> R<()> {
+        Ok(())
+    }
+    fn on_input_included(&self, _frame: W) -> R<()> {
+        Ok(())
+    }
+    fn on_stream_failure(&self, _error: &WireHhError) -> R<()> {
+        Ok(())
+    }
+    fn observe_file_changes(&self, _id: &SendIdentity, _event: &W) -> R<()> {
+        Ok(())
+    }
+    fn finish_file_changes(&self, _id: SendIdentity) -> BoxFuture<'_, R<Option<W>>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+struct RenderState {
+    ids: HashMap<WireText, HashSet<WireText>>,
+    ready: HashSet<(WireText, WireText)>,
+}
+struct RenderPort {
+    hooks: Arc<dyn PresentationHooks>,
+    state: SyncMutex<RenderState>,
+}
+impl RenderPort {
+    fn new(hooks: Arc<dyn PresentationHooks>) -> Self {
+        Self {
+            hooks,
+            state: SyncMutex::new(RenderState {
+                ids: HashMap::new(),
+                ready: HashSet::new(),
+            }),
+        }
+    }
+    fn contains(&self, owner: &WireText, id: &WireText) -> bool {
+        self.state
+            .lock()
+            .expect("render lock")
+            .ids
+            .get(owner)
+            .is_some_and(|s| s.contains(id))
+    }
+    fn render(
+        &self,
+        owner: &WireText,
+        send: &WireText,
+        row: W,
+        initial: bool,
+        at: Option<u64>,
+    ) -> R<()> {
+        let id = nonempty(&row, "id")
+            .ok_or_else(|| fault("presentation_render", "Live row requires stable identity"))?;
+        let first = initial && !self.contains(owner, &id);
+        let mut payload = obj([
+            ("conversationId", tx(owner)),
+            ("sendId", tx(send)),
+            ("row", row),
+            ("initial", W::Bool(first)),
+        ]);
+        if let Some(at) = at {
+            put(&mut payload, "timestampMs", num(at));
+        }
+        self.hooks.emit("presentation.render", payload)?;
+        self.state
+            .lock()
+            .expect("render lock")
+            .ids
+            .entry(owner.clone())
+            .or_default()
+            .insert(id);
+        Ok(())
+    }
+    fn clear(&self) {
+        let mut s = self.state.lock().expect("render lock");
+        s.ids.clear();
+        s.ready.clear();
+    }
+}
+struct LiveUi(Arc<RenderPort>);
+impl DispatcherUi for LiveUi {
+    fn buffer_exists(&mut self, _: &WireText) -> R<bool> {
+        Ok(true)
+    }
+    fn on_tool_ready(&mut self, owner: &WireText, row: W) -> R<()> {
+        let id = nonempty(&row, "id")
+            .ok_or_else(|| fault("presentation_render", "Live row requires stable identity"))?;
+        let send = text(&row, "sendId").cloned().unwrap_or_else(|| "".into());
+        self.0.render(owner, &send, row, true, None)?;
+        self.0
+            .state
+            .lock()
+            .expect("render lock")
+            .ready
+            .insert((owner.clone(), id));
+        Ok(())
+    }
+    fn contains(&mut self, owner: &WireText, id: &WireText) -> R<bool> {
+        Ok(self.0.contains(owner, id))
+    }
+    fn update(&mut self, owner: &WireText, id: &WireText, row: W) -> R<()> {
+        if self
+            .0
+            .state
+            .lock()
+            .expect("render lock")
+            .ready
+            .remove(&(owner.clone(), id.clone()))
+        {
+            return Ok(());
+        }
+        let send = text(&row, "sendId").cloned().unwrap_or_else(|| "".into());
+        self.0.render(owner, &send, row, false, None)
+    }
+}
+fn row_id(id: &TextIdentity, channel: TextChannel) -> R<WireText> {
+    Ok(display::text_row_id(
+        &id.conversation_id,
+        &id.send_id,
+        &id.stream_id,
+        channel,
+    ))
+}
+type Transcript = TextTranscript<fn(&TextIdentity, TextChannel) -> R<WireText>>;
+struct ActiveTranscript {
+    profile: ProviderProfile,
+    accumulator: Transcript,
+    finished: bool,
+}
+fn text_row(row: TextRow) -> W {
+    let mut value = obj([
+        ("id", tx(&row.id)),
+        (
+            "type",
+            st(if row.kind == TextRowKind::Reply {
+                "reply"
+            } else {
+                "thinking"
+            }),
+        ),
+        ("content", tx(&row.content)),
+        ("streamId", tx(&row.stream_id)),
+    ]);
+    if let Some(t) = row.token_stream {
+        put(
+            &mut value,
+            "tokenStream",
+            obj([("ownerId", tx(&t.owner_id)), ("frame", num(t.frame))]),
+        );
+    }
+    if let Some(l) = row.lifecycle {
+        let mut life = obj([
+            (
+                "status",
+                st(if l.status == TextStatus::Running {
+                    "running"
+                } else {
+                    "completed"
+                }),
+            ),
+            ("startedAtMs", num(l.started_at_ms)),
+        ]);
+        if let Some(t) = l.finished_at_ms {
+            put(&mut life, "finishedAtMs", num(t));
+        }
+        put(&mut value, "lifecycle", life);
+    }
+    value
+}
+#[derive(Default)]
+struct Cursor {
+    epoch: Option<String>,
+    sequence: u64,
+    last: Option<String>,
+}
+impl Cursor {
+    fn inspect(&self, id: &str) -> R<(String, u64)> {
+        let (epoch, sequence) = id
+            .split_once('.')
+            .filter(|(e, s)| {
+                e.len() == 32
+                    && e.bytes()
+                        .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                    && decimal(s)
+            })
+            .ok_or_else(|| stream_fault("Missing or invalid transport event cursor"))?;
+        let n = sequence
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n <= MAX_SAFE)
+            .ok_or_else(|| stream_fault("Transport event cursor exceeds safe integer range"))?;
+        if self.epoch.as_deref().is_some_and(|e| e != epoch) {
+            return Err(stream_fault("Root Session event stream changed epoch"));
+        }
+        if self.epoch.is_some() && n > self.sequence + 1 {
+            return Err(stream_fault(
+                "Root Session event stream has a missing frame",
+            ));
+        }
+        Ok((epoch.to_owned(), n))
+    }
+    fn commit(&mut self, id: String, epoch: String, n: u64) {
+        self.epoch = Some(epoch);
+        self.sequence = n;
+        self.last = Some(id);
+    }
+}
+/// Byte-framed SSE decoder. No parsing or cursor advance until a complete
+/// blank-line-terminated payload; UTF-8 is validated after line assembly.
+#[derive(Default)]
+struct SseDecoder {
+    tail: Vec<u8>,
+    data: Vec<String>,
+    bytes: usize,
+    id: Option<String>,
+}
+impl SseDecoder {
+    fn line(&mut self, line: &[u8]) -> R<Option<(String, String)>> {
+        let line = std::str::from_utf8(line)
+            .map_err(|e| HhError::from_std_error("chat_workspace", "presentation_stream", &e))?;
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.is_empty() {
+            if self.data.is_empty() {
+                return Ok(None);
+            }
+            let id = self
+                .id
+                .take()
+                .ok_or_else(|| stream_fault("Native SSE frame has no transport cursor"))?;
+            let data = std::mem::take(&mut self.data).join("\n");
+            self.bytes = 0;
+            return Ok(Some((id, data)));
+        }
+        if let Some(v) = line.strip_prefix("data:") {
+            let v = v.trim_start();
+            self.bytes = self.bytes.saturating_add(v.len() + 1);
+            if self.bytes > MAX_FRAME {
+                return Err(stream_fault("SSE frame exceeds 16 MiB"));
+            }
+            self.data.push(v.to_owned());
+        } else if let Some(v) = line.strip_prefix("id:") {
+            if self.id.is_some() {
+                return Err(stream_fault("Repeated native SSE cursor"));
+            }
+            self.id = Some(v.trim_start().to_owned());
+        } else if !(line.starts_with(':')
+            || line.starts_with("event:")
+            || line.starts_with("retry:"))
+        {
+            return Err(stream_fault("Unexpected SSE stream field"));
+        }
+        Ok(None)
+    }
+    // One line at a time, so accepted earlier frames are committed even if a
+    // later line in the same network chunk is malformed.
+    fn take_line(&mut self, chunk: &mut &[u8]) -> R<Option<Option<(String, String)>>> {
+        if chunk.is_empty() {
+            return Ok(None);
+        }
+        let pos = chunk.iter().position(|b| *b == b'\n');
+        let n = pos.unwrap_or(chunk.len());
+        if self.tail.len().saturating_add(n) > MAX_FRAME {
+            return Err(stream_fault("SSE frame exceeds 16 MiB"));
+        }
+        self.tail.extend_from_slice(&chunk[..n]);
+        *chunk = &chunk[n + usize::from(pos.is_some())..];
+        if pos.is_none() {
+            return Ok(None);
+        }
+        let line = std::mem::take(&mut self.tail);
+        Ok(Some(self.line(&line)?))
+    }
+}
+struct State {
+    dispatcher: ToolPresentationDispatcher,
+    transcripts: HashMap<SendIdentity, ActiveTranscript>,
+    received: HashMap<SendIdentity, u64>,
+    finished: IndexSet<SendIdentity>,
+    cursor: Cursor,
+    started: bool,
+    closed: bool,
+    failure: Option<WireHhError>,
+}
+#[derive(Clone, Copy)]
+enum Control {
+    ToolRequest,
+    InputIncluded,
+    SendFinished,
+}
+/// Single owner of the active projection. Native events and terminal
+/// projection are serialized in state; Root I/O never holds that state lock.
+pub struct PresentationOwner {
+    root: Arc<dyn PresentationRoot>,
+    hooks: Arc<dyn PresentationHooks>,
+    render: Arc<RenderPort>,
+    tools: Arc<ToolStatusParser>,
+    token: TokenDeltaParser,
+    tool_document: W,
+    state: Mutex<State>,
+    changed: Notify,
+    lifecycle: Mutex<Option<JoinHandle<()>>>,
+    terminal_lane: Mutex<()>,
+    shutdown: CancellationToken,
+}
+impl PresentationOwner {
+    pub fn new(
+        root: Arc<dyn PresentationRoot>,
+        hooks: Arc<dyn PresentationHooks>,
+        tool_document: &W,
+        token_document: &W,
+    ) -> R<Arc<Self>> {
+        let tools = Arc::new(ToolStatusParser::compile(tool_document)?);
+        let token = TokenDeltaParser::compile(token_document)?;
+        let render = Arc::new(RenderPort::new(hooks.clone()));
+        let mut dispatcher = ToolPresentationDispatcher::new(tools.clone(), now);
+        dispatcher.set_ui(Box::new(LiveUi(render.clone())));
+        let observer = hooks.clone();
+        dispatcher.set_error_observer(Box::new(move |e, _| {
+            observer.emit("workspace_error", error_value(e))
+        }));
+        Ok(Arc::new(Self {
+            root,
+            hooks,
+            render,
+            tools,
+            token,
+            tool_document: tool_document.clone(),
+            state: Mutex::new(State {
+                dispatcher,
+                transcripts: HashMap::new(),
+                received: HashMap::new(),
+                finished: IndexSet::new(),
+                cursor: Cursor::default(),
+                started: false,
+                closed: false,
+                failure: None,
+            }),
+            changed: Notify::new(),
+            lifecycle: Mutex::new(None),
+            terminal_lane: Mutex::new(()),
+            shutdown: CancellationToken::new(),
+        }))
+    }
+    pub fn payload_types(&self) -> R<Vec<WireText>> {
+        display::display_payload_types(&self.tool_document)
+    }
+    pub async fn last_transport_id(&self) -> Option<String> {
+        self.state.lock().await.cursor.last.clone()
+    }
+    /// Explicit start/restart; never reconnect automatically.
+    pub async fn start(self: &Arc<Self>) -> R<bool> {
+        self.start_inner(false).await
+    }
+    /// Reuse a live stream; after an observed failure, make a single new
+    /// connection using the last committed cursor. No periodic reconnect.
+    pub async fn ensure_started(self: &Arc<Self>) -> R<bool> {
+        self.start_inner(true).await
+    }
+    async fn start_inner(self: &Arc<Self>, reuse_live: bool) -> R<bool> {
+        let mut task = self.lifecycle.lock().await;
+        let after = {
+            let state = self.state.lock().await;
+            if reuse_live && state.started && !state.closed && !self.shutdown.is_cancelled() {
+                return Ok(false);
+            }
+            if state.started || state.closed || self.shutdown.is_cancelled() {
+                return Err(fault(
+                    "presentation_start",
+                    "Presentation stream already opened or closed",
+                ));
+            }
+            state.cursor.last.clone()
+        };
+        if let Some(old) = task.as_mut() {
+            let joined = old.await;
+            task.take();
+            joined
+                .map_err(|e| HhError::from_std_error("chat_workspace", "presentation_start", &e))?;
+        }
+        let stream = tokio::select! {
+            _=self.shutdown.cancelled()=>return Err(fault("presentation_start","Presentation stream already opened or closed")),
+            r=self.root.events(after,self.shutdown.child_token())=>r?,
+        };
+        {
+            let mut state = self.state.lock().await;
+            if state.closed || self.shutdown.is_cancelled() {
+                return Err(fault(
+                    "presentation_start",
+                    "Presentation stream already opened or closed",
+                ));
+            }
+            state.failure = None;
+            state.started = true;
+        }
+        let owner = self.clone();
+        *task = Some(tokio::spawn(async move {
+            let result = owner.read_stream(stream).await;
+            if let Err(e) = result {
+                owner.fail_stream(e).await;
+            }
+        }));
+        Ok(true)
+    }
+    async fn read_stream(&self, mut stream: ByteStream) -> R<()> {
+        let mut decoder = SseDecoder::default();
+        loop {
+            let item = tokio::select! {biased;_=self.shutdown.cancelled()=>return Ok(()),item=stream.next()=>item};
+            let chunk = item.ok_or_else(|| stream_fault("Root event stream ended"))??;
+            let mut bytes = chunk.as_ref();
+            while let Some(frame) = decoder.take_line(&mut bytes)? {
+                if self.shutdown.is_cancelled() {
+                    return Ok(());
+                }
+                if let Some((id, data)) = frame {
+                    self.accept_transport(id, &data).await?;
+                }
+            }
+        }
+    }
+    async fn fail_stream(&self, error: WireHhError) {
+        {
+            let mut state = self.state.lock().await;
+            if state.closed || self.shutdown.is_cancelled() || state.failure.is_some() {
+                return;
+            }
+            state.failure = Some(error.clone());
+            state.started = false;
+        }
+        self.changed.notify_waiters();
+        // Notification failures are independent diagnostics. Never replace the
+        // transport failure stored for barrier callers.
+        let notification = self.hooks.on_stream_failure(&error);
+        let emission = self.hooks.emit("workspace_error", error_value(&error));
+        if let Err(e) = notification {
+            let _ = self.hooks.emit("workspace_error", error_value(&e));
+        }
+        if let Err(e) = emission {
+            let mut state = self.state.lock().await;
+            if let Some(primary) = state.failure.as_mut() {
+                primary.causes.push(e);
+            }
+        }
+    }
+    async fn accept_transport(&self, id: String, payload: &str) -> R<()> {
+        let control = {
+            let mut state = self.state.lock().await;
+            if state.closed || self.shutdown.is_cancelled() {
+                return Ok(());
+            }
+            let (epoch, n) = state.cursor.inspect(&id)?;
+            if n <= state.cursor.sequence {
+                return Ok(());
+            }
+            let frame = decode(payload, "presentation_stream")?;
+            let control = self.accept(&mut state, &frame)?;
+            state.cursor.commit(id, epoch, n);
+            match control {
+                Some(Control::SendFinished) => {
+                    let identity = SendIdentity::from_frame(&frame)?;
+                    if !state.finished.insert(identity) {
+                        None
+                    } else {
+                        if state.finished.len() > 2048 {
+                            state.finished.shift_remove_index(0);
+                        }
+                        Some((Control::SendFinished, frame))
+                    }
+                }
+                Some(c) => Some((c, frame)),
+                None => None,
+            }
+        };
+        self.changed.notify_waiters();
+        // Commit the cursor before delivering controls to their actual owners.
+        match control {
+            Some((Control::ToolRequest, f)) => self.hooks.on_tool_request(f),
+            Some((Control::InputIncluded, f)) => self.hooks.on_input_included(f),
+            Some((Control::SendFinished, f)) => self.hooks.on_send_finished(f),
+            None => Ok(()),
+        }
+    }
+    fn emit_text(&self, id: &SendIdentity, rows: Vec<TextRow>, at: Option<u64>) -> R<()> {
+        for row in rows {
+            self.render
+                .render(&id.conversation_id, &id.send_id, text_row(row), true, at)?;
+        }
+        Ok(())
+    }
+    fn accept(&self, state: &mut State, frame: &W) -> R<Option<Control>> {
+        let kind = string(frame, "kind");
+        match kind {
+            Some("input_included") => {
+                if nonempty(frame, "inputId").is_none()
+                    || !string(frame, "turnId").is_some_and(decimal)
+                {
+                    return Err(stream_fault("Malformed native input inclusion"));
+                }
+                SendIdentity::from_frame(frame)?;
+                return Ok(Some(Control::InputIncluded));
+            }
+            Some("tool_request") => {
+                if !exact_keys(
+                    frame,
+                    &[
+                        "args",
+                        "conversationId",
+                        "kind",
+                        "operation",
+                        "requestId",
+                        "sendId",
+                    ],
+                ) || frame.as_object().map(|o| o.len()) != Some(6)
+                    || !string(frame, "requestId").is_some_and(|s| {
+                        s.len() == 36
+                            && s.bytes()
+                                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f' | b'-'))
+                    })
+                    || !matches!(
+                        string(frame, "operation"),
+                        Some("executor.tool_dispatch" | "executor.tool_finish")
+                    )
+                    || !frame
+                        .get("args")
+                        .and_then(|v| v.get("packet"))
+                        .is_some_and(|v| v.as_object().is_some())
+                {
+                    return Err(stream_fault("Malformed native tool request envelope"));
+                }
+                let id = SendIdentity::from_frame(frame)?;
+                let args = frame.get("args").expect("validated");
+                if text(args, "conversationId") != Some(&id.conversation_id)
+                    || text(args, "sendId") != Some(&id.send_id)
+                {
+                    return Err(stream_fault("Native tool request identity mismatch"));
+                }
+                return Ok(Some(Control::ToolRequest));
+            }
+            Some("send_finished") => {
+                if !exact_keys(
+                    frame,
+                    &[
+                        "kind",
+                        "conversationId",
+                        "sendId",
+                        "status",
+                        "error",
+                        "throughPosition",
+                    ],
+                ) || !matches!(string(frame, "status"), Some("completed" | "failed"))
+                    || frame
+                        .get("error")
+                        .is_some_and(|v| WireHhError::from_http_json(v.clone()).is_err())
+                    || frame
+                        .get("throughPosition")
+                        .is_some_and(|v| !v.as_str().is_some_and(decimal))
+                {
+                    return Err(stream_fault("Malformed Send completion envelope"));
+                }
+                SendIdentity::from_frame(frame)?;
+                return Ok(Some(Control::SendFinished));
+            }
+            Some("native_eof") => {
+                let bounds = frame
+                    .get("sendStartedAtMs")
+                    .and_then(safe)
+                    .zip(frame.get("sessionEndedAtMs").and_then(safe));
+                let Some((start, end)) = bounds.filter(|(a, b)| a <= b) else {
+                    return Err(stream_fault(
+                        "Malformed native Session EOF duration envelope",
+                    ));
+                };
+                let first = match frame.get("firstAiRowAtMs") {
+                    None => start,
+                    Some(v) => safe(v)
+                        .filter(|v| *v >= start && *v <= end)
+                        .ok_or_else(|| {
+                            stream_fault("Malformed native Session EOF duration envelope")
+                        })?,
+                };
+                if !exact_keys(
+                    frame,
+                    &[
+                        "kind",
+                        "conversationId",
+                        "sendId",
+                        "sendStartedAtMs",
+                        "sessionEndedAtMs",
+                        "firstAiRowAtMs",
+                    ],
+                ) {
+                    return Err(stream_fault(
+                        "Malformed native Session EOF duration envelope",
+                    ));
+                }
+                let id = SendIdentity::from_frame(frame)?;
+                if !self.hooks.owns_send(&id) {
+                    return Ok(None);
+                }
+                let transcript = state
+                    .transcripts
+                    .get_mut(&id)
+                    .ok_or_else(|| stream_fault("Native EOF lacks its active Chat transcript"))?;
+                if !transcript.finished {
+                    self.emit_text(&id, transcript.accumulator.finish(end as f64)?, Some(end))?;
+                    transcript.finished = true;
+                }
+                let row = obj([
+                    (
+                        "id",
+                        tx(&display::duration_id(&id.conversation_id, &id.send_id)),
+                    ),
+                    ("type", st("session_duration")),
+                    ("sendId", tx(&id.send_id)),
+                    ("sendStartedAtMs", num(start)),
+                    ("sessionEndedAtMs", num(end)),
+                    ("firstAiRowAtMs", num(first)),
+                ]);
+                self.render
+                    .render(&id.conversation_id, &id.send_id, row, true, None)?;
+                return Ok(None);
+            }
+            _ => {}
+        }
+        let event = frame
+            .get("event")
+            .filter(|v| v.as_object().is_some())
+            .ok_or_else(|| stream_fault("Malformed Session event envelope"))?;
+        let id = SendIdentity::from_frame(frame)?;
+        if !self.hooks.owns_send(&id) {
+            return Ok(None);
+        }
+        if ["kind", "source", "type"]
+            .iter()
+            .any(|k| text(event, k).is_none())
+            || event.get("references").and_then(W::as_array).is_none()
+            || !event
+                .get("timestamp_ms")
+                .is_some_and(|v| v.as_text().is_some() || v.as_number().is_some())
+        {
+            return Err(stream_fault("Malformed original EventPort event"));
+        }
+        state.dispatcher.push(
+            &id.conversation_id,
+            &id.send_id,
+            std::slice::from_ref(event),
+        )?;
+        self.hooks.observe_file_changes(&id, event)?;
+        let data = event.get("data");
+        if string(event, "source") == Some("host_desktop")
+            && string(event, "type") == Some("user_message")
+        {
+            if let Some(d) = data.filter(|d| {
+                text(d, "content").is_some()
+                    && d.get("user_message_failed").and_then(W::as_bool) != Some(true)
+                    && nonempty(d, "input_id").is_some()
+            }) {
+                let time = event.get("timestamp_ms").and_then(timestamp);
+                let at = d
+                    .get("send_started_at_ms")
+                    .and_then(safe)
+                    .filter(|s| time.is_some_and(|t| *s <= t))
+                    .or(time)
+                    .ok_or_else(|| stream_fault("Invalid native user message timestamp"))?;
+                let input = identity(d, "input_id")?;
+                let mut row = obj([
+                    ("id", tx(&input)),
+                    ("type", st("user")),
+                    ("inputId", tx(&input)),
+                    ("content", tx(text(d, "content").expect("validated"))),
+                    ("timestampMs", num(at)),
+                ]);
+                if input != id.send_id {
+                    put(&mut row, "sendId", tx(&id.send_id));
+                }
+                if let Some(images) = d.get("images").filter(|v| v.as_array().is_some()) {
+                    put(&mut row, "images", images.clone());
+                }
+                self.render
+                    .render(&id.conversation_id, &id.send_id, row, true, None)?;
+            }
+        }
+        if let Some(t) = state.transcripts.get_mut(&id) {
+            if string(event, "source") == Some("provider") {
+                if let Some(d) = data.filter(|d| string(d, "phase") == Some("request")) {
+                    let stream = display::reference(event, "stream_id")
+                        .filter(|s| !s.utf16().is_empty())
+                        .ok_or_else(|| stream_fault("Provider text event lacks stream_id"))?;
+                    let text_id = TextIdentity::new(
+                        id.conversation_id.clone(),
+                        id.send_id.clone(),
+                        stream.clone(),
+                    );
+                    let event_time = event.get("timestamp_ms").and_then(timestamp);
+                    let at = || {
+                        event_time.ok_or_else(|| stream_fault("Invalid provider event timestamp"))
+                    };
+                    let mut rows = Vec::new();
+                    match string(event, "type") {
+                        Some("data") => {
+                            if let Some(raw) =
+                                text(d, "raw").filter(|t| t.as_str() != Some("[DONE]"))
+                            {
+                                let seq =
+                                    d.get("delta_sequence").and_then(safe).ok_or_else(|| {
+                                        stream_fault(
+                                            "Provider fragment has no valid delta_sequence",
+                                        )
+                                    })?;
+                                if t.accumulator
+                                    .last_sequence(&text_id)?
+                                    .is_none_or(|last| seq > last)
+                                {
+                                    let payload = decode_wire(raw, "presentation_stream")?;
+                                    let fragments = self
+                                        .token
+                                        .parse(
+                                            t.profile.vendor.clone(),
+                                            t.profile.endpoint.clone(),
+                                            &payload,
+                                        )?
+                                        .into_iter()
+                                        .map(|f| {
+                                            TextFragment::new(
+                                                if f.channel == TokenChannel::Content {
+                                                    TextChannel::Content
+                                                } else {
+                                                    TextChannel::Reasoning
+                                                },
+                                                f.text,
+                                            )
+                                        })
+                                        .collect::<Vec<_>>();
+                                    rows = t.accumulator.delta(
+                                        &text_id,
+                                        at()? as f64,
+                                        seq as f64,
+                                        &fragments,
+                                    )?;
+                                }
+                            }
+                        }
+                        Some("content_snapshot") => {
+                            if let Some(content) = text(d, "content") {
+                                rows.push(t.accumulator.snapshot(
+                                    &text_id,
+                                    at()? as f64,
+                                    TextChannel::Content,
+                                    content.clone(),
+                                )?);
+                            }
+                        }
+                        Some("reasoning_snapshot") => {
+                            if let Some(content) = text(d, "reasoning") {
+                                rows.push(t.accumulator.snapshot(
+                                    &text_id,
+                                    at()? as f64,
+                                    TextChannel::Reasoning,
+                                    content.clone(),
+                                )?);
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.emit_text(&id, rows, event_time)?;
+                }
+            }
+        }
+        let n = state.received.entry(id).or_default();
+        *n = n
+            .checked_add(1)
+            .filter(|n| *n <= MAX_SAFE)
+            .ok_or_else(|| stream_fault("Send event count exceeds safe integer range"))?;
+        Ok(None)
+    }
+    pub async fn begin(&self, id: &SendIdentity, profile: &ProviderProfile) -> R<bool> {
+        id.validate()?;
+        let mut state = self.state.lock().await;
+        if let Some(e) = &state.failure {
+            return Err(e.clone());
+        }
+        if !state.started || state.closed || self.shutdown.is_cancelled() {
+            return Err(fault(
+                "presentation_begin",
+                "Session event stream is unavailable",
+            ));
+        }
+        self.token
+            .parse(profile.vendor.clone(), profile.endpoint.clone(), &obj([]))?;
+        if state.transcripts.contains_key(id) {
+            return Err(fault(
+                "presentation_begin",
+                "Send transcript was already opened",
+            ));
+        }
+        state.transcripts.insert(
+            id.clone(),
+            ActiveTranscript {
+                profile: profile.clone(),
+                accumulator: TextTranscript::new(
+                    row_id as fn(&TextIdentity, TextChannel) -> R<WireText>,
+                ),
+                finished: false,
+            },
+        );
+        Ok(true)
+    }
+    fn barrier_error(
+        op: &str,
+        message: &str,
+        id: &SendIdentity,
+        through: u64,
+        received: u64,
+    ) -> WireHhError {
+        let mut e = fault(op, message);
+        e.data.push(obj([
+            ("conversationId", tx(&id.conversation_id)),
+            ("sendId", tx(&id.send_id)),
+            ("through", num(through)),
+            ("received", num(received)),
+        ]));
+        e
+    }
+    async fn barrier(&self, id: &SendIdentity, through: Option<u64>, op: &str) -> R<()> {
+        id.validate()?;
+        if through.is_some_and(|n| n > MAX_SAFE) {
+            return Err(fault(op, "Expected a nonnegative Send event count"));
+        }
+        let through = {
+            let state = self.state.lock().await;
+            if let Some(e) = &state.failure {
+                return Err(e.clone());
+            }
+            if !state.started || state.closed || self.shutdown.is_cancelled() {
+                return Err(fault(op, "Session event subscription is unavailable"));
+            }
+            through.unwrap_or_else(|| *state.received.get(id).unwrap_or(&0))
+        };
+        let deadline = Instant::now() + BARRIER;
+        loop {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let state = self.state.lock().await;
+                let received = *state.received.get(id).unwrap_or(&0);
+                if let Some(e) = &state.failure {
+                    return Err(e.clone());
+                }
+                if state.closed || self.shutdown.is_cancelled() {
+                    return Err(Self::barrier_error(
+                        op,
+                        "Session event subscription closed before ordered events arrived",
+                        id,
+                        through,
+                        received,
+                    ));
+                }
+                if received >= through {
+                    return Ok(());
+                }
+            }
+            if timeout_at(deadline, notified).await.is_err() {
+                let state = self.state.lock().await;
+                let received = *state.received.get(id).unwrap_or(&0);
+                if let Some(e) = &state.failure {
+                    return Err(e.clone());
+                }
+                if state.closed || self.shutdown.is_cancelled() {
+                    return Err(Self::barrier_error(
+                        op,
+                        "Session event subscription closed before ordered events arrived",
+                        id,
+                        through,
+                        received,
+                    ));
+                }
+                if received >= through {
+                    return Ok(());
+                }
+                return Err(Self::barrier_error(
+                    op,
+                    "Timed out waiting for ordered Session events",
+                    id,
+                    through,
+                    received,
+                ));
+            }
+        }
+    }
+    pub async fn checkpoint(&self, id: &SendIdentity, through: Option<u64>) -> R<bool> {
+        self.barrier(id, through, "presentation_checkpoint").await?;
+        Ok(true)
+    }
+    pub async fn finish(&self, id: &SendIdentity, through: Option<u64>) -> R<Vec<W>> {
+        self.barrier(id, through, "presentation_finish").await?;
+        let mut state = self.state.lock().await;
+        let t = state
+            .transcripts
+            .get_mut(id)
+            .ok_or_else(|| fault("presentation_finish", "Send transcript was never opened"))?;
+        if !t.finished {
+            self.emit_text(id, t.accumulator.finish(now() as f64)?, None)?;
+            t.finished = true;
+        }
+        Ok(t.accumulator.rows().into_iter().map(text_row).collect())
+    }
+    pub async fn file_changes_finish(
+        &self,
+        id: &SendIdentity,
+        through: Option<u64>,
+    ) -> R<Option<W>> {
+        self.barrier(id, through, "file_changes_finish").await?;
+        self.hooks.finish_file_changes(id.clone()).await
+    }
+    pub async fn mark_failed_user_message(
+        &self,
+        id: &SendIdentity,
+        input_id: &WireText,
+        through: u64,
+    ) -> R<bool> {
+        valid_identity(input_id, "inputId")?;
+        self.barrier(id, Some(through), "presentation_mark_failed_user_message")
+            .await?;
+        self.state.lock().await.dispatcher.mark_failed_user_message(
+            &id.conversation_id,
+            &id.send_id,
+            input_id,
+        )
+    }
+    pub async fn native_commands(&self, id: &SendIdentity) -> R<Vec<NativeCommand>> {
+        id.validate()?;
+        Ok(self
+            .state
+            .lock()
+            .await
+            .dispatcher
+            .native_commands(&id.conversation_id, &id.send_id))
+    }
+    pub async fn owns_active_terminal_run(
+        &self,
+        id: &SendIdentity,
+        call: &WireText,
+        terminal: &WireText,
+    ) -> R<bool> {
+        id.validate()?;
+        valid_identity(call, "toolCallId")?;
+        valid_identity(terminal, "terminalId")?;
+        Ok(self.state.lock().await.dispatcher.owns_active_terminal_run(
+            &id.conversation_id,
+            &id.send_id,
+            call,
+            terminal,
+        ))
+    }
+    /// Run a synchronous admission fence while the active presentation
+    /// identity is still owned by this dispatcher. Never await external I/O
+    /// from the callback.
+    pub(crate) async fn with_active_terminal_run<T>(
+        &self,
+        id: &SendIdentity,
+        call: &WireText,
+        terminal: &WireText,
+        admit: impl FnOnce() -> R<T>,
+    ) -> R<Option<T>> {
+        id.validate()?;
+        valid_identity(call, "toolCallId")?;
+        valid_identity(terminal, "terminalId")?;
+        let state = self.state.lock().await;
+        if !state.dispatcher.owns_active_terminal_run(
+            &id.conversation_id,
+            &id.send_id,
+            call,
+            terminal,
+        ) {
+            return Ok(None);
+        }
+        admit().map(Some)
+    }
+    pub async fn restore(&self, owner: &WireText, history: &ToolHistory) -> R<Vec<W>> {
+        valid_identity(owner, "conversationId")?;
+        let mut state = self.state.lock().await;
+        let rows = state.dispatcher.restore(owner, history)?;
+        for row in &rows {
+            if let Some(id) = text(row, "id") {
+                if !self.render.contains(owner, id) {
+                    let send = text(row, "sendId").cloned().unwrap_or_else(|| "".into());
+                    self.render.render(owner, &send, row.clone(), true, None)?;
+                }
+            }
+        }
+        Ok(rows)
+    }
+    /// Real Root receipt for every ordered frame. No physical inbox ACK is
+    /// synthesized here: the inbox owner ACKs only after this returns success.
+    pub async fn terminal(&self, owner: &WireText, batch: &TerminalBatch) -> R<bool> {
+        valid_identity(owner, "conversationId")?;
+        let _lane = self.terminal_lane.lock().await;
+        {
+            let mut state = self.state.lock().await;
+            if state.closed || self.shutdown.is_cancelled() {
+                return Err(fault("presentation_terminal", "Presentation is closed"));
+            }
+            state.dispatcher.terminal(owner, batch)?;
+        }
+        for (i, frame) in batch.frames.iter().enumerate() {
+            let cursor = batch
+                .after
+                .checked_add(i as u64 + 1)
+                .ok_or_else(|| fault("presentation_terminal", "Terminal cursor overflow"))?;
+            let packet = obj([
+                ("conversationId", tx(owner)),
+                (
+                    "frame",
+                    obj([
+                        ("stream_id", tx(&batch.stream_id)),
+                        ("cursor", num(cursor)),
+                        ("terminal_id", tx(&frame.native.terminal_id)),
+                        ("command_id", num(1)),
+                        ("bytes_base64", st(&frame.bytes_base64)),
+                        (
+                            "completed",
+                            W::Bool(frame.kind == TerminalFrameKind::Completed),
+                        ),
+                    ]),
+                ),
+            ]);
+            let receipt = self
+                .root
+                .terminal_output(packet, self.shutdown.child_token())
+                .await?;
+            if receipt.get("duplicate").and_then(W::as_bool).is_none() {
+                return Err(fault(
+                    "presentation_terminal",
+                    "Invalid Root terminal persistence receipt",
+                ));
+            }
+        }
+        Ok(true)
+    }
+    pub async fn display_delta(&self, input: &W) -> R<W> {
+        let owner = identity(input, "conversationId")?;
+        let (Some(events), Some(terminals)) = (
+            input.get("events").and_then(W::as_array),
+            input.get("terminals").and_then(W::as_array),
+        ) else {
+            return Err(fault(
+                "presentation_display_delta",
+                "Invalid display delta envelope",
+            ));
+        };
+        if input.get("initial").is_some_and(|v| v.as_bool().is_none()) {
+            return Err(fault(
+                "presentation_display_delta",
+                "Invalid display delta envelope",
+            ));
+        }
+        let access = Arc::new(RootDisplayAccess {
+            owner: owner.clone(),
+            root: self.root.clone(),
+            cancel: self.shutdown.child_token(),
+        });
+        let mut builder = DisplayProjection::new(owner, self.tools.clone(), access, now);
+        for event in events {
+            if !display::is_display_event(event)
+                || nonempty(event, "source").is_none()
+                || nonempty(event, "type").is_none()
+                || !event
+                    .get("references")
+                    .and_then(W::as_array)
+                    .is_some_and(|r| {
+                        r.iter()
+                            .all(|r| text(r, "type").is_some() && text(r, "value").is_some())
+                    })
+            {
+                return Err(fault(
+                    "presentation_display_delta",
+                    "Invalid incremental event",
+                ));
+            }
+            builder.event(event).await?;
+        }
+        for raw in terminals {
+            let terminal = nonempty(raw, "terminal_id").filter(|s| !s.utf16().contains(&0));
+            let command = raw.get("command_id").and_then(safe).filter(|n| *n > 0);
+            let revision = nonempty(raw, "revision");
+            let (Some(terminal_id), Some(command_id), Some(revision)) =
+                (terminal, command, revision)
+            else {
+                return Err(fault(
+                    "presentation_display_delta",
+                    "Invalid terminal cache mutation",
+                ));
+            };
+            builder
+                .terminal(&DisplayTerminalChange {
+                    terminal_id,
+                    command_id,
+                    revision,
+                })
+                .await?;
+        }
+        Ok(builder.changes())
+    }
+    /// Close wakes barriers immediately, cancels the reader and joins it,
+    /// drains the terminal lane, and then releases local projection state.
+    pub async fn close(&self) -> R<()> {
+        self.shutdown.cancel();
+        self.changed.notify_waiters();
+        {
+            let mut state = self.state.lock().await;
+            state.closed = true;
+            state.started = false;
+        }
+        self.changed.notify_waiters();
+        let mut task = self.lifecycle.lock().await;
+        let joined = if let Some(reader) = task.as_mut() {
+            let joined = reader.await;
+            task.take();
+            joined.map_err(|e| {
+                WireHhError::from(HhError::from_std_error(
+                    "chat_workspace",
+                    "presentation_close",
+                    &e,
+                ))
+            })
+        } else {
+            Ok(())
+        };
+        let _lane = self.terminal_lane.lock().await;
+        let mut state = self.state.lock().await;
+        state.dispatcher.dispose();
+        state.transcripts.clear();
+        state.received.clear();
+        state.finished.clear();
+        self.render.clear();
+        joined
+    }
+}
+struct RootDisplayAccess {
+    owner: WireText,
+    root: Arc<dyn PresentationRoot>,
+    cancel: CancellationToken,
+}
+impl DisplayAccess for RootDisplayAccess {
+    fn tool(&self, _: ToolIdentity) -> BoxFuture<'_, R<Option<W>>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn row(&self, _: WireText) -> BoxFuture<'_, R<Option<W>>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn terminal(&self, id: WireText, command: u64) -> BoxFuture<'_, R<W>> {
+        Box::pin(async move {
+            let result = self
+                .root
+                .terminal_history(
+                    obj([
+                        ("conversationId", tx(&self.owner)),
+                        ("terminal_id", tx(&id)),
+                        ("command_id", num(command)),
+                    ]),
+                    self.cancel.child_token(),
+                )
+                .await?;
+            let (Some(ansi), Some(completed)) = (
+                text(&result, "ansiBase64"),
+                result.get("completed").and_then(W::as_bool),
+            ) else {
+                return Err(HhError::new(
+                    "desktop",
+                    "history",
+                    "protocol_error",
+                    "Database returned invalid terminal history",
+                )
+                .into());
+            };
+            Ok(obj([
+                ("ansiBase64", tx(ansi)),
+                ("completed", W::Bool(completed)),
+            ]))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bytes::Bytes;
+    use futures_util::stream;
+    fn wire(s: &str) -> W {
+        W::parse_js(s).unwrap()
+    }
+    const EPOCH: &str = "0123456789abcdef0123456789abcdef";
+    struct FixtureRoot {
+        receiver: SyncMutex<Option<tokio::sync::mpsc::UnboundedReceiver<R<Bytes>>>>,
+        receipts: SyncMutex<Vec<W>>,
+    }
+    impl PresentationRoot for FixtureRoot {
+        fn events(&self, _: Option<String>, _: CancellationToken) -> BoxFuture<'_, R<ByteStream>> {
+            Box::pin(async move {
+                let rx = self
+                    .receiver
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .ok_or_else(|| stream_fault("no fixture stream"))?;
+                Ok(Box::pin(stream::unfold(rx, |mut rx| async move {
+                    rx.recv().await.map(|v| (v, rx))
+                })) as ByteStream)
+            })
+        }
+        fn terminal_history(&self, _: W, _: CancellationToken) -> BoxFuture<'_, R<W>> {
+            Box::pin(async { Ok(obj([("ansiBase64", st("")), ("completed", W::Bool(false))])) })
+        }
+        fn terminal_output(&self, input: W, _: CancellationToken) -> BoxFuture<'_, R<W>> {
+            Box::pin(async move {
+                self.receipts.lock().unwrap().push(input);
+                Ok(obj([("duplicate", W::Bool(false))]))
+            })
+        }
+    }
+    #[derive(Default)]
+    struct Hooks {
+        emitted: SyncMutex<Vec<(String, W)>>,
+        controls: SyncMutex<Vec<W>>,
+        changed: Notify,
+    }
+    impl PresentationHooks for Hooks {
+        fn emit(&self, event: &str, payload: W) -> R<()> {
+            self.emitted.lock().unwrap().push((event.into(), payload));
+            self.changed.notify_one();
+            Ok(())
+        }
+        fn on_send_finished(&self, frame: W) -> R<()> {
+            self.controls.lock().unwrap().push(frame);
+            self.changed.notify_one();
+            Ok(())
+        }
+    }
+    fn fixture() -> (
+        Arc<PresentationOwner>,
+        Arc<Hooks>,
+        tokio::sync::mpsc::UnboundedSender<R<Bytes>>,
+    ) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let hooks = Arc::new(Hooks::default());
+        let root = Arc::new(FixtureRoot {
+            receiver: SyncMutex::new(Some(rx)),
+            receipts: SyncMutex::new(vec![]),
+        });
+        let owner = PresentationOwner::new(
+            root,
+            hooks.clone(),
+            &wire(include_str!("../../assets/tool_status.json")),
+            &wire(include_str!("../../assets/token.json")),
+        )
+        .unwrap();
+        (owner, hooks, tx)
+    }
+    fn frame(n: u64, payload: &str) -> Bytes {
+        Bytes::from(format!("id: {EPOCH}.{n}\ndata: {payload}\n\n"))
+    }
+    #[tokio::test]
+    async fn concurrent_start_reuses_authoritative_stream_and_close_is_absorbing() {
+        let (owner, _, _tx) = fixture();
+        let (a, b) = tokio::join!(owner.ensure_started(), owner.ensure_started());
+        assert_ne!(a.unwrap(), b.unwrap());
+        assert!(owner.start().await.is_err());
+        owner.close().await.unwrap();
+        assert!(owner.ensure_started().await.is_err());
+    }
+    #[test]
+    fn cursor_and_split_sse() {
+        let mut cursor = Cursor::default();
+        let (e, n) = cursor.inspect(&format!("{EPOCH}.7")).unwrap();
+        cursor.commit(format!("{EPOCH}.7"), e, n);
+        assert!(cursor.inspect(&format!("{EPOCH}.9")).is_err());
+        assert!(cursor.inspect(&format!("{EPOCH}.6")).is_ok());
+        let mut decoder = SseDecoder::default();
+        let mut one = b"id: abc\r\ndata: \"\xc3".as_slice();
+        assert!(decoder.take_line(&mut one).unwrap().unwrap().is_none());
+        assert!(decoder.take_line(&mut one).unwrap().is_none());
+        let mut two = b"\xa9\"\r\n\r\n".as_slice();
+        assert!(decoder.take_line(&mut two).unwrap().unwrap().is_none());
+        assert_eq!(
+            decoder.take_line(&mut two).unwrap().unwrap().unwrap(),
+            ("abc".into(), "\"é\"".into())
+        );
+    }
+    #[tokio::test]
+    async fn native_count_eof_is_not_send_finished_and_close_wakes_barrier() {
+        let (owner, hooks, tx) = fixture();
+        owner.start().await.unwrap();
+        let id = SendIdentity::new("conv", "send").unwrap();
+        owner
+            .begin(
+                &id,
+                &ProviderProfile {
+                    vendor: "openai".into(),
+                    endpoint: "chat_completions".into(),
+                },
+            )
+            .await
+            .unwrap();
+        tx.send(Ok(frame(1,r#"{"conversationId":"conv","sendId":"send","event":{"kind":"event","source":"host_desktop","type":"user_message","sequence":1,"timestamp_ms":10,"level":1,"references":[],"data":{"input_id":"send","content":"hello"}}}"#))).unwrap();
+        owner.checkpoint(&id, Some(1)).await.unwrap();
+        tx.send(Ok(frame(2,r#"{"kind":"native_eof","conversationId":"conv","sendId":"send","sendStartedAtMs":10,"sessionEndedAtMs":12}"#))).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let wake = hooks.changed.notified();
+                if hooks.emitted.lock().unwrap().iter().any(|(_, v)| {
+                    v.get("row").and_then(|r| r.get("type")).and_then(W::as_str)
+                        == Some("session_duration")
+                }) {
+                    break;
+                }
+                wake.await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(hooks.controls.lock().unwrap().is_empty());
+        let rows = hooks.emitted.lock().unwrap();
+        let clock = rows
+            .iter()
+            .find_map(|(_, v)| {
+                v.get("row")
+                    .filter(|r| string(r, "type") == Some("session_duration"))
+            })
+            .unwrap();
+        assert!(clock.get("finalized").is_none());
+        drop(rows);
+        tx.send(Ok(frame(3,r#"{"kind":"send_finished","conversationId":"conv","sendId":"send","status":"completed","throughPosition":"42"}"#))).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let wake = hooks.changed.notified();
+                if !hooks.controls.lock().unwrap().is_empty() {
+                    break;
+                }
+                wake.await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            owner.last_transport_id().await.as_deref(),
+            Some(format!("{EPOCH}.3").as_str())
+        );
+        let waiting = {
+            let o = owner.clone();
+            let id = id.clone();
+            tokio::spawn(async move { o.checkpoint(&id, Some(2)).await })
+        };
+        owner.close().await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), waiting)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_err()
+        );
+    }
+}

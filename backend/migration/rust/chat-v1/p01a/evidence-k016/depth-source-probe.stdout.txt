@@ -1,0 +1,7 @@
+{"depth":127,"parsedDepth":127,"readError":null,"postBytes":255,"sendError":null}
+{"depth":128,"parsedDepth":128,"readError":null,"postBytes":257,"sendError":null}
+{"depth":129,"parsedDepth":129,"readError":null,"postBytes":259,"sendError":null}
+{"depth":512,"parsedDepth":512,"readError":null,"postBytes":1025,"sendError":null}
+{"depth":2048,"parsedDepth":2048,"readError":null,"postBytes":4097,"sendError":null}
+{"depth":8192,"parsedDepth":8192,"readError":null,"postBytes":null,"sendError":"RangeError"}
+{"depth":16384,"parsedDepth":16384,"readError":null,"postBytes":null,"sendError":"RangeError"}

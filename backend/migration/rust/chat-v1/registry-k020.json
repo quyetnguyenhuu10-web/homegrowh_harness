@@ -1,0 +1,1093 @@
+{
+  "record_id": "CHAT-V1-K020",
+  "source_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "branch": "rust-chat/knowledge-v1",
+  "prior_registry": {
+    "path": "registry-k019.json",
+    "sha256": "b4ba9e6d26c563f54a67fb216827fcce1384d00a6953e1c8163bc0d7d414fef8"
+  },
+  "policy": "K010 authoritative; absolute Chat independence; no Root implementation read/reuse, no polling, no TS fallback, no production edits, no commit",
+  "target_sha256": {
+    "assets/token.json": "35926dc42a75596b20150ade23c356f101086f9275bdce771942db21b19a9669",
+    "Cargo.lock": "70e52e7790c654d9a604c09a7d868e02e7b2ce856d42d1af7d699818363abb01",
+    "Cargo.toml": "78a4c0cd49b5f1828a563e10ef621648f9975ae9140b6f7808722f2477878451",
+    "src/backend/conversation_views.rs": "8718385a8432ef20724bed8e55cca2140f44c4e534659939d3d039e0bd3b9991",
+    "src/backend/legacy_model.rs": "affa4b27616e5428b5d97c86c42254f8a757fbb78a6b5d0662eaedffc0785108",
+    "src/backend/local_config.rs": "e32f73be770ff9fbdc90a1c077d84d0546f257a1bb5174cd74b0d1503cca94bf",
+    "src/backend/mod.rs": "806d42afff71b0523be872135269d15c8f615d8cd4f9b119b7818862ccee0652",
+    "src/backend/model_cache.rs": "4fa7d0f674148adb015c420bcefaa8cf4ce10a63b17c757cd2804f984c4d37e3",
+    "src/backend/model_catalog.rs": "5ff1fe2550588df73b3b0a2b7272b2fb50f6a01ba19d4241035dd6d5bb734ef4",
+    "src/backend/model_registry.rs": "0cf09e8fccd2fcd004be0864982c565a996f74ff1363a144136518ec74e75d12",
+    "src/backend/navigation_catalog.rs": "e11b5ef67701ab4d6eebb7635932c5fb732b6f935192959bf49c24ad971941ee",
+    "src/backend/navigation_state.rs": "a97301364e7ab96702bfa3208a797a8a33114bee6bb99274fa602ff8408ed1dc",
+    "src/backend/permission_catalog.rs": "bd25ae2c012334512a13efb362c5def01a3cd6cf87dd5d00f63dfa80b67e5a32",
+    "src/backend/root_endpoint_client/cancellation.rs": "b0b3e1ead9edc8c9075b535fc49935264db2990230a4a131a53cb43b39895bba",
+    "src/backend/root_endpoint_client/http1.rs": "39b10adce44ce7d97c3a02e5a57d44d5ec6be57ae32c566b4ce79d34aabeb40b",
+    "src/backend/root_endpoint_client.rs": "85fbce52bf84ce4cfa151fc502e32d19d1e40e20b6e9ba4e0a41a069612149ee",
+    "src/backend/storage_ready.rs": "08f90a67fdcc27642595ddc88bab13fe4f64ba547fef85169cb9be7d89681fb5",
+    "src/backend/vendor_conversation_query.rs": "7e15a982fd7ce5e8dbbb365d71a2e7dc02bda7456a01c46b7e8a9e7b118c691a",
+    "src/backend/workspace_directory_validator.rs": "15f1a95b5440f6d1e9a9b2cd9ed14e99bdb5b457b22a8936c0c6cbc0c4df2dbe",
+    "src/dependencies/error_contract/mod.rs": "d267a93e94863d47ef6cf270acc55c2800368ee52d5a7806d7a826889ea27685",
+    "src/dependencies/error_contract/normalization.rs": "2e5fda1b883f5de69dd9c365625ae9a92586932a5439a030afaa37681c807a69",
+    "src/dependencies/json_wire/mod.rs": "47734440e26a7dc07bd186dbf9ed83244b64cad622039440883cb80694ae1b93",
+    "src/dependencies/json_wire/parser.rs": "23d33dce3fd481d4eddae2eb4c2c7053927f294d122a502ecd675368ca56d7d4",
+    "src/dependencies/mod.rs": "291ed3881004cc479bbd6290cf3c348a1d58c859520039a53fcf22ef529ec2fd",
+    "src/dependencies/parse_token.rs": "902634fc76d8de001ce518959163d3f22edc72c966ce34c41b525e155562b251",
+    "src/dependencies/retry_parser.rs": "4b690b61b90d8fe13f5027b7b56ffb963ef416e65bb5f190151ec19fa423361c",
+    "src/dependencies/session_model_catalog.rs": "5f49acec3ac8636fd5e26caefd7dab2239ed8015cc31b72c16328ca252e7d07e",
+    "src/dependencies/session_static_config.rs": "06207104d245a6be38c067bb3574509a2823c7b61dc90a35b81cf7c4275f6161",
+    "src/dependencies/text_transcript.rs": "8d8e91c6c2f67b0beab32bd4ecc1c9658e1131211e01657029ec79fe819030b2",
+    "src/dependencies/timeline_window.rs": "11796c79b96be569c2210293e2a86bcf692760bd253a0e34b38d14c1bc514d85",
+    "src/dependencies/tool_lifecycle.rs": "c7099f94bff6b3b5e60a2b02f3728f29c2394c78a254bff54aa10cbcd2133312",
+    "src/lib.rs": "962da67842ec9fe2c56529d4e4e7de1772a4757621ee9e45dddf884b904f8620",
+    "tests/conversation_views.rs": "4c131a4f0d1d048731fd7c410bf430f81c35e588e193bdda5892160b180dc509",
+    "tests/error_contract.rs": "f0713cbc602a0870dd42e9a76dea7a954ddc374e32a2f62485ae3fca7995b4c5",
+    "tests/json_wire.rs": "17b6a539db4341c1bd1c928987b36e97fde4148a96be7d004077c33028ec83de",
+    "tests/navigation.rs": "ffbf0a19cc980c163f21c241f10d0014852cb99719bb14cf00f49977a3c5c5ee",
+    "tests/parse_token.rs": "a5c3394c7b9eed134bb8cd31390730cc04ba3cf4ae217a8ed8e05a8169ba8872",
+    "tests/retry_parser.rs": "48d9fb8fc1397bc5d14c2f197ef17da17ffb6644750f039a1f880ad963c69af4",
+    "tests/root_endpoint_client.rs": "52b48069d7647c9516b424ecf2206fbe9ffca68f78eb431c46ea4030f9200c38",
+    "tests/root_endpoint_headers.rs": "092ed94d7c754afe7782030de55e55e92205a1cb4b31bef8a4684ecd4e9afcc1",
+    "tests/root_endpoint_tls.rs": "98b07a421230f0160f6bf6f37948cc411cc57af2b6d976abcc2d0cd7d689d192",
+    "tests/text_transcript.rs": "07bc938e273582d2807e97a4289ccfe945b1c72a9a9de9a91f2a4abb11bff3f7",
+    "tests/timeline_window.rs": "c0b0defd13ce36b6559a4612de8cee3c9ecd220c7169817210c21efbe0c0794b",
+    "tests/tool_lifecycle.rs": "5461e3e7092c86fde9ccad0bd0e813197a93204bed6ede3a4f5bb236bce04a99",
+    "src/dependencies/tool_status_parser.rs": "2f0ba98fd7b21529187e27379c5ec19b7b41c08a301d27146433f6ebfd4de3a7",
+    "src/dependencies/tool_presentation_dispatcher.rs": "82cf44c3d3354054b8522a8d33e63af4bbad62fee0a5aa7a5154c02b3cb8e696",
+    "src/backend/display_projection.rs": "702d13a07b51b9ae940b8e16490d8dd06edb314e9d949e3e9cf6323c674d4544",
+    "src/backend/presentation.rs": "abce474f89551e91bbcecdbe5d8404111ec42d9ee5d8feb7967562a5766999fc",
+    "assets/tool_status.json": "3702f2428aaba7fa8a7498b81b5fb3a4a65934e5b61bca3b2d24e3df13a98f1c"
+  },
+  "changed_files": [
+    {
+      "path": "Cargo.lock",
+      "prior": "065a474ad2aefd42808f22ecc24eb7aa2b9610b3eeeda0d3442fd76ebf7ee980",
+      "current": "70e52e7790c654d9a604c09a7d868e02e7b2ce856d42d1af7d699818363abb01"
+    },
+    {
+      "path": "Cargo.toml",
+      "prior": "2dfd7a0c870fc52b63e4b733deea332362c26a9838dcb6df8e7797c5f38d15a3",
+      "current": "78a4c0cd49b5f1828a563e10ef621648f9975ae9140b6f7808722f2477878451"
+    },
+    {
+      "path": "src/backend/local_config.rs",
+      "prior": "daed505e7c9a6d319950c2e0d40b5aa5d0533e9b851a019faa8bac62c88504e9",
+      "current": "e32f73be770ff9fbdc90a1c077d84d0546f257a1bb5174cd74b0d1503cca94bf"
+    },
+    {
+      "path": "src/backend/mod.rs",
+      "prior": "e1a0ac749c7c70d6309e54127a1799ae27aba581d9daa12ef3325cd6aa3634cf",
+      "current": "806d42afff71b0523be872135269d15c8f615d8cd4f9b119b7818862ccee0652"
+    },
+    {
+      "path": "src/dependencies/mod.rs",
+      "prior": "8955aaab21ba0939101c712cc71687dbc8ab51eeae954c0b516632fe24369bfb",
+      "current": "291ed3881004cc479bbd6290cf3c348a1d58c859520039a53fcf22ef529ec2fd"
+    },
+    {
+      "path": "src/dependencies/session_model_catalog.rs",
+      "prior": "185b8dc23532b48fdb057137bc3e15c823df43fb32607cd83ba5c499d45741c8",
+      "current": "5f49acec3ac8636fd5e26caefd7dab2239ed8015cc31b72c16328ca252e7d07e"
+    },
+    {
+      "path": "src/dependencies/tool_status_parser.rs",
+      "prior": null,
+      "current": "2f0ba98fd7b21529187e27379c5ec19b7b41c08a301d27146433f6ebfd4de3a7"
+    },
+    {
+      "path": "src/dependencies/tool_presentation_dispatcher.rs",
+      "prior": null,
+      "current": "82cf44c3d3354054b8522a8d33e63af4bbad62fee0a5aa7a5154c02b3cb8e696"
+    },
+    {
+      "path": "src/backend/display_projection.rs",
+      "prior": null,
+      "current": "702d13a07b51b9ae940b8e16490d8dd06edb314e9d949e3e9cf6323c674d4544"
+    },
+    {
+      "path": "src/backend/presentation.rs",
+      "prior": null,
+      "current": "abce474f89551e91bbcecdbe5d8404111ec42d9ee5d8feb7967562a5766999fc"
+    },
+    {
+      "path": "assets/tool_status.json",
+      "prior": null,
+      "current": "3702f2428aaba7fa8a7498b81b5fb3a4a65934e5b61bca3b2d24e3df13a98f1c"
+    }
+  ],
+  "dag": {
+    "topological_order": [
+      "src/lib.rs",
+      "src/backend/mod.rs",
+      "src/dependencies/mod.rs",
+      "src/backend/conversation_views.rs",
+      "src/backend/local_config.rs",
+      "src/backend/model_catalog.rs",
+      "src/backend/navigation_catalog.rs",
+      "src/backend/navigation_state.rs",
+      "src/backend/permission_catalog.rs",
+      "src/backend/presentation.rs",
+      "src/backend/storage_ready.rs",
+      "src/backend/vendor_conversation_query.rs",
+      "src/backend/workspace_directory_validator.rs",
+      "src/dependencies/session_static_config.rs",
+      "src/dependencies/timeline_window.rs",
+      "src/backend/legacy_model.rs",
+      "src/backend/model_cache.rs",
+      "src/backend/model_registry.rs",
+      "src/backend/display_projection.rs",
+      "src/backend/root_endpoint_client.rs",
+      "src/dependencies/parse_token.rs",
+      "src/dependencies/session_model_catalog.rs",
+      "src/dependencies/retry_parser.rs",
+      "src/dependencies/text_transcript.rs",
+      "src/dependencies/tool_presentation_dispatcher.rs",
+      "src/backend/root_endpoint_client/cancellation.rs",
+      "src/backend/root_endpoint_client/http1.rs",
+      "src/dependencies/tool_lifecycle.rs",
+      "src/dependencies/tool_status_parser.rs",
+      "src/dependencies/error_contract/mod.rs",
+      "src/dependencies/error_contract/normalization.rs",
+      "src/dependencies/json_wire/mod.rs",
+      "src/dependencies/json_wire/parser.rs"
+    ],
+    "edges": [
+      {
+        "from": "src/backend/conversation_views.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/conversation_views.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/conversation_views.rs",
+        "to": "src/dependencies/timeline_window.rs"
+      },
+      {
+        "from": "src/backend/display_projection.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/display_projection.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/display_projection.rs",
+        "to": "src/dependencies/retry_parser.rs"
+      },
+      {
+        "from": "src/backend/display_projection.rs",
+        "to": "src/dependencies/text_transcript.rs"
+      },
+      {
+        "from": "src/backend/display_projection.rs",
+        "to": "src/dependencies/tool_presentation_dispatcher.rs"
+      },
+      {
+        "from": "src/backend/display_projection.rs",
+        "to": "src/dependencies/tool_status_parser.rs"
+      },
+      {
+        "from": "src/backend/legacy_model.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/legacy_model.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/local_config.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/local_config.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/conversation_views.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/display_projection.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/legacy_model.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/local_config.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/model_cache.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/model_catalog.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/model_registry.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/navigation_catalog.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/navigation_state.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/permission_catalog.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/presentation.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/root_endpoint_client.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/storage_ready.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/vendor_conversation_query.rs"
+      },
+      {
+        "from": "src/backend/mod.rs",
+        "to": "src/backend/workspace_directory_validator.rs"
+      },
+      {
+        "from": "src/backend/model_cache.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/model_catalog.rs",
+        "to": "src/backend/legacy_model.rs"
+      },
+      {
+        "from": "src/backend/model_catalog.rs",
+        "to": "src/backend/model_cache.rs"
+      },
+      {
+        "from": "src/backend/model_catalog.rs",
+        "to": "src/backend/model_registry.rs"
+      },
+      {
+        "from": "src/backend/model_catalog.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/model_catalog.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/model_catalog.rs",
+        "to": "src/dependencies/session_model_catalog.rs"
+      },
+      {
+        "from": "src/backend/model_registry.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/model_registry.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/navigation_catalog.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/navigation_catalog.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/navigation_state.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/navigation_state.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/permission_catalog.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/permission_catalog.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/backend/display_projection.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/backend/root_endpoint_client.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/dependencies/parse_token.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/dependencies/text_transcript.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/dependencies/tool_lifecycle.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/dependencies/tool_presentation_dispatcher.rs"
+      },
+      {
+        "from": "src/backend/presentation.rs",
+        "to": "src/dependencies/tool_status_parser.rs"
+      },
+      {
+        "from": "src/backend/root_endpoint_client.rs",
+        "to": "src/backend/root_endpoint_client/cancellation.rs"
+      },
+      {
+        "from": "src/backend/root_endpoint_client.rs",
+        "to": "src/backend/root_endpoint_client/http1.rs"
+      },
+      {
+        "from": "src/backend/root_endpoint_client.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/root_endpoint_client.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/root_endpoint_client/cancellation.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/storage_ready.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/storage_ready.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/vendor_conversation_query.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/vendor_conversation_query.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/backend/workspace_directory_validator.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/backend/workspace_directory_validator.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/error_contract/mod.rs",
+        "to": "src/dependencies/error_contract/normalization.rs"
+      },
+      {
+        "from": "src/dependencies/error_contract/mod.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/json_wire/mod.rs",
+        "to": "src/dependencies/json_wire/parser.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/parse_token.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/retry_parser.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/session_model_catalog.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/session_static_config.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/text_transcript.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/timeline_window.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/tool_lifecycle.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/tool_presentation_dispatcher.rs"
+      },
+      {
+        "from": "src/dependencies/mod.rs",
+        "to": "src/dependencies/tool_status_parser.rs"
+      },
+      {
+        "from": "src/dependencies/parse_token.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/parse_token.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/retry_parser.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/retry_parser.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/session_model_catalog.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/session_static_config.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/session_static_config.rs",
+        "to": "src/dependencies/session_model_catalog.rs"
+      },
+      {
+        "from": "src/dependencies/text_transcript.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/text_transcript.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/timeline_window.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/timeline_window.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/tool_lifecycle.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/tool_presentation_dispatcher.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/tool_presentation_dispatcher.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/dependencies/tool_presentation_dispatcher.rs",
+        "to": "src/dependencies/tool_lifecycle.rs"
+      },
+      {
+        "from": "src/dependencies/tool_presentation_dispatcher.rs",
+        "to": "src/dependencies/tool_status_parser.rs"
+      },
+      {
+        "from": "src/dependencies/tool_status_parser.rs",
+        "to": "src/dependencies/error_contract/mod.rs"
+      },
+      {
+        "from": "src/dependencies/tool_status_parser.rs",
+        "to": "src/dependencies/json_wire/mod.rs"
+      },
+      {
+        "from": "src/lib.rs",
+        "to": "src/backend/mod.rs"
+      },
+      {
+        "from": "src/lib.rs",
+        "to": "src/dependencies/mod.rs"
+      }
+    ],
+    "asset_edges": [
+      {
+        "from": "src/dependencies/parse_token.rs",
+        "to": "assets/token.json",
+        "sha256": "35926dc42a75596b20150ade23c356f101086f9275bdce771942db21b19a9669"
+      },
+      {
+        "from": "src/dependencies/tool_status_parser.rs",
+        "to": "assets/tool_status.json",
+        "sha256": "3702f2428aaba7fa8a7498b81b5fb3a4a65934e5b61bca3b2d24e3df13a98f1c"
+      }
+    ],
+    "nodes": [
+      "src/backend/conversation_views.rs",
+      "src/backend/display_projection.rs",
+      "src/backend/legacy_model.rs",
+      "src/backend/local_config.rs",
+      "src/backend/mod.rs",
+      "src/backend/model_cache.rs",
+      "src/backend/model_catalog.rs",
+      "src/backend/model_registry.rs",
+      "src/backend/navigation_catalog.rs",
+      "src/backend/navigation_state.rs",
+      "src/backend/permission_catalog.rs",
+      "src/backend/presentation.rs",
+      "src/backend/root_endpoint_client.rs",
+      "src/backend/root_endpoint_client/cancellation.rs",
+      "src/backend/root_endpoint_client/http1.rs",
+      "src/backend/storage_ready.rs",
+      "src/backend/vendor_conversation_query.rs",
+      "src/backend/workspace_directory_validator.rs",
+      "src/dependencies/error_contract/mod.rs",
+      "src/dependencies/error_contract/normalization.rs",
+      "src/dependencies/json_wire/mod.rs",
+      "src/dependencies/json_wire/parser.rs",
+      "src/dependencies/mod.rs",
+      "src/dependencies/parse_token.rs",
+      "src/dependencies/retry_parser.rs",
+      "src/dependencies/session_model_catalog.rs",
+      "src/dependencies/session_static_config.rs",
+      "src/dependencies/text_transcript.rs",
+      "src/dependencies/timeline_window.rs",
+      "src/dependencies/tool_lifecycle.rs",
+      "src/dependencies/tool_presentation_dispatcher.rs",
+      "src/dependencies/tool_status_parser.rs",
+      "src/lib.rs"
+    ],
+    "scope": "Authored Rust module dependency edges (not runtime or full transitive third-party audit)",
+    "cycles": 0
+  },
+  "validation": {
+    "command": "cargo fmt --check; cargo test --locked --offline -j 1; cargo clippy --locked --offline --all-targets -j 1",
+    "exit": 0,
+    "passed": 122,
+    "failed": 0,
+    "new_authored_tests": 16,
+    "new_owner_tests": 14,
+    "repair_tests": 2,
+    "log": {
+      "path": "evidence-k020/cargo-test-joint-initial.stdout.txt",
+      "sha256": "32858bf6ae34235ebfecae262a19558e74ec92edca13b2cd41f668d389e8ede5"
+    },
+    "clippy": {
+      "exit": 0,
+      "warnings": "present",
+      "path": "evidence-k020/clippy.stdout.txt",
+      "sha256": "62d6b46a26a2a2fddb7ecc1b744e7c2bcc8ebef90f92d0ec309cfb7aa4fb6891"
+    },
+    "fmt": {
+      "exit": 0,
+      "path": "evidence-k020/cargo-fmt.stdout.txt"
+    },
+    "note": "Authored suite only, not G5/G6"
+  },
+  "cargo_metadata": {
+    "lock_registry": 181,
+    "lock_local": 1,
+    "lock_other": 0,
+    "manifest_lock_changed": true,
+    "new_direct_registry_dependencies": [
+      "base64",
+      "sha2"
+    ],
+    "full_offline_metadata": {
+      "status": "NOT_RUN K020; prior K019 exit 101 uncached rsqlite-vfs v0.1.1"
+    },
+    "windows_filtered_metadata": {
+      "exit": 0,
+      "platform": "x86_64-pc-windows-msvc",
+      "registry": 159,
+      "local": 1,
+      "other": 0,
+      "path": "evidence-k020/cargo-metadata-windows.json",
+      "sha256": "4d81fc257e39f328829961ccea41f192c2f0b95a3efb73878fba45fefd461fba"
+    }
+  },
+  "reverse_dependency_impact": [
+    "Presentation composes existing RootEndpointClient, token/transcript, dispatcher and durable projection; actual service hooks and close admission remain",
+    "Dispatcher consumes canonical Tool Status and existing lifecycle; terminal peer receipt/ACK explicit",
+    "Display uses existing retry parser and stable tool-row IDs; prior rows and history are read-only ports",
+    "K019 actual target corrections limited to local_config and session_model_catalog; independent delta not certified"
+  ],
+  "p01a": {
+    "C002": {
+      "expanded": "6/8",
+      "origins": "30/30",
+      "frozen_B": "46/46",
+      "C": "44/46",
+      "new_differential": "15/16",
+      "report": "../chat-p01a-g5-k014-c002/.local/verification/g5-k014/report.json",
+      "target": "K013",
+      "routes": "19/19",
+      "mime": "PASS",
+      "private_ca": "0/1",
+      "sha256": "0814eca16eabc8654f707aec126d8b4b88066e862e9564f5b9c41675698a93fc",
+      "outside_build": "34/34",
+      "frozen_A": "46/46",
+      "tls_untrusted": "1/1 calibrated"
+    },
+    "G5": "OPEN; K016 C005 scoped independent evidence accepted, genuine eager CA load timing corrected K017; fresh K017 verification not run",
+    "unresolved": [
+      "Independent K017 TLS first-use delta",
+      "TLS constructor env snapshot vs process startup and optional trust switches",
+      "arbitrary JS runtime abort reasons not certified",
+      "genuine JSON depth 128 divergence; iterative safe parse/serialize/clone/drop and error cause handling",
+      "full reachable third-party/native no-polling audit",
+      "G6 actual caller substitution"
+    ],
+    "G6": "NOT_RUN",
+    "G4": "K017 TLS first-use corrected, authored 55/55 joint",
+    "C003": {
+      "summary_sha256": "179c94bd9a57b430b78640e2c4ac75c64827beda6741f791b0804c42cf623753",
+      "summary": "../chat-p01a-g5-k014-c003/.local/verification/g5-k014-json/summary.json",
+      "lock": "p01a/json-target-lock-k014.json",
+      "counts": {
+        "frozen": 35,
+        "heldout": 24,
+        "sourcePassed": 59,
+        "targetPassed": 59,
+        "exactTrace": 59,
+        "semanticOnly": 0,
+        "numberObservationChecks": 13,
+        "nativeChecks": 1,
+        "firstDivergence": null
+      },
+      "target": "pre-informational K014 JSON snapshot, 15 pins",
+      "worktree": "chat-p01a-g5-k014-c003",
+      "request": "p01a/test-request-g5-json-k014.md",
+      "status": "Scoped PASS accepted by A for exact pinned pre-informational JSON snapshot; no full G5 claim",
+      "artifacts": {
+        "summary.json": "179c94bd9a57b430b78640e2c4ac75c64827beda6741f791b0804c42cf623753",
+        "baseline.json": "ad99addf942dbadab66e8232875e469729226d0a9f57dade8876ff27ff39dcf6",
+        "target.json": "0441a8157694cdcb3a8ce90ec8239b6ce3b393cfbcd68db040c2897921983e1e",
+        "fixture-lock.json": "b2a9ab8d157677a963f03f316dc3c6fff7468966dc6a99def337a0f2b52e7014",
+        "post-pins.json": "dc1df8f9fa48896f0e2af8a49e06ce67fdf3c848cc3a672d41caf2495e4de2fb",
+        "target-unit-tests.txt": "292a7189c808758d1d688e24c66c41176b0ac56db2d1e8b02c49e22c4bb1ef8c",
+        "build.txt": "fcffe7f73911d0e9c89e1ed858b9289a9765cc37dc34c0df2a760d7900575e64",
+        "target.stdout.txt": "9caf0d0169d2114deb46f67df0fe3a282b1b505cc7c6fe91902b4afae7492740"
+      },
+      "commands": [
+        "node .local/verification/g5-k014-json/runner.mjs",
+        "cargo build --locked --manifest-path .local/verification/g5-k014-json/adapter-crate/Cargo.toml --bin c003",
+        "node .local/verification/g5-k014-json/runner.mjs .local/verification/g5-k014-json/adapter-crate/target/debug/c003.exe",
+        "node .local/verification/g5-k014-json/verify-observation.mjs",
+        "cargo test --locked --manifest-path .local/verification/g5-k014-json/adapter-crate/Cargo.toml"
+      ],
+      "exits": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "authored_tests": "37/37 separately"
+    },
+    "G3": "historical scoped PASS unchanged",
+    "C005": {
+      "status": "Completed scoped K016 independent verification; genuine TLS first-use divergence; historical raw failures retained",
+      "branch": "rust-chat/k016-g5-c005",
+      "target_lock": "p01a/target-lock-k016.json",
+      "worktree": "chat-k016-g5-c005",
+      "request": "p01a/test-request-g5-delta-k016.md",
+      "lock_sha256": "b415657096132c9c8fe6a97d593b36de48c8a2678e894ba0801fac873993f0ba",
+      "report": "../chat-k016-g5-c005/.local/verification/k016-c005/p01a-report.md",
+      "sha256": "6cff16cb278e2e40763e2873b17b93643c652c09fe555fe0d771cd60715c0402",
+      "counts": {
+        "tls_followup": "9/9",
+        "sse_calibration": "3/3",
+        "old_delta": "15/16 raw",
+        "target_pins": "19/19",
+        "frozen_A_B": "45/46 each raw",
+        "origins": "30/30",
+        "fresh_C": "25/25 expected",
+        "frozen_C": "46/46",
+        "expanded": "8/8 actual A/B/C",
+        "fresh_A_B": "23/25 raw each"
+      }
+    },
+    "baseline_defect": {
+      "probe": "p01a/evidence-k016/abort-source-probe.stdout.txt",
+      "sha256": "c81babf05c237a0839f8317fa36ce402793c8034ed27341ba54cd409e905ab29",
+      "decision": "preserve supplied six-field HHError, no fake JS stack accessor; raw source probe retained",
+      "status": "EVIDENCED_NONBLOCKING",
+      "id": "FETCH_ABORT_REASON_STACK_MUTATION"
+    }
+  },
+  "error_contract": {
+    "C004": {
+      "command": "cargo test --locked --offline -- --nocapture --test-threads=1",
+      "passed": 12,
+      "exit": 0,
+      "sha256": "fa826f6a1cbc2b6684c4c8bad36cea8cde8e1dffde76255c34c8bf1cecfc51e3",
+      "report": "../chat-error-k014-g5-c004/.local/verification/g5-k014/report.md",
+      "failed": 0
+    },
+    "G5": "K013 C004 scoped 12/12 PASS; K014 wire API reverse impact and actual new API production substitution open",
+    "unresolved": [
+      "Native CBOR projection",
+      "bounded APIs actual caller integration",
+      "K014 wire representation reverse impact"
+    ],
+    "G6": "NOT_RUN",
+    "G2_G3": "historical scoped 21/21 PASS",
+    "G4": "current authored tests 9/9 PASS"
+  },
+  "retry_parser": {
+    "G3": "ACCEPTED scoped: independent direct behavior/caller/held-out and actual closure audit PASS; raw frozen 102/103 FAIL retained as proven verifier defect under user authorization",
+    "G6": "NOT_RUN",
+    "B": {
+      "worktree": "chat-retry-k014-b001",
+      "test_sha256": "16e7cc7f343c588e56cc709145f33c0fae090f89666a876d67ad336edc720827",
+      "exits": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "built_sha256": "eac27d38f9be8389d95d02c3d16d94dc5b47c2220cde4afe449e7e66eb2c7683",
+      "tests": "6/6",
+      "commands": [
+        "npm ci --no-audit --no-fund",
+        "npm run build",
+        "npm run typecheck",
+        "node --test tests/retry.test.mjs tests/retry-reconstruction.test.mjs"
+      ],
+      "source_sha256": "6dc7b05b67948a63a317f622a80e2da54fb64e4641b79430bb8238d7e00c9547"
+    },
+    "C002_worktree": "chat-retry-k014-g3-c002",
+    "G2_report": {
+      "public_passed": 103,
+      "original_passed": 2,
+      "sha256": "4b88b2b11c4e46964c1f858ca5b2abcd74ba78bd59693f8a88a7e9808fe3ac3e",
+      "held_out_passed": 10,
+      "exit": 0,
+      "path": "../chat-retry-k014-g2-c001/.local/verification/retry-k014-g2-c001/baseline-summary.md"
+    },
+    "G2": "accepted scoped PASS",
+    "G5": "ACCEPTED scoped independent K016 direct/native typed view 93/93; actual Native decode and Display integration not certified",
+    "G4": "IMPLEMENTED; authored 6/6 PASS",
+    "G0_G1": "source pins/knowledge locked",
+    "C002": {
+      "public_exit": 1,
+      "public_trace_sha256": "ea1ae84c07bb61e4955d91b3ec60b897d5e579e14dc4d666406cfc1d052fc5bb",
+      "heldout_exit": 0,
+      "emit_exit": 0,
+      "heldout": "10/10 byte-identical",
+      "independent_manual_closure": "PASS; no delegate/Root/polling/external edge",
+      "actual_display": "9/9",
+      "report": "../chat-retry-k014-g3-c002/.local/verification/retry-k014-g3-c002/verification-summary.md",
+      "original": "2/2",
+      "original_exit": 0,
+      "public": "102/103",
+      "static": "1/2 frozen",
+      "build_manifest_sha256": "a0e34022e24de493f2bb64526852740572a6c4b93314295a9b12d4c0eff3bf19",
+      "typecheck_exit": 0,
+      "first_divergence": "public.mjs:40:199 negative:pure-closure hardcodes exact legacy private helper names",
+      "direct": "92/92",
+      "sha256": "b3efbdc79a0bdb3f42fd31ae57f3a8170884be1419e4249143651a16d9865f34"
+    },
+    "G3_decision": {
+      "sha256": "6f917fbe0011fc284d0c9fe21ee5dfb9f66cdb00efedb4037a3d708028814709",
+      "classification": "VERIFIER_DEFECT",
+      "path": "dependency-knowledge/retry-parser-g4-k016.md"
+    },
+    "limit": "Native typed u64 view not actual Native decoder; arbitrary JS BigInt beyond native wire not certified, Display caller not ported",
+    "C005": {
+      "heldout": 6,
+      "report": "../chat-k016-g5-c005/.local/verification/k016-c005/retry-report.md",
+      "sha256": "d4153126c34d70d0564327933f5752041ea70d88da7097bc7bc131e796875d6d",
+      "threads": 8,
+      "cases": 93,
+      "exit": 0,
+      "public": 87
+    }
+  },
+  "audit": {
+    "evidence": "batch-review-k020.md",
+    "third_party_full": "OPEN",
+    "Root": "external peer only; no Root source edge",
+    "production": "unchanged",
+    "authored_polling": "No authored polling identified in scoped review; SSE/Notify bounded waits; full reachable audit OPEN"
+  },
+  "local_evidence_sha256": {
+    "batch-k020.md": "a88197465ae238d7fd220d4aea9a866c50c08bac88ff40db9d88c825f11bd74b",
+    "batch-lock-k020.json": "2b80b30529691c9eff8af9305ee4f7736c396be80d61224084154c11532e50e1",
+    "target-lock-k020.json": "77118dd1c7e7742871c0e3516f2aa942ce8641e6fa19e9f8b746bca1d558e6bf",
+    "test-request-batch-k020.md": "1b62ebb148fc23b4c97b1c29143d9c85e93c756704e7036e30ac458ceab86338",
+    "batch-review-k020.md": "4309428edc2107c6a7c92b344b865a6948885b0fa7b5bb7e19d4286f76d636b8",
+    "dependency-graph-k020.json": "144a02ebc4b866e88f291a1cbdf41e58642186f7da9f0666e202a44091441159",
+    "evidence-k020/build-candidate-lock.py": "7613eaef81dbc5b4cc4bb35eb103a2a516950ca4976089fdf3df8a3d6273991f",
+    "evidence-k020/cargo-check-initial.stdout.txt": "48fe0e16422a6f9844237c20f1cf6b63e6c85cbb19f6033870f5b646309db388",
+    "evidence-k020/cargo-fmt.stdout.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "evidence-k020/cargo-metadata-windows.json": "4d81fc257e39f328829961ccea41f192c2f0b95a3efb73878fba45fefd461fba",
+    "evidence-k020/cargo-metadata-windows.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "evidence-k020/cargo-test-joint-initial.stdout.txt": "32858bf6ae34235ebfecae262a19558e74ec92edca13b2cd41f668d389e8ede5",
+    "evidence-k020/cargo-test-lib-initial.stdout.txt": "d902dd95b3db735208d7ecfa3630c05dec222a620367e73ca161df538a2292bb",
+    "evidence-k020/clippy.stdout.txt": "62d6b46a26a2a2fddb7ecc1b744e7c2bcc8ebef90f92d0ec309cfb7aa4fb6891",
+    "evidence-k020/exits.json": "7597e65c26da5c685f83c8fda50cb98c63fc6b688e1dd36facf62bc9723c720f",
+    "evidence-k020/finalize-registry.py": "75313a73d76dcda652d1ca67f116169e0a1788a99d9b1b44ce7c6e30768af6cd",
+    "evidence-k020/freeze-c001.py": "3779cd6a569a459d4020c24ec7350c0d66ae65a143da8c9ca2bfadf61c43a5ca",
+    "evidence-k020/k019-c001-diff.json": "1ec7849af58ff282eea2fbed6835a745452be444f549ddcf7267f1ce70294558",
+    "evidence-k020/k019-c001-report.md": "1c054a93ffae5f764f75eb0ad4a2e8bbc42e9369b4db42298cfa63419ff96a75",
+    "evidence-k020/k019-c001-session-diff.json": "1d35680e8e46d3ec9a1a25e69d486148e72b50ea6da214b45c29537cd29b059c",
+    "evidence-k020/target-lock-c001.json": "4e94aa3e0d560ba4ae3b1ecdce338a74d66a055c0137e19376060316782c7677"
+  },
+  "accepted_publics_added": 0,
+  "deleted_dossiers": 0,
+  "note": "K020 implementation-first substantial batch; preserve raw independent FAIL; no historical registry modification or certification without evidence.",
+  "viewport": {
+    "G4": "IMPLEMENTED; authored 6/6 PASS",
+    "B": {
+      "tests": "24/24",
+      "historical_direct_test": "23/24 exit 1, existing artifact test requires npm_execpath",
+      "worktree": "chat-viewport-k016-b001",
+      "commands": [
+        "npm ci --ignore-scripts --no-audit --no-fund",
+        "npm run typecheck",
+        "npm run build",
+        "npm test"
+      ],
+      "exits": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "source_sha256": "8d41602237de3ca667bc10789adb00c6035dab35cd179e0c467c8f53940d2b33",
+      "dist_sha256": "7c316eaabc0988450abbd222484bc698a1270ea8e74fec3de4840a51ed6d9e1e",
+      "test_sha256": "29bebc52afa7f2788917b55b7e9e5e6bf8c25d754d8d40f5048e00ea94f856ae"
+    },
+    "G0_G1": "locked timeline-window dossier and eight pins",
+    "G3": "ACCEPTED scoped under explicit user authorization; raw 44/45 FAIL preserved",
+    "G5": "NOT_RUN",
+    "G2": "ACCEPTED scoped 45/45 actual +4/4 original",
+    "C002_worktree": "chat-viewport-k016-g3-c002",
+    "G2_report": {
+      "architecture": 1,
+      "original_passed": 4,
+      "sha256": "3afbede036ac9e9f8009f6ed7501565d4a8785599b575faa619dc33f3ec35565",
+      "compiler": "NOT_RUN in C001",
+      "direct": 34,
+      "exit": 0,
+      "original_exit": 0,
+      "path": "../chat-viewport-k016-g2-c001/.g2-c001-private/report.md",
+      "caller": 10
+    },
+    "G6": "NOT_RUN",
+    "C002": {
+      "original": "4/4 source and emitted",
+      "raw": "44/45 exit 1",
+      "sha256": "5ab8e6fdfac32f1b2fd459a610fb7fd900338e54531d82fe03f8b2b07e0d3d57",
+      "classification": "VERIFIER_DEFECT: literal type-only import check",
+      "typecheck_exit": 0,
+      "direct": 34,
+      "report": "../chat-viewport-k016-g3-c002/.g2-c001-private/g3-c002-report.md",
+      "behavior": "44/44",
+      "actual_caller": 10,
+      "emit_exit": 0,
+      "closure": "PASS"
+    },
+    "G3_decision": {
+      "sha256": "da09f7a2cddab51e9aeb8f91bea16763eef914e6134f8a9ed011a82597afd0a4",
+      "path": "dependency-knowledge/timeline-window-g4-k017.md"
+    }
+  },
+  "batch_k018": {
+    "G6": "NOT_RUN",
+    "modules": [
+      "conversation_views",
+      "navigation_catalog",
+      "navigation_state",
+      "vendor_conversation_query",
+      "text_transcript",
+      "parse_token",
+      "tool_lifecycle"
+    ],
+    "G2_G3": "DEFERRED where missing; no retrospective certification",
+    "G4": "IMPLEMENTED provisional 7 modules",
+    "limits": [
+      "Real service/Root/Native/DB/renderer integration not built",
+      "Navigation serialized exclusive owner, no overlapping JS return-time parity claim",
+      "Views actual async port admission/close/drain integration and notify non-reentrancy required",
+      "Typed transcript/lifecycle admission, token immutable decoded document domain",
+      "Known K017 JSON depth/TLS delta and whole reachable dependency audit open"
+    ],
+    "extension_lock": {
+      "pins": 9,
+      "path": "batch-extension-lock-k018.json",
+      "sha256": "7488be39a88f548fa6e1a3df240d74254cb67654cf3943f2c71ac82f9544da2a"
+    },
+    "target_lock": {
+      "pins": 34,
+      "path": "target-lock-k018.json",
+      "sha256": "1578387bf9a31256766fc6ce5c31413ce42b4328c9e1daf8c8047c017b427c8b"
+    },
+    "G5": "Independent C001/C002 started, not accepted",
+    "C002": {
+      "scope": "actual conversation views and viewport",
+      "status": "STARTED, result not accepted",
+      "worktree": "chat-batch-k018-c002",
+      "branch": "rust-chat/batch-k018-c002"
+    },
+    "test_request": {
+      "path": "test-request-batch-k018.md",
+      "sha256": "9088e31466fda5a0aaa9ca6561bc4530038c20b7eb1f87e88b7d9217a6529d17"
+    },
+    "policy": "Implementation-first grouped documented slices; formal G2/G3 missing evidence DEFERRED/NOT_RUN, no gate PASS or cutover inferred; verify after batch; zero polling and independence unchanged",
+    "source_lock": {
+      "pins": 19,
+      "path": "batch-lock-k018.json",
+      "sha256": "e921c32b616e863f9672e03ad0f927f764d48e093875c0f6a1704df3bc61e8bb"
+    },
+    "new_authored_tests": 24,
+    "C001": {
+      "scope": "navigation/catalog/vendor/token/transcript/lifecycle",
+      "status": "STARTED, result not accepted",
+      "worktree": "chat-batch-k018-c001",
+      "branch": "rust-chat/batch-k018-c001"
+    },
+    "physical_source_lines": 2283
+  },
+  "batch_k019": {
+    "state": "CANDIDATE_LOCKED",
+    "new_modules": [
+      "src/backend/legacy_model.rs",
+      "src/backend/local_config.rs",
+      "src/backend/model_cache.rs",
+      "src/backend/model_catalog.rs",
+      "src/backend/model_registry.rs",
+      "src/backend/permission_catalog.rs",
+      "src/backend/storage_ready.rs",
+      "src/backend/workspace_directory_validator.rs",
+      "src/dependencies/session_model_catalog.rs",
+      "src/dependencies/session_static_config.rs"
+    ],
+    "physical_lines_including_tests": 3165,
+    "new_authored_tests": 27,
+    "source_knowledge_pins": 33,
+    "target_pins": 44,
+    "g2_g3": "DEFERRED where missing evidence",
+    "g4": "AUTHORED_CANDIDATE_PASS",
+    "g5": "NOT_ACCEPTED; independent C001 snapshot prepared and requested",
+    "g6": "NOT_RUN",
+    "independent": {
+      "worktree": "../chat-batch-k019-c001",
+      "branch": "rust-chat/batch-k019-c001",
+      "preflight_target_pins": 44,
+      "preflight_input_pins": 33,
+      "run_id": "5287d7ab-a32c-4b7d-8879-c25f76314183",
+      "status": "REQUESTED; result not available at lock"
+    },
+    "k018_disposition": {
+      "C001": {
+        "normalized_pass": 113,
+        "strict_pass": 105,
+        "diagnostic_delta": 8,
+        "scope": "not full error parity"
+      },
+      "C002": {
+        "strict_pass": 7,
+        "total": 11,
+        "raw": "FAIL",
+        "baseline_defects": [
+          "loss of structured error cause",
+          "late duration after deletion"
+        ],
+        "contract_unknown": [
+          "cross-port recovery start order"
+        ],
+        "diagnostic_delta": "JS stack not fabricated"
+      },
+      "global_g5": "NOT_ACCEPTED"
+    },
+    "remaining_blockers": [
+      "Repository store/service composition, caller admission and actual event/ACK delivery",
+      "Independent K019 differential and K018 cross-channel ordering contract",
+      "JSON wire depth/iterative lifecycle and UTF16 config edge parity",
+      "TLS first-use independent delta",
+      "Presentation/display/dispatcher, Native/terminal/MCP, file changes/undo, workspace service/CLI and renderer integration",
+      "Full reachable ZERO POLLING/native/dependency audit; G6 actual cutover NOT_RUN"
+    ]
+  },
+  "batch_k020": {
+    "state": "CANDIDATE_LOCKED",
+    "new_modules": [
+      "src/dependencies/tool_status_parser.rs",
+      "src/dependencies/tool_presentation_dispatcher.rs",
+      "src/backend/display_projection.rs",
+      "src/backend/presentation.rs"
+    ],
+    "physical_lines_including_tests": 6095,
+    "new_authored_tests": 16,
+    "source_knowledge_pins": 31,
+    "target_pins": 49,
+    "g2_g3": "DEFERRED where missing evidence",
+    "g4": "AUTHORED_CANDIDATE_PASS",
+    "g5": "NOT_ACCEPTED; independent C001 snapshot prepared and requested",
+    "g6": "NOT_RUN",
+    "independent": {
+      "worktree": "../chat-batch-k020-c001",
+      "branch": "rust-chat/batch-k020-c001",
+      "preflight_target_pins": 49,
+      "preflight_input_pins": 31,
+      "run_id": "1ae588f9-06ef-41ba-9a81-2f6c0b1e9253",
+      "status": "REQUESTED; result not available at lock"
+    },
+    "k019_disposition": {
+      "C001_raw": "24/40 exact FAIL, 16 differences",
+      "report": "evidence-k020/k019-c001-report.md",
+      "sha256": "1c054a93ffae5f764f75eb0ad4a2e8bbc42e9369b4db42298cfa63419ff96a75",
+      "repairs": [
+        "four mixed-separator DTO cases",
+        "duplicate active ID data grouping",
+        "unsupported effort data"
+      ],
+      "remaining": "ten raw diagnostic/cause/parser differences; no strict parity certification",
+      "independent_delta": "NOT_ACCEPTED",
+      "side_effect_observations_equal": 14,
+      "settings_observations_equal": 15
+    },
+    "remaining_blockers": [
+      "Repository owner and service composition, actual admission and receipts",
+      "Independent K020 and K019 repair delta; remaining K019 diagnostic/cause differences, K018 cross-port order",
+      "JSON depth and UTF16 edge parity; TLS first-use independent delta",
+      "Presentation caller hooks and shutdown; reconnect/waiter and partial projection ordering",
+      "Native/terminal/MCP/file changes/undo, workspace service/CLI and renderer integration",
+      "Full reachable ZERO POLLING audit; G6 NOT_RUN"
+    ]
+  }
+}

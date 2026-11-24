@@ -1,0 +1,23 @@
+   Compiling hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.79s
+     Running tests\message_hub_native.rs (target\debug\deps\message_hub_native-bfab2dff308353b5.exe)
+
+running 1 test
+native executable=\\?\D:\homegrowh_harness\executable\homegrowth_harness.exe sha256=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+native ready pid=32748 endpoint=\\.\pipe\hh-chat-k022-6303f859-1527-4ac3-be0b-ceb2fb06eebf
+native handles: handle-1, handle-2
+native error: {"source":"message_hub","operation":"register","type":"address_in_use","message":"Address has an active owner","data":[{"address":"chat.k022.destination"}],"causes":[]}
+native error: {"source":"message_hub","operation":"send","type":"address_not_found","message":"Destination address not registered","data":[{"address":"chat.k022.absent"}],"causes":[]}
+native error: {"source":"message_hub","operation":"send","type":"permission_denied","message":"Reply address is not owned by sender","data":[{"reply_address":"chat.k022.destination"}],"causes":[]}
+native accepted: message-1
+native delivered: message-1, payload_bytes=65539
+native independent mailbox receive, unregister wakeup and local encode rejection: PASS
+native error: {"source":"message_hub","operation":"send","type":"address_not_found","message":"Destination address not registered","data":[{"address":"chat.k022.destination"}],"causes":[]}
+message_hub:read_frame:system_error: ReadFile failed
+message_hub:read_frame:system_error: ReadFile failed
+native EOF exit=exit code: 0; sha256=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+BLOCKER: Native server main 100ms and delivery 50ms polling remain; no zero-polling certification
+test installed_native_hub_direct_wire_and_receipts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+

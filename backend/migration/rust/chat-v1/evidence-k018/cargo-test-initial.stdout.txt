@@ -1,0 +1,108 @@
+   Compiling hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+error[E0277]: can't compare `&WireValue` with `bool`
+   --> tests\conversation_views.rs:282:5
+    |
+282 |     assert_eq!(field(field(&older, "response"), "hasNewer"), false);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&WireValue == bool`
+    |
+    = help: the trait `PartialEq<bool>` is not implemented for `&WireValue`
+help: consider dereferencing here
+   --> C:\Users\HP\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:46:22
+    |
+ 46 |                 if !(**left_val == *right_val) {
+    |                      +
+
+error[E0277]: can't compare `&WireValue` with `bool`
+   --> tests\conversation_views.rs:288:5
+    |
+288 |     assert_eq!(field(field(&older, "response"), "hasNewer"), true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&WireValue == bool`
+    |
+    = help: the trait `PartialEq<bool>` is not implemented for `&WireValue`
+help: consider dereferencing here
+   --> C:\Users\HP\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:46:22
+    |
+ 46 |                 if !(**left_val == *right_val) {
+    |                      +
+
+error[E0277]: can't compare `&WireValue` with `bool`
+   --> tests\conversation_views.rs:296:5
+    |
+296 |     assert_eq!(field(&detached, "atTail"), false);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&WireValue == bool`
+    |
+    = help: the trait `PartialEq<bool>` is not implemented for `&WireValue`
+help: consider dereferencing here
+   --> C:\Users\HP\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:46:22
+    |
+ 46 |                 if !(**left_val == *right_val) {
+    |                      +
+
+error[E0277]: can't compare `&WireValue` with `bool`
+   --> tests\conversation_views.rs:299:5
+    |
+299 |     assert_eq!(field(field(&newer, "response"), "hasNewer"), true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&WireValue == bool`
+    |
+    = help: the trait `PartialEq<bool>` is not implemented for `&WireValue`
+help: consider dereferencing here
+   --> C:\Users\HP\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:46:22
+    |
+ 46 |                 if !(**left_val == *right_val) {
+    |                      +
+
+error[E0277]: can't compare `&WireValue` with `bool`
+   --> tests\conversation_views.rs:301:5
+    |
+301 |     assert_eq!(field(field(&newer, "response"), "hasNewer"), false);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&WireValue == bool`
+    |
+    = help: the trait `PartialEq<bool>` is not implemented for `&WireValue`
+help: consider dereferencing here
+   --> C:\Users\HP\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:46:22
+    |
+ 46 |                 if !(**left_val == *right_val) {
+    |                      +
+
+error[E0277]: can't compare `&WireValue` with `bool`
+   --> tests\conversation_views.rs:353:5
+    |
+353 |     assert_eq!(field(row, "finalized"), true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&WireValue == bool`
+    |
+    = help: the trait `PartialEq<bool>` is not implemented for `&WireValue`
+help: consider dereferencing here
+   --> C:\Users\HP\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:46:22
+    |
+ 46 |                 if !(**left_val == *right_val) {
+    |                      +
+
+error[E0277]: can't compare `&WireValue` with `Value`
+   --> tests\conversation_views.rs:354:5
+    |
+354 |     assert_eq!(field(row, "durationMs"), json!(42));
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&WireValue == Value`
+    |
+    = help: the trait `PartialEq<Value>` is not implemented for `&WireValue`
+help: consider dereferencing here
+   --> C:\Users\HP\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:46:22
+    |
+ 46 |                 if !(**left_val == *right_val) {
+    |                      +
+
+error[E0277]: can't compare `&WireValue` with `bool`
+   --> tests\conversation_views.rs:359:5
+    |
+359 |     assert_eq!(field(field(change(&updated), "item"), "finalized"), true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&WireValue == bool`
+    |
+    = help: the trait `PartialEq<bool>` is not implemented for `&WireValue`
+help: consider dereferencing here
+   --> C:\Users\HP\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:46:22
+    |
+ 46 |                 if !(**left_val == *right_val) {
+    |                      +
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `hh-chat-backend` (test "conversation_views") due to 8 previous errors
+warning: build failed, waiting for other jobs to finish...

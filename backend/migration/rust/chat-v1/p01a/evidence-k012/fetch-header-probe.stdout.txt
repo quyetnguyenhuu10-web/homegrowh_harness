@@ -1,0 +1,12 @@
+image duplicate
+"image/png, image/jpeg" sse false image false sqlite false
+SSE duplicate
+"text/event-stream, application/json" sse false image false sqlite false
+SSE duplicate after params
+"text/event-stream; charset=utf-8, application/json" sse true image false sqlite false
+SQLite duplicate
+"application/vnd.sqlite3, application/vnd.sqlite3" sse false image false sqlite false
+Latin-1
+"text/event-stream; label=é" sse true image false sqlite false
+whitespace
+"image/png \t" sse false image false sqlite false

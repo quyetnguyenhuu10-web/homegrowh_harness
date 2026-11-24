@@ -1,0 +1,350 @@
+[
+  {
+    "owner": "service",
+    "name": "create-and-proof-delete",
+    "trace": [
+      [
+        "initialize",
+        true
+      ],
+      [
+        "peer",
+        "root.conversation.create",
+        {
+          "conversationId": "chat"
+        }
+      ],
+      [
+        "create-valid",
+        {
+          "id": "chat",
+          "title": "Fixture chat",
+          "link": {
+            "conversationId": "chat",
+            "repositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\source",
+            "repositoryFile": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\metadata\\chat\\repo.json",
+            "modelDirectory": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\metadata\\chat"
+          },
+          "directory": "R:/fixture/chat",
+          "databaseFile": "conversation.db"
+        }
+      ],
+      [
+        "snapshot",
+        [
+          {
+            "conversationId": "chat",
+            "repositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\source",
+            "repositoryFile": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\metadata\\chat\\repo.json",
+            "modelDirectory": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\metadata\\chat"
+          }
+        ]
+      ],
+      [
+        "peer",
+        "root.conversation.delete",
+        {
+          "conversationId": "chat"
+        }
+      ],
+      [
+        "delete-wrong-receipt",
+        {
+          "error": {
+            "source": "chat_workspace",
+            "operation": "conversation.delete",
+            "type": "validation_error",
+            "message": "Root did not confirm flat conversation deletion",
+            "data": [
+              {
+                "conversationId": "chat",
+                "receipt": {
+                  "deletedId": "wrong"
+                }
+              }
+            ],
+            "causes": []
+          }
+        }
+      ],
+      [
+        "repo-exists",
+        true
+      ],
+      [
+        "snapshot",
+        [
+          {
+            "conversationId": "chat",
+            "repositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\source",
+            "repositoryFile": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\metadata\\chat\\repo.json",
+            "modelDirectory": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-and-proof-delete\\metadata\\chat"
+          }
+        ]
+      ],
+      [
+        "peer",
+        "root.conversation.delete",
+        {
+          "conversationId": "chat"
+        }
+      ],
+      [
+        "emit",
+        "workspace_catalog",
+        {
+          "conversations": [],
+          "collapsedRepositories": []
+        }
+      ],
+      [
+        "delete-right-receipt",
+        {
+          "deletedId": "chat",
+          "selectedId": null,
+          "conversations": []
+        }
+      ],
+      [
+        "repo-exists",
+        false
+      ],
+      [
+        "snapshot",
+        []
+      ],
+      [
+        "close",
+        true
+      ],
+      [
+        "snapshot",
+        {
+          "error": {
+            "source": "chat_workspace",
+            "operation": "repository.snapshot",
+            "type": "validation_error",
+            "message": "Workspace Backend is not ready",
+            "data": [],
+            "causes": []
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "owner": "service",
+    "name": "create-compensation",
+    "trace": [
+      [
+        "initialize",
+        true
+      ],
+      [
+        "peer",
+        "root.conversation.create",
+        {
+          "conversationId": "orphan"
+        }
+      ],
+      [
+        "peer",
+        "root.conversation.delete",
+        {
+          "conversationId": "orphan"
+        }
+      ],
+      [
+        "create-orphan",
+        {
+          "error": {
+            "source": "chat_workspace_repository",
+            "operation": "repository_link",
+            "type": "system_error",
+            "message": "Cannot create a file when that file already exists. (os error 183)",
+            "data": [
+              {
+                "kind": "AlreadyExists",
+                "code": 183,
+                "category": "system"
+              },
+              {
+                "api": "mkdir",
+                "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-compensation\\metadata\\orphan",
+                "code": 183
+              }
+            ],
+            "causes": []
+          }
+        }
+      ],
+      [
+        "snapshot",
+        []
+      ],
+      [
+        "close",
+        true
+      ]
+    ]
+  },
+  {
+    "owner": "service",
+    "name": "compensation-failure",
+    "trace": [
+      [
+        "initialize",
+        true
+      ],
+      [
+        "peer",
+        "root.conversation.create",
+        {
+          "conversationId": "orphan"
+        }
+      ],
+      [
+        "peer",
+        "root.conversation.delete",
+        {
+          "conversationId": "orphan"
+        }
+      ],
+      [
+        "create-orphan-rollback-fails",
+        {
+          "error": {
+            "source": "chat_workspace",
+            "operation": "conversation_create",
+            "type": "validation_error",
+            "message": "Cannot roll back the newly created conversation",
+            "data": [],
+            "causes": [
+              {
+                "source": "chat_workspace_repository",
+                "operation": "repository_link",
+                "type": "system_error",
+                "message": "Cannot create a file when that file already exists. (os error 183)",
+                "data": [
+                  {
+                    "kind": "AlreadyExists",
+                    "code": 183,
+                    "category": "system"
+                  },
+                  {
+                    "api": "mkdir",
+                    "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\compensation-failure\\metadata\\orphan",
+                    "code": 183
+                  }
+                ],
+                "causes": []
+              },
+              {
+                "source": "fixture_peer",
+                "operation": "delete",
+                "type": "fixture_error",
+                "message": "controlled rollback rejection",
+                "data": [
+                  {
+                    "id": "orphan"
+                  }
+                ],
+                "causes": []
+              }
+            ]
+          }
+        }
+      ],
+      [
+        "snapshot",
+        []
+      ],
+      [
+        "close",
+        true
+      ]
+    ]
+  },
+  {
+    "owner": "service",
+    "name": "stale-catalog",
+    "trace": [
+      [
+        "initialize",
+        true
+      ],
+      [
+        "peer",
+        "root.conversation.create",
+        {
+          "conversationId": "chat"
+        }
+      ],
+      [
+        "create-valid",
+        {
+          "id": "chat",
+          "title": "Fixture chat",
+          "link": {
+            "conversationId": "chat",
+            "repositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\stale-catalog\\source",
+            "repositoryFile": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\stale-catalog\\metadata\\chat\\repo.json",
+            "modelDirectory": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\stale-catalog\\metadata\\chat"
+          },
+          "directory": "R:/fixture/chat",
+          "databaseFile": "conversation.db"
+        }
+      ],
+      [
+        "peer",
+        "root.conversation.list",
+        {}
+      ],
+      [
+        "defer-list",
+        true
+      ],
+      [
+        "peer",
+        "root.conversation.create",
+        {
+          "conversationId": "second"
+        }
+      ],
+      [
+        "create-second",
+        {
+          "id": "second",
+          "title": "Fixture second",
+          "link": {
+            "conversationId": "second",
+            "repositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\stale-catalog\\source",
+            "repositoryFile": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\stale-catalog\\metadata\\second\\repo.json",
+            "modelDirectory": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\stale-catalog\\metadata\\second"
+          },
+          "directory": "R:/fixture/second",
+          "databaseFile": "conversation.db"
+        }
+      ],
+      [
+        "resolve-stale-list",
+        [
+          {
+            "id": "chat",
+            "title": "Fixture chat",
+            "repositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\stale-catalog\\source"
+          },
+          {
+            "id": "second",
+            "title": "Fixture second",
+            "repositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\stale-catalog\\source"
+          }
+        ]
+      ],
+      [
+        "close",
+        true
+      ]
+    ]
+  }
+]

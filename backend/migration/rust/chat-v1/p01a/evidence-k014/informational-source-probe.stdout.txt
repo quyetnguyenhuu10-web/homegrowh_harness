@@ -1,0 +1,9 @@
+{"statuses":[100],"ok":false,"name":"TypeError","message":"fetch failed","cause":"UND_ERR_SOCKET","causeMessage":"bad response"}
+{"statuses":[101],"ok":false,"name":"TypeError","message":"fetch failed","cause":"ERR_ASSERTION","causeMessage":"The expression evaluated to a falsy value:\n\n  assert(upgrade)\n"}
+{"statuses":[102],"ok":true,"status":200,"value":{"value":true,"error":null}}
+{"statuses":[103],"ok":true,"status":200,"value":{"value":true,"error":null}}
+{"statuses":[104],"ok":true,"status":200,"value":{"value":true,"error":null}}
+{"statuses":[199],"ok":true,"status":200,"value":{"value":true,"error":null}}
+{"statuses":[100,103],"ok":false,"name":"TypeError","message":"fetch failed","cause":"UND_ERR_SOCKET","causeMessage":"bad response"}
+{"statuses":[103,100],"ok":false,"name":"TypeError","message":"fetch failed","cause":"UND_ERR_SOCKET","causeMessage":"bad response"}
+{"statuses":[100,100],"ok":false,"name":"TypeError","message":"fetch failed","cause":"UND_ERR_SOCKET","causeMessage":"bad response"}

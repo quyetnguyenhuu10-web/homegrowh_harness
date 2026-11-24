@@ -1,0 +1,42 @@
+[
+  {
+    "Algorithm": "SHA256",
+    "Hash": "7E2F93C8B54266CC3F260BE0979F19A80967B1891120A26F37449C489F34E765",
+    "Path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-rust-migration\\backend\\migration\\rust\\chat-v1\\evidence-k022\\independent-mcp-config-c001\\cases.json"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "2376C54973EF39BB7CF7E36A49CD3699A889114B46BD42A489FED6318C6716C2",
+    "Path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-rust-migration\\package\\chat-workspace\\rust\\src\\dependencies\\mcp_config.rs"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "01D0F5393DAFB417F5988FBDF0D7BD910C5B573AE7E94DFB523E5801B9E37338",
+    "Path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-rust-migration\\lib\\mcp-workspace\\src\\mcp_store.ts"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "7815E6507FA2DE5CF3469B03AA5FCA76EFB5B11704C6E8111D629596318EE500",
+    "Path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-rust-migration\\lib\\mcp-workspace\\src\\error.shared_leaf.ts"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "9CDEE68B114BFEB69C103FBB6776E6E7218E79636FEC0B1B64DEE4C9EB484BEE",
+    "Path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-rust-migration\\lib\\mcp-workspace\\src\\record.shared_leaf.ts"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "DEEE6B09B504773FF15F682867CA4C8B32C016B00CA9181F812656A0105AB4A4",
+    "Path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-rust-migration\\lib\\mcp-workspace\\src\\validation.ts"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "BE4854CDFD776DB28EE137CA33F5368E96CD95EF3E42CCBAF8B368D0DC071CF1",
+    "Path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-rust-migration\\lib\\mcp-workspace\\src\\validation.schemas.json"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "57977D1AB43211065B0EA3B8BD5580DA1061E2D4D6FE02C952F4484DDF354178",
+    "Path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-rust-migration\\lib\\mcp-workspace\\package-lock.json"
+  }
+]

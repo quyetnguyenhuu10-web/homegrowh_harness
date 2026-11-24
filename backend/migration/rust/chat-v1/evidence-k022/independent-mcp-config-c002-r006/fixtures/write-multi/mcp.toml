@@ -1,0 +1,11 @@
+[extra]
+foo = "bar"
+
+[mcpServers.b]
+name = "B"
+description = "line\nbreak"
+connected = true
+
+[mcpServers.a]
+type = "http"
+url = "https://example.com"

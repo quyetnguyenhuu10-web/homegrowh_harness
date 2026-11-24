@@ -1,0 +1,137 @@
+{
+  "counts": {
+    "parser": {
+      "total": 20,
+      "exact": 19
+    },
+    "dispatcher": {
+      "total": 8,
+      "exact": 8
+    },
+    "display": {
+      "total": 8,
+      "exact": 7
+    },
+    "presentation": {
+      "total": 4,
+      "exact": 4
+    }
+  },
+  "diffs": [
+    {
+      "owner": "parser",
+      "name": "bad-arguments",
+      "first": {
+        "path": "$.error.causes.0.message",
+        "source": "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+        "target": "expected JSON string at byte 1"
+      },
+      "source": {
+        "error": {
+          "source": "desktop_tool_status",
+          "operation": "parse",
+          "type": "protocol_error",
+          "message": "Invalid JSON arguments",
+          "data": [],
+          "causes": [
+            {
+              "source": "desktop_tool_status",
+              "operation": "JSON.parse",
+              "type": "syntax_error",
+              "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+              "data": [
+                {
+                  "api": "JSON.parse",
+                  "payload": "{"
+                },
+                {
+                  "name": "SyntaxError",
+                  "stack": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at JSON.parse (<anonymous>)\n    at decodeJson (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k020-c001\\lib\\tool-status\\src\\tool_status.public.ts:49:21)\n    at Object.parse (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k020-c001\\lib\\tool-status\\src\\tool_status.public.ts:389:46)\n    at file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k020-c001/independent-k020-c001/worker3-source.mjs:17:37",
+                  "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+                }
+              ],
+              "causes": []
+            }
+          ]
+        }
+      },
+      "target": {
+        "error": {
+          "source": "desktop_tool_status",
+          "operation": "parse",
+          "type": "protocol_error",
+          "message": "Invalid JSON arguments",
+          "data": [],
+          "causes": [
+            {
+              "source": "desktop_tool_status",
+              "operation": "JSON.parse",
+              "type": "syntax_error",
+              "message": "expected JSON string at byte 1",
+              "data": [
+                {
+                  "api": "JSON.parse",
+                  "payload": "{",
+                  "line": 0,
+                  "column": 0
+                }
+              ],
+              "causes": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "owner": "display",
+      "name": "invalid-image",
+      "first": {
+        "path": "$.0.1.native",
+        "source": {
+          "stack": "Error: Generated image lifecycle does not match asset availability\n    at generatedImageRow (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k020-c001\\package\\chat-workspace\\src\\backend\\display_projection.public.ts:59:11)\n    at Object.event (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k020-c001\\package\\chat-workspace\\src\\backend\\display_projection.public.ts:366:15)\n    at file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k020-c001/independent-k020-c001/worker3-source.mjs:37:41",
+          "message": "Generated image lifecycle does not match asset availability"
+        }
+      },
+      "source": [
+        [
+          "event-error",
+          {
+            "native": {
+              "stack": "Error: Generated image lifecycle does not match asset availability\n    at generatedImageRow (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k020-c001\\package\\chat-workspace\\src\\backend\\display_projection.public.ts:59:11)\n    at Object.event (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k020-c001\\package\\chat-workspace\\src\\backend\\display_projection.public.ts:366:15)\n    at file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k020-c001/independent-k020-c001/worker3-source.mjs:37:41",
+              "message": "Generated image lifecycle does not match asset availability"
+            }
+          }
+        ],
+        [
+          "changes",
+          {
+            "rows": [],
+            "tools": []
+          }
+        ]
+      ],
+      "target": [
+        [
+          "event-error",
+          {
+            "error": {
+              "source": "desktop",
+              "operation": "display_projection",
+              "type": "protocol_error",
+              "message": "Generated image lifecycle does not match asset availability",
+              "data": [],
+              "causes": []
+            }
+          }
+        ],
+        [
+          "changes",
+          {
+            "rows": [],
+            "tools": []
+          }
+        ]
+      ]
+    }
+  ]
+}

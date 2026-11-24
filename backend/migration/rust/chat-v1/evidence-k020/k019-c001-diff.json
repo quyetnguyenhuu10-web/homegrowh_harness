@@ -1,0 +1,470 @@
+{
+  "counts": {
+    "local": {
+      "total": 14,
+      "exact": 7
+    },
+    "permission": {
+      "total": 11,
+      "exact": 9
+    }
+  },
+  "diffs": [
+    {
+      "owner": "local",
+      "name": "discovered",
+      "source": {
+        "owner": "local",
+        "name": "discovered",
+        "ok": {
+          "appRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app",
+          "workspaceConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\configs\\chat-workspace.toml",
+          "workspaceRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\data",
+          "runtimePath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\configs\\runtimev2.toml",
+          "nativeExecutable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\runtime.exe",
+          "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\configs\\model_protocol.json",
+          "mcpConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\configs\\mcp.toml",
+          "protocols": {
+            "protocols": {
+              "fixture": {
+                "name": "alpha",
+                "enabled": true
+              }
+            }
+          },
+          "initialRepositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\repo",
+          "initialConversationId": "auto"
+        },
+        "side": [
+          true,
+          false
+        ]
+      },
+      "target": {
+        "ok": {
+          "appRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app",
+          "workspaceConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\configs/chat-workspace.toml",
+          "workspaceRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\data",
+          "runtimePath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\configs/runtimev2.toml",
+          "nativeExecutable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\runtime.exe",
+          "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\configs/model_protocol.json",
+          "mcpConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\configs/mcp.toml",
+          "protocols": {
+            "protocols": {
+              "fixture": {
+                "name": "alpha",
+                "enabled": true
+              }
+            }
+          },
+          "initialConversationId": "auto",
+          "initialRepositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-discovered\\app\\repo"
+        },
+        "side": [
+          true,
+          false
+        ],
+        "owner": "local",
+        "name": "discovered"
+      }
+    },
+    {
+      "owner": "local",
+      "name": "overrides",
+      "source": {
+        "owner": "local",
+        "name": "overrides",
+        "ok": {
+          "appRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app",
+          "workspaceConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\configs\\chat-workspace.toml",
+          "workspaceRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\alternate",
+          "runtimePath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\configs\\alternate.toml",
+          "nativeExecutable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\alternate.exe",
+          "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\configs\\alternate.json",
+          "mcpConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\uncreated-mcp.toml",
+          "protocols": {
+            "protocols": {
+              "other": {
+                "list": [
+                  1,
+                  false,
+                  null
+                ]
+              }
+            }
+          },
+          "initialRepositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\repo",
+          "initialConversationId": "custom_91"
+        },
+        "side": [
+          false,
+          true
+        ]
+      },
+      "target": {
+        "ok": {
+          "appRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app",
+          "workspaceConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\configs/chat-workspace.toml",
+          "workspaceRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\alternate",
+          "runtimePath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\configs\\alternate.toml",
+          "nativeExecutable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\alternate.exe",
+          "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\configs\\alternate.json",
+          "mcpConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\uncreated-mcp.toml",
+          "protocols": {
+            "protocols": {
+              "other": {
+                "list": [
+                  1,
+                  false,
+                  null
+                ]
+              }
+            }
+          },
+          "initialConversationId": "custom_91",
+          "initialRepositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-overrides\\app\\repo"
+        },
+        "side": [
+          false,
+          true
+        ],
+        "owner": "local",
+        "name": "overrides"
+      }
+    },
+    {
+      "owner": "local",
+      "name": "runtime-float",
+      "source": {
+        "owner": "local",
+        "name": "runtime-float",
+        "ok": {
+          "appRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app",
+          "workspaceConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\configs\\chat-workspace.toml",
+          "workspaceRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\data",
+          "runtimePath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\configs\\runtimev2.toml",
+          "nativeExecutable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\runtime.exe",
+          "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\configs\\model_protocol.json",
+          "mcpConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\configs\\mcp.toml",
+          "protocols": {
+            "protocols": {
+              "fixture": {
+                "name": "alpha",
+                "enabled": true
+              }
+            }
+          },
+          "initialRepositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\repo",
+          "initialConversationId": "auto"
+        },
+        "side": [
+          true,
+          false
+        ]
+      },
+      "target": {
+        "ok": {
+          "appRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app",
+          "workspaceConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\configs/chat-workspace.toml",
+          "workspaceRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\data",
+          "runtimePath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\configs/runtimev2.toml",
+          "nativeExecutable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\runtime.exe",
+          "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\configs/model_protocol.json",
+          "mcpConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\configs/mcp.toml",
+          "protocols": {
+            "protocols": {
+              "fixture": {
+                "name": "alpha",
+                "enabled": true
+              }
+            }
+          },
+          "initialConversationId": "auto",
+          "initialRepositoryPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-runtime-float\\app\\repo"
+        },
+        "side": [
+          true,
+          false
+        ],
+        "owner": "local",
+        "name": "runtime-float"
+      }
+    },
+    {
+      "owner": "local",
+      "name": "protocol-json",
+      "source": {
+        "owner": "local",
+        "name": "protocol-json",
+        "error": {
+          "source": "chat_workspace",
+          "operation": "chat_local_config",
+          "type": "configuration_error",
+          "message": "Invalid Chat-local model protocol JSON",
+          "data": [
+            {
+              "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-protocol-json\\app\\configs\\model_protocol.json",
+              "cause": "SyntaxError: Unexpected end of JSON input"
+            }
+          ],
+          "causes": []
+        },
+        "side": [
+          false,
+          false
+        ]
+      },
+      "target": {
+        "error": {
+          "source": "chat_workspace",
+          "operation": "chat_local_config",
+          "type": "configuration_error",
+          "message": "Invalid Chat-local model protocol JSON",
+          "data": [
+            {
+              "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-protocol-json\\app\\configs/model_protocol.json"
+            }
+          ],
+          "causes": [
+            {
+              "source": "chat_workspace",
+              "operation": "parse_json",
+              "type": "exception",
+              "message": "invalid JSON token at byte 13",
+              "data": [],
+              "causes": []
+            }
+          ]
+        },
+        "side": [
+          false,
+          false
+        ],
+        "owner": "local",
+        "name": "protocol-json"
+      }
+    },
+    {
+      "owner": "local",
+      "name": "repo-missing",
+      "source": {
+        "owner": "local",
+        "name": "repo-missing",
+        "native": {
+          "stack": "Error: ENOENT: no such file or directory, lstat 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-repo-missing\\app\\missing'\n    at async lstat (node:internal/fs/promises:1086:18)\n    at async resolveChatLocalConfig (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/plugins/chat-workspace/scripts/chat-local-config.mjs:84:18)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/independent-k019-c001/worker3-source.mjs:26:28",
+          "message": "ENOENT: no such file or directory, lstat 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-repo-missing\\app\\missing'",
+          "errno": -4058,
+          "code": "ENOENT",
+          "syscall": "lstat",
+          "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-repo-missing\\app\\missing"
+        },
+        "side": [
+          false,
+          false
+        ]
+      },
+      "target": {
+        "error": {
+          "source": "chat_workspace",
+          "operation": "chat_local_config",
+          "type": "system_error",
+          "message": "The system cannot find the file specified. (os error 2)",
+          "data": [
+            {
+              "kind": "NotFound",
+              "code": 2,
+              "category": "system"
+            },
+            {
+              "api": "symlink_metadata",
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-repo-missing\\app\\missing"
+            }
+          ],
+          "causes": []
+        },
+        "side": [
+          false,
+          false
+        ],
+        "owner": "local",
+        "name": "repo-missing"
+      }
+    },
+    {
+      "owner": "local",
+      "name": "missing-runtime",
+      "source": {
+        "owner": "local",
+        "name": "missing-runtime",
+        "native": {
+          "stack": "Error: ENOENT: no such file or directory, lstat 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-missing-runtime\\app\\configs\\absent.toml'\n    at async lstat (node:internal/fs/promises:1086:18)\n    at async configFile (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/plugins/chat-workspace/scripts/chat-local-config.mjs:21:16)\n    at async resolveChatLocalConfig (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/plugins/chat-workspace/scripts/chat-local-config.mjs:54:23)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/independent-k019-c001/worker3-source.mjs:26:28",
+          "message": "ENOENT: no such file or directory, lstat 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-missing-runtime\\app\\configs\\absent.toml'",
+          "errno": -4058,
+          "code": "ENOENT",
+          "syscall": "lstat",
+          "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-missing-runtime\\app\\configs\\absent.toml"
+        },
+        "side": [
+          false,
+          false
+        ]
+      },
+      "target": {
+        "error": {
+          "source": "chat_workspace",
+          "operation": "chat_local_config",
+          "type": "system_error",
+          "message": "The system cannot find the file specified. (os error 2)",
+          "data": [
+            {
+              "kind": "NotFound",
+              "code": 2,
+              "category": "system"
+            },
+            {
+              "api": "symlink_metadata",
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-missing-runtime\\app\\configs\\absent.toml"
+            }
+          ],
+          "causes": []
+        },
+        "side": [
+          false,
+          false
+        ],
+        "owner": "local",
+        "name": "missing-runtime"
+      }
+    },
+    {
+      "owner": "local",
+      "name": "no-repository",
+      "source": {
+        "owner": "local",
+        "name": "no-repository",
+        "ok": {
+          "appRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app",
+          "workspaceConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\configs\\chat-workspace.toml",
+          "workspaceRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\data",
+          "runtimePath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\configs\\runtimev2.toml",
+          "nativeExecutable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\runtime.exe",
+          "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\configs\\model_protocol.json",
+          "mcpConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\configs\\mcp.toml",
+          "protocols": {
+            "protocols": {
+              "fixture": {
+                "name": "alpha",
+                "enabled": true
+              }
+            }
+          },
+          "initialConversationId": "auto"
+        },
+        "side": [
+          true,
+          false
+        ]
+      },
+      "target": {
+        "ok": {
+          "appRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app",
+          "workspaceConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\configs/chat-workspace.toml",
+          "workspaceRoot": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\data",
+          "runtimePath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\configs/runtimev2.toml",
+          "nativeExecutable": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\runtime.exe",
+          "protocolPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\configs/model_protocol.json",
+          "mcpConfigPath": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\local-no-repository\\app\\configs/mcp.toml",
+          "protocols": {
+            "protocols": {
+              "fixture": {
+                "name": "alpha",
+                "enabled": true
+              }
+            }
+          },
+          "initialConversationId": "auto"
+        },
+        "side": [
+          true,
+          false
+        ],
+        "owner": "local",
+        "name": "no-repository"
+      }
+    },
+    {
+      "owner": "permission",
+      "name": "syntax",
+      "source": {
+        "owner": "permission",
+        "name": "syntax",
+        "native": {
+          "stack": "Error: Invalid TOML document: invalid value\n\n1:  version = [\n\n    at TomlError.x (file:///D:/homegrowh_harness/node_modules/smol-toml/dist/error.js:65:15)\n    at parseNumber (file:///D:/homegrowh_harness/node_modules/smol-toml/dist/extract.js:141:19)\n    at extractValue (file:///D:/homegrowh_harness/node_modules/smol-toml/dist/extract.js:86:12)\n    at parseArray (file:///D:/homegrowh_harness/node_modules/smol-toml/dist/struct.js:147:18)\n    at extractValue (file:///D:/homegrowh_harness/node_modules/smol-toml/dist/extract.js:53:15)\n    at parse (file:///D:/homegrowh_harness/node_modules/smol-toml/dist/parse.js:153:21)\n    at readWorkspacePermissionOptions (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/package/chat-workspace/src/backend/permission_catalog.public.ts:15:18)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/independent-k019-c001/worker3-source.mjs:32:28",
+          "message": "Invalid TOML document: invalid value\n\n1:  version = [\n",
+          "line": 2,
+          "column": 1,
+          "codeblock": "1:  version = [\n"
+        }
+      },
+      "target": {
+        "error": {
+          "source": "chat_workspace",
+          "operation": "configuration",
+          "type": "exception",
+          "message": "TOML parse error at line 1, column 13\n  |\n1 | version = [\n  |             ^\ninvalid array\nexpected `]`\n",
+          "data": [
+            {
+              "api": "toml::Table::from_str",
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\permission-syntax.toml",
+              "span": [
+                12,
+                12
+              ]
+            }
+          ],
+          "causes": []
+        },
+        "owner": "permission",
+        "name": "syntax"
+      }
+    },
+    {
+      "owner": "permission",
+      "name": "missing",
+      "source": {
+        "owner": "permission",
+        "name": "missing",
+        "native": {
+          "stack": "Error: ENOENT: no such file or directory, open 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\permission-missing.toml'\n    at async open (node:internal/fs/promises:697:25)\n    at async readFile (node:internal/fs/promises:1348:14)\n    at async readWorkspacePermissionOptions (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/package/chat-workspace/src/backend/permission_catalog.public.ts:15:24)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k019-c001/independent-k019-c001/worker3-source.mjs:32:28",
+          "message": "ENOENT: no such file or directory, open 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\permission-missing.toml'",
+          "errno": -4058,
+          "code": "ENOENT",
+          "syscall": "open",
+          "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\permission-missing.toml"
+        }
+      },
+      "target": {
+        "error": {
+          "source": "chat_workspace",
+          "operation": "configuration",
+          "type": "system_error",
+          "message": "The system cannot find the file specified. (os error 2)",
+          "data": [
+            {
+              "kind": "NotFound",
+              "code": 2,
+              "category": "system"
+            },
+            {
+              "api": "read",
+              "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k019-c001\\independent-k019-c001\\worker3-fs\\permission-missing.toml"
+            }
+          ],
+          "causes": []
+        },
+        "owner": "permission",
+        "name": "missing"
+      }
+    }
+  ]
+}

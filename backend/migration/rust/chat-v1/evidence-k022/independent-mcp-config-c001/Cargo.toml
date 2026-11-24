@@ -1,0 +1,10 @@
+[package]
+name = "independent-mcp-config-c001"
+version = "0.1.0"
+edition = "2024"
+[workspace]
+[dependencies]
+hh-chat-backend = { path = "../../../../../../package/chat-workspace/rust" }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+toml = { version = "0.8.23", features = ["preserve_order"] }
+

@@ -82,7 +82,21 @@ Shared S   -X-> Public/Support/Leaf/Shared khác
 
 **Gate kiến trúc:** không phát Knowledge Package hay xác nhận `PASS` khi thiếu dependency closure của slice, không rõ owner của cạnh quan trọng, vòng dependency vi phạm luật repo, hoặc impact của thay đổi chưa được xác định. Ghi `UNKNOWN/BLOCKED` rồi làm rõ bằng source và phép thử. **DAG chỉ hỗ trợ kiểm chứng có phạm vi; không tự nó chứng minh behavioral parity.**
 
+### Granularity Gate — mỗi Public một bản tri thức độc lập
+
+- **Bắt buộc một Knowledge Package riêng cho từng Public owner**, kể cả Support Public có contract/lifecycle độc lập và các owner được xuất từ cùng một file. Danh sách file, bản tóm tắt theo nhóm nghiệp vụ hoặc một package chung cho nhiều Public không thay thế các bản tri thức riêng. Public nhiều method cùng owner vẫn có một package nhưng từng method/event phải có contract và transition/test map riêng.
+- Inventory phải xuất từ export/caller/reachable DAG thực tế; mỗi Public có stable ID, owner, source revision/hash, package path, dependency/caller edges, trạng thái evidence. Public ngoài phạm vi phải có lý do `KEEP_EXTERNAL/REMOVE/UNKNOWN` và consumer evidence; không tự bỏ sót vì tên file không chứa public. Shared Leaf có hồ sơ dependency riêng khi mang invariant xuyên Public.
+- Mỗi bản phải đủ để một agent mới tự triển khai: exact inputs/outputs/wire/error, validation/defaults/bounds, lifecycle và state/transition/effect/receipt, concurrency/race/cancel/retry/cleanup, resource/durability/ownership, source_read_map (symbol/range/revision/hash), dependency closure/interaction graph, KEEP/TRANSFER/REMOVE/forbidden edges, ZERO POLLING audit và test matrix từng invariant (positive, negative, fault, substitution). Nêu rõ hành vi quan sát được, suy luận thiết kế đích và unknown chưa kiểm chứng; không thay nội dung bằng boilerplate hoặc chỉ dẫn chung “đọc file”.
+- A kiểm toán inventory ↔ package ↔ source ↔ test evidence từng Public. Thiếu package, thiếu contract critical hoặc gộp owner sai là `BLOCKED`; không tính một nhóm tài liệu là nhiều Public hoàn thành. Mọi revision mới giữ lịch sử và khóa hash riêng; phạm vi PASS của một Public không lan sang Public khác.
+
 ## Contract Preservation + Ownership Enforcement + Legacy Elimination — ràng buộc xuyên suốt
+
+### ABSOLUTE CHAT INDEPENDENCE — hard gate cho Chat Rust
+
+- Toàn bộ source, crate nội bộ, dependency implementation, build và runtime Chat Rust phải nằm trong `package/chat-workspace/`. Cấm import, copy, đọc làm mẫu, trích xuất shared crate hoặc tái sử dụng bất kỳ implementation Root nào (kể cả error, IPC, CBOR, HTTP/SSE, utility). Cấm dependency build tới Root hoặc SDK TS nghiệp vụ, Node sidecar, TS fallback, Root private DB/state và duplicate owner. Quy tắc này ưu tiên hơn mọi gợi ý reuse primitive ở G3/G4 đối với Chat.
+- Chỉ port symbol có caller thực từ source dependency gốc + public contract; Rust std/Cargo bên thứ ba được phép, không bắt buộc offline. Root là external HTTP/SSE service, Native C++ là external execution authority qua public wire. Canonical schema/DSL/data được phép có provenance và version, không dùng chung implementation. ZERO POLLING không ngoại lệ.
+- Gate: chứng minh 0 source/build edge Root, 0 internal implementation ngoài Chat, build từ bản sao độc lập không chứa Root hoặc TS SDK, runtime không fallback, actual Native receipt và parity; vi phạm dù test xanh là FAIL. Dependency chưa rõ caller/contract hoặc thiếu event/receipt là BLOCKED.
+- Sau mỗi Public đã đủ gate áp dụng, ghi biên bản bàn giao với source revision/hash, target path, contract, edge cases, evidence và status; dọn bản hướng dẫn migration tạm của phần hoàn tất theo yêu cầu người dùng, không làm mất frozen oracle/evidence, provenance hoặc lịch sử FAIL. Không xóa dossier chưa hoàn tất.
 
 **Kiểm chứng tương đương hành vi không phải bảo tồn mọi hành vi lịch sử.** Việc một hàm/endpoint từng chạy hoặc có test PASS không khiến nó trở thành trách nhiệm hợp lệ. **Owner chính thức là tiêu chuẩn chọn phạm vi**, dựa trên contract/thiết kế đã chốt và consumer thực, không dựa vào code còn tồn tại. Đọc [ownership-cleanup-verification.md](references/ownership-cleanup-verification.md) trước khi lập baseline, xuất biên bản hoặc port.
 
@@ -94,6 +108,16 @@ Shared S   -X-> Public/Support/Leaf/Shared khác
 - **DAG phải phản ánh kiến trúc đích:** ghi `forbidden_edges` và `removed_capabilities` cạnh `allowed_edges`. Source DAG gốc có thể chứa legacy để điều tra; **Target DAG không được tái tạo chúng**. Việc giữ lại một cạnh sai ownership dù không được gọi trong happy path vẫn là architectural defect.
 
 **Ownership Cleanup Gate (áp dụng trong G0–G6):** chỉ nhận `PASS` khi có căn cứ rõ về owner/contract hợp lệ, consumer legacy được chuyển, các đường bị cấm không còn truy cập/thực thi được và tests chứng minh cả **positive behavior + negative architecture**. Không tự xóa public contract còn consumer; trước tiên giải quyết chuyển owner/consumer hợp lệ, nếu không thể thì `BLOCKED`, **không dùng điều đó để bình thường hóa legacy vĩnh viễn**.
+
+### ZERO POLLING — cấm tuyệt đối cơ chế polling (G0–G6)
+
+**Polling là forbidden capability, không có ngoại lệ cho implementation tái tạo, implementation đích hoặc hệ thống sau cutover.** Cấm mọi cơ chế chủ động kiểm tra lặp lại trạng thái, điều kiện, dữ liệu, queue, process, file, DB, HTTP/RPC/IPC để phát hiện thay đổi, readiness, completion, ACK, EOF, cancellation hoặc shutdown. Cấm cả polling có giới hạn số lần/thời gian, interval dài, backoff, busy-wait/spin, vòng lặp sleep rồi đọc lại, timer tự lập lịch, long polling và polling ẩn dưới helper/adapter/dependency/feature flag/fallback. Không giữ code polling chết hoặc không bật mặc định.
+
+- **Chỉ dùng cơ chế event-driven:** owner phát event/notification/receipt tại đúng transition; consumer chờ bằng subscription/stream (SSE, WebSocket, IPC push), awaitable completion, channel, condition variable, OS notification hoặc blocking wait thực sự có wake-up. Đăng ký và đọc snapshot ban đầu phải có cơ chế chống missed wake-up/race; xử lý cancel, EOF, disconnect và cleanup bằng tín hiệu thực. Thiếu event/receipt thì bổ sung contract tại owner có thẩm quyền; không thay bằng polling hoặc tự suy diễn completion.
+- **Phân biệt theo ngữ nghĩa:** deadline/timeout một lần, heartbeat push phục vụ liveness, retry có giới hạn sau lỗi I/O thực sự, đọc snapshot theo yêu cầu rõ ràng của caller và runtime/OS readiness được đánh thức bằng event (kể cả Rust Future::poll do Waker kích hoạt) không phải cơ chế polling. Không được lợi dụng các cơ chế này để lặp lại truy vấn cho tới khi trạng thái mong muốn xuất hiện. Cấm retry theo trạng thái pending/not-ready hoặc timer để dò completion.
+- **Nếu source gốc có polling:** ghi rõ `REMOVE` trong ownership/legacy manifest và `forbidden_edges/removed_capabilities` trong target graph; giữ source/baseline lịch sử làm evidence, không biến polling thành contract `KEEP`, không tái tạo trong B hoặc port sang Rust. Chuyển consumer sang event/receipt thật, kiểm chứng hành vi hợp lệ; không viện compatibility, parity hay test cũ xanh để giữ polling tạm thời. Không xóa/sửa evidence đã khóa.
+- **Kiểm chứng bắt buộc:** audit toàn bộ reachable closure, runtime graph, registrations, dependencies, config, code không dùng, timer/loop/retry và fallback; thực thi negative test xác nhận không phát sinh truy vấn định kỳ khi idle/chờ trạng thái, đồng thời chứng minh tiến triển chỉ từ event/receipt thật, kể cả race, mất kết nối, cancel và shutdown. Test harness cũng phải chờ tín hiệu/completion thật, không dùng sleep-and-check/poll-until làm đồng bộ hóa hay bằng chứng. Static grep đơn lẻ không đủ; lưu trace và source provenance.
+- **Gate cứng:** bất kỳ cơ chế polling còn tồn tại trong phạm vi thay thế là architectural FAIL; thiếu bằng chứng vắng mặt hoặc thiếu event contract là BLOCKED. Không xác nhận PASS/COMPLETE, không chuyển gate/cutover cho slice bị ảnh hưởng dù mọi behavioral test đều xanh. Áp dụng cả khi người dùng miễn một gate kiểm chứng; miễn gate không phải miễn ZERO POLLING. Đối với evidence PASS lịch sử, bảo toàn kết quả cũ và audit impact theo policy mới, không tự kế thừa kết luận phù hợp kiến trúc.
 
 ## Phân vai và sự độc lập của bằng chứng
 
@@ -263,6 +287,7 @@ Nếu cần test branch chi tiết, dùng [isolated-test-protocol.md](references
 
 ## Quy tắc không được vi phạm
 
+- **ZERO POLLING — cấm tuyệt đối tồn tại cơ chế polling** ở mọi lớp và mọi đường thực thi trong phạm vi replacement/target, kể cả bounded polling, legacy, fallback và code dormant. Phải loại bỏ tận gốc bằng event-driven contract tại owner; kiểm chứng sự vắng mặt theo ZERO POLLING trước khi chấm PASS.
 - **Không viết Rust trước rồi tìm cách giải thích hành vi sau** khi G3 còn thất bại.
 - **Không port mã legacy sai ownership hoặc tạo proxy/fallback giữ đường cũ** chỉ để parity với bản nguồn hay làm test cũ xanh.
 - **Không biến nghĩa vụ tương thích ngược thành quyền sở hữu vĩnh viễn**; nếu chưa thể chuyển consumer, phải có kế hoạch tháo bỏ và để `BLOCKED` tại gate hoàn tất.

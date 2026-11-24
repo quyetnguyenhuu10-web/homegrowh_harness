@@ -1,0 +1,201 @@
+{
+  "counts": {
+    "source": 5,
+    "target": 4,
+    "exact": 1,
+    "steps": 36,
+    "exactSteps": 33
+  },
+  "diffs": [
+    {
+      "name": "create-and-proof-delete",
+      "steps": [
+        {
+          "step": "delete-wrong-receipt",
+          "source": [
+            "delete-wrong-receipt",
+            {
+              "error": {
+                "source": "chat_workspace",
+                "operation": "conversation.delete",
+                "type": "validation_error",
+                "message": "Root did not confirm flat conversation deletion",
+                "data": [
+                  {
+                    "conversationId": "chat"
+                  }
+                ],
+                "causes": []
+              }
+            }
+          ],
+          "target": [
+            "delete-wrong-receipt",
+            {
+              "error": {
+                "source": "chat_workspace",
+                "operation": "conversation.delete",
+                "type": "validation_error",
+                "message": "Root did not confirm flat conversation deletion",
+                "data": [
+                  {
+                    "conversationId": "chat",
+                    "receipt": {
+                      "deletedId": "wrong"
+                    }
+                  }
+                ],
+                "causes": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "create-compensation",
+      "steps": [
+        {
+          "step": "create-orphan",
+          "source": [
+            "create-orphan",
+            {
+              "native": {
+                "stack": "Error: EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-compensation\\metadata\\orphan'\n    at async mkdir (node:internal/fs/promises:916:10)\n    at async Object.link (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\chat-workspace\\src\\backend\\repository.public.ts:205:5)\n    at async createLinkedConversation (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/plugins/chat-workspace/scripts/workspace-backend-service.mjs:435:20)\n    at async Object.handle (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/plugins/chat-workspace/scripts/workspace-backend-service.mjs:1375:24)\n    at async run (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-service-source.mjs:21:39)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-service-source.mjs:24:1",
+                "message": "EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-compensation\\metadata\\orphan'",
+                "errno": -4075,
+                "code": "EEXIST",
+                "syscall": "mkdir",
+                "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-compensation\\metadata\\orphan"
+              }
+            }
+          ],
+          "target": [
+            "create-orphan",
+            {
+              "error": {
+                "source": "chat_workspace_repository",
+                "operation": "repository_link",
+                "type": "system_error",
+                "message": "Cannot create a file when that file already exists. (os error 183)",
+                "data": [
+                  {
+                    "kind": "AlreadyExists",
+                    "code": 183,
+                    "category": "system"
+                  },
+                  {
+                    "api": "mkdir",
+                    "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\create-compensation\\metadata\\orphan",
+                    "code": 183
+                  }
+                ],
+                "causes": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "compensation-failure",
+      "steps": [
+        {
+          "step": "create-orphan-rollback-fails",
+          "source": [
+            "create-orphan-rollback-fails",
+            {
+              "error": {
+                "source": "chat_workspace",
+                "operation": "conversation_create",
+                "type": "validation_error",
+                "message": "Cannot roll back the newly created conversation",
+                "data": [],
+                "causes": [
+                  {
+                    "source": "chat_workspace",
+                    "operation": "link",
+                    "type": "system_error",
+                    "message": "EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\compensation-failure\\metadata\\orphan'",
+                    "data": [
+                      {
+                        "name": "Error",
+                        "stack": "Error: EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\compensation-failure\\metadata\\orphan'\n    at async mkdir (node:internal/fs/promises:916:10)\n    at async Object.link (D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\package\\chat-workspace\\src\\backend\\repository.public.ts:205:5)\n    at async createLinkedConversation (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/plugins/chat-workspace/scripts/workspace-backend-service.mjs:435:20)\n    at async Object.handle (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/plugins/chat-workspace/scripts/workspace-backend-service.mjs:1375:24)\n    at async run (file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-service-source.mjs:21:39)\n    at async file:///D:/homegrowh_harness/.local/worktrees/chat-batch-k021-c001/independent-k021-c001/worker3-service-source.mjs:24:1",
+                        "message": "EEXIST: file already exists, mkdir 'D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\compensation-failure\\metadata\\orphan'",
+                        "errno": -4075,
+                        "code": "EEXIST",
+                        "syscall": "mkdir",
+                        "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\compensation-failure\\metadata\\orphan"
+                      }
+                    ],
+                    "causes": []
+                  },
+                  {
+                    "source": "fixture_peer",
+                    "operation": "delete",
+                    "type": "fixture_error",
+                    "message": "controlled rollback rejection",
+                    "data": [
+                      {
+                        "id": "orphan"
+                      }
+                    ],
+                    "causes": []
+                  }
+                ]
+              }
+            }
+          ],
+          "target": [
+            "create-orphan-rollback-fails",
+            {
+              "error": {
+                "source": "chat_workspace",
+                "operation": "conversation_create",
+                "type": "validation_error",
+                "message": "Cannot roll back the newly created conversation",
+                "data": [],
+                "causes": [
+                  {
+                    "source": "chat_workspace_repository",
+                    "operation": "repository_link",
+                    "type": "system_error",
+                    "message": "Cannot create a file when that file already exists. (os error 183)",
+                    "data": [
+                      {
+                        "kind": "AlreadyExists",
+                        "code": 183,
+                        "category": "system"
+                      },
+                      {
+                        "api": "mkdir",
+                        "path": "D:\\homegrowh_harness\\.local\\worktrees\\chat-batch-k021-c001\\independent-k021-c001\\worker3-service-data\\compensation-failure\\metadata\\orphan",
+                        "code": 183
+                      }
+                    ],
+                    "causes": []
+                  },
+                  {
+                    "source": "fixture_peer",
+                    "operation": "delete",
+                    "type": "fixture_error",
+                    "message": "controlled rollback rejection",
+                    "data": [
+                      {
+                        "id": "orphan"
+                      }
+                    ],
+                    "causes": []
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "notRun": [
+    "pre-ready-close"
+  ]
+}

@@ -1,0 +1,14 @@
+   Compiling hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.55s
+     Running unittests src\lib.rs (target\debug\deps\hh_chat_backend-974c486538f558ad.exe)
+
+running 6 tests
+test dependencies::message_hub_wire::tests::fixed_binary_command ... ok
+test dependencies::message_hub_wire::tests::raw_values_and_nested_causes ... ok
+test dependencies::message_hub_wire::tests::truncated_header_precedes_invalid_kind ... ok
+test dependencies::message_hub_wire::tests::malformed_frames_fail ... ok
+test dependencies::message_hub_wire::tests::native_error_precedence_after_aggregate_overflow ... ok
+test dependencies::message_hub_wire::tests::exact_encoder_field_and_collection_limits ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 86 filtered out; finished in 0.00s
+

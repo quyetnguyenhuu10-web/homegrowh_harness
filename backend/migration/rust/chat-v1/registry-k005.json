@@ -1,0 +1,168 @@
+{
+  "record_id": "CHAT-V1-K005",
+  "supersedes": "CHAT-V1-K004",
+  "prior_registry_sha256": "363e471780a2c929c37bad1831144e55fdbec05408789d936f762652a786e356",
+  "source_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "status": "PARTIAL",
+  "parent_gates": {
+    "G4": "NOT RUN",
+    "G3": "NOT RUN",
+    "G6": "NOT RUN",
+    "G1": "BLOCKED",
+    "G5": "NOT RUN",
+    "G0": "BLOCKED",
+    "G2": "NOT RUN"
+  },
+  "slices": {
+    "P01A": {
+      "state": "G3_BLOCKED_REPRODUCER_STARTUP",
+      "source_lock": "p01a/source-lock-repair.json",
+      "round": "C001",
+      "knowledge": "p01a/knowledge-v1.md",
+      "verifier_run": "720fc350-507b-48ad-a856-5ea93b884661",
+      "G3": "BLOCKED: B startup timeout, C002 baseline 7/7 PASS, candidate NOT RUN",
+      "verifier": "worker-3",
+      "G4": "NOT RUN",
+      "G2": "C001 historical FAIL; corrected source replay PASS (A-run unchanged C tests)",
+      "evidence": "p01a/source-defect-closed.md",
+      "patch_check_exit": 0,
+      "corrected_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+      "replay_tests": {
+        "tests": 40,
+        "exit": 0,
+        "skip": 0,
+        "pass": 40,
+        "fail": 0
+      },
+      "g3_round": {
+        "checkpoint": "p01a/g3-checkpoint-c002.md",
+        "run_id": "37065d94-5058-4b6e-a40c-7b7356367270",
+        "baseline_pass": 7,
+        "baseline_tests": 7,
+        "reproducer": "worker-4",
+        "verifier": "worker-5",
+        "candidate": "NOT RUN",
+        "id": "C002",
+        "request": "p01a/test-request-g3-c002.md",
+        "lock": "p01a/g3-lock-c002.json"
+      }
+    },
+    "P01B": {
+      "state": "DRAFT_UNVERIFIED",
+      "knowledge": "p01b/knowledge-draft.md"
+    },
+    "P04": {
+      "state": "DRAFT_UNVERIFIED",
+      "supplement": "knowledge/send-tools-supplement-k002.md"
+    },
+    "P02": {
+      "knowledge": "p02/knowledge-draft.md",
+      "state": "DRAFT_UNVERIFIED"
+    }
+  },
+  "artifacts": [
+    {
+      "path": "baseline-plan.md",
+      "sha256": "af1719ce087ffbe585b9a2f9a0f74f5d8697e359d3d8d0a5b4a13b570e32ebbb"
+    },
+    {
+      "path": "build-source-map.mjs",
+      "sha256": "cc342df57e5d86c4e8369c0b8f51872121a286772a216986fd226ddf2405d4f1"
+    },
+    {
+      "path": "dependency_manifest.json",
+      "sha256": "d99a4cdc1258a402c2acadae87418e1109fa1a44569e44af857723570a936770"
+    },
+    {
+      "path": "navigation-diagnostic.log",
+      "sha256": "073dbb1060ca7ad1e4f450898317503060e5e0bc1930a609dcde4e842f791b00"
+    },
+    {
+      "path": "ownership-manifest.md",
+      "sha256": "d5c93b6695376ff8b443cb95342bd6affd3123bbd4d614be116db8092ee39cfc"
+    },
+    {
+      "path": "README.md",
+      "sha256": "7d78bc6ef8701d492a977183f7c5cddc90050108becc35d57baa3ca13301f9cd"
+    },
+    {
+      "path": "knowledge/repository-models.md",
+      "sha256": "099da2874aeb3a0404bd7a7fb66c86bd5b9c05bba57e9a39b6ff23f473e8abe0"
+    },
+    {
+      "path": "knowledge/send-tools-supplement-k002.md",
+      "sha256": "b3825f933ba01047b5812f578f558fafc042d1d55c6c727a5204f69ea9f17ac6"
+    },
+    {
+      "path": "knowledge/send-tools.md",
+      "sha256": "ed75641fb1e3bbef675d856ad0f95cd6fc94ff9ac738eda1cfef4a063c9c64e6"
+    },
+    {
+      "path": "knowledge/transport-events.md",
+      "sha256": "59f734c6c4235b64ac1f98121e06e5fcb341ef6fda7936910d551ed56e4a9736"
+    },
+    {
+      "path": "p01a/g3-acceptance-draft.md",
+      "sha256": "68ae11ef7cbdc967586caa665effdf62e8671abf96c09334ebcd051a76a1fd98"
+    },
+    {
+      "path": "p01a/g3-checkpoint-c002.md",
+      "sha256": "0ed3559d176272c149bd9e778613b1447f2ceceed2cc9327b7f78576e57435c3"
+    },
+    {
+      "path": "p01a/g3-lock-c002.json",
+      "sha256": "6cd187c86d7d8c907c1d739f1a94ea232907be822de3a8f79f5787fa3e589fc2"
+    },
+    {
+      "path": "p01a/gate-decision-c001.md",
+      "sha256": "fed2a0174504af6121de526b88cc0d115490f2191b612d2803e1889e1334d1f7"
+    },
+    {
+      "path": "p01a/knowledge-v1.md",
+      "sha256": "9e6a9508bf0d09cd959d502a1b80cbaecb543a62e8b948e1da53eb3dc6de4ac5"
+    },
+    {
+      "path": "p01a/rust-design-draft.md",
+      "sha256": "b06aa453031a4af68181734d2b5d5505157ecbb72f129f02015b67c4b5351e00"
+    },
+    {
+      "path": "p01a/source-defect-closed.md",
+      "sha256": "b4b438ca01d8d715ebb5a35b983c73a73ca5e0d80aa1b7ea337b1c67ff8bf9bd"
+    },
+    {
+      "path": "p01a/source-fix-impact.json",
+      "sha256": "2e1a76f723b0e9f68f904cb0245a203f0561325d76481ef626181e9496fb183a"
+    },
+    {
+      "path": "p01a/source-fix-proposed.patch",
+      "sha256": "f244184e73805411ddd5133fe753c853bbe650017a23f2f3c1b562c2828d2f20"
+    },
+    {
+      "path": "p01a/source-lock-repair.json",
+      "sha256": "03d0803f353d5005f3abf0a381f87aa227a84dfef530bfd9ed7bf70fac45c4c3"
+    },
+    {
+      "path": "p01a/source-lock.json",
+      "sha256": "3698fd6d5f4972c584c6d140771c645f958d9eb7948c34058dd6dc7966a546a1"
+    },
+    {
+      "path": "p01a/test-request-c001.md",
+      "sha256": "34e257c76001b27830870b6326309cf99c338ec35fb557bce032a4688120e9eb"
+    },
+    {
+      "path": "p01a/test-request-g3-c002.md",
+      "sha256": "fba84c8255420571481aa7994d9cbd798958fa224ad95193336a94f623aeb047"
+    },
+    {
+      "path": "p01b/knowledge-draft.md",
+      "sha256": "89d60715debdde0fb2ec0ad393c64c04f007adff637a5a69e7734980e90e5460"
+    },
+    {
+      "path": "p02/knowledge-draft.md",
+      "sha256": "f279343f662c60ec6f3a6a631258dcaa913f37211baa573afdbb2c79a5e6d29c"
+    }
+  ],
+  "prior_k002_sha256": "54a2166e388ac701afcc54c9f52111190c14b0f24d83dbe971429cfc7ab70f9b",
+  "prior_k003_sha256": "ae4e1eb527c8f364d8ca558f83ef882ac073f73a7c8bebf86a6fb4e353c2c9a9",
+  "prior_k004_sha256": "daa3d993897d631c2f61e439539a7b2fcde88ffbe65a5e3542d85735ce984e12"
+}

@@ -1,0 +1,2630 @@
+    Checking hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\conversation_views.rs:72:49
+   |
+72 | fn required(value: &W, name: &str, op: &str) -> ViewResult<WireText> {
+   |                                                 ^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+   = note: `#[warn(clippy::result_large_err)]` on by default
+
+warning: this `if` statement can be collapsed
+   --> src\backend\conversation_views.rs:229:9
+    |
+229 | /         if row.get("type").and_then(W::as_str) == Some("session_duration") {
+230 | |             if let Some(send) = member(&row, "sendId") {
+231 | |                 if let Some(rating) = self.seals.get(&(conversation.clone(), send.clone())) {
+232 | |                     put(&mut row, "finalized", W::Bool(true));
+...   |
+238 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+    = note: `#[warn(clippy::collapsible_if)]` on by default
+help: collapse nested if block
+    |
+229 ~         if row.get("type").and_then(W::as_str) == Some("session_duration")
+230 ~             && let Some(send) = member(&row, "sendId") {
+231 |                 if let Some(rating) = self.seals.get(&(conversation.clone(), send.clone())) {
+...
+236 |                 }
+237 ~             }
+    |
+
+warning: this `if` statement can be collapsed
+   --> src\backend\conversation_views.rs:230:13
+    |
+230 | /             if let Some(send) = member(&row, "sendId") {
+231 | |                 if let Some(rating) = self.seals.get(&(conversation.clone(), send.clone())) {
+232 | |                     put(&mut row, "finalized", W::Bool(true));
+233 | |                     if let Some(rating) = rating {
+...   |
+237 | |             }
+    | |_____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+230 ~             if let Some(send) = member(&row, "sendId")
+231 ~                 && let Some(rating) = self.seals.get(&(conversation.clone(), send.clone())) {
+232 |                     put(&mut row, "finalized", W::Bool(true));
+...
+235 |                     }
+236 ~                 }
+    |
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\conversation_views.rs:367:18
+    |
+367 |               .map(|entry| {
+    |  __________________^
+368 | |                 entry
+369 | |                     .get("row")
+370 | |                     .filter(|r| r.as_object().is_some())
+371 | |                     .cloned()
+372 | |                     .ok_or_else(|| fault("history", "Invalid Chat history projection row"))
+373 | |             })
+    | |_____________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\backend\conversation_views.rs:397:13
+    |
+397 | /             if row.get("type").and_then(W::as_str) == Some("session_duration") {
+398 | |                 if let Some(send) = member(row, "sendId") {
+399 | |                     sends.insert(send.clone());
+400 | |                 }
+401 | |             }
+    | |_____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+397 ~             if row.get("type").and_then(W::as_str) == Some("session_duration")
+398 ~                 && let Some(send) = member(row, "sendId") {
+399 |                     sends.insert(send.clone());
+400 ~                 }
+    |
+
+warning: this `if` statement can be collapsed
+   --> src\backend\conversation_views.rs:669:9
+    |
+669 | /         if name == "send_persisted" && positive_decimal(payload.get("throughPosition")) {
+670 | |             if let (Some(conversation), Some(send)) = (
+671 | |                 member(&payload, "conversationId"),
+672 | |                 member(&payload, "sendId"),
+...   |
+717 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+669 ~         if name == "send_persisted" && positive_decimal(payload.get("throughPosition"))
+670 ~             && let (Some(conversation), Some(send)) = (
+671 |                 member(&payload, "conversationId"),
+...
+715 |                 }
+716 ~             }
+    |
+
+warning: this `if` statement can be collapsed
+   --> src\backend\conversation_views.rs:700:25
+    |
+700 | /                         if !view.loading {
+701 | |                             if let Some(id) =
+702 | |                                 row_id(row).filter(|id| view.window.ids().contains(id))
+...   |
+710 | |                         }
+    | |_________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+700 ~                         if !view.loading
+701 ~                             && let Some(id) =
+702 |                                 row_id(row).filter(|id| view.window.ids().contains(id))
+...
+708 |                                 ));
+709 ~                             }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\display_projection.rs:72:32
+   |
+72 | fn stamp(value: Option<&W>) -> DisplayResult<u64> {
+   |                                ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:104:23
+    |
+104 | fn position(v: &W) -> DisplayResult<WireText> {
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:213:47
+    |
+213 | pub fn display_payload_types(document: &W) -> DisplayResult<Vec<WireText>> {
+    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:389:6
+    |
+389 | ) -> DisplayResult<Option<W>> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:423:26
+    |
+423 | fn result_view(v: &W) -> DisplayResult<W> {
+    |                          ^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\display_projection.rs:453:18
+    |
+453 |               .map(|i| {
+    |  __________________^
+454 | |                 text(i, "src")
+455 | |                     .filter(|s| !s.utf16().is_empty())
+456 | |                     .map(|s| obj([("src", tx(s))]))
+457 | |                     .ok_or_else(|| err("Invalid persisted tool image sources"))
+458 | |             })
+    | |_____________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:468:6
+    |
+468 | ) -> DisplayResult<WireText> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:482:6
+    |
+482 | ) -> DisplayResult<W> {
+    |      ^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:510:6
+    |
+510 | ) -> DisplayResult<Option<W>> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:599:6
+    |
+599 | ) -> DisplayResult<Option<WireText>> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\backend\display_projection.rs:600:5
+    |
+600 | /     if string(event, "source") == Some("sessions_v2")
+601 | |         && string(event, "type") == Some("request_retry_attempt_failed")
+602 | |     {
+603 | |         if let Some(origin) = event
+...   |
+614 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+601 ~         && string(event, "type") == Some("request_retry_attempt_failed")
+602 ~         && let Some(origin) = event
+603 |             .get("data")
+...
+611 |             )));
+612 ~         }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:623:6
+    |
+623 | ) -> DisplayResult<Option<W>> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: manual `!RangeInclusive::contains` implementation
+   --> src\backend\display_projection.rs:641:8
+    |
+641 |       if maximum < 2
+    |  ________^
+642 | |         || maximum > 100
+    | |________________________^ help: use: `!(2..=100).contains(&maximum)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#manual_range_contains
+    = note: `#[warn(clippy::manual_range_contains)]` on by default
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:682:6
+    |
+682 | ) -> DisplayResult<Option<W>> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:732:6
+    |
+732 | ) -> DisplayResult<W> {
+    |      ^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this function has too many arguments (9/7)
+   --> src\backend\display_projection.rs:722:1
+    |
+722 | / pub fn pending_retry_row(
+723 | |     owner: &WireText,
+724 | |     run: &WireText,
+725 | |     upcoming: u64,
+...   |
+731 | |     at: u64,
+732 | | ) -> DisplayResult<W> {
+    | |_____________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#too_many_arguments
+    = note: `#[warn(clippy::too_many_arguments)]` on by default
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:765:6
+    |
+765 | ) -> DisplayResult<Option<W>> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:807:74
+    |
+807 | pub fn retry_settled_row(owner: &WireText, run: &WireText, event: &W) -> DisplayResult<Option<W>> {
+    |                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:836:6
+    |
+836 | ) -> DisplayResult<Option<W>> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: called `unwrap` on `native_duration` after checking its variant with `is_some`
+   --> src\backend\display_projection.rs:874:14
+    |
+873 |     let started = if status == "completed" && native_duration.is_some() {
+    |                                               ------------------------- the check is happening here
+874 |         at - native_duration.unwrap()
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: try using `if let` or `match`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#unnecessary_unwrap
+    = note: `#[warn(clippy::unnecessary_unwrap)]` on by default
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\display_projection.rs:962:71
+    |
+962 | fn update_native_identity(tool: &mut W, parser: &ToolStatusParser) -> DisplayResult<()> {
+    |                                                                       ^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+    --> src\backend\display_projection.rs:1340:9
+     |
+1340 | /         if source == Some("sessions_v2")
+1341 | |             && run != "legacy-history"
+1342 | |             && matches!(
+1343 | |                 ty,
+...    |
+1362 | |         }
+     | |_________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+     |
+1345 ~             )
+1346 ~             && let Some(mut user) = self.current_row(&run).await?.filter(|v| type_is(v, "user")) {
+1347 |                 let started = user.get("firstAiRowAtMs").and_then(safe);
+ ...
+1359 |                 }
+1360 ~             }
+     |
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\legacy_model.rs:21:6
+   |
+21 | ) -> Result<WireValue, WireHhError> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\local_config.rs:57:44
+   |
+57 | fn local_path(value: &str, label: &str) -> ConfigResult<PathBuf> {
+   |                                            ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\local_config.rs:64:64
+   |
+64 | fn resolve_from(directory: &Path, value: &str, label: &str) -> ConfigResult<PathBuf> {
+   |                                                                ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\local_config.rs:74:47
+   |
+74 | fn config_file(path: PathBuf, label: &str) -> ConfigResult<PathBuf> {
+   |                                               ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\local_config.rs:86:30
+   |
+86 | fn read_text(path: &Path) -> ConfigResult<String> {
+   |                              ^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\local_config.rs:92:30
+   |
+92 | fn read_toml(path: &Path) -> ConfigResult<toml::Value> {
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\local_config.rs:106:6
+    |
+106 | ) -> ConfigResult<PathBuf> {
+    |      ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\local_config.rs:112:71
+    |
+112 | pub fn discover_chat_app_root(entrypoint: &str, env: &Environment) -> ConfigResult<PathBuf> {
+    |                                                                       ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\local_config.rs:137:6
+    |
+137 | ) -> ConfigResult<ChatLocalConfig> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\local_config.rs:207:21
+    |
+207 |       let protocols = (|| {
+    |  _____________________^
+208 | |         let text = read_text(&protocol_path)?;
+209 | |         WireValue::parse_js(&text).map_err(|e| HhError::from_std_error(SOURCE, "parse_json", &e))
+210 | |     })()
+    | |______^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\local_config.rs:232:18
+    |
+232 |               .map(|v| {
+    |  __________________^
+233 | |                 v.as_str()
+234 | |                     .ok_or_else(|| fault("Invalid Chat-local initial repository selection"))
+235 | |             })
+    | |_____________^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\local_config.rs:239:14
+    |
+239 |           .map(|s| {
+    |  ______________^
+240 | |             if s.trim().is_empty() || s.contains('\0') {
+241 | |                 return Err(fault("Invalid Chat-local initial repository selection"));
+...   |
+253 | |             Ok(path)
+254 | |         })
+    | |_________^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\local_config.rs:260:18
+    |
+260 |               .map(|v| {
+    |  __________________^
+261 | |                 v.as_str()
+262 | |                     .ok_or_else(|| fault("Invalid Chat-local initial conversation identity"))
+263 | |             })
+    | |_____________^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\model_catalog.rs:31:36
+   |
+31 | fn field<'a>(v: &'a W, k: &str) -> R<&'a str> {
+   |                                    ^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\model_catalog.rs:39:46
+   |
+39 | fn token_profile(protocols: &W, id: &str) -> R<String> {
+   |                                              ^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:101:32
+    |
+101 | fn read_static(path: &Path) -> R<Arc<[W]>> {
+    |                                ^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:109:42
+    |
+109 | fn invoke_local(name: &str, input: W) -> R<W> {
+    |                                          ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:186:10
+    |
+186 |     ) -> R<Self> {
+    |          ^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\model_catalog.rs:245:45
+    |
+245 |                 tokio::task::spawn_blocking(move || invoke_local(&name, input))
+    |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:260:38
+    |
+260 |     fn admission(&self, op: &str) -> R<()> {
+    |                                      ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:269:80
+    |
+269 |     pub fn reload(&mut self, refresh_static: bool, mut emit: impl FnMut(W)) -> R<W> {
+    |                                                                                ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:309:74
+    |
+309 |     pub fn reserve_namespaces(&mut self, ns: &W, emit: impl FnMut(W)) -> R<W> {
+    |                                                                          ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:321:10
+    |
+321 |     ) -> R<W> {
+    |          ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\model_catalog.rs:326:50
+    |
+326 |             .register(id, definitions, prefixes, |p| token_profile(protocols, p))?;
+    |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:335:10
+    |
+335 |     ) -> R<W> {
+    |          ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:356:79
+    |
+356 |     pub fn validate_model(&self, vendor: Option<&WireText>, selection: &W) -> R<W> {
+    |                                                                               ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:366:10
+    |
+366 |     ) -> R<ModelWrite> {
+    |          ^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:405:47
+    |
+405 |     pub fn begin_open(&self, id: WireText) -> R<BoxFuture<'static, R<Option<W>>>> {
+    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_catalog.rs:417:80
+    |
+417 |     pub fn finish_open(&self, vendor: Option<&WireText>, stored: Option<W>) -> R<W> {
+    |                                                                                ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\backend\model_catalog.rs:452:13
+    |
+452 | /             if let Err(e) = f.await {
+453 | |                 if first.is_none() {
+454 | |                     first = Some(e);
+455 | |                 }
+456 | |             }
+    | |_____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+452 ~             if let Err(e) = f.await
+453 ~                 && first.is_none() {
+454 |                     first = Some(e);
+455 ~                 }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_registry.rs:158:60
+    |
+158 |     pub fn reserve(&mut self, declarations: &WireValue) -> Result<(), WireHhError> {
+    |                                                            ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_registry.rs:196:10
+    |
+196 |     ) -> Result<WireValue, WireHhError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\navigation_catalog.rs:35:6
+   |
+35 | ) -> Result<WireValue, WireHhError> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\navigation_state.rs:142:56
+    |
+142 | fn normalize_preferences(value: Option<&WireValue>) -> Result<WireValue, WireHhError> {
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\navigation_state.rs:261:43
+    |
+261 |     pub fn open(workspace_root: &Path) -> Result<Self, WireHhError> {
+    |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\navigation_state.rs:320:34
+    |
+320 |     pub fn preferences(&self) -> Result<WireValue, WireHhError> {
+    |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\navigation_state.rs:324:69
+    |
+324 |     pub fn set_preferences(&mut self, value: Option<&WireValue>) -> Result<WireValue, WireHhError> {
+    |                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\navigation_state.rs:331:59
+    |
+331 |     pub fn set_collapsed(&mut self, value: &WireValue) -> Result<(), WireHhError> {
+    |                                                           ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\navigation_state.rs:338:56
+    |
+338 |     pub fn set_recent(&mut self, value: &WireValue) -> Result<(), WireHhError> {
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\navigation_state.rs:358:23
+    |
+358 |     fn save(&self) -> Result<(), WireHhError> {
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\permission_catalog.rs:14:46
+   |
+14 | fn parse_options(text: &str, path: &Path) -> Result<WireValue, WireHhError> {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\permission_catalog.rs:63:66
+   |
+63 | pub fn read_workspace_permission_options(runtime_path: &Path) -> Result<WireValue, WireHhError> {
+   |                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\presentation.rs:89:49
+   |
+89 | fn valid_identity(t: &WireText, field: &str) -> R<()> {
+   |                                                 ^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:105:32
+    |
+105 | fn identity(v: &W, k: &str) -> R<WireText> {
+    |                                ^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:128:33
+    |
+128 | fn decode(s: &str, op: &str) -> R<W> {
+    |                                 ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:131:43
+    |
+131 | fn decode_wire(t: &WireText, op: &str) -> R<W> {
+    |                                           ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:160:87
+    |
+160 |     pub fn new(conversation_id: impl Into<WireText>, send_id: impl Into<WireText>) -> R<Self> {
+    |                                                                                       ^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:168:29
+    |
+168 |     fn from_frame(v: &W) -> R<Self> {
+    |                             ^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:171:27
+    |
+171 |     fn validate(&self) -> R<()> {
+    |                           ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:212:48
+    |
+212 |     fn emit(&self, event: &str, payload: W) -> R<()>;
+    |                                                ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:216:46
+    |
+216 |     fn on_send_finished(&self, _frame: W) -> R<()> {
+    |                                              ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:219:45
+    |
+219 |     fn on_tool_request(&self, _frame: W) -> R<()> {
+    |                                             ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:222:47
+    |
+222 |     fn on_input_included(&self, _frame: W) -> R<()> {
+    |                                               ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:225:58
+    |
+225 |     fn on_stream_failure(&self, _error: &WireHhError) -> R<()> {
+    |                                                          ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:228:71
+    |
+228 |     fn observe_file_changes(&self, _id: &SendIdentity, _event: &W) -> R<()> {
+    |                                                                       ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:268:10
+    |
+268 |     ) -> R<()> {
+    |          ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:333:55
+    |
+333 | fn row_id(id: &TextIdentity, channel: TextChannel) -> R<WireText> {
+    |                                                       ^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:394:36
+    |
+394 |     fn inspect(&self, id: &str) -> R<(String, u64)> {
+    |                                    ^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:435:40
+    |
+435 |     fn line(&mut self, line: &[u8]) -> R<Option<(String, String)>> {
+    |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:473:51
+    |
+473 |     fn take_line(&mut self, chunk: &mut &[u8]) -> R<Option<Option<(String, String)>>> {
+    |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:528:10
+    |
+528 |     ) -> R<Arc<Self>> {
+    |          ^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\presentation.rs:535:48
+    |
+535 |           dispatcher.set_error_observer(Box::new(move |e, _| {
+    |  ________________________________________________^
+536 | |             observer.emit("workspace_error", error_value(e))
+537 | |         }));
+    | |_________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:561:36
+    |
+561 |     pub fn payload_types(&self) -> R<Vec<WireText>> {
+    |                                    ^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:688:84
+    |
+688 |     fn emit_text(&self, id: &SendIdentity, rows: Vec<TextRow>, at: Option<u64>) -> R<()> {
+    |                                                                                    ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\presentation.rs:695:55
+    |
+695 |     fn accept(&self, state: &mut State, frame: &W) -> R<Option<Control>> {
+    |                                                       ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this boolean expression can be simplified
+   --> src\backend\presentation.rs:728:24
+    |
+728 |                       || !frame
+    |  ________________________^
+729 | |                         .get("args")
+730 | |                         .and_then(|v| v.get("packet"))
+731 | |                         .is_some_and(|v| v.as_object().is_some())
+    | |_________________________________________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#nonminimal_bool
+    = note: `#[warn(clippy::nonminimal_bool)]` on by default
+help: try
+    |
+728 ~                     || frame
+729 +                         .get("args")
+730 +                         .and_then(|v| v.get("packet")).is_none_or(|v| v.as_object().is_none())
+    |
+
+warning: this `if` statement can be collapsed
+   --> src\backend\presentation.rs:855:9
+    |
+855 | /         if string(event, "source") == Some("host_desktop")
+856 | |             && string(event, "type") == Some("user_message")
+857 | |         {
+858 | |             if let Some(d) = data.filter(|d| {
+...   |
+887 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+856 ~             && string(event, "type") == Some("user_message")
+857 ~             && let Some(d) = data.filter(|d| {
+858 |                 text(d, "content").is_some()
+...
+884 |                     .render(&id.conversation_id, &id.send_id, row, true, None)?;
+885 ~             }
+    |
+
+warning: this `if` statement can be collapsed
+   --> src\backend\presentation.rs:888:9
+    |
+888 | /         if let Some(t) = state.transcripts.get_mut(&id) {
+889 | |             if string(event, "source") == Some("provider") {
+890 | |                 if let Some(d) = data.filter(|d| string(d, "phase") == Some("request")) {
+891 | |                     let stream = display::reference(event, "stream_id")
+...   |
+973 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+888 ~         if let Some(t) = state.transcripts.get_mut(&id)
+889 ~             && string(event, "source") == Some("provider") {
+890 |                 if let Some(d) = data.filter(|d| string(d, "phase") == Some("request")) {
+...
+971 |                 }
+972 ~             }
+    |
+
+warning: this `if` statement can be collapsed
+   --> src\backend\presentation.rs:889:13
+    |
+889 | /             if string(event, "source") == Some("provider") {
+890 | |                 if let Some(d) = data.filter(|d| string(d, "phase") == Some("request")) {
+891 | |                     let stream = display::reference(event, "stream_id")
+892 | |                         .filter(|s| !s.utf16().is_empty())
+...   |
+972 | |             }
+    | |_____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+889 ~             if string(event, "source") == Some("provider")
+890 ~                 && let Some(d) = data.filter(|d| string(d, "phase") == Some("request")) {
+891 |                     let stream = display::reference(event, "stream_id")
+...
+970 |                     self.emit_text(&id, rows, event_time)?;
+971 ~                 }
+    |
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\presentation.rs:900:30
+    |
+900 |                       let at = || {
+    |  ______________________________^
+901 | |                         event_time.ok_or_else(|| stream_fault("Invalid provider event timestamp"))
+902 | |                     };
+    | |_____________________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+    --> src\backend\presentation.rs:1166:13
+     |
+1166 | /             if let Some(id) = text(row, "id") {
+1167 | |                 if !self.render.contains(owner, id) {
+1168 | |                     let send = text(row, "sendId").cloned().unwrap_or_else(|| "".into());
+1169 | |                     self.render.render(owner, &send, row.clone(), true, None)?;
+1170 | |                 }
+1171 | |             }
+     | |_____________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+     |
+1166 ~             if let Some(id) = text(row, "id")
+1167 ~                 && !self.render.contains(owner, id) {
+1168 |                     let send = text(row, "sendId").cloned().unwrap_or_else(|| "".into());
+1169 |                     self.render.render(owner, &send, row.clone(), true, None)?;
+1170 ~                 }
+     |
+
+warning: the borrowed expression implements the required traits
+   --> src\backend\root_endpoint_client\http1.rs:295:55
+    |
+295 |             for cert in CertificateDer::pem_file_iter(&path)? {
+    |                                                       ^^^^^ help: change this to: `path`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#needless_borrows_for_generic_args
+    = note: `#[warn(clippy::needless_borrows_for_generic_args)]` on by default
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\root_endpoint_client.rs:135:70
+    |
+135 | fn parse_result(packet: Value, ok: bool, status: u16, path: &str) -> Result<Value, HhError> {
+    |                                                                      ^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\root_endpoint_client.rs:193:18
+    |
+193 |             .map(move |item| item.map_err(|error| error.into_hh(&path, &cancel))),
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\root_endpoint_client.rs:198:60
+    |
+198 |     pub fn new(raw_endpoint: &str, token: Option<&str>) -> Result<Self, HhError> {
+    |                                                            ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\storage_ready.rs:64:6
+   |
+64 | ) -> Result<(), WireHhError> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+  --> src\backend\storage_ready.rs:78:13
+   |
+78 | /             if initialize_empty {
+79 | |                 if let Some(parent) = workspace_db_path.parent() {
+80 | |                     match fs::read_dir(parent) {
+81 | |                         Ok(mut entries) => match entries.next() {
+...  |
+92 | |             }
+   | |_____________^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+   |
+78 ~             if initialize_empty
+79 ~                 && let Some(parent) = workspace_db_path.parent() {
+80 |                     match fs::read_dir(parent) {
+...
+90 |                     }
+91 ~                 }
+   |
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\storage_ready.rs:107:29
+    |
+107 |     let validation = (|| -> Result<(), HhError> {
+    |                             ^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\storage_ready.rs:145:6
+    |
+145 | ) -> Result<(), WireHhError> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\storage_ready.rs:146:62
+    |
+146 |     fn validate<'a>(rows: &'a [WireValue], message: &str) -> Result<HashSet<&'a str>, WireHhError> {
+    |                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\vendor_conversation_query.rs:56:6
+   |
+56 | ) -> Result<WireValue, WireHhError> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\vendor_conversation_query.rs:66:6
+   |
+66 | ) -> Result<WireValue, WireHhError> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\backend\workspace_directory_validator.rs:96:6
+   |
+96 | ) -> Result<Option<WireText>, WireHhError> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\error_contract\normalization.rs:164:6
+    |
+164 | ) -> Result<bool, HhError> {
+    |      ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\error_contract\normalization.rs:171:75
+    |
+171 | pub(super) fn normalize_json(value: &Value, context: ErrorContext<'_>) -> Result<HhError, HhError> {
+    |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\error_contract\normalization.rs:267:6
+    |
+267 | ) -> Result<HhError, HhError> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\error_contract\mod.rs:78:79
+   |
+78 |     pub fn validate_wire_bounded(value: &Value, context: ErrorContext<'_>) -> Result<bool, Self> {
+   |                                                                               ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\error_contract\mod.rs:85:72
+   |
+85 |     pub fn normalize_json(value: &Value, context: ErrorContext<'_>) -> Result<Self, Self> {
+   |                                                                        ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\error_contract\mod.rs:94:10
+   |
+94 |     ) -> Result<Self, Self> {
+   |          ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\parse_token.rs:82:68
+   |
+82 | fn path(value: Option<&WireValue>, field: &str, wildcard: bool) -> Result<Path, WireHhError> {
+   |                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\parse_token.rs:88:14
+    |
+ 88 |           .map(|step| {
+    |  ______________^
+ 89 | |             if let Some(key) = step.as_text().filter(|t| t.as_str() != Some("")) {
+ 90 | |                 if key.as_str() == Some("*") {
+ 91 | |                     return if wildcard {
+...   |
+102 | |                 .ok_or_else(err)
+103 | |         })
+    | |_________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\parse_token.rs:106:49
+    |
+106 | fn condition(value: &WireValue, field: &str) -> Result<Condition, WireHhError> {
+    |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\parse_token.rs:128:35
+    |
+128 | fn selector(value: &WireValue) -> Result<Selector, WireHhError> {
+    |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\parse_token.rs:150:18
+    |
+150 |             .map(|v| condition(v, "when"))
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\parse_token.rs:160:18
+    |
+160 |             .map(|v| condition(v, "when_group"))
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\parse_token.rs:164:18
+    |
+164 |             .map(|v| condition(v, "unless"))
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\parse_token.rs:168:18
+    |
+168 |             .map(|v| path(Some(v), "scope", false))
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\parse_token.rs:206:53
+    |
+206 | fn groups<'a>(input: &'a WireValue, path: &Path) -> Result<Vec<Group<'a>>, WireHhError> {
+    |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\parse_token.rs:240:45
+    |
+240 |     pub fn compile(document: &WireValue) -> Result<Self, WireHhError> {
+    |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\parse_token.rs:283:26
+    |
+283 |     pub fn deployed() -> Result<Self, WireHhError> {
+    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\parse_token.rs:304:10
+    |
+304 |     ) -> Result<Vec<TokenDelta>, WireHhError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: manual `RangeInclusive::contains` implementation
+  --> src\dependencies\retry_parser.rs:68:49
+   |
+68 |             Self::Number(n) if n.is_finite() && n >= 1.0 && n <= MAX_SAFE && n.fract() == 0.0 => {
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^ help: use: `(1.0..=MAX_SAFE).contains(&n)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#manual_range_contains
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\retry_parser.rs:116:6
+    |
+116 | ) -> Result<Option<RetryEvent>, WireHhError> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_model_catalog.rs:31:46
+   |
+31 | pub(crate) fn text(op: &str, path: &Path) -> ConfigResult<String> {
+   |                                              ^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_model_catalog.rs:36:52
+   |
+36 | pub(crate) fn parse_json(op: &str, path: &Path) -> ConfigResult<Value> {
+   |                                                    ^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_model_catalog.rs:48:52
+   |
+48 | pub(crate) fn parse_toml(op: &str, path: &Path) -> ConfigResult<Value> {
+   |                                                    ^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_model_catalog.rs:61:50
+   |
+61 | pub(crate) fn absolute(op: &str, path: &Path) -> ConfigResult<PathBuf> {
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_model_catalog.rs:84:6
+   |
+84 | ) -> ConfigResult<&'a Map<String, Value>> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_model_catalog.rs:88:74
+   |
+88 | pub(crate) fn string<'a>(op: &str, v: Option<&'a Value>, field: &str) -> ConfigResult<&'a str> {
+   |                                                                          ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_model_catalog.rs:98:6
+   |
+98 | ) -> ConfigResult<i64> {
+   |      ^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:108:69
+    |
+108 | pub(crate) fn positive(op: &str, v: Option<&Value>, field: &str) -> ConfigResult<i64> {
+    |                                                                     ^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:115:54
+    |
+115 | pub(crate) fn read_runtime(op: &str, path: &Path) -> ConfigResult<Value> {
+    |                                                      ^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:122:50
+    |
+122 | pub(crate) fn settings(op: &str, path: &Path) -> ConfigResult<(Value, PathBuf)> {
+    |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:139:6
+    |
+139 | ) -> ConfigResult<&'a str> {
+    |      ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:154:6
+    |
+154 | ) -> ConfigResult<&'static str> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:193:53
+    |
+193 | pub(crate) fn models<'a>(op: &str, s: &'a Value) -> ConfigResult<Vec<&'a Map<String, Value>>> {
+    |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\session_model_catalog.rs:199:14
+    |
+199 |         .map(|(i, v)| object(op, Some(v), &format!("model[{i}]")))
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:206:6
+    |
+206 | ) -> ConfigResult<Vec<String>> {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:226:62
+    |
+226 | fn efforts(op: &str, m: &Map<String, Value>, field: &str) -> ConfigResult<Vec<String>> {
+    |                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:254:54
+    |
+254 | fn summaries(op: &str, runtime: &Path, s: &Value) -> ConfigResult<Vec<Value>> {
+    |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:277:39
+    |
+277 | pub fn list_models(runtime: &Path) -> ConfigResult<Vec<Value>> {
+    |                                       ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\session_model_catalog.rs:280:5
+    |
+280 | /     (|| {
+281 | |         read_runtime(op, &runtime)?;
+282 | |         let (s, _) = settings(op, &runtime)?;
+283 | |         summaries(op, &runtime, &s)
+284 | |     })()
+    | |______^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:287:44
+    |
+287 | pub fn get_active_model(runtime: &Path) -> ConfigResult<Value> {
+    |                                            ^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\session_model_catalog.rs:290:21
+    |
+290 |       let (id, all) = (|| {
+    |  _____________________^
+291 | |         read_runtime(op, &runtime)?;
+292 | |         let (s, _) = settings(op, &runtime)?;
+293 | |         let id = string(op, s.get("active_model"), "active_model")?.to_owned();
+294 | |         Ok((id, summaries(op, &runtime, &s)?))
+295 | |     })()
+    | |______^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_model_catalog.rs:315:82
+    |
+315 | pub fn set_active_model(runtime: &Path, model_id: &str, effort: Option<&str>) -> ConfigResult<()> {
+    |                                                                                  ^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\session_model_catalog.rs:332:23
+    |
+332 |       let (all, path) = (|| {
+    |  _______________________^
+333 | |         read_runtime(op, &runtime)?;
+334 | |         let (s, path) = settings(op, &runtime)?;
+335 | |         Ok((summaries(op, &runtime, &s)?, path))
+336 | |     })()
+    | |______^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\session_model_catalog.rs:371:5
+    |
+371 | /     (||{
+372 | |         let source=text(op,&path)?;
+373 | |         // Match exact single-line assignments; retain comments and original newline bytes.
+374 | |         let active=regex::Regex::new(r#"(?m)^([ \t]*active_model[ \t]*=[ \t]*)("(?:\\.|[^"\r\n])*")([ \t]*(?:#[^\r\n]*)?)(\r?)$"#...
+...   |
+397 | |         Ok(())
+398 | |     })().map_err(|e|with_runtime(e,&runtime))
+    | |______^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_static_config.rs:23:72
+   |
+23 | fn str_field<'a>(m: &'a Map<String, Value>, key: &str, field: &str) -> R<&'a str> {
+   |                                                                        ^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_static_config.rs:26:55
+   |
+26 | fn bool_default(m: &Map<String, Value>, key: &str) -> R<bool> {
+   |                                                       ^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_static_config.rs:34:72
+   |
+34 | fn configured_path(path: &Path, value: Option<&Value>, field: &str) -> R<PathBuf> {
+   |                                                                        ^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_static_config.rs:52:6
+   |
+52 | ) -> R<&'a Map<String, Value>> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\session_static_config.rs:75:6
+   |
+75 | ) -> R<Vec<Value>> {
+   |      ^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_static_config.rs:101:68
+    |
+101 | fn map_inner(input: StaticConfigInput<'_>, runtime_path: &Path) -> R<Value> {
+    |                                                                    ^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_static_config.rs:216:59
+    |
+216 | pub fn map_static_config(input: StaticConfigInput<'_>) -> R<Value> {
+    |                                                           ^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\text_transcript.rs:32:27
+   |
+32 |     fn validate(&self) -> Result<(), WireHhError> {
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\text_transcript.rs:129:60
+    |
+129 | fn validate_identity(value: &WireText, operation: &str) -> Result<(), WireHhError> {
+    |                                                            ^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\text_transcript.rs:139:46
+    |
+139 | fn timestamp(value: f64, operation: &str) -> Result<u64, WireHhError> {
+    |                                              ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\text_transcript.rs:174:10
+    |
+174 |     ) -> Result<WireText, WireHhError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\text_transcript.rs:239:61
+    |
+239 |     pub fn last_sequence(&self, identity: &TextIdentity) -> Result<Option<u64>, WireHhError> {
+    |                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\text_transcript.rs:252:10
+    |
+252 |     ) -> Result<Vec<TextRow>, WireHhError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\text_transcript.rs:270:18
+    |
+270 |             .map(|fragment| self.resolve_id(identity, fragment.channel))
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\text_transcript.rs:290:10
+    |
+290 |     ) -> Result<TextRow, WireHhError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\text_transcript.rs:302:52
+    |
+302 |     pub fn finish(&mut self, timestamp_ms: f64) -> Result<Vec<TextRow>, WireHhError> {
+    |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\dependencies\text_transcript.rs:306:13
+    |
+306 | /             if let Some(lifecycle) = entry.row.lifecycle.as_mut() {
+307 | |                 if lifecycle.status == TextStatus::Running {
+308 | |                     lifecycle.status = TextStatus::Completed;
+309 | |                     lifecycle.finished_at_ms = Some(at_ms.max(lifecycle.started_at_ms));
+310 | |                 }
+311 | |             }
+    | |_____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+306 ~             if let Some(lifecycle) = entry.row.lifecycle.as_mut()
+307 ~                 && lifecycle.status == TextStatus::Running {
+308 |                     lifecycle.status = TextStatus::Completed;
+309 |                     lifecycle.finished_at_ms = Some(at_ms.max(lifecycle.started_at_ms));
+310 ~                 }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\timeline_window.rs:85:75
+   |
+85 |     pub fn new(page_size: f64, max_rows: f64, has_older: Option<bool>) -> Result<Self, HhError> {
+   |                                                                           ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\dependencies\timeline_window.rs:170:9
+    |
+170 | /         if let (Some(previous), Some(next)) = (self.visible.first(), updated.first()) {
+171 | |             if previous != next {
+172 | |                 self.has_older = true;
+173 | |             }
+174 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+170 ~         if let (Some(previous), Some(next)) = (self.visible.first(), updated.first())
+171 ~             && previous != next {
+172 |                 self.has_older = true;
+173 ~             }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\timeline_window.rs:188:10
+    |
+188 |     ) -> Result<WindowChange<'a>, HhError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\tool_presentation_dispatcher.rs:61:32
+   |
+61 | fn required(v: &W, k: &str) -> DispatchResult<WireText> {
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\tool_presentation_dispatcher.rs:67:30
+   |
+67 | fn identity(v: &WireText) -> DispatchResult<()> {
+   |                              ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\tool_presentation_dispatcher.rs:74:29
+   |
+74 | fn uint64(v: Option<&W>) -> DispatchResult<u64> {
+   |                             ^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:123:68
+    |
+123 | fn event_identity(owner: &WireText, send: &WireText, event: &W) -> DispatchResult<String> {
+    |                                                                    ^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\dependencies\tool_presentation_dispatcher.rs:195:9
+    |
+195 | /         if let Some(row) = &mut self.row
+196 | |             && let Some(W::Object(life)) = row.get("lifecycle").cloned()
+197 | |         {
+198 | |             if self.life.phase == LifecyclePhase::Completed
+...   |
+205 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+196 ~             && let Some(W::Object(life)) = row.get("lifecycle").cloned()
+197 ~             && self.life.phase == LifecyclePhase::Completed
+198 |                 && !life.contains_key(&WireText::from("finishedAtMs"))
+...
+202 |                 put(row, "lifecycle", W::Object(life));
+203 ~             }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:211:54
+    |
+211 |     fn buffer_exists(&mut self, owner: &WireText) -> DispatchResult<bool>;
+    |                                                      ^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:212:62
+    |
+212 |     fn on_tool_ready(&mut self, owner: &WireText, row: W) -> DispatchResult<()>;
+    |                                                              ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:213:64
+    |
+213 |     fn contains(&mut self, owner: &WireText, id: &WireText) -> DispatchResult<bool>;
+    |                                                                ^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:214:70
+    |
+214 |     fn update(&mut self, owner: &WireText, id: &WireText, row: W) -> DispatchResult<()>;
+    |                                                                      ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:295:28
+    |
+295 |     fn admission(&self) -> DispatchResult<()> {
+    |                            ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:333:17
+    |
+333 |           let r = (|| {
+    |  _________________^
+334 | |             let Some(ui) = &mut self.ui else {
+335 | |                 return Ok(());
+336 | |             };
+...   |
+347 | |             Ok(())
+348 | |         })();
+    | |__________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:353:57
+    |
+353 |     fn update(&mut self, k: &CallKey, initial: bool) -> DispatchResult<()> {
+    |                                                         ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:522:76
+    |
+522 |     fn create_row(&mut self, k: &CallKey, projection: W, initial: bool) -> DispatchResult<()> {
+    |                                                                            ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:573:76
+    |
+573 |     fn finish_result(&mut self, k: &CallKey, result: W, timestamp: u64) -> DispatchResult<()> {
+    |                                                                            ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\dependencies\tool_presentation_dispatcher.rs:628:9
+    |
+628 | /         if call.life.kind == LifecycleKind::TerminalCommand && value.as_object().is_some() {
+629 | |             if let Some(v) = value
+630 | |                 .get("terminal_id")
+631 | |                 .filter(|v| !v.is_null())
+...   |
+652 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+628 ~         if call.life.kind == LifecycleKind::TerminalCommand && value.as_object().is_some()
+629 ~             && let Some(v) = value
+630 |                 .get("terminal_id")
+...
+650 |                 }
+651 ~             }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:702:10
+    |
+702 |     ) -> DispatchResult<()> {
+    |          ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:717:18
+    |
+717 |               .map(|v| {
+    |  __________________^
+718 | |                 v.as_number()
+719 | |                     .and_then(|n| n.safe_u64())
+720 | |                     .and_then(|n| usize::try_from(n).ok())
+721 | |                     .ok_or_else(|| error("Malformed native terminal start identity"))
+722 | |             })
+    | |_____________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:765:10
+    |
+765 |     ) -> DispatchResult<()> {
+    |          ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:895:10
+    |
+895 |     ) -> DispatchResult<usize> {
+    |          ^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:901:26
+    |
+901 |               let result = (|| {
+    |  __________________________^
+902 | |                 let id = event_identity(owner, send, e)?;
+903 | |                 if self.applied.contains(&id) {
+904 | |                     return Ok(false);
+...   |
+912 | |                 Ok(true)
+913 | |             })();
+    | |______________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:927:10
+    |
+927 |     ) -> DispatchResult<()> {
+    |          ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:943:10
+    |
+943 |     ) -> DispatchResult<bool> {
+    |          ^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:971:77
+    |
+971 |     fn terminal_validate(&self, owner: &WireText, batch: &TerminalBatch) -> DispatchResult<()> {
+    |                                                                             ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_presentation_dispatcher.rs:989:10
+    |
+989 |     ) -> DispatchResult<()> {
+    |          ^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+    --> src\dependencies\tool_presentation_dispatcher.rs:1032:76
+     |
+1032 |     pub fn terminal(&mut self, owner: &WireText, batch: &TerminalBatch) -> DispatchResult<u64> {
+     |                                                                            ^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+     |
+     = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+    --> src\dependencies\tool_presentation_dispatcher.rs:1107:75
+     |
+1107 |     pub fn restore(&mut self, owner: &WireText, history: &ToolHistory) -> DispatchResult<Vec<W>> {
+     |                                                                           ^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+     |
+     = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\tool_status_parser.rs:25:26
+   |
+25 | fn obj(v: Option<&V>) -> R<&WireObject> {
+   |                          ^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\tool_status_parser.rs:52:45
+   |
+52 | fn decode(raw: &WireText, message: &str) -> R<V> {
+   |                                             ^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+  --> src\dependencies\tool_status_parser.rs:80:27
+   |
+80 | fn path(v: Option<&V>) -> R<&[V]> {
+   |                           ^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:122:45
+    |
+122 | fn at_path(v: Option<&V>, p: Option<&V>) -> R<Option<V>> {
+    |                                             ^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:129:29
+    |
+129 | pub fn uint64(value: &V) -> R<String> {
+    |                             ^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:132:42
+    |
+132 | fn uint64_optional(value: Option<&V>) -> R<String> {
+    |                                          ^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: manual implementation of `.is_multiple_of()`
+   --> src\dependencies\tool_status_parser.rs:191:5
+    |
+191 |     b.len() % 4 == 0
+    |     ^^^^^^^^^^^^^^^^ help: replace with: `b.len().is_multiple_of(4)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#manual_is_multiple_of
+    = note: `#[warn(clippy::manual_is_multiple_of)]` on by default
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:214:60
+    |
+214 | fn valid(v: Option<&V>, kind: &str, values: Option<&V>) -> R<bool> {
+    |                                                            ^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:245:41
+    |
+245 | fn validate_condition(r: Option<&V>) -> R<()> {
+    |                                         ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:257:56
+    |
+257 | fn validate_expression(r: Option<&V>, depth: usize) -> R<()> {
+    |                                                        ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this boolean expression can be simplified
+   --> src\dependencies\tool_status_parser.rs:323:12
+    |
+323 |           if !(d.is_null() && truth(r.get("nullable")))
+    |  ____________^
+324 | |             && !valid(Some(d), text(r.get("type")).unwrap_or(""), r.get("values"))?
+    | |___________________________________________________________________________________^ help: try: `!(valid(Some(d), text(r.get("type")).unwrap_or(""), r.get("values"))? || d.is_null() && truth(r.get("nullable")))`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#nonminimal_bool
+
+warning: this `if` statement can be collapsed
+   --> src\dependencies\tool_status_parser.rs:322:5
+    |
+322 | /     if let Some(d) = r.get("default") {
+323 | |         if !(d.is_null() && truth(r.get("nullable")))
+324 | |             && !valid(Some(d), text(r.get("type")).unwrap_or(""), r.get("values"))?
+...   |
+328 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+322 ~     if let Some(d) = r.get("default")
+323 ~         && !(d.is_null() && truth(r.get("nullable")))
+324 |             && !valid(Some(d), text(r.get("type")).unwrap_or(""), r.get("values"))?
+325 |         {
+326 |             return Err(fail("Default violates selector type"));
+327 ~         }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:382:67
+    |
+382 | fn transform(value: V, name: Option<&V>, context: &WireObject) -> R<V> {
+    |                                                                   ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:437:56
+    |
+437 | fn condition(raw: Option<&V>, context: &WireObject) -> R<bool> {
+    |                                                        ^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:454:59
+    |
+454 | fn evaluate(r: &V, context: &WireObject, depth: usize) -> R<Option<V>> {
+    |                                                           ^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\dependencies\tool_status_parser.rs:515:9
+    |
+515 | /         if text(r.get("decode")) == Some("json_if_string") {
+516 | |             if let Some(t) = value.as_ref().and_then(V::as_text) {
+517 | |                 value = Some(decode(t, "Invalid JSON in projected field")?);
+518 | |             }
+519 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+515 ~         if text(r.get("decode")) == Some("json_if_string")
+516 ~             && let Some(t) = value.as_ref().and_then(V::as_text) {
+517 |                 value = Some(decode(t, "Invalid JSON in projected field")?);
+518 ~             }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:577:33
+    |
+577 | fn text_content(content: &V) -> R<&WireText> {
+    |                                 ^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:594:72
+    |
+594 | fn unwrap(v: V, envelopes: &[V], depth: usize, allow_results: bool) -> R<V> {
+    |                                                                        ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:680:55
+    |
+680 | fn normalize_text(raw: &WireText, envelopes: &[V]) -> R<V> {
+    |                                                       ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:687:72
+    |
+687 | fn with_image(content: Option<&V>, mut result: V, rule: Option<&V>) -> R<V> {
+    |                                                                        ^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\dependencies\tool_status_parser.rs:716:5
+    |
+716 | /     if let Some(first) = images.first().and_then(|v| v.get("src")).cloned() {
+717 | |         if let V::Object(o) = &mut result {
+718 | |             o.insert("imageSrc".into(), first);
+719 | |             o.insert("images".into(), V::Array(images));
+720 | |         }
+721 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+716 ~     if let Some(first) = images.first().and_then(|v| v.get("src")).cloned()
+717 ~         && let V::Object(o) = &mut result {
+718 |             o.insert("imageSrc".into(), first);
+719 |             o.insert("images".into(), V::Array(images));
+720 ~         }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:731:76
+    |
+731 | fn compile_tool(name: Option<&WireText>, r: &V, templates: &WireObject) -> R<ToolRule> {
+    |                                                                            ^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+   --> src\dependencies\tool_status_parser.rs:751:5
+    |
+751 | /     if let Some(name) = name {
+752 | |         if matches!(name.as_str(), Some("TerminalRun" | "TerminalWrite"))
+753 | |             != (lifecycle.as_str() == Some("terminal_command"))
+...   |
+760 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+751 ~     if let Some(name) = name
+752 ~         && matches!(name.as_str(), Some("TerminalRun" | "TerminalWrite"))
+753 |             != (lifecycle.as_str() == Some("terminal_command"))
+...
+758 |             ));
+759 ~         }
+    |
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:783:32
+    |
+783 | fn validate_event(rule: &V) -> R<()> {
+    |                                ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:804:33
+    |
+804 | fn validate_envelopes(r: &V) -> R<()> {
+    |                                 ^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:866:38
+    |
+866 | fn id(rule: &V, key: &str, e: &V) -> R<Option<V>> {
+    |                                      ^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:874:41
+    |
+874 | fn event_origin(rule: &V, event: &V) -> R<Option<V>> {
+    |                                         ^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:922:48
+    |
+922 | pub fn create_tool_status_parser(input: &V) -> R<ToolStatusParser> {
+    |                                                ^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:926:27
+    |
+926 |     pub fn canonical() -> R<Self> {
+    |                           ^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\tool_status_parser.rs:929:34
+    |
+929 |     pub fn compile(input: &V) -> R<Self> {
+    |                                  ^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\dependencies\tool_status_parser.rs:975:18
+    |
+975 |             .map(|(k, v)| Ok((k.clone(), compile_tool(Some(k), v, templates)?)))
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+    --> src\dependencies\tool_status_parser.rs:1044:10
+     |
+1044 |     ) -> R<V> {
+     |          ^^^^ the `Err`-variant is at least 176 bytes
+     |
+     = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+    --> src\dependencies\tool_status_parser.rs:1054:10
+     |
+1054 |     ) -> R<V> {
+     |          ^^^^ the `Err`-variant is at least 176 bytes
+     |
+     = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+    --> src\dependencies\tool_status_parser.rs:1109:45
+     |
+1109 |     pub fn normalize(&self, content: &V) -> R<V> {
+     |                                             ^^^^ the `Err`-variant is at least 176 bytes
+     |
+     = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this function is very large
+    --> src\dependencies\tool_status_parser.rs:1116:39
+     |
+1116 |     pub fn parse(&self, event: &V) -> R<Option<V>> {
+     |                                       ^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+     |
+     = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `if` statement can be collapsed
+    --> src\dependencies\tool_status_parser.rs:1280:13
+     |
+1280 | /             if origin.is_some() {
+1281 | |                 if let V::Object(o) = &mut normalized {
+1282 | |                     o.insert("rawContent".into(), content);
+1283 | |                 }
+1284 | |             }
+     | |_____________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if
+help: collapse nested if block
+     |
+1280 ~             if origin.is_some()
+1281 ~                 && let V::Object(o) = &mut normalized {
+1282 |                     o.insert("rawContent".into(), content);
+1283 ~                 }
+     |
+
+warning: `hh-chat-backend` (lib) generated 238 warnings (run `cargo clippy --fix --lib -p hh-chat-backend -- ` to apply 27 suggestions)
+warning: the `Err`-variant returned from this function is very large
+  --> tests\text_transcript.rs:14:6
+   |
+14 | ) -> Result<WireText, WireHhError> {
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+   |
+   = help: try reducing the size of `hh_chat_backend::dependencies::error_contract::HhError<hh_chat_backend::dependencies::json_wire::WireValue, hh_chat_backend::dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<hh_chat_backend::dependencies::error_contract::HhError<hh_chat_backend::dependencies::json_wire::WireValue, hh_chat_backend::dependencies::json_wire::WireText>>`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+   = note: `#[warn(clippy::result_large_err)]` on by default
+
+warning: the `Err`-variant returned from this closure is very large
+   --> tests\text_transcript.rs:123:37
+    |
+123 |       let mut t = TextTranscript::new(move |id: &TextIdentity, channel| {
+    |  _____________________________________^
+124 | |         calls.set(calls.get() + 1);
+125 | |         if channel == Reasoning {
+126 | |             Err(error.clone())
+...   |
+130 | |     });
+    | |_____^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `hh_chat_backend::dependencies::error_contract::HhError<hh_chat_backend::dependencies::json_wire::WireValue, hh_chat_backend::dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<hh_chat_backend::dependencies::error_contract::HhError<hh_chat_backend::dependencies::json_wire::WireValue, hh_chat_backend::dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> tests\text_transcript.rs:175:37
+    |
+175 |     let mut t = TextTranscript::new(|_: &TextIdentity, _| Ok("shared".into()));
+    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `hh_chat_backend::dependencies::error_contract::HhError<hh_chat_backend::dependencies::json_wire::WireValue, hh_chat_backend::dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<hh_chat_backend::dependencies::error_contract::HhError<hh_chat_backend::dependencies::json_wire::WireValue, hh_chat_backend::dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: `hh-chat-backend` (test "text_transcript") generated 3 warnings
+warning: the `Err`-variant returned from this closure is very large
+   --> tests\parse_token.rs:209:37
+    |
+209 |     let mut t = TextTranscript::new(|_: &TextIdentity, channel| Ok(format!("{channel:?}").into()));
+    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `hh_chat_backend::dependencies::error_contract::HhError<hh_chat_backend::dependencies::json_wire::WireValue, hh_chat_backend::dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<hh_chat_backend::dependencies::error_contract::HhError<hh_chat_backend::dependencies::json_wire::WireValue, hh_chat_backend::dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+    = note: `#[warn(clippy::result_large_err)]` on by default
+
+warning: `hh-chat-backend` (test "parse_token") generated 1 warning
+warning: the `Err`-variant returned from this function is very large
+   --> src\backend\model_registry.rs:319:29
+    |
+319 |     fn validate(_: &str) -> Result<String, WireHhError> {
+    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: the `Err`-variant returned from this closure is very large
+   --> src\backend\model_registry.rs:345:17
+    |
+345 | /                 |_| {
+346 | |                     calls += 1;
+347 | |                     if calls == 2 {
+348 | |                         Err(original.clone())
+...   |
+352 | |                 },
+    | |_________________^ the `Err`-variant is at least 176 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError<dependencies::json_wire::WireValue, dependencies::json_wire::WireText>>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: this `MutexGuard` is held across an await point
+    --> src\backend\presentation.rs:1495:13
+     |
+1495 |         let rows = hooks.emitted.lock().unwrap();
+     |             ^^^^
+     |
+     = help: consider using an async-aware `Mutex` type or ensuring the `MutexGuard` is dropped before calling `await`
+note: these are all the await points this lock is held through
+    --> src\backend\presentation.rs:1515:10
+     |
+1515 |         .await
+     |          ^^^^^
+...
+1518 |             owner.last_transport_id().await.as_deref(),
+     |                                       ^^^^^
+...
+1526 |         owner.close().await.unwrap();
+     |                       ^^^^^
+...
+1529 |                 .await
+     |                  ^^^^^
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#await_holding_lock
+     = note: `#[warn(clippy::await_holding_lock)]` on by default
+
+warning: this call to `clone` can be replaced with `std::slice::from_ref`
+   --> src\backend\storage_ready.rs:280:74
+    |
+280 |         assert!(require_workspace_catalog_match(&[a.clone(), a.clone()], &[a.clone()]).is_err());
+    |                                                                          ^^^^^^^^^^^^ help: try: `std::slice::from_ref(&a)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#cloned_ref_to_slice_refs
+    = note: `#[warn(clippy::cloned_ref_to_slice_refs)]` on by default
+
+warning: the `Err`-variant returned from this function is very large
+   --> src\dependencies\session_static_config.rs:255:50
+    |
+255 |     fn get(f: &Fixture, over: Option<&Value>) -> R<Value> {
+    |                                                  ^^^^^^^^ the `Err`-variant is at least 144 bytes
+    |
+    = help: try reducing the size of `dependencies::error_contract::HhError`, for example by boxing large elements or replacing it with `Box<dependencies::error_contract::HhError>`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#result_large_err
+
+warning: `hh-chat-backend` (lib test) generated 243 warnings (238 duplicates)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.19s

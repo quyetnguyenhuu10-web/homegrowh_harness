@@ -1,0 +1,14 @@
+   Compiling hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.22s
+     Running unittests src\lib.rs (target\debug\deps\hh_chat_backend-974c486538f558ad.exe)
+
+running 6 tests
+test dependencies::message_hub_channel::tests::cancelled_after_write_closes_transport_without_replay ... ok
+test dependencies::message_hub_channel::tests::invalid_result_returns_exact_protocol_failure ... ok
+test dependencies::message_hub_channel::tests::independent_mailboxes_and_unregister_wake_idle_receive ... ok
+test dependencies::message_hub_channel::tests::correlation_and_actual_ack_bytes ... ok
+test dependencies::message_hub_channel::tests::cancelled_before_write_does_not_send_or_poison ... ok
+test dependencies::message_hub_channel::tests::local_encode_error_keeps_connection_usable ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 91 filtered out; finished in 0.01s
+

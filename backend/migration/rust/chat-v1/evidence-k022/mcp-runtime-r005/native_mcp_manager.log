@@ -1,0 +1,31 @@
+
+running 1 test
+Native \\?\D:\homegrowh_harness\executable\homegrowth_harness.exe SHA256 before=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+Node fixture executable=C:\nvm4w\nodejs\node.exe
+Native Hub ready pid=39276 endpoint=\\.\pipe\hh-native-mcp-6212b7f7-1b03-4809-92c7-63d164d9d06a
+Native RPC failure {"source":"mcp_server","operation":"tools/call","type":"json_rpc_error","message":"original fixture error","data":[{"response":{"error":{"code":-32602,"data":{"retained":42},"message":"original fixture error"},"id":"133f2971-2058-42a3-8f80-36cc18d7e261.7","jsonrpc":"2.0"},"server_id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e"}],"causes":[]}
+message_hub:read_frame:system_error: ReadFile failed
+message_hub:catalog read_frame:system_error{: ReadFile failed"
+revision":1,"servers":[]}
+catalog {"revision":3,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":false}]}
+catalog {"revision":4,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":5,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":6,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":false}]}
+catalog {"revision":7,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":8,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":true}]}
+Native observer error {"source":"mcp_server","operation":"tools/call","type":"json_rpc_error","message":"original fixture error","data":[{"response":{"error":{"code":-32602,"data":{"retained":42},"message":"original fixture error"},"id":"133f2971-2058-42a3-8f80-36cc18d7e261.7","jsonrpc":"2.0"},"server_id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e"}],"causes":[]}
+Native observer error {"source":"mcp_runtime","operation":"tools","type":"not_connected","message":"MCP is not connected","data":[{"server_id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e"}],"causes":[]}
+Native observer error {"source":"mcp_runtime","operation":"call","type":"stale_generation","message":"MCP was disconnected or reconnected; load its tools again","data":[{"server_id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e"}],"causes":[]}
+message_hub:message_hub:write_frame:system_error: WriteFile failedread_frame:system_error: ReadFile failed
+
+message_hub:catalog read_frame:system_error: ReadFile failed{
+"revision":1,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":false}]}
+catalog {"revision":3,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":4,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":true}]}
+catalog {"revision":6,"servers":[{"id":"3d7c1fc1-c6ea-471a-b07a-9a2adfe78e6e","name":"Physical fixture","description":"Native stdio","connected":false}]}
+Native Hub exit=exit code: 0
+Native SHA256 after=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+test installed_native_mcp_manager_stdio_lifecycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.95s
+

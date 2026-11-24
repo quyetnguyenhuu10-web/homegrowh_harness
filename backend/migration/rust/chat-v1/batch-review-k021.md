@@ -1,0 +1,7 @@
+# K021 scoped review
+
+Authored code uses local filesystem/SQLite and installed Native public file-lock protocol only; Root peer through existing endpoint client. SQLite busy timeout explicitly zero. No authored status polling or periodic retry identified in this scope: blocking OS pipes/child wait, async mutexes, watch channels and receipts. Full reachable dependency/production audit remains OPEN.
+
+Ownership: repository store does not own Root title/history, policy reuses repository and permission owners, coordinator requires actual executor, native EOF is not durable completion, and release error retains ownership. Explicit local permission-write and Undo fences. Source timer retry and quiet terminal polling not introduced. Core service retains unavailable for missing physical capabilities. Do not treat service startup, renderer, Send pipeline, tool approvals, MCP, terminal inbox/drain, file changes, watcher or Undo as fully integrated.
+
+Known unresolved scope: exact JS diagnostic representations; source cross-owner crash/compensation gaps, full cancellation/drop/shutdown/failure matrices and concurrent ordering; stream failure during start and subsequent retry wiring; title/draft followup hooks and durable seal integration; version-delta UI preferences not certified against baseline; full platform path/SQLite compatibility and no-poll transitive audit. K020 C001 two raw failures retained and coverage limitations preserved. G2/G3 deferred where missing; G5/G6 not accepted.

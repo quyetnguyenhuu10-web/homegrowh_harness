@@ -1,0 +1,266 @@
+{
+  "record_id": "DEP-P-HHERROR-K011-E01",
+  "source_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "status": "PROPOSED_SCOPE_LOCK_ONLY_G2_G3_NOT_RUN",
+  "source_read_map": [
+    {
+      "path": "docs/ERROR_SCHEMA.md",
+      "sha256": "ef6f255aefa14fa5a1198851b2fe88dc231e1aefcf01af5e965f1560f1f555bd",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "lib/mcp-workspace/src/error.shared_leaf.ts",
+      "sha256": "7815e6507fa2de5cf3469b03aa5fca76efb5b11704c6e8111d629596318ee500",
+      "k008_sha256": "7815e6507fa2de5cf3469b03aa5fca76efb5b11704c6e8111d629596318ee500",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/internal/event_dispatcher/src/dispatcher.public.ts",
+      "sha256": "5d9f9a71787da7a2b725b9faa748ea4ccf9aa8ff2ca8196feb72609acfe46c6b",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/internal/event_dispatcher/src/event_buffer.shared_leaf.ts",
+      "sha256": "53c30dd1c50e2375b43807f871f3fa1c5b9a1a99eaa6d3c1f39d21627346379d",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/internal/session/src/session.public.ts",
+      "sha256": "530b0589d20c32b8af2e051bb956f655a2c00a03909bdffc7df4d15b4c1bd2c0",
+      "k008_sha256": "530b0589d20c32b8af2e051bb956f655a2c00a03909bdffc7df4d15b4c1bd2c0",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/internal/session/src/session.workspace_access.ts",
+      "sha256": "035962ce58f32aa961fd16fb396a7778b00bb96ed2c15d52815b851987e1c1ca",
+      "k008_sha256": "035962ce58f32aa961fd16fb396a7778b00bb96ed2c15d52815b851987e1c1ca",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts",
+      "sha256": "6f17573512cb404701da3516b38136e660c1392525a6535760dc8f5925232b9a",
+      "k008_sha256": "6f17573512cb404701da3516b38136e660c1392525a6535760dc8f5925232b9a",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/lib/conversation_list/src/conversation_list.public.ts",
+      "sha256": "6c5955ae792894531044db49e7bb82a0613f3a9fdb1c95e17cef032aa9b61f20",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/lib/conversation_list/src/vendor_conversations.public.ts",
+      "sha256": "2c9988061ff2cf9ea650029efa83307295312e6c42aca1ec748ffd5b4d36a19e",
+      "k008_sha256": "2c9988061ff2cf9ea650029efa83307295312e6c42aca1ec748ffd5b4d36a19e",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/file_changes_owner.public.ts",
+      "sha256": "8b166861877b5f642c79fce332c3b8e86d2f3c51ad0060d156a5588dab2d1cef",
+      "k008_sha256": "8b166861877b5f642c79fce332c3b8e86d2f3c51ad0060d156a5588dab2d1cef",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/file_undo.shared_leaf.ts",
+      "sha256": "cdad511d477b4146767e437125dce250b2bae074deae3ed3ff927ca03056f6ce",
+      "k008_sha256": "cdad511d477b4146767e437125dce250b2bae074deae3ed3ff927ca03056f6ce",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/fonts.public.ts",
+      "sha256": "3208ca76904e1ca9290aece3bee7bd9dbbf01a357962b099a48c7291d4b5456a",
+      "k008_sha256": "3208ca76904e1ca9290aece3bee7bd9dbbf01a357962b099a48c7291d4b5456a",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/legacy_catalog.public.ts",
+      "sha256": "30624977aa92bb8ed3cd5171abeaef59d0531a8fdf86cc08ffd61210a2a81dbf",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/src/backend/legacy_manager.public.ts",
+      "sha256": "4995c1de335362f0d5791434e4724939f04dbb650162a168a102eafb47639178",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/src/backend/legacy_model.public.ts",
+      "sha256": "ed75308f47204efe5154b479270dd3ec19b6417f1eeef5c25fd990a1d93c0a63",
+      "k008_sha256": "ed75308f47204efe5154b479270dd3ec19b6417f1eeef5c25fd990a1d93c0a63",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/model_catalog.public.ts",
+      "sha256": "46f0cd3bf1d0487782febfb18d8ad6b1f428264a13a77d290c476a0f94563be7",
+      "k008_sha256": "46f0cd3bf1d0487782febfb18d8ad6b1f428264a13a77d290c476a0f94563be7",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/presentation.public.ts",
+      "sha256": "d4526c29061e423406a8a24c2b01218aa1776a001cc9090d02f80605b6ad58b7",
+      "k008_sha256": "d4526c29061e423406a8a24c2b01218aa1776a001cc9090d02f80605b6ad58b7",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/repository.permissions.ts",
+      "sha256": "d12cf0dfcb0f59946d1cff0419ee5a1b74090520a9fb5106fdec7cf254c8edc3",
+      "k008_sha256": "d12cf0dfcb0f59946d1cff0419ee5a1b74090520a9fb5106fdec7cf254c8edc3",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/repository.public.ts",
+      "sha256": "244d8be0ffb75485fb6d815036df98b86463772d377593e7217411ed9e2a0158",
+      "k008_sha256": "244d8be0ffb75485fb6d815036df98b86463772d377593e7217411ed9e2a0158",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/session_tool_executor.public.ts",
+      "sha256": "8fb4dab2d1089623c42559ff0ca8108b1429370dfaf0c7fff0b8a510be739c4f",
+      "k008_sha256": "8fb4dab2d1089623c42559ff0ca8108b1429370dfaf0c7fff0b8a510be739c4f",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/storage_ready.public.ts",
+      "sha256": "78a55aa2cf34de81c3568d506c92304a5b5790563e7f0c224610d654a6e91c41",
+      "k008_sha256": "78a55aa2cf34de81c3568d506c92304a5b5790563e7f0c224610d654a6e91c41",
+      "k008_match": true
+    },
+    {
+      "path": "package/chat-workspace/src/backend/tool_dispatch.public.ts",
+      "sha256": "8640a59a109bf9aad9b1dd174c48a4078b6c3961a05bc7d34a356c6ea7b5cd16",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/src/ui/embedded.public.ts",
+      "sha256": "59c772d86b66315eb95b5770e7a86f41f7d44d86b3da510b5852fd9dc753ced2",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/src/ui/embedded.ts",
+      "sha256": "214c89f869b2fd7ed0fea193c7e627e89ebe51c7a7607338f320d9c435ec1432",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/src/ui/transport.ts",
+      "sha256": "2f3309f3bf6633e7700d916f1db1a01cf2ad91cf6bc513d361086fd192ddf66a",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/chat-workspace/src/ui/uploaded_fonts.ts",
+      "sha256": "695c6c4354f851aaa0a28cd3224ef97aeb332cea9bbfec7e91fa6d65bda598b8",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/error_contract/error.mjs",
+      "sha256": "d041e1f7d8b28455a93d872dd2469522f4aa657a8638a22b33ae06cc8a6e4804",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "package/error_contract/src/error.public.ts",
+      "sha256": "777ef8101ca5d31c002069de5dc42e78de5488591913851ba214825f90a09d98",
+      "k008_sha256": "777ef8101ca5d31c002069de5dc42e78de5488591913851ba214825f90a09d98",
+      "k008_match": true
+    },
+    {
+      "path": "package/error_contract/tests/contract.test.mjs",
+      "sha256": "d50fac46f38343006133c4600976496d6af157c3fe3ea4c3be9908621fd82dce",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/chat-host-model-http.mjs",
+      "sha256": "d0561551ccc0d25ea85c2c676898195db6a61ae11de8c4f4c4130d9f6ffef901",
+      "k008_sha256": "d0561551ccc0d25ea85c2c676898195db6a61ae11de8c4f4c4130d9f6ffef901",
+      "k008_match": true
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/chat-mcp-peer.mjs",
+      "sha256": "572e31380f61e49646bc3fd933df39630f88f221913be5e6088d76e5f803c86a",
+      "k008_sha256": "572e31380f61e49646bc3fd933df39630f88f221913be5e6088d76e5f803c86a",
+      "k008_match": true
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/chat-renderer-http.mjs",
+      "sha256": "7c8c25ed300fe6d93186c095d051af7d1e467137a99236d5331e0008fdc48e33",
+      "k008_sha256": "7c8c25ed300fe6d93186c095d051af7d1e467137a99236d5331e0008fdc48e33",
+      "k008_match": true
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/root-endpoint-client.mjs",
+      "sha256": "3472bfb779dda5d36e3f9f925341c4958202677226376d6f6f686b189ebf2e3c",
+      "k008_sha256": "3472bfb779dda5d36e3f9f925341c4958202677226376d6f6f686b189ebf2e3c",
+      "k008_match": true
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/start-backend.mjs",
+      "sha256": "56cc6938e834586e99a0f4e7b5d42e3b890e4f324df810429b13b3be86379ee5",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/tool-dispatch-owner.mjs",
+      "sha256": "024e6cad1f69addc84cad953f046ff948fe858d6a3bf53f2aa5332c6049a0aa6",
+      "k008_sha256": null,
+      "k008_match": null
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/workspace-backend-cli.mjs",
+      "sha256": "ab1d4c1e700445c5c10466d309c9ef9621d6c86147ca51398dae12026083df41",
+      "k008_sha256": "ab1d4c1e700445c5c10466d309c9ef9621d6c86147ca51398dae12026083df41",
+      "k008_match": true
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/workspace-backend-service.mjs",
+      "sha256": "bdba8da8660ee9bb0b44d75a068cfac9c7f1dcdb37a483c3c997378e6c696274",
+      "k008_sha256": "bdba8da8660ee9bb0b44d75a068cfac9c7f1dcdb37a483c3c997378e6c696274",
+      "k008_match": true
+    },
+    {
+      "path": "plugins/chat-workspace/scripts/workspace-endpoint-cli.mjs",
+      "sha256": "d3c60953e075c84e9ea2f7996e7ffaeb45cf4846aefed41c91097d9bcace7899",
+      "k008_sha256": "d3c60953e075c84e9ea2f7996e7ffaeb45cf4846aefed41c91097d9bcace7899",
+      "k008_match": true
+    }
+  ],
+  "direct_import_count": 14,
+  "artifact_pins": [
+    {
+      "path": "backend/migration/rust/chat-v1/dependency-closure-k008.json",
+      "sha256": "09fd303cd39f1a1d2101d1f801eaa2286cdac1f4c9c47c6469d331851616bbf9"
+    },
+    {
+      "path": "backend/migration/rust/chat-v1/dependency-replacement-index-k010.json",
+      "sha256": "2c4e5aa9c0a664947b65ec47859f10a3fb29d94af10354fce7a4d13b9077aebb"
+    },
+    {
+      "path": "backend/migration/rust/chat-v1/target-dag-k010.json",
+      "sha256": "28f379af12df7c74b51a6861d36ebf7146009f29a420a8a7a7a5adc2829f68bc"
+    },
+    {
+      "path": "backend/migration/rust/chat-v1/dependency-knowledge/hh-error-contract-k011.md",
+      "sha256": "b82b75cffda1536853dff0bacd1f05d3d390542c4cd1e8ce429fc5b6962fb6ec"
+    },
+    {
+      "path": "backend/migration/rust/chat-v1/dependency-knowledge/hh-error-contract-test-request-k011.md",
+      "sha256": "ccc83155285995833b5ced795c0c45c734f767581e6edac3e4385911cb64519b"
+    },
+    {
+      "path": "package/chat-workspace/rust/src/dependencies/error_contract/mod.rs",
+      "sha256": "38ad18e838c410d925ae5ac57c80e6bf2635b742131cab68d1fadd2aac5d3147"
+    }
+  ],
+  "limitations": [
+    "Executable verifier runner, held-out and test evidence not yet produced; A must issue the request.",
+    "Actual runtime call paths are classified in knowledge record; import edge is not proof all exports used."
+  ]
+}

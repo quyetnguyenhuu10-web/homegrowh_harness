@@ -1,0 +1,17 @@
+{
+  "id": "CHAT-K018-PRESENTATION-LEAVES",
+  "source_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "source_sha256": {
+    "lib/parse-token/src/parse_token.public.ts": "896146ee9f16ae0338034bf12060f181cd505721c2c8abc4d0b74e9b8da105c1",
+    "lib/parse-token/src/parse_token.contract.ts": "8a5ac2ea625ab5211e96db7b0a65bfd6a95460205493929811c7f8ef57ae8f39",
+    "lib/parse-token/src/token.json": "35926dc42a75596b20150ade23c356f101086f9275bdce771942db21b19a9669",
+    "lib/tool-status/src/tool_status.public.ts": "f1334c30e3a2c1e7a98a2f54769a81913f233d2393a5bb438bd302a03c4f6719",
+    "lib/tool-status/src/tool_status.contract.ts": "020067bada3c7a38214c05ddebe2753693195eba5be31c74f726d8efa399a347",
+    "lib/tool-status/tool_status.json": "3702f2428aaba7fa8a7498b81b5fb3a4a65934e5b61bca3b2d24e3df13a98f1c",
+    "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts": "6f17573512cb404701da3516b38136e660c1392525a6535760dc8f5925232b9a",
+    "backend/migration/rust/chat-v1/dependency-knowledge/parse-token.md": "64dddc2b6ada2176fa0ceda30374de1b1eee4465789baad41ce6036345606bcb",
+    "backend/migration/rust/chat-v1/dependency-knowledge/tool-lifecycle.md": "d771553394024f182730cbdad5f8bd841747e8230f2669ced6dfc2d44d9018a6"
+  },
+  "asset": "package/chat-workspace/rust/assets/token.json",
+  "asset_sha256": "35926dc42a75596b20150ade23c356f101086f9275bdce771942db21b19a9669"
+}

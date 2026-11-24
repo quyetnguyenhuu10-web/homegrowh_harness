@@ -1,0 +1,318 @@
+{
+  "record_id": "CHAT-V1-K007",
+  "supersedes": "CHAT-V1-K006",
+  "prior_registry_sha256": "594fb63f02cbe0da013fa885d24a7d1de4faad02e254089428d82b3907e5b8bc",
+  "source_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+  "status": "PER_PUBLIC_SOURCE_DOSSIERS_PRESENT_ARCHITECTURE_BLOCKED",
+  "policy_sha256": "78c003757f4e13b7d25deb74eb5c7acdd1c964e8676769fc98e8f61ac8e67cd8",
+  "scope": "Actual physical Desktop Chat backend plus terminal worker; not web/mobile/CLI, standalone tool-dispatch or Root Backend",
+  "counts": {
+    "identified_chat_owners": 33,
+    "existing_chat_dossiers": 33,
+    "chat_dossier_bytes": 309706,
+    "shared_boundary_records": 5,
+    "scope_exclusion_records": 5,
+    "external_bare_hh_specifiers": 15
+  },
+  "parent_gates": {
+    "G4": "NOT RUN",
+    "G3": "NOT RUN",
+    "G6": "NOT RUN",
+    "G1": "BLOCKED",
+    "G5": "NOT RUN",
+    "G0": "BLOCKED",
+    "G2": "NOT RUN"
+  },
+  "historical_slices": {
+    "P01A": {
+      "state": "G3_PASS_READY_FOR_G4",
+      "source_lock": "p01a/source-lock-repair.json",
+      "round": "C001",
+      "knowledge": "p01a/knowledge-v1.md",
+      "verifier_run": "720fc350-507b-48ad-a856-5ea93b884661",
+      "G3": "PASS",
+      "verifier": "worker-3",
+      "G4": "NOT RUN",
+      "G2": "C001 historical FAIL; corrected source replay PASS (A-run unchanged C tests)",
+      "evidence": "p01a/source-defect-closed.md",
+      "patch_check_exit": 0,
+      "corrected_revision": "6b47e41e8e0de7d00a7c2558a8b8a5032b44dbd4",
+      "replay_tests": {
+        "tests": 40,
+        "exit": 0,
+        "skip": 0,
+        "pass": 40,
+        "fail": 0
+      },
+      "g3_round": {
+        "checkpoint": "p01a/g3-checkpoint-c002.md",
+        "run_id": "37065d94-5058-4b6e-a40c-7b7356367270",
+        "baseline_pass": 7,
+        "baseline_tests": 7,
+        "reproducer": "worker-4",
+        "verifier": "worker-5",
+        "candidate": "PASS 47/47",
+        "id": "C002",
+        "request": "p01a/test-request-g3-c002.md",
+        "lock": "p01a/g3-lock-c002.json",
+        "candidate_revision": "f95f7d7ff620b45b48066d74e179d9315d01f46a",
+        "decision": "p01a/g3-decision-c002.md",
+        "evidence_sha256": "881057823636558b441db8ba114df52586ca227cff65096ac97e0c72e56d5557"
+      }
+    },
+    "P01B": {
+      "state": "DRAFT_UNVERIFIED",
+      "knowledge": "p01b/knowledge-draft.md"
+    },
+    "P04": {
+      "state": "DRAFT_UNVERIFIED",
+      "supplement": "knowledge/send-tools-supplement-k002.md"
+    },
+    "P02": {
+      "knowledge": "p02/knowledge-draft.md",
+      "state": "DRAFT_UNVERIFIED"
+    }
+  },
+  "historical_evidence_note": "K006 preserved unchanged. P01A historical G3 C002 PASS 47/47 is not ZERO POLLING certification; no automatic new gate PASS.",
+  "new_policy_status": "BLOCKED: observed polling violations and unresolved shared dependency/Native closure",
+  "knowledge_index": "public-knowledge-index.json",
+  "zero_polling_audit": "zero-polling-audit-k007.md",
+  "missing": [],
+  "artifacts": [
+    {
+      "path": "boundary-knowledge/desktop-protocol.md",
+      "sha256": "720d684acf5598f2e2ea68996ee8445b00e5b462c7b9b557ed789fa037a84416",
+      "bytes": 5573
+    },
+    {
+      "path": "boundary-knowledge/native-file-lock.md",
+      "sha256": "f233fd2381dad860d2f23b7938f557561520bc5d18734c6065905ef18de9e52a",
+      "bytes": 2726
+    },
+    {
+      "path": "boundary-knowledge/paging-limits.md",
+      "sha256": "e0eca67e409985923a1eda2c64a8d9961e21d028a8789fb1b465e9aafdf95e4c",
+      "bytes": 615
+    },
+    {
+      "path": "boundary-knowledge/text-transcript.md",
+      "sha256": "5b69ee9d6298a562cba04b2d1d8ee34ee0d1255727ecb8fc4b1a6e96e4cb44f7",
+      "bytes": 1889
+    },
+    {
+      "path": "boundary-knowledge/viewport.md",
+      "sha256": "f6c0918d9cca25c6390f4e4c70477dc0f61bd22194f5ae0345998d4b65ca4917",
+      "bytes": 2137
+    },
+    {
+      "path": "build-public-knowledge-index.mjs",
+      "sha256": "646ba4b33a2722b5d38340e7c46793dec6a6435f9157ffb57c68a0739f9180c3",
+      "bytes": 12197
+    },
+    {
+      "path": "legacy-exclusions/legacy-catalog.md",
+      "sha256": "ab8b78a71f3affa7a480911405ba9f662f704527a1be316c9ef76a9652ac8aa5",
+      "bytes": 1451
+    },
+    {
+      "path": "legacy-exclusions/legacy-manager.md",
+      "sha256": "bc4c6c4e8b2e5cfcce8a3077607af9ca47bd6663caf8ded9b6b0db21f3bf9b01",
+      "bytes": 1214
+    },
+    {
+      "path": "legacy-exclusions/link-transaction.md",
+      "sha256": "1bb972c5521ea15d816ccb3e54fb50c7d458760e2ee7e858cd64e457d3e48621",
+      "bytes": 1033
+    },
+    {
+      "path": "legacy-exclusions/model-registration.md",
+      "sha256": "f6adc148c7f45b41cfc43823a75dbac8eb899431fdb6721da0e59e859efd619e",
+      "bytes": 669
+    },
+    {
+      "path": "legacy-exclusions/standalone-tool-dispatch.md",
+      "sha256": "32221c852885560d784e44bcd59bfb61c95547adf3c4467f89194d8a3cd7e074",
+      "bytes": 1585
+    },
+    {
+      "path": "public-knowledge-index.json",
+      "sha256": "edfb4f8d719cd97db10c2a1f91c0b9b0b49b0aed60cc94a2b766dd4cd2949b2b",
+      "bytes": 320349
+    },
+    {
+      "path": "public-knowledge-readme.md",
+      "sha256": "261177c72c0a30e28bef0bdd18fc2cea9535b8174511a0cd0fff3c51bcbee1df",
+      "bytes": 2843
+    },
+    {
+      "path": "public-knowledge/conversation-views.md",
+      "sha256": "4b81e9dfc0a7a4118575dbead92f6ac85febb15926ea74c2938c24c731571491",
+      "bytes": 8674
+    },
+    {
+      "path": "public-knowledge/display-projection.md",
+      "sha256": "a9270e290c9565888b7359bdf8db5c8851b0ad7239a23556844a6fdf3d00ad8a",
+      "bytes": 35062
+    },
+    {
+      "path": "public-knowledge/file-changes.md",
+      "sha256": "fcde4e5ffdc935242157cc86a4a3f025f96f535c0f363fb6cee8370adc6cdea4",
+      "bytes": 14220
+    },
+    {
+      "path": "public-knowledge/file-undo.md",
+      "sha256": "e50fd57fe9a0827ab5361f32f90a3c6803baae087f0de09fe3f06c8faafad956",
+      "bytes": 13543
+    },
+    {
+      "path": "public-knowledge/fonts.md",
+      "sha256": "49aac7ca59c17c3d322dc3d7e8943703333ef64e447efa92881217c4e1be8842",
+      "bytes": 8736
+    },
+    {
+      "path": "public-knowledge/host-model-http.md",
+      "sha256": "6773aab0ca44d6ead7d55e2075c3885ea579792caa04d65d2dae7cb413c4ddf3",
+      "bytes": 7328
+    },
+    {
+      "path": "public-knowledge/legacy-model.md",
+      "sha256": "f3680790c5f7132d92092945711e0a1082b5e515c7b40e39436e4e71b8229034",
+      "bytes": 5844
+    },
+    {
+      "path": "public-knowledge/local-config.md",
+      "sha256": "6eac68a368cc3b77b19b37aa430604ff3f8fca084a1b7de887dc0a0bae23d58e",
+      "bytes": 5809
+    },
+    {
+      "path": "public-knowledge/mcp-peer.md",
+      "sha256": "51a870a6205455bca169f8617861c1c536f2905e6e8d8893127388d3a75750ee",
+      "bytes": 6035
+    },
+    {
+      "path": "public-knowledge/model-cache.md",
+      "sha256": "16a24ff9cb56b2cad8c82513bdc5250f71b526a4be55ba91e866787e8a9fa526",
+      "bytes": 3979
+    },
+    {
+      "path": "public-knowledge/model-catalog.md",
+      "sha256": "034d5e21b58ac3ea6da05de3626d11104738004208a5147997f6ca303aab4cf9",
+      "bytes": 8729
+    },
+    {
+      "path": "public-knowledge/model-registry.md",
+      "sha256": "a1e958f4786580604c28fab73f49c6ed371e4ed80ebe40928009e1c213c9d1bd",
+      "bytes": 5915
+    },
+    {
+      "path": "public-knowledge/navigation-catalog.md",
+      "sha256": "d5ffe665b1d903186a039f41a1777545d15e37cecd6f34a3a53b4fce7e5b5b8e",
+      "bytes": 5505
+    },
+    {
+      "path": "public-knowledge/navigation-state.md",
+      "sha256": "cf97fb0fb7d8e97a97bc62dd21decb8ed058ce1f1377659f094045060fa449a1",
+      "bytes": 7831
+    },
+    {
+      "path": "public-knowledge/permission-catalog.md",
+      "sha256": "595cdfbe73cddb0a41c8b9628eb045bdced81d2b1a9ca84f7eba84d36946669c",
+      "bytes": 4864
+    },
+    {
+      "path": "public-knowledge/presentation.md",
+      "sha256": "c1c417af6006434b00dd3e4b76c14dbaf59c490fd3ad1a1cf85105799c97c285",
+      "bytes": 28999
+    },
+    {
+      "path": "public-knowledge/renderer-http.md",
+      "sha256": "3b389f43f272dc28dd99fe25113719ef2f87f79e971185ad72fe99f626729f47",
+      "bytes": 7802
+    },
+    {
+      "path": "public-knowledge/repository-permission-owner.md",
+      "sha256": "8f24bf25205c3e1de30c176ed18edcd46e4db2db7df0236f230067b6c6483067",
+      "bytes": 9537
+    },
+    {
+      "path": "public-knowledge/repository-store.md",
+      "sha256": "458c219c65d11af2b3bed8242414b8489bdfcc1989691db2998c498f32cf44ec",
+      "bytes": 8896
+    },
+    {
+      "path": "public-knowledge/root-endpoint-client.md",
+      "sha256": "072b97165f26208724997747840a95310435a5bdd01847b03fde845f9be1924a",
+      "bytes": 9303
+    },
+    {
+      "path": "public-knowledge/session-tool-executor.md",
+      "sha256": "48847cb271b6fb87a47b8812c5789e149cbb6aae762ce08f19db63769c7d8e67",
+      "bytes": 14173
+    },
+    {
+      "path": "public-knowledge/storage-ready.md",
+      "sha256": "f42e216fa6b3d0bb8b7828d901b2b4b40aee97520e26f92f7e78bb651171e917",
+      "bytes": 5837
+    },
+    {
+      "path": "public-knowledge/terminal-command.md",
+      "sha256": "5973747cd5ea074dce21eb572ac727f0eeccc8544b181e5979bf0c080febcc6a",
+      "bytes": 7091
+    },
+    {
+      "path": "public-knowledge/terminal-delta-pump.md",
+      "sha256": "29b2a1369a05bbf896ffa199ae93e258eb69735e6b2ce36a6f3ab1a354c893d3",
+      "bytes": 8188
+    },
+    {
+      "path": "public-knowledge/terminal-delta-worker.md",
+      "sha256": "b58e579912bd357c49a83d701bca6a3099482ecd00b5eb4f52d819ce983c6d1a",
+      "bytes": 9730
+    },
+    {
+      "path": "public-knowledge/terminal-log-directory.md",
+      "sha256": "d8ca8e37901f782a38ad2a79c4ecc97c7d3da8ec0f2f02b8fe6fc409276b474c",
+      "bytes": 3368
+    },
+    {
+      "path": "public-knowledge/terminal-reply-assembler.md",
+      "sha256": "d80f61aa825c5ab7cd3302b48f75acb5794c150033d17410979abfe0a1a25606",
+      "bytes": 4822
+    },
+    {
+      "path": "public-knowledge/tool-dispatch-policy.md",
+      "sha256": "3beb9349c392c6b1b02133e62b77763a4ae40097f4030e4bbd784966499dcb32",
+      "bytes": 7577
+    },
+    {
+      "path": "public-knowledge/vendor-conversation-query.md",
+      "sha256": "8d284f1a709a65bc4615c339ed4228c553eb52e6770fdb41823afea3b39d31ff",
+      "bytes": 1962
+    },
+    {
+      "path": "public-knowledge/workspace-backend-cli.md",
+      "sha256": "aee85e98355ea1b355c090c887075cb6887608bd0ca2b85b97f3dd2b1c5ba496",
+      "bytes": 3322
+    },
+    {
+      "path": "public-knowledge/workspace-directory-validator.md",
+      "sha256": "7e5b909a6099346d685422a7df8cf8015995a6aa84294d02ea5b089e060ec6dd",
+      "bytes": 2406
+    },
+    {
+      "path": "public-knowledge/workspace-endpoint-cli.md",
+      "sha256": "921700eae62c70458c5fff81b494b7a12c05a013b19972bf5c7ad62a88b2c4ca",
+      "bytes": 6976
+    },
+    {
+      "path": "public-knowledge/workspace-service.md",
+      "sha256": "234177a6ec2d95eb648acb46174e50362929b24e0ebb4f481c0f3db8a9e8ccdf",
+      "bytes": 27643
+    },
+    {
+      "path": "zero-polling-audit-k007.md",
+      "sha256": "14dc57e709a244ab8b28f60749cbb8f0498979cd2cf6e16af7d70ea1db019922",
+      "bytes": 5598
+    }
+  ]
+}

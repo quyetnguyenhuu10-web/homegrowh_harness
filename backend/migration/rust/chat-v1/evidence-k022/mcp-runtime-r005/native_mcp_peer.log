@@ -1,0 +1,15 @@
+
+running 1 test
+Native executable=\\?\D:\homegrowh_harness\executable\homegrowth_harness.exe sha256=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+message_hub:read_frame:system_error: ReadFile failed
+actual startup failure: {"source":"desktop_mcp","operation":"service_exit","type":"validation_error","message":"Native MCP service exited","data":[{"code":2,"signal":null,"diagnostics":"{\"causes\":[],\"data\":[],\"message\":\"Expected endpoint, commands address, events address, instance identity and worker count\",\"operation\":\"arguments\",\"source\":\"mcp_runtime\",\"type\":\"validation_error\"}\r\n"}],"causes":[{"source":"mcp_runtime","operation":"arguments","type":"validation_error","message":"Expected endpoint, commands address, events address, instance identity and worker count","data":[],"causes":[]}]}
+actual correlated Native error: {"source":"mcp_runtime","operation":"tools","type":"not_connected","message":"MCP is not connected","data":[{"server_id":"absent"}],"causes":[]}
+message_hubmessage_hub:write_frame:system_error:read_frame:system_error: ReadFile failed
+: WriteFile failed
+actual events: [message_hub:read_frameObject {:system_error: ReadFile failed"
+conversation_id": String(""), "error": Object {"causes": Array [], "data": Array [Object {"server_id": String("absent")}], "message": String("MCP is not connected"), "operation": String("tools"), "source": String("mcp_runtime"), "type": String("not_connected")}, "type": String("error")}]
+Native SHA256 after=cc2dc68b79e4c6ee222ffdbe100c5792bc1bfdceddcdecde84753dff7a9c21d2
+test actual_native_mcp_ready_request_error_and_close ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+
