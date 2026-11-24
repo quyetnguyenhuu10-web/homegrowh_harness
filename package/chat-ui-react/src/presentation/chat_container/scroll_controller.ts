@@ -58,9 +58,10 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   const awaitingSnapshot = useRef<number | null>(null);
   const deferredPageReceipt = useRef<ChatRenderBufferChange | null>(null);
   const finishDeferredPageReceipt = useRef<(change: ChatRenderBufferChange) => void>(() => {});
-  const [hasOlder, setHasOlder] = useState(true);
-  const [hasNewer, setHasNewer] = useState(false);
-  const newer = useRef(false);
+  const [hasOlder, setHasOlder] = useState(() => options.renderBuffer.historyEdges?.()?.hasOlder ?? true);
+  const [hasNewer, setHasNewer] = useState(() => options.renderBuffer.historyEdges?.()?.hasNewer ?? false);
+  const [edgeProof, setEdgeProof] = useState(() => options.renderBuffer.historyEdges?.() !== undefined);
+  const newer = useRef(hasNewer);
   const [pageTransaction] = useState(() => createPageTransaction(createPageBoundaryLatch()));
   const [pageWheelGate] = useState(createPageWheelGate);
   const [pageProgress, setPageProgress] = useState(pageTransaction.value);
@@ -364,6 +365,8 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
       return;
     if (response.rejected)
       return;
+    if (response.hasOlder !== undefined && response.hasNewer !== undefined)
+      setEdgeProof(true);
     if (direction === "older")
       setHasOlder(response.hasMore);
     else {
@@ -444,9 +447,25 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   }, [activePane]);
   useEffect(() => {
     setRows(options.renderBuffer.snapshot());
+    const initial = options.renderBuffer.historyEdges?.();
+    setEdgeProof(initial !== undefined);
+    if (initial) {
+      setHasOlder(initial.hasOlder);
+      setHasNewer(initial.hasNewer);
+      newer.current = initial.hasNewer;
+    }
     let frame = 0;
     const commit = (change?: ChatRenderBufferChange) => {
       const response = change && "response" in change ? change.response : undefined;
+      // Request zero is reserved for the initial authoritative range receipt,
+      // not an outstanding UI Page transaction.
+      if (response?.requestId === 0 && !response.rejected
+        && typeof response.hasOlder === "boolean" && typeof response.hasNewer === "boolean") {
+        setEdgeProof(true);
+        setHasOlder(response.hasOlder);
+        setHasNewer(response.hasNewer);
+        newer.current = response.hasNewer;
+      }
       if (response && awaitingSnapshot.current === response.requestId) {
         // An in-memory/mock request may synchronously deliver its reply from
         // push(). It MUST NOT begin staging until dispatch returns and the old
@@ -657,7 +676,11 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     if (!options.requestBuffer)
       return;
     const mounted = measuredRows.current;
-    const boundary = direction === "older" ? mounted[0]?.id : mounted.at(-1)?.id;
+    // The backend cursor is not a render-row ID. Empty projected ranges can
+    // still have earlier/later durable rows. This local latch key is never
+    // sent to Root; Chat's page owner chooses the actual boundary.
+    const boundary = (direction === "older" ? mounted[0]?.id : mounted.at(-1)?.id)
+      ?? (edgeProof ? "empty-window:" + direction : undefined);
     const request = pageTransaction.begin(direction, boundary, direction === "older" ? hasOlder : hasNewer, origin, repeat);
     if (!request)
       return;
@@ -684,7 +707,7 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
       pageTransaction.rejected(request.requestId);
       banner.show("Không gửi được yêu cầu tải trang", String(cause), "error");
     }
-  }, [options.requestBuffer, hasOlder, hasNewer, pageTransaction, pageWheelGate, banner]);
+  }, [options.requestBuffer, hasOlder, hasNewer, edgeProof, pageTransaction, pageWheelGate, banner]);
   const pageEdge = (node: HTMLDivElement, direction: ChatPageDirection) => !!options.requestBuffer && scrollEdgeReached(node.scrollTop, Math.max(0, node.scrollHeight - node.clientHeight), direction);
   const checkScrollBoundary = (node: HTMLDivElement, origin: PageRequestOrigin = "scroll", explicitDirection?: ChatPageDirection) => {
     if (!options.requestBuffer)
@@ -896,6 +919,7 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     stagingScroll,
     hasOlder,
     hasNewer,
+    edgeProof,
     pageProgress,
     renderRowId,
     onScroll,

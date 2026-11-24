@@ -6,7 +6,7 @@ use super::{
     local_config::{ChatLocalConfig, Environment, resolve_chat_local_config},
     model_catalog::ModelCatalog,
     navigation_catalog::compose_chat_navigation_catalog,
-    navigation_state::{NavigationState, select_chat_initial_conversation},
+    navigation_state::{NavigationState, select_chat_initial_conversation, retry_count},
     permission_catalog::read_workspace_permission_options,
     presentation::{PresentationHooks, PresentationOwner, SendIdentity},
     readonly_watcher::ReadonlyWatcher,
@@ -296,6 +296,7 @@ impl Navigation {
     fn event(&self) -> W {
         obj([
             ("conversations", arr(self.catalog.clone())),
+            ("repositoryPaths", self.owner.repository_paths()),
             (
                 "collapsedRepositories",
                 self.owner
@@ -561,7 +562,7 @@ impl WorkspaceService {
         transport: Option<Arc<WorkspaceTransport>>,
     ) -> R<Arc<Self>> {
         require_workspace_storage_ready(&local.workspace_root.join("workspace.sqlite"), true)?;
-        let nav = NavigationState::open(&local.workspace_root)?;
+        let mut nav = NavigationState::open(&local.workspace_root)?;
         let permissions = Arc::new(RepositoryPermissionOwner::new(true));
         let repository = RepositoryStore::open(
             &local.workspace_root,
@@ -569,7 +570,14 @@ impl WorkspaceService {
             permissions.clone(),
         )?;
         let setup = (|| -> R<_> {
-            let links = link_wire(repository.list()?);
+            let existing_links = repository.list()?;
+            for link in &existing_links {
+                nav.remember_repository(&link.repository_path)?;
+            }
+            if let Some(path) = &local.initial_repository_path {
+                nav.remember_repository(path)?;
+            }
+            let links = link_wire(existing_links);
             let snapshot = nav.snapshot();
             let initial = WireText::from(local.initial_conversation_id.clone());
             if !valid_id(&local.initial_conversation_id) {
@@ -582,13 +590,19 @@ impl WorkspaceService {
                 .initial_repository_path
                 .as_ref()
                 .map(|p| WireText::from(p.to_string_lossy().into_owned()));
-            let selected = select_chat_initial_conversation(
+            let selected = if snapshot.get("newChatRepositoryPath").is_some() { "".into() } else { select_chat_initial_conversation(
                 links.as_array().expect("links"),
                 &initial,
                 repo.as_ref(),
                 snapshot.get("recentConversationId").and_then(W::as_text),
             )
-            .unwrap_or_else(|| "".into());
+            .unwrap_or_else(|| "".into()) };
+            if selected.as_str() == Some("") && snapshot.get("newChatRepositoryPath").is_none() {
+                let path = local.initial_repository_path.as_ref().cloned().or_else(|| {
+                    nav.repository_paths().as_array()?.first()?.as_str().map(PathBuf::from)
+                });
+                if let Some(path) = path { nav.select_new_chat(&path)?; }
+            }
             let choices = read_workspace_permission_options(&local.runtime_path)?;
             let choices = choices
                 .as_array()
@@ -655,6 +669,11 @@ impl WorkspaceService {
                         &tools,
                         &tokens,
                     )?;
+                    composition.runtime.set_retry_maximum(
+                        navigation.try_lock().expect("startup navigation not shared")
+                            .owner.preferences()?.get("maxRequestRetries")
+                            .and_then(retry_count).unwrap_or(0) as u8,
+                    );
                     app.bind_coordinator(&composition.coordinator)?;
                     (
                         composition.presentation.clone(),
@@ -731,6 +750,9 @@ impl WorkspaceService {
     }
     pub fn repository(&self) -> &Arc<RepositoryStore> {
         &self.repository
+    }
+    pub fn bind_extension_host(&self, host: Arc<super::extension_host::ExtensionHost>) -> R<()> {
+        self.send_runtime("extension_host")?.app.bind_extension_host(host)
     }
     pub fn permissions(&self) -> &Arc<RepositoryPermissionOwner> {
         &self.permissions
@@ -1177,6 +1199,7 @@ impl WorkspaceService {
                 "Invalid conversation or vendor identity",
             ));
         }
+        self.navigation.lock().await.owner.remember_repository(path)?;
         let flat = self
             .root
             .create_conversation(
@@ -1265,7 +1288,7 @@ impl WorkspaceService {
             None
         };
         let _mutation = self.mutation.lock().await;
-        self.repository.require_link(id)?;
+        let deleted_link = self.repository.require_link(id)?;
         // An explicit access lease is a real native owner. Do not ask Root
         // to delete while a known local lease for this conversation is outstanding.
         if self
@@ -1305,15 +1328,11 @@ impl WorkspaceService {
                 .get("recentConversationId")
                 .cloned()
                 .unwrap_or(W::Null);
-            let selected = if recent.as_str() != Some(id)
-                && remaining
-                    .iter()
-                    .any(|l| Some(l.conversation_id.as_str()) == recent.as_str())
-            {
-                recent.clone()
+            let selected = if nav.selected.as_str() != Some(id) {
+                if nav.selected.as_str() == Some("") { W::Null } else { tx(&nav.selected) }
             } else {
                 remaining
-                    .first()
+                    .iter().find(|link| same_path(&link.repository_path, &deleted_link.repository_path))
                     .map(|l| st(&l.conversation_id))
                     .unwrap_or(W::Null)
             };
@@ -1324,8 +1343,13 @@ impl WorkspaceService {
             nav.bump()?;
             if nav.selected.as_str() == Some(id) {
                 nav.selected = selected.as_text().cloned().unwrap_or_else(|| "".into());
+                if selected.is_null() {
+                    nav.owner.select_new_chat(&deleted_link.repository_path)?;
+                } else {
+                    nav.owner.set_recent(&selected)?;
+                }
             }
-            if recent.as_str() == Some(id) {
+            if recent.as_str() == Some(id) && !selected.is_null() {
                 nav.owner.set_recent(&selected)?;
             }
             (
@@ -1333,6 +1357,8 @@ impl WorkspaceService {
                     ("deletedId", st(id)),
                     ("selectedId", selected),
                     ("conversations", arr(nav.catalog.clone())),
+                    ("repositoryPaths", nav.owner.repository_paths()),
+                    ("newChatRepositoryPath", nav.owner.snapshot().get("newChatRepositoryPath").cloned().unwrap_or(W::Null)),
                 ]),
                 nav.event(),
             )
@@ -1343,27 +1369,11 @@ impl WorkspaceService {
     pub async fn desktop_bootstrap(&self, known: Option<&str>, activities: &[W]) -> R<W> {
         let _admit = self.ready("bootstrap").await?;
         self.navigation_catalog_inner().await?;
-        // Single mutation admission spans the recheck and initial creation.
-        // Concurrent bootstrap calls cannot create two initial conversations.
+        // Bootstrap is read-only with respect to Root conversation creation.
         let _mutation = self.mutation.lock().await;
-        let empty =
-            self.navigation.lock().await.catalog.is_empty() && self.repository.list()?.is_empty();
-        if empty {
-            if let Some(path) = &self.local.initial_repository_path {
-                let requested = if self.local.initial_conversation_id == "auto" {
-                    "new"
-                } else {
-                    &self.local.initial_conversation_id
-                };
-                let (_, link) = self.create_linked(path, requested, None).await?;
-                self.select_inner(&link.conversation_id).await?;
-                let event = self.navigation.lock().await.event();
-                self.publish(event)?;
-            }
-        }
         let mut result = {
             let mut nav = self.navigation.lock().await;
-            if !nav
+            if nav.owner.snapshot().get("newChatRepositoryPath").is_none() && !nav
                 .catalog
                 .iter()
                 .any(|v| v.get("id").and_then(W::as_text) == Some(&nav.selected))
@@ -1378,6 +1388,8 @@ impl WorkspaceService {
             }
             obj([
                 ("conversations", arr(nav.catalog.clone())),
+                ("repositoryPaths", nav.owner.repository_paths()),
+                ("newChatRepositoryPath", nav.owner.snapshot().get("newChatRepositoryPath").cloned().unwrap_or(W::Null)),
                 ("selectedId", tx(&nav.selected)),
                 ("accessOptions", self.choices_wire()),
                 (
@@ -1405,7 +1417,8 @@ impl WorkspaceService {
                         .map(|v| v.app.approvals.pending(ApprovalKind::WorkspaceAccess))
                         .unwrap_or_else(|| arr([])),
                 ),
-                ("pendingExtensionDeploy", arr([])),
+                ("pendingExtensionDeploy", self.live_send.as_ref()
+                    .map(|v| v.app.approvals.pending(ApprovalKind::ExtensionDeploy)).unwrap_or_else(|| arr([]))),
                 (
                     "pendingTerminalUnsandboxed",
                     self.live_send
@@ -1926,16 +1939,52 @@ impl WorkspaceService {
                 )]))
             }
             "vendor_conversation" => self.vendor_request(request).await,
+            "remember_repository" => {
+                let _mutation = self.mutation.lock().await;
+                let path = required_path(request, "repositoryPath", method)?;
+                let event = {
+                    let mut nav = self.navigation.lock().await;
+                    if request.get("selectNewChat").and_then(W::as_bool) == Some(true) {
+                        nav.owner.select_new_chat(&path)?;
+                        nav.selected = "".into();
+                    } else {
+                        nav.owner.remember_repository(&path)?;
+                    }
+                    nav.event()
+                };
+                self.publish(event.clone())?;
+                Ok(obj([
+                    ("repositoryPath", st(&path.to_string_lossy())),
+                    ("repositoryPaths", event.get("repositoryPaths").cloned().unwrap_or_else(|| arr([]))),
+                    ("newChatRepositoryPath", self.navigation.lock().await.owner.snapshot().get("newChatRepositoryPath").cloned().unwrap_or(W::Null)),
+                ]))
+            }
             "create" => {
                 let _mutation = self.mutation.lock().await;
-                let (_, link) = self
-                    .create_linked(
-                        &required_path(request, "repositoryPath", method)?,
-                        "new",
-                        None,
-                    )
-                    .await?;
-                self.select_inner(&link.conversation_id).await?;
+                let path = required_path(request, "repositoryPath", method)?;
+                let intent = optional_text(request, "intentId", method)?;
+                let previous = if let Some(intent) = intent {
+                    self.navigation.lock().await.owner.reserve_creation(intent, &path)?
+                } else { None };
+                let link = match previous {
+                    Some(id) => {
+                        let link = self.repository.require_link(&id)?;
+                        if !same_path(&link.repository_path, &path) {
+                            return Err(fault(method, "First-send creation link changed"));
+                        }
+                        link
+                    }
+                    None => {
+                        let (_, link) = self.create_linked(&path, "new", None).await?;
+                        if let Some(intent) = intent {
+                            self.navigation.lock().await.owner.confirm_creation(intent, &link.conversation_id)?;
+                        }
+                        link
+                    }
+                };
+                if request.get("select").and_then(W::as_bool) != Some(false) {
+                    self.select_inner(&link.conversation_id).await?;
+                }
                 self.publish(self.navigation.lock().await.event())?;
                 Ok(obj([
                     ("id", st(&link.conversation_id)),
@@ -1951,12 +2000,14 @@ impl WorkspaceService {
                     .await
             }
             "set_ui_preferences" => {
-                let value = self
-                    .navigation
-                    .lock()
-                    .await
-                    .owner
-                    .set_preferences(request.get("preferences"))?;
+                let mut navigation = self.navigation.lock().await;
+                let value = navigation.owner.set_preferences(request.get("preferences"))?;
+                if let Some(live) = &self.live_send {
+                    live.composition.runtime.set_retry_maximum(
+                        value.get("maxRequestRetries").and_then(retry_count).unwrap_or(0) as u8,
+                    );
+                }
+                drop(navigation);
                 self.events.emit(
                     "ui_preferences_changed",
                     obj([(
@@ -2031,7 +2082,7 @@ impl WorkspaceService {
                 self.send_runtime(method)?
                     .composition
                     .coordinator
-                    .send(request.clone())
+                    .send_confirmed(request.clone())
                     .await
             }
             "cancel" | "pause" | "resume" => self.control_send(method, request).await,
@@ -2048,6 +2099,7 @@ impl WorkspaceService {
             | "terminal_unsandboxed_pending"
             | "extension_deploy_pending"
             | "workspace_access_decision"
+            | "extension_deploy_decision"
             | "terminal_unsandboxed_decision" => self
                 .send_runtime(method)?
                 .app
@@ -2460,12 +2512,10 @@ impl WorkspaceService {
             }
         }
     }
-    pub async fn read_history(&self, conversation: &str) -> R<W> {
+    pub async fn read_history(&self, conversation: &str, range: super::history_stream::Range) -> R<W> {
         let _admit = self.ready("history").await?;
         self.repository.require_link(conversation)?;
-        self.root
-            .read_history(obj([("conversationId", st(conversation))]), &self.cancel)
-            .await
+        self.presentation.project_history(&self.root, conversation, self.cancel.child_token(), range).await
     }
     pub async fn read_send_states(&self, conversation: &str, sends: &[WireText]) -> R<W> {
         let _admit = self.ready("read_send_states").await?;
@@ -2479,6 +2529,10 @@ impl WorkspaceService {
                 &self.cancel,
             )
             .await
+    }
+    pub async fn read_file_change_rows(&self, conversation: &str, sends: Vec<String>) -> R<Vec<W>> {
+        let _admit = self.ready("file_changes.rows").await?;
+        self.send_runtime("file_changes.rows")?.app.rows_for_sends(conversation,sends).await
     }
     pub async fn close(&self) -> R<()> {
         // Exclusive admission drains admitted core work. The future Send

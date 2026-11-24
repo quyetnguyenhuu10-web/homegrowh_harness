@@ -1131,7 +1131,7 @@ mod tests {
 
     fn registry() -> ProtocolRules {
         load_database_projection(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../configs/model_protocol.json"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("configs/model_protocol.json"),
         )
         .expect("checked-in database DSL should load")
     }

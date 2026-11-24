@@ -41,6 +41,27 @@ impl Drop for Temp {
 }
 
 #[test]
+fn independent_membership_and_creation_intent_survive_restart() {
+    let temp=Temp::new();
+    let repo=temp.0.join("repository");
+    let other=temp.0.join("other");
+    let mut state=NavigationState::open(&temp.0).unwrap();
+    state.remember_repository(&repo).unwrap();
+    state.select_new_chat(&repo).unwrap();
+    assert_eq!(state.repository_paths().as_array().unwrap().len(),1);
+    assert_eq!(state.reserve_creation("first",&repo).unwrap(),None);
+    drop(state);
+    let mut state=NavigationState::open(&temp.0).unwrap();
+    assert!(state.reserve_creation("first",&repo).is_err(),"pending create cannot be replayed blindly");
+    state.confirm_creation("first","real-conversation").unwrap();
+    drop(state);
+    let mut state=NavigationState::open(&temp.0).unwrap();
+    assert_eq!(state.reserve_creation("first",&repo).unwrap().as_deref(),Some("real-conversation"));
+    assert!(state.reserve_creation("first",&other).is_err());
+    assert_eq!(state.repository_paths().as_array().unwrap().len(),1);
+}
+
+#[test]
 fn catalog_intersection_order_privacy_and_all_row_validation() {
     let flats = v(
         r#"[{"id":"b","title":"  B  ","directory":"private","databaseFile":"db"},{"id":"missing","title":"M"},{"id":"\ud800","title":"\udc00"},{"id":"a","title":"A"}]"#,

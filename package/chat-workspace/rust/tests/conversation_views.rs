@@ -1,6 +1,7 @@
 use futures_util::{FutureExt, future::BoxFuture};
 use hh_chat_backend::{
     backend::conversation_views::{ConversationViewPorts, ConversationViews, ViewResult},
+    backend::history_stream::Range,
     dependencies::{
         error_contract::{HhError, WireHhError},
         json_wire::{WireText, WireValue as W},
@@ -41,7 +42,17 @@ fn dur() -> W {
     )
 }
 fn snapshot(rows: Vec<W>) -> W {
-    W::Object([("events".into(), W::Array(rows))].into_iter().collect())
+    let count = rows.len() as u64;
+    range_snapshot(rows, 1, count, false, false)
+}
+fn range_snapshot(rows: Vec<W>, first: u64, snapshot: u64, older: bool, newer: bool) -> W {
+    let count = rows.len() as u64;
+    let rows = rows.into_iter().map(|row| W::Object([("row".into(),row)].into_iter().collect())).collect();
+    let bounds = w(json!({"snapshotPosition":snapshot.to_string(),
+        "firstPosition":(count>0).then(||first.to_string()),
+        "lastPosition":(count>0).then(||(first+count-1).to_string()),
+        "hasOlder":older,"hasNewer":newer}));
+    W::Object([("rows".into(), W::Array(rows)),("bounds".into(),bounds)].into_iter().collect())
 }
 fn field<'a>(v: &'a W, key: &str) -> &'a W {
     v.get(key).unwrap()
@@ -57,6 +68,7 @@ struct Mock {
     states: Mutex<W>,
     local: Mutex<Vec<W>>,
     calls: mpsc::UnboundedSender<String>,
+    ranges: Mutex<Vec<Range>>,
     notifications: mpsc::UnboundedSender<W>,
 }
 #[derive(Clone)]
@@ -77,7 +89,8 @@ impl Ports {
     }
 }
 impl ConversationViewPorts for Ports {
-    fn read_history(&self, _: WireText) -> BoxFuture<'_, ViewResult> {
+    fn read_history(&self, _: WireText, range: Range) -> BoxFuture<'_, ViewResult> {
+        self.0.ranges.lock().unwrap().push(range);
         let receiver = self
             .0
             .history
@@ -127,7 +140,7 @@ impl ConversationViewPorts for Ports {
         }
         .boxed()
     }
-    fn file_change_rows(&self, _: WireText) -> BoxFuture<'_, ViewResult<Vec<W>>> {
+    fn file_change_rows(&self, _: WireText, _: Vec<String>) -> BoxFuture<'_, ViewResult<Vec<W>>> {
         self.call("files");
         let rows = self.0.local.lock().unwrap().clone();
         async move { Ok(rows) }.boxed()
@@ -174,6 +187,7 @@ fn setup() -> (
         states: Mutex::new(w(json!({"s":{"sealed":false,"feedback":null}}))),
         local: Mutex::new(vec![]),
         calls,
+        ranges: Mutex::new(vec![]),
         notifications,
     }));
     (
@@ -229,7 +243,6 @@ async fn duplicate_open_and_release_fence_survive_reuse() {
     new_gate
         .send(Ok(snapshot(vec![w(json!({"id":"new"}))])))
         .unwrap();
-    expect_call(&mut calls, "presentation.displayDelta").await;
     expect_call(&mut calls, "files").await;
     expect_call(&mut calls, "conversation.select").await;
     let fresh = notifications.recv().await.unwrap();
@@ -247,7 +260,6 @@ async fn duplicate_open_and_release_fence_survive_reuse() {
         .send(Ok(snapshot(vec![w(json!({"id":"old"}))])))
         .unwrap();
     assert_eq!(old.await.unwrap().unwrap(), duplicate.await.unwrap());
-    expect_call(&mut calls, "presentation.displayDelta").await;
     expect_call(&mut calls, "files").await;
     assert!(calls.try_recv().is_err());
     assert!(notifications.try_recv().is_err());
@@ -256,21 +268,22 @@ async fn duplicate_open_and_release_fence_survive_reuse() {
 #[tokio::test]
 async fn merged_overlay_secondary_and_paging_are_bounded() {
     let (owner, ports, _calls, mut notifications) = setup();
-    let rows: Vec<_> = (0..360)
+    let rows: Vec<_> = (0..90)
         .map(|i| w(json!({"id":format!("r{i}"),"value":i})))
         .collect();
     owner.on_event(
         "presentation.render",
-        row_event(w(json!({"id":"r359","value":"live"})), false),
+        row_event(w(json!({"id":"r89","value":"live"})), false),
     );
-    *ports.0.local.lock().unwrap() = vec![w(json!({"id":"r358","value":"file"}))];
-    initial_open(&owner, &ports, rows.clone()).await;
+    *ports.0.local.lock().unwrap() = vec![w(json!({"id":"r88","value":"file"}))];
+    ports.history_gate().send(Ok(range_snapshot(rows[60..].to_vec(),61,90,true,false))).unwrap();
+    owner.request(request("open","v","c")).await.unwrap();
     let init = notifications.recv().await.unwrap();
     let visible = items(field(&items(field(change(&init), "mutations"))[1], "items"));
-    assert_eq!(visible.len(), 120);
-    assert_eq!(field(&visible[118], "value"), "file");
-    assert_eq!(field(&visible[119], "value"), "live");
-    ports.history_gate().send(Ok(snapshot(rows))).unwrap();
+    assert_eq!(visible.len(), 30);
+    assert_eq!(field(&visible[28], "value"), "file");
+    assert_eq!(field(&visible[29], "value"), "live");
+    ports.history_gate().send(Ok(range_snapshot(rows[60..].to_vec(),61,90,true,false))).unwrap();
     owner
         .request(w(
             json!({"method":"open","viewId":"s","conversationId":"c","secondary":true}),
@@ -278,15 +291,17 @@ async fn merged_overlay_secondary_and_paging_are_bounded() {
         .await
         .unwrap();
     assert_eq!(field(&notifications.recv().await.unwrap(), "viewId"), "s");
+    ports.history_gate().send(Ok(range_snapshot(rows[30..60].to_vec(),31,90,true,true))).unwrap();
     let older = owner.request(page("v", "older", 1)).await.unwrap();
     assert_eq!(
         field(field(&older, "response"), "hasNewer").as_bool(),
         Some(false)
     );
+    ports.history_gate().send(Ok(range_snapshot(rows[..30].to_vec(),1,90,false,true))).unwrap();
     let older = owner.request(page("v", "older", 2)).await.unwrap();
     assert_eq!(
         items(field(&older, "mutations"))[1],
-        json!({"type":"trim_end","count":120})
+        json!({"type":"trim_end","count":30})
     );
     assert_eq!(
         field(field(&older, "response"), "hasNewer").as_bool(),
@@ -301,22 +316,85 @@ async fn merged_overlay_secondary_and_paging_are_bounded() {
     let detached = owner.request(request("resync", "v", "c")).await.unwrap();
     assert_eq!(field(&detached, "atTail").as_bool(), Some(false));
     assert!(items(field(&detached, "rows")).is_empty());
+    ports.history_gate().send(Ok(range_snapshot(rows[60..].to_vec(),61,91,true,true))).unwrap();
     let newer = owner.request(page("v", "newer", 3)).await.unwrap();
     assert_eq!(
         field(field(&newer, "response"), "hasNewer").as_bool(),
         Some(true)
     );
+    ports.history_gate().send(Ok(range_snapshot(vec![w(json!({"id":"tail","value":7}))],91,91,true,false))).unwrap();
     let newer = owner.request(page("v", "newer", 4)).await.unwrap();
     assert_eq!(
         field(field(&newer, "response"), "hasNewer").as_bool(),
         Some(false)
     );
     let tail = owner.request(request("resync", "v", "c")).await.unwrap();
-    assert_eq!(items(field(&tail, "rows")).len(), 240);
+    assert_eq!(items(field(&tail, "rows")).len(), 31);
     assert_eq!(
         field(items(field(&tail, "rows")).last().unwrap(), "id"),
         "tail"
     );
+    assert_eq!(*ports.0.ranges.lock().unwrap(), vec![
+        Range::latest(30), Range::latest(30),
+        Range {selector:"before",start:Some(61),snapshot:Some(90),count:30},
+        Range {selector:"before",start:Some(31),snapshot:Some(90),count:30},
+        Range {selector:"after",start:Some(60),snapshot:None,count:30},
+        Range {selector:"after",start:Some(90),snapshot:None,count:30},
+    ]);
+}
+
+#[tokio::test]
+async fn empty_projection_keeps_authoritative_range_cursor_and_edges() {
+    let (owner, ports, _calls, mut notifications)=setup();
+    let empty=|first:u64,last:u64,older:bool,newer:bool| w(json!({
+        "rows":[], "bounds":{"snapshotPosition":"90","firstPosition":first.to_string(),
+            "lastPosition":last.to_string(),"hasOlder":older,"hasNewer":newer}
+    }));
+    ports.history_gate().send(Ok(empty(61,90,true,false))).unwrap();
+    owner.request(request("open","v","c")).await.unwrap();
+    let initial=notifications.recv().await.unwrap();
+    assert_eq!(field(change(&initial),"response"),&json!({
+        "requestId":0,"hasMore":true,"hasOlder":true,"hasNewer":false
+    }));
+    ports.history_gate().send(Ok(empty(31,60,true,true))).unwrap();
+    let result=owner.request(page("v","older",1)).await.unwrap();
+    assert_eq!(*field(field(&result,"response"),"hasOlder"),true);
+    ports.history_gate().send(Ok(empty(1,30,false,true))).unwrap();
+    let result=owner.request(page("v","older",2)).await.unwrap();
+    assert_eq!(*field(field(&result,"response"),"hasOlder"),false);
+    assert_eq!(*field(field(&result,"response"),"hasNewer"),true);
+    assert_eq!(*ports.0.ranges.lock().unwrap(),vec![
+        Range::latest(30),
+        Range{selector:"before",start:Some(61),snapshot:Some(90),count:30},
+        Range{selector:"before",start:Some(31),snapshot:Some(90),count:30},
+    ]);
+}
+
+#[tokio::test]
+async fn sealed_overflow_reacquires_latest_and_older_boundary() {
+    let (owner,ports,_calls,mut notifications)=setup();
+    let rows:Vec<_>=(0..100).map(|i|w(json!({"id":format!("r{i}"),"sendId":"s","value":i}))).collect();
+    initial_open(&owner,&ports,rows[..30].to_vec()).await;
+    notifications.recv().await.unwrap();
+    for row in &rows[30..] {
+        owner.on_event("presentation.render",row_event(row.clone(),true));
+        notifications.recv().await.unwrap();
+    }
+    let tail=owner.request(request("resync","v","c")).await.unwrap();
+    assert!(items(field(&tail,"rows")).len()<=240);
+    ports.history_gate().send(Ok(range_snapshot(rows[70..].to_vec(),71,100,true,false))).unwrap();
+    owner.on_event("send_persisted",receipt("s","100"));
+    let event=notifications.recv().await.unwrap();
+    assert_eq!(field(&event,"type"),"send_persisted");
+    let refresh=notifications.recv().await.unwrap();
+    let rendered=items(field(&items(field(change(&refresh),"mutations"))[1],"items"));
+    assert_eq!(rendered.len(),30);
+    assert_eq!(field(&rendered[0],"id"),"r70");
+    ports.history_gate().send(Ok(range_snapshot(rows[40..70].to_vec(),41,100,true,true))).unwrap();
+    let older=owner.request(page("v","older",1)).await.unwrap();
+    assert_eq!(*field(field(&older,"response"),"hasOlder"),true);
+    assert_eq!(ports.0.ranges.lock().unwrap().last().unwrap(),
+        &Range{selector:"before",start:Some(71),snapshot:Some(100),count:30});
 }
 
 #[tokio::test]
@@ -327,7 +405,6 @@ async fn seal_requires_positive_root_cursor_and_recovery_is_single_flight() {
     for method in [
         "model.open",
         "history",
-        "presentation.displayDelta",
         "files",
         "conversation.select",
     ] {
@@ -358,7 +435,6 @@ async fn seal_requires_positive_root_cursor_and_recovery_is_single_flight() {
     *ports.0.states.lock().unwrap() =
         w(json!({"s":{"sealed":true,"feedback":"like","through_position":"8"}}));
     recovery.send(Ok(snapshot(vec![dur()]))).unwrap();
-    expect_call(&mut calls, "presentation.displayDelta").await;
     expect_call(&mut calls, "states").await;
     let restored = notifications.recv().await.unwrap();
     let row = &items(field(change(&restored), "items"))[0];
@@ -390,7 +466,6 @@ async fn resync_and_delete_fence_and_activity_terminal_order() {
     for method in [
         "model.open",
         "history",
-        "presentation.displayDelta",
         "files",
         "conversation.select",
     ] {

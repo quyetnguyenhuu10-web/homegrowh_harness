@@ -237,11 +237,18 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
     uploadTasks.current.clear()
     pendingSend.current = null
   }, [])
-  const recoveredRevision = useRef<number | undefined>(undefined)
+  const recoveredIdentities = useRef(new Map<string, string>())
   useEffect(() => {
-    if (!recoveredSend || recoveredRevision.current === recoveredSend.revision) return
-    recoveredRevision.current = recoveredSend.revision
+    if (!recoveredSend) return
     const draft = recoveredSend.input
+    const identity = JSON.stringify([draft.conversationId, draft.id])
+    const payload = JSON.stringify(draft)
+    const previous = recoveredIdentities.current.get(identity)
+    if (previous !== undefined) {
+      if (previous !== payload) failure("Conflicting recovery payload for the same Send", "send")
+      return
+    }
+    recoveredIdentities.current.set(identity, payload)
     setPrompt(current => recoverPrompt(current, draft.text, draft.mcpMentions ?? []))
     updateImages(current => [...current, ...(draft.images ?? [])
       .filter(attachment => !current.some(image => image.attachment?.id === attachment.id))
@@ -249,7 +256,7 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
         key: "restored-" + attachment.id, name: "Ảnh đã tải", url: imageUrl?.(attachment.id) ?? "",
         progress: 100, uploading: false, attachment,
       }))])
-  }, [recoveredSend?.revision])
+  }, [recoveredSend])
   const uploadingImages = images.some(image => image.uploading)
   const failedImages = images.some(image => image.error)
   const usageItem = items.find((item) => item.kind === "context_window")
@@ -369,11 +376,17 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
       // Commit the EXISTING spinner before invoking the asynchronous owner.
       // Otherwise a fast acknowledgement can batch true/false into one frame.
       flushSync(() => setSendingText(true))
+      let prepared = false
+      const clearSubmitted = () => {
+        if (prepared || pendingSend.current !== token) return
+        prepared = true
+        setPrompt(current => current === prompt ? { text: "", references: [] } : current)
+      }
       try {
-        const accepted = await inputBuffer.push(input)
-        if (pendingSend.current === token && accepted !== false) {
-          setPrompt({ text: "", references: [] })
-        }
+        const accepted = await inputBuffer.push(input, clearSubmitted)
+        // Legacy embedders and intervention queues still clear on successful
+        // receipt, but never erase a different draft typed during the wait.
+        if (accepted !== false) clearSubmitted()
       } catch (cause) {
         onImageError?.(displayErrorMessage(cause), cause, "send")
       } finally {
@@ -388,6 +401,18 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
     pendingSend.current = token
     flushSync(() => setSendingImages(true))
     setImageFailure("")
+    let prepared = false
+    const clearSubmitted = () => {
+      if (prepared || pendingSend.current !== token) return
+      prepared = true
+      const submitted = new Set(attachedImages.map(image => image.key))
+      for (const image of attachedImages) {
+        if (image.file) URL.revokeObjectURL(image.url)
+        uploadTasks.current.delete(image.key)
+      }
+      updateImages(current => current.filter(image => !submitted.has(image.key)))
+      setPrompt(current => current === prompt ? { text: "", references: [] } : current)
+    }
     try {
       // Uploads started on attach. One click freezes this draft and waits for
       // all of its existing tasks, without uploading again or sending a subset.
@@ -396,19 +421,14 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
       if (pendingSend.current !== token) return
       const uploaded = results.flatMap(image => image ? [image] : [])
       if (uploaded.length !== attachedImages.length) return // Upload already reported its error.
-      const accepted = await inputBuffer.push({ ...input, images: uploaded })
+      const accepted = await inputBuffer.push({ ...input, images: uploaded }, clearSubmitted)
       if (pendingSend.current !== token) return
       if (accepted === false) {
         // Host already emitted the precise image_send_rejected banner.
         setImageFailure("Ảnh chưa được gửi. Kiểm tra thông báo từ Host.")
         return
       }
-      for (const image of attachedImages) {
-        if (image.file) URL.revokeObjectURL(image.url)
-        uploadTasks.current.delete(image.key)
-      }
-      updateImages(() => [])
-      setPrompt({ text: "", references: [] })
+      clearSubmitted()
     } catch (cause) {
       if (pendingSend.current === token)
         failure(cause)
@@ -677,7 +697,7 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
           {text.slice(prompt.references.at(-1)?.end ?? 0)}{text.endsWith("\n") ? "\u200b" : ""}
         </div>}
         <textarea ref={promptInput} className="chat-composer__input" aria-label={t("composer.message")} value={text}
-          disabled={loading || sendingImages || sendingText}
+          disabled={loading}
           onChange={event => {
             const value = event.target.value
             const next = inputPrompt(prompt, value, event.target.selectionStart)

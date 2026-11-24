@@ -23,7 +23,7 @@ test("Desktop keys each conversation and performs initial scroll in setup only",
   const root = new URL("../../../package/chat-workspace/src/", import.meta.url)
   const runtime = readFileSync(new URL("ui/runtime.public.tsx", root), "utf8")
   const scroll = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/scroll_controller.ts", import.meta.url), "utf8")
-  expect(runtime).toContain("<ChatContainer selectionCore={selectionCore} key={view.viewId}")
+  expect(runtime).toMatch(/<ChatContainer\s+loadContainer=\{loadChatContainer\}\s+selectionCore=\{selectionCore\}\s+key=\{view\.viewId\}/)
   expect(runtime).toContain("transcriptLoading={waitingForView}")
   expect(scroll).toContain("initialPositionPending.current = false")
   expect(scroll).toContain('node.scrollTo({ top: node.scrollHeight, behavior: "instant" })')

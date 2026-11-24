@@ -72,6 +72,7 @@ pub struct NativeRuntime {
     pending_events: VecDeque<NativeEvent>,
     pending_event_bytes: usize,
     session_state: ResidentSessionState,
+    registration_rejected: bool,
     control: Option<ControlLane>,
     cancel: Option<PendingCancel>,
     resident_binding: Option<(String, PathBuf)>,
@@ -222,6 +223,7 @@ impl NativeRuntime {
             pending_events: VecDeque::new(),
             pending_event_bytes: 0,
             session_state: ResidentSessionState::Idle,
+            registration_rejected: false,
             control: None,
             cancel: None,
             resident_binding: None,
@@ -241,6 +243,7 @@ impl NativeRuntime {
         let (lane, handle) = ControlLane::new();
         self.control = Some(lane);
         self.cancel = None;
+        self.registration_rejected = false;
         handle
     }
     pub(crate) fn bind_resident(&mut self, owner: &crate::ConversationId, policy: &Path) {
@@ -264,6 +267,9 @@ impl NativeRuntime {
     }
     pub fn cancellation_pending(&self) -> bool {
         self.cancel.is_some()
+    }
+    pub(crate) fn registration_rejected(&self) -> bool {
+        self.registration_rejected && self.session_state == ResidentSessionState::Idle
     }
     pub(crate) fn can_cancel(&self) -> bool {
         self.session_state == ResidentSessionState::Registered
@@ -582,6 +588,9 @@ impl NativeRuntime {
         if lifecycle_boundary {
             self.session_state = ResidentSessionState::Uncertain;
         }
+        if matches!(command, SessionCommand::RegisterSession { .. }) {
+            self.registration_rejected = false;
+        }
         if matches!(command, SessionCommand::CancelSession { .. }) {
             self.cancel = Some(PendingCancel {
                 id: command_id,
@@ -671,6 +680,20 @@ impl NativeRuntime {
                 {
                     original_result = Some(result);
                 } else {
+                    // Native's matching RegisterSession failure reports the
+                    // actual Runtime::state_name(). Only "unregistered" is
+                    // definite non-allocation, never a transport error.
+                    if matches!(command, SessionCommand::RegisterSession { .. })
+                        && result.is_err()
+                        && observed.kind == "command_failed"
+                        && observed.command_id == Some(command_id)
+                        && observed.data["command"] == "register_session"
+                        && crate::native_session::uint64_value(&observed.data["opcode"]) == Some(1)
+                        && observed.data["state"] == "unregistered"
+                    {
+                        self.registration_rejected = true;
+                        self.session_state = ResidentSessionState::Idle;
+                    }
                     if let Ok(ref receipt) = result {
                         match command {
                             SessionCommand::RegisterSession { .. }

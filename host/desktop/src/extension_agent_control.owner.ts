@@ -20,8 +20,10 @@ type ControlProtocol = {
 export async function startExtensionAgentControl(
   invoke: (command: AgentExtensionCommand) => Promise<ControlResult>,
   { normalizeError, error, object }: ControlProtocol,
+  configuredSecret?: string,
 ) {
-  const secret = randomBytes(32).toString("hex")
+  const secret = configuredSecret ?? randomBytes(32).toString("hex")
+  if (!/^[0-9a-f]{64}$/.test(secret)) throw error("extension_agent_control", "Invalid Host capability")
   const fail = (cause: unknown): ControlResult => ({ value: null,
     error: normalizeError(cause, "extension_agent_control"),
   })

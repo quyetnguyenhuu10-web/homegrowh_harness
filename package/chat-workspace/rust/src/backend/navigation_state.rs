@@ -103,6 +103,29 @@ fn paths(value: &WireValue) -> Option<WireValue> {
     }
     Some(WireValue::Array(result))
 }
+fn same_repository_path(a: &str, b: &str) -> bool {
+    #[cfg(windows)]
+    {
+        let key = |s: &str| s.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+        key(a) == key(b)
+    }
+    #[cfg(not(windows))]
+    {
+        Path::new(a) == Path::new(b)
+    }
+}
+fn repository_paths(value: &WireValue) -> Option<WireValue> {
+    let normalized = paths(value)?;
+    let mut result: Vec<WireValue> = vec![];
+    for path in normalized.as_array()? {
+        let value = path.as_str()?;
+        if !Path::new(value).is_absolute() { return None; }
+        if !result.iter().any(|old| old.as_str().is_some_and(|old| same_repository_path(old, value))) {
+            result.push(path.clone());
+        }
+    }
+    Some(WireValue::Array(result))
+}
 fn color(value: &WireValue) -> bool {
     value.as_str().is_some_and(|s| {
         let bytes = s.as_bytes();
@@ -132,7 +155,7 @@ pub fn is_text_appearance(value: &WireValue) -> bool {
         }) && entry.get("color").is_some_and(optional_color)
             })
 }
-fn retry_count(value: &WireValue) -> Option<u64> {
+pub(crate) fn retry_count(value: &WireValue) -> Option<u64> {
     let number = value.as_number()?;
     let n = number
         .js_number()
@@ -287,6 +310,24 @@ impl NavigationState {
                 }
                 let mut state = WireObject::new();
                 state.insert("collapsedRepositories".into(), collapsed);
+                if let Some(repositories) = parsed.get("repositoryPaths") {
+                    state.insert("repositoryPaths".into(), repository_paths(repositories).ok_or_else(invalid)?);
+                }
+                if let Some(path) = parsed.get("newChatRepositoryPath") {
+                    let path = path.as_str().filter(|s| Path::new(s).is_absolute()).ok_or_else(invalid)?;
+                    state.insert("newChatRepositoryPath".into(), string(path));
+                }
+                if let Some(intents) = parsed.get("creationIntents") {
+                    let map = intents.as_object().ok_or_else(invalid)?;
+                    for (intent, value) in map {
+                        if !valid_id(&WireValue::String(intent.clone()))
+                            || value.get("repositoryPath").and_then(WireValue::as_str)
+                                .is_none_or(|p| !Path::new(p).is_absolute())
+                            || value.get("conversationId").is_some_and(|v| !valid_id(v))
+                        { return Err(invalid()); }
+                    }
+                    state.insert("creationIntents".into(), intents.clone());
+                }
                 if let Some(pref) = parsed.get("preferences") {
                     state.insert("preferences".into(), normalize_preferences(Some(pref))?);
                 }
@@ -314,6 +355,11 @@ impl NavigationState {
         if let Some(recent) = self.state.get(&WireText::from("recentConversationId")) {
             snapshot.insert("recentConversationId".into(), recent.clone());
         }
+        for key in ["repositoryPaths", "newChatRepositoryPath"] {
+            if let Some(value) = self.state.get(&WireText::from(key)) {
+                snapshot.insert(key.into(), value.clone());
+            }
+        }
         WireValue::Object(snapshot)
     }
 
@@ -340,6 +386,7 @@ impl NavigationState {
             self.state
                 .shift_remove(&WireText::from("recentConversationId"));
         } else if valid_id(value) {
+            self.state.shift_remove(&WireText::from("newChatRepositoryPath"));
             self.state
                 .insert("recentConversationId".into(), value.clone());
         } else {
@@ -349,6 +396,82 @@ impl NavigationState {
             ));
         }
         self.save()
+    }
+    pub fn repository_paths(&self) -> WireValue {
+        self.state.get(&WireText::from("repositoryPaths")).cloned()
+            .unwrap_or_else(|| WireValue::Array(vec![]))
+    }
+    pub fn remember_repository(&mut self, path: &Path) -> Result<(), WireHhError> {
+        let value = path.to_str().filter(|s| Path::new(s).is_absolute())
+            .ok_or_else(|| invalid("navigation_repository", "Repository path must be absolute Unicode"))?;
+        let mut members = self.repository_paths().as_array().unwrap().to_vec();
+        if members.iter().any(|p| p.as_str().is_some_and(|p| same_repository_path(p, value))) {
+            return Ok(());
+        }
+        members.push(string(value));
+        let normalized = repository_paths(&WireValue::Array(members))
+            .ok_or_else(|| invalid("navigation_repository", "Invalid repository membership"))?;
+        let previous = self.state.clone();
+        self.state.insert("repositoryPaths".into(), normalized);
+        if let Err(error) = self.save() {
+            self.state = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+    pub fn select_new_chat(&mut self, path: &Path) -> Result<(), WireHhError> {
+        self.remember_repository(path)?;
+        let previous = self.state.clone();
+        self.state.shift_remove(&WireText::from("recentConversationId"));
+        self.state.insert("newChatRepositoryPath".into(), path_value(path));
+        if let Err(error) = self.save() {
+            self.state = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+    /// Reserve a logical first-send create before the network operation.
+    /// A persisted pending record is uncertainty, never permission to repeat
+    /// a possibly successful Root create after a lost reply or restart.
+    pub fn reserve_creation(&mut self, intent: &str, path: &Path) -> Result<Option<String>, WireHhError> {
+        let invalid_intent = || invalid("conversation_create", "Invalid first-send intent");
+        if !valid_id(&string(intent)) || !path.is_absolute() { return Err(invalid_intent()); }
+        let path = path.to_str().ok_or_else(invalid_intent)?;
+        let mut intents = self.state.get(&WireText::from("creationIntents"))
+            .and_then(WireValue::as_object).cloned().unwrap_or_default();
+        if let Some(record) = intents.get(&WireText::from(intent)) {
+            if record.get("repositoryPath").and_then(WireValue::as_str).is_none_or(|p| !same_repository_path(p, path)) {
+                return Err(invalid("conversation_create", "First-send intent reused for another repository"));
+            }
+            return record.get("conversationId").and_then(WireValue::as_str)
+                .map(|id| Some(id.to_owned()))
+                .ok_or_else(|| invalid("conversation_create", "First-send creation outcome remains uncertain; do not repeat"));
+        }
+        intents.insert(intent.into(), object([("repositoryPath", string(path))]));
+        self.commit_intents(intents)?;
+        Ok(None)
+    }
+    pub fn confirm_creation(&mut self, intent: &str, conversation: &str) -> Result<(), WireHhError> {
+        if !valid_id(&string(conversation)) { return Err(invalid("conversation_create", "Invalid created conversation identity")); }
+        let mut intents = self.state.get(&WireText::from("creationIntents"))
+            .and_then(WireValue::as_object).cloned().unwrap_or_default();
+        let record = intents.get_mut(&WireText::from(intent)).ok_or_else(|| invalid("conversation_create", "Missing creation reservation"))?;
+        let WireValue::Object(fields) = record else { return Err(invalid("conversation_create", "Invalid creation reservation")); };
+        if let Some(existing) = fields.get(&WireText::from("conversationId")) {
+            if existing != &string(conversation) { return Err(invalid("conversation_create", "First-send creation receipt changed")); }
+            return Ok(());
+        }
+        fields.insert("conversationId".into(), string(conversation));
+        self.commit_intents(intents)
+    }
+    fn commit_intents(&mut self, intents: WireObject) -> Result<(), WireHhError> {
+        let previous = self.state.clone();
+        self.state.insert("creationIntents".into(), WireValue::Object(intents));
+        if let Err(error) = self.save() {
+            self.state = previous;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// All writes finish before mutation returns. Previous failures were

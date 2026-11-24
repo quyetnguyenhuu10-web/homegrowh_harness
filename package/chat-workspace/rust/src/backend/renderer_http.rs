@@ -378,6 +378,29 @@ fn allowed_host(packet: &W, workspace: bool) -> Option<W> {
 }
 async fn host(req: Request<Incoming>, workspace: &Arc<EndpointWorkspace>) -> Reply {
     let route = req.uri().to_string();
+    if route == "/v1/extension/host" {
+        if req.method()!=Method::POST || ["origin","referer","sec-fetch-site"].iter().any(|k|req.headers().contains_key(*k))
+            || !workspace.extension_host.authorize(req.headers().get(header::AUTHORIZATION).and_then(|v|v.to_str().ok())) {
+            return deny(403,"extension_host","Unauthorized Host registration",false);
+        }
+        if !req.headers().get(header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).is_some_and(|v|v.starts_with("application/json")) {
+            return deny(415,"extension_host","Expected JSON registration",false);
+        }
+        let bytes = match read_body(req.into_body(),4096,"extension_host").await {
+            Ok(b)=>b,
+            Err(ReadError::Limit)=>return deny(413,"extension_host","Registration exceeds limit",false),
+            Err(ReadError::Io(e))=>return packet(400,Err(e),false),
+        };
+        let value = match W::parse_js(&String::from_utf8_lossy(&bytes)) {
+            Ok(v)=>v,
+            Err(e)=>return packet(400,Err(actual("extension_host",&e)),false),
+        };
+        let Some(url) = value.get("url").filter(|_|value.as_object().is_some_and(|v|v.len()==1)) else {
+            return deny(400,"extension_host","Invalid registration",false);
+        };
+        if !url.is_null() && url.as_str().is_none() { return deny(400,"extension_host","Invalid URL",false); }
+        return packet(200,workspace.extension_host.set_url(url.as_str()).map(|_|W::Bool(true)),false);
+    }
     let is_workspace = route == "/v1/chat/requests";
     if req.method() != Method::POST || !(is_workspace || route == "/v1/models") {
         return deny(404, "host_models", "Unknown Chat Host endpoint", false);

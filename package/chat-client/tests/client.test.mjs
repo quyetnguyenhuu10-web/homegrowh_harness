@@ -21,6 +21,56 @@ function dispatchOptions(request = async () => ({ accepted: true, sendId: "s" })
     waitAccess: () => undefined, status() {}, clearStatus() {}, onNewSend() {}, report(cause) { throw cause } }
 }
 
+test("COMPOSER-001 clears only after durable capture and restores pre-ACK failure once", async () => {
+  const restored = [], phases = [], store = storage()
+  const owner = createChatSendOwner(store, draft => restored.push(draft))
+  let acknowledge
+  const ack = new Promise(resolve => { acknowledge = resolve })
+  const deps = dispatchOptions(request => {
+    phases.push(request.method)
+    return request.method === "send" ? ack : Promise.resolve({})
+  })
+  deps.optimistic = () => { phases.push("optimistic"); return () => phases.push("retract") }
+  deps.onPrepared = () => {
+    assert.match(store.getItem("hh.chat_client.unsettled_sends.v1"), /keep this draft/)
+    phases.push("clear")
+  }
+  const result = owner.dispatch(input(), deps)
+  assert.deepEqual(phases, ["optimistic", "clear"])
+  await tick()
+  owner.terminal("a", "s", "failed", true)
+  acknowledge({ accepted: true, sendId: "s" })
+  assert.equal(await result, false)
+  owner.terminal("a", "s", "failed", true)
+  assert.equal(restored.length, 1)
+  assert.equal(restored[0].text, input().text)
+})
+
+test("COMPOSER-001 uncertain dispatch survives restart and never restores without proof", async () => {
+  const store = storage(), restored = []
+  const owner = createChatSendOwner(store, draft => restored.push(draft))
+  const deps = dispatchOptions(async request => {
+    if (request.method === "send") throw Error("connection interrupted")
+  })
+  deps.report = () => {}
+  assert.equal(await owner.dispatch(input(), deps), false)
+  owner.recoverOrphans("a", new Set())
+  const restarted = createChatSendOwner(store, draft => restored.push(draft))
+  restarted.recoverOrphans("a", new Set())
+  assert.equal(restored.length, 0)
+  restarted.terminal("a", "s", "failed", true)
+  assert.equal(restored.length, 1)
+})
+
+test("COMPOSER-001 same Send ID in two conversations owns two independent recovery entries", () => {
+  const restored = [], owner = createChatSendOwner(storage(), draft => restored.push(draft))
+  owner.begin(input())
+  owner.begin({ ...input(), conversationId: "b" })
+  owner.terminal("a", "s", "failed", true)
+  owner.terminal("b", "s", "completed")
+  assert.deepEqual(restored.map(draft => draft.conversationId), ["a"])
+})
+
 test("headless state has one bounded caller viewport and ignores stale views", () => {
   const ui = state(), first = ui.open("a", "v")
   ui.receive(render([reply("1"), reply("2"), reply("3"), reply("4"), reply("5")]))

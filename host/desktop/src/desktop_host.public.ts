@@ -32,6 +32,10 @@ const argument = (key: string) => {
   const index = process.argv.indexOf(key)
   return index < 0 ? undefined : process.argv[index + 1]
 }
+// Only the two independent owner processes receive the launcher capability.
+// Remove it before any extension worker can inherit the environment.
+const extensionHostToken = process.env.HH_CHAT_EXTENSION_HOST_TOKEN
+delete process.env.HH_CHAT_EXTENSION_HOST_TOKEN
 // Host owns the runtime configuration selection for all extension workers.
 // A portable Setup writes the selected paths to runtimev2.toml; development
 // uses the same config format, with no plugin-specific binary path fallback.
@@ -244,10 +248,22 @@ async function run() {
   extensionAgentControl = await startExtensionAgentControl(handleAgentExtensionCommand, {
     error, object,
     normalizeError: (cause, operation) => normalize_error(cause, { source: "desktop", operation }),
-  })
+  }, extensionHostToken)
   const workspace = await launchWorkspace()
   chatUrl = workspace.url
   workspaceEntry = workspace.entry
+  const registerExtensionHost = async (url: string | null) => {
+    if (!extensionHostToken) return
+    const response = await fetch(new URL("/v1/extension/host", chatUrl), {
+      method: "POST", headers: { "Content-Type": "application/json",
+        Authorization: "Bearer " + extensionHostToken },
+      body: JSON.stringify({ url }), redirect: "error", signal: AbortSignal.timeout(10000),
+    })
+    const receipt: unknown = await response.json()
+    if (!response.ok || !object(receipt) || receipt.error !== null || receipt.value !== true)
+      throw object(receipt) && receipt.error ? receipt.error : error("extension_host", "Chat rejected Host registration")
+  }
+  await registerExtensionHost(extensionAgentControl.url)
   await extensionModels.restoreExtensionModels()
   closeWorkspace = async () => {
     const failures: ReturnType<typeof normalize_error>[] = []
@@ -261,6 +277,7 @@ async function run() {
     // Desktop detaches its local client only. The independent Root and Chat
     // services keep running after the window and extension processes close.
     await release("disconnect_workspace", () => workspace.close())
+    await release("detach_agent_control", () => registerExtensionHost(null))
     await release("stop_agent_control", async () => { await extensionAgentControl?.close() })
     if (failures.length) throw {
       source: "desktop", operation: "shutdown", type: "dependency_error",
@@ -286,7 +303,8 @@ async function run() {
         body: JSON.stringify({ request: { method: "bootstrap" } }),
       });
       const packet = await response.json();
-      if (!response.ok || packet.error !== null || !Array.isArray(packet.value?.conversations) || !packet.value.conversations.length)
+      if (!response.ok || packet.error !== null || !Array.isArray(packet.value?.conversations)
+          || (!packet.value.selectedId && !packet.value.newChatRepositoryPath))
         throw Error("Chat renderer bootstrap failed");
       const preferenceResponse = await fetch(new URL("api", location.href), {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -323,7 +341,9 @@ export function startDesktopHost(): void {
     try {
       supervisor = spawn(desktopJobOwner(root),
         ["--", process.execPath, ...process.argv.slice(1)],
-        { cwd: root, env: process.env, windowsHide: true, detached: true,
+        { cwd: root, env: { ...process.env,
+          ...(extensionHostToken ? { HH_CHAT_EXTENSION_HOST_TOKEN: extensionHostToken } : {}) },
+          windowsHide: true, detached: true,
           stdio: ["ignore", "ignore", diagnostic] })
     } finally { closeSync(diagnostic) }
     supervisor.once("error", cause => { report(cause, "job_owner_start"); app.exit(1) })

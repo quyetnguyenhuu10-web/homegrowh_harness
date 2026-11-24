@@ -485,7 +485,7 @@ mod tests {
         let stager = SessionBatchStager::new();
         // The real source-backed registry classifies the delta, not a mock.
         let registry = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../configs/model_protocol.json");
+            .join("configs/model_protocol.json");
         let mut projection = protocol::load_database_projection(&registry).unwrap();
         let count =
             commit_recovered_journal(&stager, &store, &spool, &record, &mut projection).unwrap();

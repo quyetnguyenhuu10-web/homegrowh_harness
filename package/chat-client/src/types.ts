@@ -18,6 +18,7 @@ export type Lifecycle = { status: "running" | "completed" | "failed"; startedAtM
 export type FileUndoResult = { path: string; ok: boolean; error: { message: string } | null;
   note: string; replace_attempted: boolean; at: number; editIndex?: number }
 export type ClientRow = { activeSessionId?: string; sendId?: string } & (
+  | { type: "error"; id: string; sendId: string; error: ClientError }
   | { type: "session_duration"; id: string; sendId: string;
       firstAiRowAtMs: number; sessionEndedAtMs: number }
   | { type: "user"; id?: string; inputId?: string; content: string; images?: ImageAttachment[];
@@ -74,6 +75,7 @@ export type ClientEvent =
       | "model_catalog" | "mcp_catalog" | "workspace_access_requested" | "workspace_access_resolved"
       | "extension_deploy_requested" | "extension_deploy_resolved" | "error" }
 export type ClientSnapshot = { conversationId: string; viewId: string; atTail: boolean;
+  hasOlder?: boolean; hasNewer?: boolean;
   rows: ClientRow[]; activities: Activity[]; usage?: ContextUsage; persistenceIssue?: PersistenceIssue | null }
 /** The resync coordinator only watches identities during an in-flight HTTP read.
  * It does not own the caller's rows, UI error model, catalog or status fields.
@@ -123,6 +125,8 @@ export type SendDispatch = {
   status(text: string): void
   clearStatus(owner: string, viewId: string): void
   onNewSend(owner: string): void
+  /** Synchronous durable-snapshot boundary; the editor may now clear only this input. */
+  onPrepared?(): void
   report(cause: unknown): void
 }
 export type ClientStateOptions<B extends ClientRenderBuffer, N extends NavigationPort,
@@ -139,8 +143,9 @@ export type ClientStateOptions<B extends ClientRenderBuffer, N extends Navigatio
 export type ChatSendOwner = {
   dispatch(input: ChatInput, deps: SendDispatch): boolean | Promise<boolean>
   begin(input: ChatInput & { conversationId: string }): void
-  rejected(id: string): void
-  wasFailed(id: string): boolean
+  markDispatched(conversationId: string, id: string): void
+  rejected(id: string, conversationId?: string): void
+  wasFailed(id: string, conversationId?: string): boolean
   terminal(conversationId: string, id: string, status: "completed" | "failed", retractUserMessage?: boolean): void
   recoverOrphans(conversationId: string, activeSendIds: ReadonlySet<string>): void
   forgetConversation(conversationId: string): void

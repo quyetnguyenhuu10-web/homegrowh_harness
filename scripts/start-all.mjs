@@ -5,7 +5,7 @@
  * Chat:    ephemeral loopback port, reports chat_control_ready on stdout.
  * Desktop: receives that exact Chat URL; no manually configured grant/token.
  */
-import { spawn } from "node:child_process"
+import { spawn, execFileSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { existsSync } from "node:fs"
 import { createConnection } from "node:net"
@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url"
 import { createInterface } from "node:readline"
 import { setTimeout as sleep } from "node:timers/promises"
 import { installedExecutable } from "./runtime-install.mjs"
+import { backendLaunchConfig } from "./backend-launch-config.mjs"
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const rootPort = Number(process.env.HH_ROOT_API_PORT ?? 8080)
@@ -23,16 +24,18 @@ const rootOrigin = `http://127.0.0.1:${rootPort}`
 const exe = process.platform === "win32" ? ".exe" : ""
 const rootBinary = `backend/rust/root-backend/target/release/hh-root-transport-g4${exe}`
 const chatBinary = `package/chat-workspace/rust/target/release/hh-chat-backend${exe}`
-const rootEntry = resolve(root, rootBinary)
-const chatEntry = resolve(root, chatBinary)
+// Explicit installations may be entirely outside this checkout. Keep the
+// repository build paths as development defaults only.
+const rootEntry = resolve(root, process.env.HH_ROOT_EXECUTABLE ?? rootBinary)
+const chatEntry = resolve(root, process.env.HH_CHAT_EXECUTABLE ?? chatBinary)
 const desktopEntry = resolve(root, "host/desktop/scripts/start.mjs")
 
 function validateBuild(checkBackends = false) {
   const required = [
-    ["Rust Root", rootBinary, "cargo build --locked --release --manifest-path backend/rust/root-backend/Cargo.toml"],
-    ["Rust Chat", chatBinary, "cargo build --locked --release --manifest-path package/chat-workspace/rust/Cargo.toml"],
-    ["Chat renderer", "plugins/chat-workspace/dist/desktop/index.html",
-      "npm --prefix host/desktop run build:js"],
+    ["Rust Root", rootEntry, "cargo build --locked --release --manifest-path backend/rust/root-backend/Cargo.toml"],
+    ["Rust Chat", chatEntry, "cargo build --locked --release --manifest-path package/chat-workspace/rust/Cargo.toml"],
+    ...(!checkBackends ? [["Chat renderer", "plugins/chat-workspace/dist/desktop/index.html",
+      "npm --prefix host/desktop run build:js"]] : []),
     ...(!checkBackends ? [["Desktop", "host/desktop/dist/main.cjs", "npm --prefix host/desktop run build:js"]] : []),
   ]
   for (const [owner, path, command] of required) {
@@ -57,9 +60,9 @@ async function rootPortIsBusy() {
   })
 }
 
-function start(name, executable, args, env, captureOutput = false) {
+function start(name, executable, args, env, captureOutput = false, cwd = root) {
   const child = spawn(executable, args, {
-    cwd: root, env, windowsHide: true,
+    cwd, env, windowsHide: true,
     stdio: [captureOutput ? "pipe" : "inherit", captureOutput ? "pipe" : "inherit", "inherit"],
   })
   const state = { name, child, result: null, output: null }
@@ -80,6 +83,31 @@ function start(name, executable, args, env, captureOutput = false) {
 }
 
 const describe = processState => JSON.stringify(processState.result)
+// Optional, one-shot OS evidence for the physical Windows acceptance test.
+// This is supervisor diagnostics, never backend readiness or business logic.
+function auditBackendProcessTree(rootProcess, chatProcess) {
+  if (process.platform !== "win32") throw Error("Windows process-tree audit requires Windows")
+  const script = `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$all = @(Get-CimInstance Win32_Process)
+$ids = @(${process.pid})
+do {
+  $next = @($all | Where-Object { $_.ProcessId -ne $PID -and $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object { $_.ProcessId })
+  $ids += $next
+} while ($next.Count -gt 0)
+$tree = @($all | Where-Object { $ids -contains $_.ProcessId } | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath)
+ConvertTo-Json -InputObject $tree -Compress`
+  const tree = JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    encoding: "utf8", timeout: 15000, windowsHide: true,
+  }))
+  for (const [owner, expected] of [[rootProcess, rootEntry], [chatProcess, chatEntry]]) {
+    const row = tree.find(row => row.ProcessId === owner.child.pid)
+    if (!row || row.ParentProcessId !== process.pid || !row.ExecutablePath || resolve(row.ExecutablePath).toLowerCase() !== expected.toLowerCase())
+      throw Error(`OS process-tree audit cannot verify ${owner.name}`)
+  }
+  if (tree.some(row => row.ProcessId !== process.pid && /^(node|bun|electron)(\.exe)?$/i.test(row.Name)))
+    throw Error("Unexpected JS backend process in isolated backend tree")
+  console.log(JSON.stringify({ type: "stack_backend_process_tree", supervisorPid: process.pid, tree }))
+}
 function waitForReady(processState, type, validate, timeout) {
   return new Promise((resolveReady, rejectReady) => {
     let done = false
@@ -153,22 +181,26 @@ async function main() {
   // This launcher is explicitly local; do not inherit an unrelated token,
   // remote listener address or TLS configuration from the parent terminal.
   for (const name of ["HH_ROOT_API_TOKEN", "HH_ROOT_TLS_CERT", "HH_ROOT_TLS_KEY",
-    "HH_ROOT_PROVIDER_ORIGINS", "HH_CHAT_HOST_GRANT", "ELECTRON_RUN_AS_NODE"]) delete env[name]
+    "HH_ROOT_PROVIDER_ORIGINS", "HH_CHAT_HOST_GRANT", "HH_CHAT_EXTENSION_HOST_TOKEN",
+    "HH_CHAT_EXTENSION_HOST_URL", "ELECTRON_RUN_AS_NODE"]) delete env[name]
 
-  // The owners share only trusted configuration locators, never implementation.
-  const runtime = resolve(root, env.HH_ROOT_NATIVE_CONFIG ?? env.HH_CHAT_RUNTIME_PATH ?? env.HH_RUNTIME_CONFIG_PATH ?? "configs/runtimev2.toml")
-  const registry = resolve(root, env.HH_ROOT_PROTOCOL_PATH ?? env.HH_CHAT_PROTOCOL_PATH ?? "configs/model_protocol.json")
-  for (const [name, expected] of [["HH_ROOT_NATIVE_CONFIG", runtime], ["HH_CHAT_RUNTIME_PATH", runtime], ["HH_RUNTIME_CONFIG_PATH", runtime],
-    ["HH_ROOT_PROTOCOL_PATH", registry], ["HH_CHAT_PROTOCOL_PATH", registry]]) {
-    if (env[name] && resolve(root, env[name]) !== expected)
-      throw Error(`${name} does not match the shared local configuration`)
-    env[name] = expected
-  }
-  env.HH_CHAT_APP_ROOT = resolve(root, env.HH_CHAT_APP_ROOT ?? root)
-  const backendEnv = { ...env, HH_ROOT_API_TOKEN: randomBytes(32).toString("hex") }
-  const rootArgs = ["--installation", resolve(root, env.HH_ROOT_INSTALLATION ?? root),
+  // Configuration belongs to each owner. Separate copies of compatible
+  // runtime/protocol definitions must not be required to have identical paths.
+  const { rootInstallation, chatInstallation, rootRuntime, chatRuntime,
+    rootRegistry, chatRegistry, rootCwd, chatCwd, desktopRuntime } = backendLaunchConfig(root, env)
+  env.HH_RUNTIME_CONFIG_PATH = desktopRuntime
+  const token = randomBytes(32).toString("hex")
+  if (!checkBackends) env.HH_CHAT_EXTENSION_HOST_TOKEN = randomBytes(32).toString("hex")
+  // Avoid providing the peer's filesystem locators to either business process.
+  const inherited = Object.fromEntries(Object.entries(env).filter(([key]) =>
+    !key.startsWith("HH_ROOT_") && !key.startsWith("HH_CHAT_") && key !== "HH_RUNTIME_CONFIG_PATH"))
+  const rootEnv = { ...inherited, HH_ROOT_API_TOKEN: token }
+  const chatEnv = { ...inherited, ...Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("HH_CHAT_"))),
+    HH_ROOT_API_TOKEN: token, HH_CHAT_APP_ROOT: chatInstallation,
+    HH_CHAT_RUNTIME_PATH: chatRuntime, HH_CHAT_PROTOCOL_PATH: chatRegistry }
+  const rootArgs = ["--installation", rootInstallation,
     "--host", "127.0.0.1", "--port", String(rootPort), "--supervised", "true",
-    "--runtime-config", runtime, "--protocol-registry", registry]
+    "--runtime-config", rootRuntime, "--protocol-registry", rootRegistry]
   if (env.HH_ROOT_DATABASE) rootArgs.push("--database-root", resolve(root, env.HH_ROOT_DATABASE))
   if (env.HH_ROOT_MAX_REQUEST_RETRIES !== undefined)
     rootArgs.push("--max-request-retries", env.HH_ROOT_MAX_REQUEST_RETRIES)
@@ -181,12 +213,13 @@ async function main() {
   process.once("SIGTERM", cancel)
   try {
     console.log("[Root] Khoi dong tai " + rootOrigin)
-    rootProcess = start("Root", rootEntry, rootArgs, backendEnv, true)
+    rootProcess = start("Root", rootEntry, rootArgs, rootEnv, true, rootCwd)
     await Promise.race([waitForReady(rootProcess, "root_control_ready", url => url === rootOrigin, 30000), cancelled.then(() => { throw Error("Da huy khoi dong") })])
     console.log("[Root] San sang")
+    console.log(JSON.stringify({ type: "stack_backend_ready", owner: "Root", pid: rootProcess.child.pid, executable: rootEntry, cwd: rootCwd, url: rootOrigin }))
 
     console.log("[Chat] Khoi dong, dang nhan cong tu dong...")
-    chatProcess = start("Chat", chatEntry, ["--root-url", rootOrigin], backendEnv, true)
+    chatProcess = start("Chat", chatEntry, ["--root-url", rootOrigin], chatEnv, true, chatCwd)
     const chatUrl = await Promise.race([waitForReady(chatProcess, "chat_control_ready", url => {
       const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/v1\/models$/.exec(url)
       return !!match && Number(match[1]) <= 65535 && Number(match[1]) !== 80
@@ -194,6 +227,7 @@ async function main() {
       cancelled.then(() => { throw Error("Da huy khoi dong") }),
       rootProcess.exited.then(() => { throw Error(`Root thoat truoc khi Chat san sang: ${describe(rootProcess)}`) })])
     console.log("[Chat] San sang: " + chatUrl)
+    console.log(JSON.stringify({ type: "stack_backend_ready", owner: "Chat", pid: chatProcess.child.pid, executable: chatEntry, cwd: chatCwd, url: chatUrl }))
 
     if (checkBackends) {
       const response = await fetch(new URL("/v1/chat/requests", chatUrl), {
@@ -202,9 +236,11 @@ async function main() {
         signal: AbortSignal.timeout(30000), redirect: "error",
       })
       const packet = await response.json()
-      if (!response.ok || packet.error !== null || !Array.isArray(packet.value?.models) || !packet.value?.selectedId)
+      if (!response.ok || packet.error !== null || !Array.isArray(packet.value?.models)
+        || (!packet.value?.selectedId && !packet.value?.newChatRepositoryPath))
         throw Error(`Rust Chat bootstrap failed (HTTP ${response.status}): ${packet.error?.message ?? "invalid bootstrap result"}`)
       console.log(`[Stack] Actual Rust backend bootstrap PASS (${packet.value.models.length} models)`)
+      if (process.env.HH_BACKEND_PROCESS_TREE_AUDIT === "1") auditBackendProcessTree(rootProcess, chatProcess)
       return
     }
 

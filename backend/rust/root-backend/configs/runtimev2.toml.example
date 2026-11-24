@@ -1,0 +1,13 @@
+version = 2
+
+# Replace the example absolute root with the authorized runtime read/execute root.
+[permissions]
+read_execute_roots = ['C:/hh-root']
+network_access = ['none', 'internet_client']
+
+# Install the compatible public Native multi-call artifact at the declared path.
+[runtime]
+session_runtime_executable = { path = '../bin/homegrowth_harness.exe', arguments = ['--', 'session_runtime_v2'] }
+tool_runtime_executable = { path = '../bin/homegrowth_harness.exe', arguments = ['--', 'tool_runtime'] }
+terminal_runtime_executable = { path = '../bin/homegrowth_harness.exe', arguments = ['--', 'terminal_runtime_v2'] }
+native_terminal_launcher_executable = { path = '../bin/homegrowth_harness.exe', arguments = [] }

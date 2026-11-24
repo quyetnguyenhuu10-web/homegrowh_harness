@@ -174,14 +174,8 @@ export function ConversationNavigation({
     if (navigationRef.current) revealSelectedConversation(navigationRef.current)
   }, [activeConversationId, activeRepositoryPath, selectedPresent, projectsOpen, expanded])
 
-  // A repository first appearing without conversations needs a durable ID
-  // allocated by the caller. Emit only once while it stays empty.
-  useEffect(() => {
-    state.requestMissingConversations(
-      repositories.map(repo => ({ path: repo.path, hasConversations: repo.conversations.length > 0 })),
-      repositoryPath => requestBuffer.push({ type: "create_conversation", repositoryPath }),
-    )
-  }, [items, state, requestBuffer])
+  // Repository membership does not imply a conversation. Empty repositories
+  // remain navigable and only an explicit first Send may materialize one.
 
   const selectConversation = (id: string, repositoryPath: string | null) => {
     // Vendor conversations open in their own surface. They must not steal

@@ -34,8 +34,16 @@ export function createChatSendOwner(store: RecoveryStorage,
   const pending = new Map<string, RecoverableSend>()
   const failed = new Set<string>()
   const awaitingAck = new Set<string>()
+  const uncertain = new Set<string>()
   const recovered = new Set<string>()
   const retractions = new Map<string, () => void>()
+  const identity = (conversationId: string, id: string) => JSON.stringify([conversationId, id])
+  const resolveIdentity = (id: string, conversationId?: string) => {
+    if (conversationId !== undefined) return identity(conversationId, id)
+    const matches = [...pending].filter(([, draft]) => draft.id === id)
+    if (matches.length > 1) throw error("recovery", "Ambiguous Send ID; conversation identity is required")
+    return matches[0]?.[0]
+  }
   const saved = store.getItem(key)
   if (saved !== null) {
     let parsed: unknown
@@ -62,15 +70,27 @@ export function createChatSendOwner(store: RecoveryStorage,
             && "mime" in image && typeof image.mime === "string"
             && "size" in image && typeof image.size === "number"))))
         throw error("recovery", "Invalid persisted Send recovery entry")
-      pending.set(entry.id, entry as RecoverableSend)
+      const ownerKey = identity(entry.conversationId, entry.id)
+      if (pending.has(ownerKey)) throw error("recovery", "Duplicate persisted Send recovery identity")
+      const { dispatched, ...draft } = entry
+      if (dispatched !== undefined && dispatched !== true)
+        throw error("recovery", "Invalid persisted Send dispatch marker")
+      pending.set(ownerKey, draft as RecoverableSend)
+      if (dispatched === true) uncertain.add(ownerKey)
     }
   }
-  const persist = () => store.setItem(key, JSON.stringify([...pending.values()]))
+  const persist = () => store.setItem(key, JSON.stringify([...pending].map(([id, draft]) =>
+    uncertain.has(id) ? { ...draft, dispatched: true } : draft)))
   const copy = (input: ChatInput & { conversationId: string }): RecoverableSend => ({
     id: input.id, conversationId: input.conversationId, text: input.text,
     ...(input.images?.length ? { images: input.images.map(image => ({ ...image })) } : {}),
     ...(input.mcpMentions?.length ? { mcpMentions: input.mcpMentions.map(item => ({ ...item })) } : {}),
   })
+  const recover = (ownerKey: string, draft: RecoverableSend) => {
+    if (recovered.has(ownerKey)) return
+    onRecover(draft)
+    recovered.add(ownerKey)
+  }
   return {
     dispatch(input: ChatInput, deps: SendDispatch): boolean | Promise<boolean> {
       const current = deps.current()
@@ -104,17 +124,23 @@ export function createChatSendOwner(store: RecoveryStorage,
       deps.onNewSend(current.owner)
       deps.status(options.callingStatus ?? "Calling model")
       const retract = deps.optimistic(current.owner, input)
-      retractions.set(input.id, retract)
+      const ownerKey = identity(current.owner, input.id)
+      retractions.set(ownerKey, retract)
+      deps.onPrepared?.()
       return (async () => {
+        let dispatched = false
         try {
           await deps.waitAccess(current.owner)
           await deps.request({ method: "open", conversationId: current.owner, viewId: current.viewId })
+          // If a terminal result already retracted this intent, never submit it again.
+          if (failed.has(ownerKey)) return !this.wasFailed(input.id, current.owner)
+          this.markDispatched(current.owner, input.id)
+          dispatched = true
           const outcome = await deps.request({ method: "send", input })
           if (!object(outcome) || outcome.accepted !== true || outcome.sendId !== input.id) {
-            if (input.images?.length && object(outcome) && outcome.accepted === false) {
-              this.rejected(input.id)
-              retract()
-              retractions.delete(input.id)
+            if (object(outcome) && outcome.accepted === false && outcome.sendId === input.id) {
+              this.terminal(current.owner, input.id, "failed", true)
+              this.wasFailed(input.id, current.owner)
               deps.clearStatus(current.owner, current.viewId)
               return false
             }
@@ -122,11 +148,12 @@ export function createChatSendOwner(store: RecoveryStorage,
           }
           // The native terminal result still owns recovery. HTTP ACK only
           // finishes this Composer submission, not the Session.
-          return !this.wasFailed(input.id)
+          return !this.wasFailed(input.id, current.owner)
         } catch (cause) {
-          this.rejected(input.id)
-          retract()
-          retractions.delete(input.id)
+          // An error before Send is definitely local. After dispatch, transport
+          // failure/invalid receipt is ambiguous until authoritative terminal proof.
+          if (!dispatched) this.terminal(current.owner, input.id, "failed", true)
+          this.wasFailed(input.id, current.owner)
           deps.clearStatus(current.owner, current.viewId)
           deps.report(cause)
           return false
@@ -135,77 +162,91 @@ export function createChatSendOwner(store: RecoveryStorage,
     },
     begin(input: ChatInput & { conversationId: string }) {
       const draft = copy(input)
-      const existing = pending.get(input.id)
+      const ownerKey = identity(input.conversationId, input.id)
+      const existing = pending.get(ownerKey)
       if (existing) throw error("recovery", "Send ID already owned by recovery ledger")
       const old = [...pending].filter(([id, value]) =>
         value.conversationId === input.conversationId && recovered.has(id))
       for (const [id] of old) pending.delete(id)
-      pending.set(input.id, draft)
+      pending.set(ownerKey, draft)
       try { persist() }
       catch (cause) {
-        pending.delete(input.id)
+        pending.delete(ownerKey)
         for (const [id, value] of old) pending.set(id, value)
         throw cause
       }
       for (const [id] of old) recovered.delete(id)
-      awaitingAck.add(input.id)
+      awaitingAck.add(ownerKey)
+    },
+    markDispatched(conversationId: string, id: string) {
+      const ownerKey = identity(conversationId, id)
+      if (!pending.has(ownerKey) || recovered.has(ownerKey) || uncertain.has(ownerKey))
+        throw error("recovery", "Cannot dispatch an unowned or already dispatched Send")
+      uncertain.add(ownerKey)
+      try { persist() } catch (cause) { uncertain.delete(ownerKey); throw cause }
     },
     /** A rejected HTTP request leaves the Composer intact, but the durable
      * backup must survive an immediate renderer crash before the next Send. */
-    rejected(id: string) {
-      awaitingAck.delete(id)
-      failed.delete(id)
-      if (pending.has(id)) recovered.add(id)
+    rejected(id: string, conversationId?: string) {
+      const ownerKey = resolveIdentity(id, conversationId)
+      if (ownerKey === undefined) return
+      awaitingAck.delete(ownerKey)
+      failed.delete(ownerKey)
+      uncertain.delete(ownerKey)
+      persist()
+      const draft = pending.get(ownerKey)
+      if (draft) recover(ownerKey, draft)
     },
-    wasFailed(id: string) {
-      awaitingAck.delete(id)
-      const value = failed.has(id)
-      failed.delete(id)
+    wasFailed(id: string, conversationId?: string) {
+      const ownerKey = resolveIdentity(id, conversationId)
+      if (ownerKey === undefined) return false
+      awaitingAck.delete(ownerKey)
+      const value = failed.has(ownerKey)
+      failed.delete(ownerKey)
       return value
     },
     /** Only native success deletes an accepted Send's recovery snapshot. */
     terminal(conversationId: string, id: string, status: "completed" | "failed",
       retractUserMessage = false) {
-      const draft = pending.get(id)
-      if (!draft || draft.conversationId !== conversationId) return
+      const ownerKey = identity(conversationId, id)
+      const draft = pending.get(ownerKey)
+      if (!draft) return
+      uncertain.delete(ownerKey)
       if (status === "failed" && retractUserMessage) {
-        retractions.get(id)?.()
-        retractions.delete(id)
-        const inComposer = awaitingAck.has(id)
-        if (inComposer) failed.add(id)
-        if (!recovered.has(id)) {
-          recovered.add(id)
-          if (!inComposer) onRecover(draft)
-        }
+        retractions.get(ownerKey)?.()
+        retractions.delete(ownerKey)
+        if (awaitingAck.has(ownerKey)) failed.add(ownerKey)
+        recover(ownerKey, draft)
+        persist()
       } else {
         // Only a native model_response_started (token/tool proof) owns its
         // user turn. An HTTP attempt or 401 does not.
-        retractions.delete(id)
-        pending.delete(id)
-        recovered.delete(id)
-        awaitingAck.delete(id)
-        failed.delete(id)
+        retractions.delete(ownerKey)
+        pending.delete(ownerKey)
+        recovered.delete(ownerKey)
+        awaitingAck.delete(ownerKey)
+        failed.delete(ownerKey)
         persist()
       }
     },
     /** A restarted UI lost its in-memory Send; if the Host no longer owns a
      * running Send, surface the draft rather than silently discarding it. */
     recoverOrphans(conversationId: string, activeSendIds: ReadonlySet<string>) {
-      for (const draft of [...pending.values()]) {
+      for (const [ownerKey, draft] of [...pending]) {
         if (draft.conversationId !== conversationId || activeSendIds.has(draft.id)
-          || recovered.has(draft.id)) continue
-        recovered.add(draft.id)
-        onRecover(draft)
+          || recovered.has(ownerKey) || awaitingAck.has(ownerKey) || uncertain.has(ownerKey)) continue
+        recover(ownerKey, draft)
       }
     },
     forgetConversation(conversationId: string) {
-      for (const draft of pending.values())
+      for (const [ownerKey, draft] of pending)
         if (draft.conversationId === conversationId) {
-          pending.delete(draft.id)
-          recovered.delete(draft.id)
-          awaitingAck.delete(draft.id)
-          failed.delete(draft.id)
-          retractions.delete(draft.id)
+          pending.delete(ownerKey)
+          recovered.delete(ownerKey)
+          awaitingAck.delete(ownerKey)
+          uncertain.delete(ownerKey)
+          failed.delete(ownerKey)
+          retractions.delete(ownerKey)
         }
       persist()
     },

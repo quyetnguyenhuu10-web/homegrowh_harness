@@ -60,6 +60,12 @@ impl Pin {
             name,
         )
     }
+    fn chat_binary() -> Self {
+        let path = std::env::var_os("HH_CHAT_EXECUTABLE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_hh-chat-backend")));
+        Self::new(path, "Rust Chat binary")
+    }
     fn verify(&self) {
         let after = sha(&self.path);
         eprintln!("{} SHA256 after={after}", self.path.display());
@@ -86,6 +92,8 @@ impl Fixture {
         let fixture = Self(base);
         for path in [
             "app/configs",
+            "root-app/configs",
+            "cwd",
             "app/plugins/chat-workspace/dist/desktop",
             "metadata",
             "repo",
@@ -138,7 +146,7 @@ impl Fixture {
     }
     fn command(&self, executable: &Path) -> Command {
         let mut cmd = Command::new(executable);
-        cmd.current_dir(&self.0).env_clear();
+        cmd.current_dir(self.0.join("cwd")).env_clear();
         for name in ["SYSTEMROOT", "WINDIR", "PATH"] {
             if let Some(value) = std::env::var_os(name) {
                 cmd.env(name, value);
@@ -173,7 +181,18 @@ fn start_root(fixture: &Fixture, executable: &Path, composed: bool) -> (Process,
         uuid::Uuid::new_v4().simple()
     );
     let root_db = fixture.0.join("root-db");
-    let cfg = fixture.0.join("app/configs");
+    let cfg = fixture.0.join("root-app/configs");
+    for file in fs::read_dir(fixture.0.join("app/configs")).unwrap() {
+        let file = file.unwrap();
+        assert!(file.file_type().unwrap().is_file());
+        if matches!(
+            file.file_name().to_str(),
+            Some("chat-workspace.toml" | "settings.toml" | "providers.toml" | "prompt.txt")
+        ) {
+            continue;
+        }
+        fs::copy(file.path(), cfg.join(file.file_name())).unwrap();
+    }
     let mut command = fixture.command(executable);
     command
         .args(["--host", "127.0.0.1", "--port", "0", "--supervised", "true"])
@@ -185,7 +204,7 @@ fn start_root(fixture: &Fixture, executable: &Path, composed: bool) -> (Process,
     if composed {
         command
             .arg("--installation")
-            .arg(fixture.0.join("app"))
+            .arg(fixture.0.join("root-app"))
             .arg("--runtime-config")
             .arg(cfg.join("runtimev2.toml"))
             .arg("--protocol-registry")
@@ -402,10 +421,7 @@ async fn next_frame(sse: &mut Http, pending: &mut Vec<u8>) -> Vec<u8> {
 async fn installed_chat_endpoint_smoke() {
     let root_binary = Pin::env("HH_ROOT_EXECUTABLE");
     let native = Pin::env("HH_NATIVE_EXECUTABLE");
-    let chat_binary = Pin::new(
-        PathBuf::from(env!("CARGO_BIN_EXE_hh-chat-backend")),
-        "Rust Chat binary",
-    );
+    let chat_binary = Pin::chat_binary();
     let fixture = Fixture::new(&native.path);
     let (mut root, root_origin, token) = start_root(&fixture, &root_binary.path, false);
     let token = token.as_str();
@@ -446,9 +462,14 @@ async fn installed_chat_endpoint_smoke() {
         let mut pending = vec![];
         assert_eq!(next_frame(&mut sse, &mut pending).await, b": connected\n\n");
         let bootstrap = rpc(&origin, json!({"method":"bootstrap"})).await;
-        assert_eq!(bootstrap["selectedId"], CID, "{bootstrap}");
-        assert_eq!(bootstrap["conversations"].as_array().unwrap().len(), 1);
-        assert_eq!(bootstrap["conversations"][0]["id"], CID);
+        assert_eq!(bootstrap["selectedId"], "", "{bootstrap}");
+        assert_eq!(bootstrap["conversations"], json!([]));
+        assert_eq!(root_client.list_conversations(&cancel).await.unwrap(), json!([]));
+        assert_eq!(bootstrap["repositoryPaths"].as_array().unwrap().len(),1);
+        let create=json!({"method":"create","repositoryPath":fixture.0.join("repo"),"intentId":"fixture-smoke-create"});
+        let created=rpc(&origin,create.clone()).await;
+        assert_eq!(rpc(&origin,create).await,created,"same intent must not create twice");
+        let cid=created["id"].as_str().unwrap();
         assert_eq!(bootstrap["activeModelId"], "fixture-model");
         assert_eq!(bootstrap["models"][0]["model_id"], "fixture-model");
         assert_eq!(bootstrap["activeSends"], json!([]));
@@ -467,18 +488,18 @@ async fn installed_chat_endpoint_smoke() {
         assert_eq!(preferences, bootstrap["uiPreferences"]);
         assert_eq!(
             root_client.list_conversations(&cancel).await.unwrap(),
-            json!([{"id":CID,"title":"Cuộc trò chuyện mới"}])
+            json!([{"id":cid,"title":"Cuộc trò chuyện mới"}])
         );
         assert_eq!(
             root_client
-                .read_history(json!({"conversationId":CID}), &cancel)
+                .read_history(json!({"conversationId":cid}), &cancel)
                 .await
                 .unwrap(),
             json!({"events":[],"fragments":[]})
         );
         let _selection = rpc(
             &origin,
-            json!({"method":"open","conversationId":CID,"viewId":VIEW}),
+            json!({"method":"open","conversationId":cid,"viewId":VIEW}),
         )
         .await;
         // A real Chat view open emits the actual render event. No fixture
@@ -491,7 +512,7 @@ async fn installed_chat_endpoint_smoke() {
             {
                 let event: Value = serde_json::from_slice(data).unwrap();
                 if event["type"] == "render"
-                    && event["conversationId"] == CID
+                    && event["conversationId"] == cid
                     && event["viewId"] == VIEW
                 {
                     break;
@@ -500,16 +521,16 @@ async fn installed_chat_endpoint_smoke() {
         }
         let sync = rpc(
             &origin,
-            json!({"method":"resync","conversationId":CID,"viewId":VIEW}),
+            json!({"method":"resync","conversationId":cid,"viewId":VIEW}),
         )
         .await;
-        assert_eq!(sync["conversationId"], CID);
+        assert_eq!(sync["conversationId"], cid);
         assert_eq!(sync["viewId"], VIEW);
         assert_eq!(sync["rows"], json!([]));
         assert_eq!(
             rpc(
                 &origin,
-                json!({"method":"release_view","conversationId":CID,"viewId":VIEW})
+                json!({"method":"release_view","conversationId":cid,"viewId":VIEW})
             )
             .await,
             Value::Bool(true)
@@ -558,7 +579,7 @@ async fn installed_chat_endpoint_smoke() {
         assert!(fixture.0.join("root-db/catalog.sqlite").is_file());
         assert_eq!(
             root_client
-                .read_history(json!({"conversationId":CID}), &cancel)
+                .read_history(json!({"conversationId":cid}), &cancel)
                 .await
                 .unwrap(),
             json!({"events":[],"fragments":[]})
@@ -572,18 +593,63 @@ async fn installed_chat_endpoint_smoke() {
     chat_binary.verify();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "actual standalone Rust Chat with stopped Root and Native; set HH_ROOT_EXECUTABLE and HH_NATIVE_EXECUTABLE"]
+async fn installed_chat_root_unavailable() {
+    let root_binary = Pin::env("HH_ROOT_EXECUTABLE");
+    let native = Pin::env("HH_NATIVE_EXECUTABLE");
+    let chat_binary = Pin::chat_binary();
+    let fixture = Fixture::new(&native.path);
+    let (mut root, root_origin, token) = start_root(&fixture, &root_binary.path, false);
+    root.close();
+    let mut chat_cmd = fixture.command(&chat_binary.path);
+    chat_cmd
+        .args(["--root-url", &root_origin])
+        .env("HH_ROOT_API_TOKEN", token)
+        .env("HH_CHAT_APP_ROOT", fixture.0.join("app"))
+        .env("HH_CHAT_NATIVE_EXECUTABLE", &native.path)
+        .env("HH_CHAT_HTTP_PORT", "0");
+    let (mut chat, ready) = Process::start(chat_cmd, "Rust Chat", "chat_control_ready");
+    let origin = Url::parse(ready["url"].as_str().unwrap()).unwrap();
+    tokio::time::timeout(DEADLINE, async {
+        let local = rpc(&origin, json!({"method":"get_ui_preferences"})).await;
+        assert!(local.is_object(), "{local}");
+        let mut response = Http::open(
+            &origin, Method::POST, "/v1/chat/requests", Some("application/json"),
+            Bytes::from(json!({"request":{"method":"bootstrap"}}).to_string()),
+        ).await;
+        assert_eq!(response.response.status().as_u16(), 200);
+        let packet: Value = serde_json::from_slice(&response.bytes().await).unwrap();
+        assert!(packet["value"].is_null(), "{packet}");
+        let error = packet["error"].as_object().expect("real Root transport error");
+        for key in ["source", "operation", "type", "message", "data", "causes"] {
+            assert!(error.contains_key(key), "{packet}");
+        }
+        assert_eq!(error["source"], "chat", "{packet}");
+        assert!(error["data"].is_array() && error["causes"].is_array(), "{packet}");
+        eprintln!("Unavailable Root actual response: {packet}");
+        assert_eq!(rpc(&origin, json!({"method":"get_ui_preferences"})).await, local);
+    }).await.expect("Root unavailable failure deadline");
+    chat.close();
+    root_binary.verify();
+    native.verify();
+    chat_binary.verify();
+}
+
 // A distinct physical Send test. The public JS tests use mock_chat and its
 // shipped rule bundle; require an explicitly prepared test-only registry,
 // never fall back to an installed/user configuration or credential.
 const SEND_ID: &str = "fixture-native-send";
 const SEND_TEXT: &str = "Isolated Chat provider request.";
 const REPLY_TEXT: &str = "Physical Native loopback reply.";
+const LIST_EXECUTE: &str = "list-execute";
+const LIST_CHILD: &str = "list-execute/child/0";
 const SYNTHETIC_TOKEN: &str = "synthetic-chat-rust-loopback-fixture";
 const PROVIDER_LAUNCH: &str = r#"
 import {createServer} from 'node:http';
 import {appendFile} from 'node:fs/promises';
 import {once} from 'node:events';
-const [trace,reply]=process.argv.slice(1);
+const [trace,reply,mode]=process.argv.slice(1);
 const stopped=once(process.stdin,'end');
 process.stdin.resume();
 let count=0;
@@ -600,8 +666,21 @@ const provider=createServer(async (req,res)=>{
     }
     const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
     await appendFile(trace,JSON.stringify(body)+'\n');
-    if(++count!==1){res.writeHead(409).end();return;}
+    ++count;
+    const toolMode=mode==='list';
+    if(count>(toolMode?2:1)){res.writeHead(409).end();return;}
     res.writeHead(200,{'Content-Type':'text/event-stream'});
+    if(toolMode&&count===1){
+      const delta={tool_calls:[{index:0,id:'list-execute',type:'function',
+        function:{name:'Execute',arguments:JSON.stringify({
+          statusMessage:'Listing isolated conversations',
+          calls:[{id:'list',tool:'ListConversations',data:{}}]
+        })}}]};
+      res.end('data: '+JSON.stringify({choices:[{index:0,delta}]})
+        +'\n\ndata: '+JSON.stringify({choices:[{index:0,delta:{},finish_reason:'tool_calls'}],
+          usage:{prompt_tokens:100,completion_tokens:10,total_tokens:110}})
+        +'\n\ndata: [DONE]\n\n');return;
+    }
     res.end('data: '+JSON.stringify({
       choices:[{index:0,delta:{content:reply}}],
       usage:{prompt_tokens:100,completion_tokens:10},
@@ -735,7 +814,7 @@ fn prepare_send_protocol(fixture: &Fixture, registry_path: &Path) {
             n += 1;
             let destination = cfg.join(format!("fixture-rule-{n}.json"));
             fs::copy(path, &destination).unwrap();
-            record[field] = json!(destination.to_string_lossy());
+            record[field] = json!(destination.file_name().unwrap().to_str().unwrap());
         }
     };
     for field in ["database_events", "tool_results", "output_images"] {
@@ -756,12 +835,20 @@ fn prepare_send_config(
     provider: &str,
     signature: &str,
     registry: &Path,
+    tool_mode: bool,
 ) {
     prepare_send_protocol(fixture, registry);
     let cfg = fixture.0.join("app/configs");
     let native = serde_json::to_string(&native.to_string_lossy()).unwrap();
     let root = serde_json::to_string(&fixture.0.to_string_lossy()).unwrap();
     fs::write(cfg.join("runtimev2.toml"),format!("version=2\n[runtime]\nsession_timeout_ms=25000\ntool_result_timeout_ms=15000\n[runtime.tool_runtime_executable]\npath={native}\narguments=['--','tool_runtime']\n[runtime.session_runtime_executable]\npath={native}\narguments=['--','session_runtime_v2']\n[runtime.terminal_runtime_executable]\npath={native}\narguments=['--','terminal_runtime_v2']\n[runtime.native_terminal_launcher_executable]\npath={native}\n[runtime.tool_definitions]\npath='tools.json'\n[permissions]\nread_execute_roots=[{root}]\nnetwork_access=['none']\n")).unwrap();
+    if tool_mode {
+        fs::write(cfg.join("tools.json"), include_bytes!("../standalone/assets/tools/tool_definitions.json")).unwrap();
+        fs::write(cfg.join("standard.json"), include_bytes!("../standalone/assets/tools/tool_groups/standard.json")).unwrap();
+        let mut runtime = fs::read_to_string(cfg.join("runtimev2.toml")).unwrap();
+        runtime.push_str("\n[runtime.tool_groups]\nstandard={path='standard.json'}\n");
+        fs::write(cfg.join("runtimev2.toml"), runtime).unwrap();
+    }
     fs::write(
         cfg.join("providers.toml"),
         "[[provider]]\nid='hh-stress'\ntransport='http_sse'\n",
@@ -800,12 +887,19 @@ async fn next_event(sse: &mut Http, pending: &mut Vec<u8>) -> Value {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "physical Send via Rust Root/Chat, installed Native and local SSE provider; requires HH_ROOT_EXECUTABLE, HH_NATIVE_EXECUTABLE, HH_CHAT_SEND_PROTOCOL_FIXTURE (test-only rule bundle)"]
 async fn installed_chat_endpoint_send() {
+    run_installed_chat_endpoint_send(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "physical canonical Execute/ListConversations via independent Rust backends and installed Native; same explicit fixture as Send"]
+async fn installed_chat_endpoint_conversation_tool() {
+    run_installed_chat_endpoint_send(true).await;
+}
+
+async fn run_installed_chat_endpoint_send(tool_mode: bool) {
     let root_binary = Pin::env("HH_ROOT_EXECUTABLE");
     let native = Pin::env("HH_NATIVE_EXECUTABLE");
-    let chat_binary = Pin::new(
-        PathBuf::from(env!("CARGO_BIN_EXE_hh-chat-backend")),
-        "Rust Chat binary",
-    );
+    let chat_binary = Pin::chat_binary();
     let registry = Pin::env("HH_CHAT_SEND_PROTOCOL_FIXTURE");
     let fixture = Fixture::new(&native.path);
     let trace = fixture.0.join("provider-requests.jsonl");
@@ -813,7 +907,8 @@ async fn installed_chat_endpoint_send() {
     provider_cmd
         .args(["--input-type=module", "-e", PROVIDER_LAUNCH, "--"])
         .arg(&trace)
-        .arg(REPLY_TEXT);
+        .arg(REPLY_TEXT)
+        .arg(if tool_mode { "list" } else { "plain" });
     let (mut provider, provider_ready) = Process::start(
         provider_cmd,
         "Local provider fixture",
@@ -830,6 +925,7 @@ async fn installed_chat_endpoint_send() {
         &provider_origin,
         &credential.signature,
         &registry.path,
+        tool_mode,
     );
     credential.create();
     let (mut root, root_origin, token) = start_root(&fixture, &root_binary.path, true);
@@ -837,8 +933,9 @@ async fn installed_chat_endpoint_send() {
     let token = token.as_str();
     let root_client = RootEndpointClient::new(&root_origin, Some(token)).unwrap();
     let cancel = CancellationToken::new();
-    let mut chat_cmd = fixture.command(&chat_binary.path);
-    chat_cmd
+    let chat_command = || {
+        let mut chat_cmd = fixture.command(&chat_binary.path);
+        chat_cmd
         .args(["--root-url", &root_origin])
         .env("HH_ROOT_API_TOKEN", token)
         .env("HH_CHAT_APP_ROOT", fixture.0.join("app"))
@@ -847,45 +944,82 @@ async fn installed_chat_endpoint_send() {
         .env("HH_CHAT_INITIAL_CONVERSATION_ID", CID)
         .env("HH_CHAT_NATIVE_EXECUTABLE", &native.path)
         .env("HH_CHAT_HTTP_PORT", "0");
-    let (mut chat, ready) = Process::start(chat_cmd, "Rust Chat", "chat_control_ready");
+        chat_cmd
+    };
+    let (mut chat, ready) = Process::start(chat_command(), "Rust Chat", "chat_control_ready");
     let origin = Url::parse(ready["url"].as_str().unwrap()).unwrap();
     assert_eq!(origin.host_str(), Some("127.0.0.1"));
     tokio::time::timeout(Duration::from_secs(75),async{
         let bootstrap=rpc(&origin,json!({"method":"bootstrap"})).await;
-        assert_eq!(bootstrap["selectedId"],CID);
+        assert_eq!(bootstrap["selectedId"],"");
+        assert_eq!(bootstrap["conversations"],json!([]));
+        let created=rpc(&origin,json!({"method":"create","repositoryPath":fixture.0.join("repo"),"intentId":"fixture-send-create"})).await;
+        let cid=created["id"].as_str().unwrap();
         let mut sse=Http::open(&origin,Method::GET,"/chat/events",None,Bytes::new()).await;
         assert_eq!(sse.response.status().as_u16(),200);
         let mut chat_pending=vec![];
         assert_eq!(next_frame(&mut sse,&mut chat_pending).await,b": connected\n\n");
-        let _=rpc(&origin,json!({"method":"open","conversationId":CID,"viewId":VIEW})).await;
+        let _=rpc(&origin,json!({"method":"open","conversationId":cid,"viewId":VIEW})).await;
         let mut root_sse=authorized_root_events(&root_url,token).await;
-        let admission=rpc(&origin,json!({"method":"send","input":{"type":"send","conversationId":CID,"id":SEND_ID,"text":SEND_TEXT,"items":{"model_id":"fixture-model"}}})).await;
-        assert_eq!(admission,json!({"accepted":true,"sendId":SEND_ID}));
+        let admission=rpc(&origin,json!({"method":"send","input":{"type":"send","conversationId":cid,"id":SEND_ID,"text":SEND_TEXT,"items":{"model_id":"fixture-model"}}})).await;
+        assert_eq!(admission,json!({"accepted":true,"sendId":SEND_ID,"conversationId":cid}));
         let mut root_pending=vec![];
         let mut eof=false;
+        let mut accepted=false;
         let mut tool_finish=false;
+        let mut dispatches=vec![];
         let finished=loop{
             let frame=next_event(&mut root_sse,&mut root_pending).await;
             if frame["sendId"]!=SEND_ID{continue;}
+            assert_eq!(frame["conversationId"],cid);
+            if frame["kind"]=="send_accepted" {
+                assert_eq!(frame["receipt"]["result"]["state"],"request");
+                accepted=true;
+            }
             if frame["kind"]=="native_eof"{eof=true;}
             if frame["kind"]=="tool_request"&&frame["operation"]=="executor.tool_finish"{tool_finish=true;}
+            if frame["kind"]=="tool_request"&&frame["operation"]=="executor.tool_dispatch" {
+                dispatches.push(frame.clone());
+            }
             if frame["kind"]=="send_finished"{break frame;}
         };
         assert_eq!(finished["status"],"completed","{finished}");
         assert!(eof,"Root did not observe Native EOF before durable seal");
+        assert!(accepted,"Root did not emit actual Native acceptance");
         assert!(finished["throughPosition"].as_str().is_some_and(|s|s.parse::<u64>().is_ok_and(|v|v>0)),"{finished}");
         eprintln!("Root Native EOF and durable Send seal observed; tool_finish request={tool_finish}");
         loop{
             let frame=next_event(&mut sse,&mut chat_pending).await;
-            if frame["type"]=="send_persisted"&&frame["conversationId"]==CID&&frame["sendId"]==SEND_ID{
+            if frame["type"]=="send_persisted"&&frame["conversationId"]==cid&&frame["sendId"]==SEND_ID{
                 assert_eq!(frame["throughPosition"],finished["throughPosition"]);break;
             }
         }
         let requests=fs::read_to_string(&trace).expect("actual local provider received request");
         let entries=requests.lines().map(|line|serde_json::from_str::<Value>(line).unwrap()).collect::<Vec<_>>();
-        assert_eq!(entries.len(),1,"no-tool fixture must issue exactly one provider request");
+        assert_eq!(entries.len(),if tool_mode{2}else{1},"unexpected provider request count");
         assert!(entries[0].to_string().contains(SEND_TEXT),"provider request lacked original input");
-        let history=root_client.read_history(json!({"conversationId":CID}),&cancel).await.unwrap();
+        let guide=include_str!("../assets/GUIDE_TOOL.md").trim();
+        for entry in &entries {
+            assert!(entry["messages"].as_array().is_some_and(|messages|messages.iter().any(|m|m["role"]=="system"&&m["content"].as_str()==Some(guide))),"provider request did not carry exact Chat Guide in system context");
+        }
+        if tool_mode {
+            assert_eq!(dispatches.len(),1,"canonical Execute must dispatch one child: {dispatches:?}");
+            let dispatch=&dispatches[0];
+            assert_eq!(dispatch["args"]["toolCallId"],LIST_CHILD);
+            assert!(dispatch["args"]["turnId"].as_str().is_some_and(|s|!s.is_empty()));
+            assert!(dispatch["args"]["toolIndex"].as_str().is_some_and(|s|!s.is_empty()));
+            assert_eq!(dispatch["args"]["packet"]["call"]["function"]["name"],"ListConversations");
+            let args=dispatch["args"]["packet"]["call"]["function"]["arguments"].as_str().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(args).unwrap(),json!({}));
+            assert!(entries[0]["tools"].as_array().is_some_and(|tools|tools.iter().any(|t|t["function"]["name"]=="Execute")));
+            let result=entries[1]["messages"].as_array().unwrap().iter().find(|m|m["role"]=="tool"&&m["tool_call_id"]==LIST_EXECUTE).expect("Native must forward the real Execute result");
+            let text=result["content"].to_string();
+            assert!(text.contains(cid)&&!text.contains("unavailable"),"real listing result: {result}");
+            eprintln!("Canonical ListConversations dispatch: {dispatch}; actual provider result: {result}");
+        } else {
+            assert!(dispatches.is_empty());
+        }
+        let history=root_client.read_history(json!({"conversationId":cid}),&cancel).await.unwrap();
         let history_json=history.to_json();
         let history_value:Value=serde_json::from_str(&history_json).unwrap();
         assert!(history_value["events"].as_array().is_some_and(|events|events.iter().any(|event|event["type"]=="user_message"&&event["data"]["input_id"]==SEND_ID)),"{history_json}");
@@ -893,9 +1027,31 @@ async fn installed_chat_endpoint_send() {
         drop(root_sse);
         drop(sse);
         chat.close();
-        let after=root_client.read_history(json!({"conversationId":CID}),&cancel).await.unwrap();
+        let after=root_client.read_history(json!({"conversationId":cid}),&cancel).await.unwrap();
         assert_eq!(history,after,"durable history changed across Chat shutdown");
-    }).await.expect("physical Native no-tool Send completion deadline");
+        if tool_mode {
+            let (mut reopened, ready)=Process::start(chat_command(),"Reopened Rust Chat","chat_control_ready");
+            let origin=Url::parse(ready["url"].as_str().unwrap()).unwrap();
+            let bootstrap=rpc(&origin,json!({"method":"bootstrap"})).await;
+            assert_eq!(bootstrap["selectedId"],cid);
+            let mut sse=Http::open(&origin,Method::GET,"/chat/events",None,Bytes::new()).await;
+            let mut pending=vec![];
+            assert_eq!(next_frame(&mut sse,&mut pending).await,b": connected\n\n");
+            let _=rpc(&origin,json!({"method":"open","conversationId":cid,"viewId":VIEW})).await;
+            loop {
+                let event=next_event(&mut sse,&mut pending).await;
+                if event["type"]=="render"&&event["conversationId"]==cid&&event["viewId"]==VIEW {break;}
+            }
+            let snapshot=rpc(&origin,json!({"method":"resync","conversationId":cid,"viewId":VIEW})).await;
+            assert_eq!(snapshot["conversationId"],cid);
+            assert!(snapshot["rows"].to_string().contains(REPLY_TEXT),"reopened Chat did not render durable reply: {snapshot}");
+            drop(sse);
+            reopened.close();
+            let reopened_history=root_client.read_history(json!({"conversationId":cid}),&cancel).await.unwrap();
+            assert_eq!(history,reopened_history);
+            eprintln!("Reopened Chat rendered persisted reply and Root history was unchanged");
+        }
+    }).await.expect("physical Native Send completion deadline");
     root.close();
     provider.close();
     credential.close();

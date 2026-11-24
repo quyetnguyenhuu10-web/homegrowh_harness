@@ -10,7 +10,7 @@ fn trusted(name: &str) -> bool {
         "ExtensionDeploy" | "ExtensionList" | "ExtensionOpen" | "SendMessage" | "ListConversations"
     )
 }
-fn requires_stage(name: &str) -> bool {
+pub(crate) fn requires_stage(name: &str) -> bool {
     matches!(name, "ExtensionDeploy" | "ExtensionList" | "ExtensionOpen")
 }
 fn invalid(name: &str, message: &str) -> HHError {
@@ -107,6 +107,36 @@ pub(crate) fn external_result(call: &Value) -> Option<Value> {
     Some(json!({"value":{"results":staged}, "error":null}))
 }
 
+// Exact ready-call plan; malformed Execute stays with Native validation.
+// Preserve original child ID and position, including intervening Conversation calls.
+pub(crate) struct ExtensionCall {
+    pub name: String,
+    pub arguments: Value,
+    pub child: Option<(usize, String)>,
+    pub fallback: Value,
+}
+pub(crate) fn extension_plan(call: &Value) -> Option<Vec<ExtensionCall>> {
+    let fallback = external_result(call)?;
+    let name = call["function"]["name"].as_str()?;
+    let raw = &call["function"]["arguments"];
+    let args = if let Some(s) = raw.as_str() {
+        serde_json::from_str::<Value>(if s.is_empty() { "{}" } else { s }).unwrap_or(Value::Null)
+    } else { raw.clone() };
+    if requires_stage(name) {
+        return Some(vec![ExtensionCall { name: name.into(), arguments: args, child: None, fallback }]);
+    }
+    let mut staged = fallback["value"]["results"].as_array()?.iter();
+    let mut plan = Vec::new();
+    for (index, c) in args["calls"].as_array()?.iter().enumerate() {
+        let name = c["tool"].as_str()?;
+        if !requires_stage(name) { continue; }
+        let mut fallback = staged.next()?.clone();
+        let id = c["id"].as_str()?.to_owned();
+        fallback.as_object_mut()?.remove("id");
+        plan.push(ExtensionCall { name:name.into(), arguments:c["data"].clone(), child:Some((index,id)), fallback });
+    }
+    Some(plan)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

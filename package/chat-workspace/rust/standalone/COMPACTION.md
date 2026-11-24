@@ -1,0 +1,1 @@
+Hãy tóm tắt hội thoại phía trên và trả về 1 sumary để model khác có thể tiếp tục phiên

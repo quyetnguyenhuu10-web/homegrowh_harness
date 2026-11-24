@@ -1,5 +1,10 @@
 # Chat Workspace — package-owned composition and renderer
 
+The standalone Rust backend lives in `rust/`. Its independent source build,
+installation assets, explicit configuration and startup instructions are in
+[rust/standalone/README.md](rust/standalone/README.md). The TypeScript
+architecture below describes the retained legacy implementation.
+
 `package/chat-workspace` owns composition concerns, not plugin domain state. The
 Chat Workspace **remains a separately launched embedded plugin**; the Electron
 Host does not take ownership of Session, SQLite, tool status or render history.

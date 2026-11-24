@@ -4,18 +4,24 @@
 use crate::dependencies::{
     error_contract::{HhError, WireHhError},
     json_wire::{WireObject, WireText, WireValue as W},
-    timeline_window::{Direction, Mutation, TimelineWindow, WindowChange},
+    timeline_window::TimelineWindow,
 };
 use futures_util::future::{BoxFuture, FutureExt, Shared};
+use super::history_stream::{Bounds, Range};
 use indexmap::IndexMap;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
 };
 use tokio::sync::oneshot;
 
-const PAGE: usize = 120;
+// Root rows are durable event/fragment pairs, not rendered UI rows. One event
+// can introduce two display rows (e.g. an error plus its ordinary row), and
+// one local file-change row per Send. Two 30-event ranges reserve 60 rows
+// for live overlay within the 240-row viewport.
+const PAGE: usize = 30;
 const MAX_ROWS: usize = 240;
+const MAX_LIVE_ROWS: usize = 60;
 const MAX_SEALS: usize = 8192;
 const SEAL_BATCH: usize = 256;
 pub type ViewResult<T = W> = Result<T, WireHhError>;
@@ -25,14 +31,14 @@ type Pair = (WireText, WireText);
 /// The service/Root boundary. Every asynchronous port returns the original
 /// structured failure, including its diagnostic data and recursive causes.
 pub trait ConversationViewPorts: Send + Sync + 'static {
-    fn read_history(&self, conversation: WireText) -> BoxFuture<'_, ViewResult>;
+    fn read_history(&self, conversation: WireText, range: Range) -> BoxFuture<'_, ViewResult>;
     fn read_send_states(
         &self,
         conversation: WireText,
         sends: Vec<WireText>,
     ) -> BoxFuture<'_, ViewResult>;
     fn service_handle(&self, method: &'static str, input: W) -> BoxFuture<'_, ViewResult>;
-    fn file_change_rows(&self, conversation: WireText) -> BoxFuture<'_, ViewResult<Vec<W>>>;
+    fn file_change_rows(&self, conversation: WireText, sends: Vec<String>) -> BoxFuture<'_, ViewResult<Vec<W>>>;
     fn desktop_bootstrap(
         &self,
         known_model_catalog_token: Option<W>,
@@ -102,54 +108,6 @@ fn trim_start(count: usize) -> W {
 fn batch(mutations: Vec<W>) -> W {
     obj([("type", string("batch")), ("mutations", array(mutations))])
 }
-fn window_change(change: WindowChange<'_>) -> W {
-    let WindowChange::Batch {
-        mutations,
-        direction,
-        response,
-    } = change;
-    let mut value = batch(
-        mutations
-            .into_iter()
-            .map(|m| match m {
-                Mutation::Clear => obj([("type", string("clear"))]),
-                Mutation::Append { items } => append(items.into_iter().cloned().collect()),
-                Mutation::Prepend { items } => obj([
-                    ("type", string("prepend")),
-                    ("items", array(items.into_iter().cloned().collect())),
-                ]),
-                Mutation::TrimStart { count } => trim_start(count),
-                Mutation::TrimEnd { count } => obj([
-                    ("type", string("trim_end")),
-                    ("count", number(count as u64)),
-                ]),
-            })
-            .collect(),
-    );
-    if let Some(direction) = direction {
-        put(
-            &mut value,
-            "direction",
-            string(match direction {
-                Direction::Older => "older",
-                Direction::Newer => "newer",
-            }),
-        );
-    }
-    if let Some(r) = response {
-        put(
-            &mut value,
-            "response",
-            obj([
-                ("requestId", number(r.request_id)),
-                ("hasMore", W::Bool(r.has_more)),
-                ("hasOlder", W::Bool(r.has_older)),
-                ("hasNewer", W::Bool(r.has_newer)),
-            ]),
-        );
-    }
-    value
-}
 fn render(conversation: &WireText, view: &WireText, change: W) -> W {
     obj([
         ("type", string("render")),
@@ -175,10 +133,60 @@ fn error_value(error: WireHhError) -> W {
 struct View {
     conversation: WireText,
     identity: u64,
-    durable: Vec<W>,
+    pages: VecDeque<HistoryPage>,
+    revision: u64,
     window: TimelineWindow,
     loading: bool,
     opening: Opening,
+}
+struct HistoryPage {
+    bounds: Bounds,
+    rows: Vec<W>,
+}
+impl View {
+    fn edges(&self) -> (bool, bool) {
+        (self.pages.front().is_some_and(|p| p.bounds.older),
+         self.pages.back().is_some_and(|p| p.bounds.newer))
+    }
+    fn durable(&self) -> impl Iterator<Item = &W> {
+        self.pages.iter().flat_map(|p| &p.rows)
+    }
+}
+fn page_result(mutations: Vec<W>, direction: Option<&str>, request: u64, older: bool, newer: bool) -> W {
+    let mut value = batch(mutations);
+    if let Some(direction) = direction { put(&mut value, "direction", string(direction)); }
+    put(&mut value, "response", obj([
+        ("requestId", number(request)),
+        ("hasMore", W::Bool(if direction == Some("newer") { newer } else { older })),
+        ("hasOlder", W::Bool(older)), ("hasNewer", W::Bool(newer)),
+    ]));
+    value
+}
+/// Preserve mounted stable IDs when an adjacent range overlaps the viewport.
+/// An uncommon non-edge replacement still retains the exact ordered snapshot.
+fn page_mutations(previous: &[WireText], rows: &[W], older: bool) -> Vec<W> {
+    let next: Vec<_> = rows.iter().filter_map(row_id).cloned().collect();
+    let overlap = (0..=previous.len().min(next.len())).rev().find(|&n| {
+        if older { previous[..n] == next[next.len()-n..] }
+        else { previous[previous.len()-n..] == next[..n] }
+    }).unwrap_or(0);
+    let removed = previous.len() - overlap;
+    let added = next.len() - overlap;
+    if rows.len() != next.len() || next.iter().filter(|id| previous.contains(id)).count() != overlap {
+        return vec![obj([("type",string("clear"))]),append(rows.to_vec())];
+    }
+    let mut changes = vec![if older {
+        obj([("type",string("prepend")),("items",array(rows[..added].to_vec()))])
+    } else { append(rows[overlap..].to_vec()) }];
+    if removed > 0 {
+        changes.push(if older { obj([("type",string("trim_end")),("count",number(removed as u64))]) }
+            else { trim_start(removed) });
+    }
+    let retained = if older { &rows[added..] } else { &rows[..overlap] };
+    for row in retained {
+        changes.push(update(row_id(row).expect("retained row id"), row.clone()));
+    }
+    changes
 }
 
 #[derive(Default)]
@@ -186,6 +194,8 @@ struct State {
     views: IndexMap<WireText, View>,
     primary: Option<WireText>,
     live: HashMap<WireText, IndexMap<WireText, W>>,
+    live_overflow: std::collections::HashSet<WireText>,
+    refreshing: std::collections::HashSet<WireText>,
     activities: IndexMap<Pair, W>,
     seals: IndexMap<Pair, Option<W>>,
     recovery: HashMap<Pair, u64>,
@@ -205,11 +215,14 @@ impl State {
         self.views.get(id).is_some_and(|v| v.identity == identity)
     }
     fn release(&mut self, id: &WireText) -> bool {
-        if self.views.shift_remove(id).is_none() {
-            return false;
-        }
+        let Some(view) = self.views.shift_remove(id) else { return false; };
         if self.primary.as_ref() == Some(id) {
             self.primary = None;
+        }
+        if !self.views.values().any(|v| v.conversation == view.conversation) &&
+            !self.activities.iter().any(|((c,_),a)| c == &view.conversation && a.get("status").and_then(W::as_str) == Some("running")) {
+            self.live.remove(&view.conversation);
+            self.live_overflow.remove(&view.conversation);
         }
         true
     }
@@ -241,8 +254,7 @@ impl State {
     fn rows(&self, view: &View) -> Vec<W> {
         // JS Map preserves original insertion position on replacement.
         let mut rows: IndexMap<Option<WireText>, W> = view
-            .durable
-            .iter()
+            .durable()
             .map(|row| {
                 (
                     member(row, "id").cloned(),
@@ -252,6 +264,7 @@ impl State {
             .collect();
         if let Some(live) = self.live.get(&view.conversation) {
             for (id, row) in live {
+                if view.edges().1 && !rows.contains_key(&Some(id.clone())) { continue; }
                 rows.insert(
                     Some(id.clone()),
                     self.apply_seal(&view.conversation, row.clone()),
@@ -271,6 +284,8 @@ impl State {
             self.release(&id);
         }
         self.live.remove(conversation);
+        self.live_overflow.remove(conversation);
+        self.refreshing.remove(conversation);
         self.seals.retain(|(c, _), _| c != conversation);
         self.recovery.retain(|(c, _), _| c != conversation);
         // Keep activity history as in the original owner. Invalidate only
@@ -320,48 +335,15 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
         conversation: &WireText,
         generation: u64,
         files: bool,
-    ) -> ViewResult<Vec<W>> {
-        let snapshot = self.inner.ports.read_history(conversation.clone()).await?;
-        let events = snapshot
-            .get("events")
-            .and_then(W::as_array)
-            .ok_or_else(|| fault("history", "Invalid Root conversation history"))?;
-        let mut positioned = Vec::with_capacity(events.len());
-        for (index, event) in events.iter().enumerate() {
-            let mut event = event.clone();
-            if event.as_object().is_none() {
-                return Err(fault("history", "Invalid Root history event"));
-            }
-            if event.get("row_position").is_none_or(W::is_null) {
-                put(&mut event, "row_position", number(index as u64 + 1));
-            }
-            positioned.push(event);
-        }
-        let projection = self
-            .inner
-            .ports
-            .service_handle(
-                "presentation.displayDelta",
-                obj([
-                    ("conversationId", text(conversation)),
-                    ("initial", W::Bool(true)),
-                    ("terminals", array(vec![])),
-                    ("events", array(positioned)),
-                ]),
-            )
-            .await?;
+        range: Range,
+    ) -> ViewResult<HistoryPage> {
+        let projection = self.inner.ports.read_history(conversation.clone(), range).await?;
+        let bounds = Bounds::parse(projection.get("bounds")
+            .ok_or_else(|| fault("history", "Missing Root range completion"))?)?;
         let projected = projection
             .get("rows")
             .and_then(W::as_array)
             .ok_or_else(|| fault("history", "Invalid Chat history projection"))?;
-        let local = if files {
-            self.inner
-                .ports
-                .file_change_rows(conversation.clone())
-                .await?
-        } else {
-            vec![]
-        };
         let mut rows: Vec<W> = projected
             .iter()
             .map(|entry| {
@@ -372,6 +354,11 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                     .ok_or_else(|| fault("history", "Invalid Chat history projection row"))
             })
             .collect::<ViewResult<_>>()?;
+        let file_sends: indexmap::IndexSet<String> = rows.iter().filter_map(|row|
+            row.get("sendId").and_then(W::as_str).map(str::to_owned)).collect();
+        let local = if files {
+            self.inner.ports.file_change_rows(conversation.clone(),file_sends.into_iter().collect()).await?
+        } else { vec![] };
         for row in local {
             if row.as_object().is_none() {
                 return Err(fault("history", "Invalid file change row"));
@@ -388,9 +375,12 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                     .rposition(|candidate| {
                         member(candidate, "sendId") == send || member(candidate, "inputId") == send
                     })
-                    .map_or(rows.len(), |i| i + 1);
-                rows.insert(index, row);
+                    .map(|i| i + 1);
+                if let Some(index) = index.filter(|_| send.is_some()) { rows.insert(index, row); }
             }
+        }
+        if rows.len() > PAGE * 3 {
+            return Err(fault("history","Root range projection exceeded its row expansion budget"));
         }
         let mut sends = indexmap::IndexSet::new();
         for row in &rows {
@@ -434,14 +424,15 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
             }
         }
         let state = self.state();
-        if state.generation(conversation) == generation {
-            Ok(rows
+        let rows = if state.generation(conversation) == generation {
+            rows
                 .into_iter()
                 .map(|row| state.apply_seal(conversation, row))
-                .collect())
+                .collect()
         } else {
-            Ok(rows)
-        }
+            rows
+        };
+        Ok(HistoryPage { bounds, rows })
     }
 
     async fn open(&self, input: &W) -> ViewResult {
@@ -479,7 +470,8 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                     View {
                         conversation: conversation.clone(),
                         identity,
-                        durable: vec![],
+                        pages: VecDeque::new(),
+                        revision: 0,
                         window,
                         loading: true,
                         opening: opening.clone(),
@@ -526,13 +518,13 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                 obj([("owner", obj([("id", text(conversation))]))]),
             )
             .await?;
-        let durable = self.load(conversation, generation, true).await?;
+        let durable = self.load(conversation, generation, true, Range::latest(PAGE)).await?;
         {
             let mut state = self.state();
             if !state.same(id, identity) {
                 return Ok(selection);
             }
-            state.views.get_mut(id).expect("owned view").durable = durable;
+            state.views.get_mut(id).expect("owned view").pages.push_back(durable);
         }
         if !secondary {
             self.inner
@@ -547,13 +539,82 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
         if state.same(id, identity) {
             let rows = state.rows(state.views.get(id).expect("owned view"));
             let view = state.views.get_mut(id).expect("owned view");
-            let change = window_change(view.window.open(&rows));
+            let (older,newer) = view.edges();
+            view.window.replace_range(&rows, older, newer);
+            let change = page_result(vec![obj([("type",string("clear"))]),append(rows)], None, 0, older, newer);
             // Publish and transition in one critical section: a live event
             // cannot slip between initial render and the loaded flag.
             self.notify(render(conversation, id, change));
             view.loading = false;
         }
         Ok(selection)
+    }
+
+    async fn page(&self, input: &W) -> ViewResult {
+        let (Some(id), Some(conversation)) = (member(input, "viewId"), member(input, "conversationId")) else {
+            return Ok(W::Bool(false));
+        };
+        let request = input.get("page").ok_or_else(|| fault("page","Missing page request"))?;
+        let direction = request.get("direction").and_then(W::as_str)
+            .filter(|s| matches!(*s, "older" | "newer"))
+            .ok_or_else(|| fault("page", "Invalid page direction"))?;
+        let older = direction == "older";
+        let request_id = request.get("requestId").and_then(W::as_number).and_then(|n| n.safe_u64())
+            .ok_or_else(|| fault("page","Invalid page request identity"))?;
+        let (identity, revision, generation, range) = {
+            let mut state = self.state();
+            let generation = state.generation(conversation);
+            let Some(view) = state.views.get_mut(id).filter(|v| &v.conversation == conversation && !v.loading) else {
+                return Ok(W::Bool(false));
+            };
+            let (has_older, has_newer) = view.edges();
+            if !(if older { has_older } else { has_newer }) {
+                return Ok(page_result(vec![], Some(direction), request_id, has_older, has_newer));
+            }
+            let edge = if older { view.pages.front() } else { view.pages.back() }
+                .ok_or_else(|| fault("page","Missing owned history range"))?;
+            let boundary = if older { edge.bounds.first } else { edge.bounds.last }
+                .ok_or_else(|| fault("page","Missing Root cursor for continuation"))?;
+            let range = Range {
+                selector: if older {"before"} else {"after"},
+                start: Some(boundary),
+                snapshot: if older { Some(edge.bounds.snapshot) } else { None },
+                count: PAGE,
+            };
+            view.revision = view.revision.checked_add(1).expect("page revision exhausted");
+            (view.identity, view.revision, generation, range)
+        };
+        let page = self.load(conversation, generation, true, range).await?;
+        let mut state = self.state();
+        let Some(view) = state.views.get_mut(id).filter(|v| v.identity == identity && v.revision == revision) else {
+            return Ok(W::Bool(false));
+        };
+        let previous = view.window.ids();
+        if page.bounds.first.is_none() {
+            // Root proved an empty continuation; preserve the existing range
+            // identity for later calls while applying the requested edge proof.
+            if older {
+                if let Some(edge) = view.pages.front_mut() { edge.bounds.older = page.bounds.older; }
+            } else if let Some(edge) = view.pages.back_mut() { edge.bounds.newer = page.bounds.newer; }
+        } else if older {
+            view.pages.push_front(page);
+            if view.pages.len() > 2 {
+                view.pages.pop_back();
+                if let Some(edge) = view.pages.back_mut() { edge.bounds.newer = true; }
+            }
+        } else {
+            view.pages.push_back(page);
+            if view.pages.len() > 2 {
+                view.pages.pop_front();
+                if let Some(edge) = view.pages.front_mut() { edge.bounds.older = true; }
+            }
+        }
+        let rows = state.rows(state.views.get(id).expect("owned view"));
+        let view = state.views.get_mut(id).expect("owned view");
+        let (has_older,has_newer) = view.edges();
+        let mutations = page_mutations(&previous, &rows, older);
+        view.window.replace_range(&rows, has_older, has_newer);
+        Ok(page_result(mutations, Some(direction), request_id, has_older, has_newer))
     }
 
     fn render_event_locked(
@@ -567,33 +628,94 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
             return;
         };
         let current = state.apply_seal(conversation, row);
-        state
+        let live = state
             .live
             .entry(conversation.clone())
-            .or_default()
-            .insert(id.clone(), current.clone());
-        for (view_id, view) in &mut state.views {
-            if &view.conversation != conversation || view.loading {
-                continue;
-            }
-            let ids = view.window.ids();
-            let change = if ids.contains(&id) {
-                Some(update(&id, current.clone()))
-            } else if initial && view.window.at_tail() {
-                view.window.live(&current);
-                let append = append(vec![current.clone()]);
-                Some(if ids.len() >= MAX_ROWS {
-                    batch(vec![append, trim_start(1)])
-                } else {
-                    append
-                })
-            } else {
-                None
-            };
-            if let Some(change) = change {
-                self.notify(render(conversation, view_id, change));
+            .or_default();
+        live.insert(id.clone(), current.clone());
+        if live.len() > MAX_LIVE_ROWS {
+            live.shift_remove_index(0);
+            state.live_overflow.insert(conversation.clone());
+        }
+        // Keep updates to already retained rows even when the active overlay
+        // is subsequently released or its bounded cache replaces that ID.
+        for view in state.views.values_mut().filter(|v| &v.conversation == conversation) {
+            for page in &mut view.pages {
+                if let Some(row) = page.rows.iter_mut().find(|r| row_id(r) == Some(&id)) {
+                    *row = current.clone();
+                }
             }
         }
+        let views: Vec<_> = state.views.iter().filter(|(_,v)| &v.conversation == conversation && !v.loading)
+            .map(|(id,_)| id.clone()).collect();
+        for view_id in views {
+            let view = state.views.get(&view_id).expect("owned view");
+            let ids = view.window.ids();
+            let (older,newer) = view.edges();
+            let rows = state.rows(view);
+            let next: Vec<_> = rows.iter().filter_map(row_id).cloned().collect();
+            let change = if ids == next && ids.contains(&id) {
+                Some(update(&id, current.clone()))
+            } else if (initial || ids.contains(&id)) && !newer {
+                state.views.get_mut(&view_id).expect("owned view").window.replace_range(&rows,older,newer);
+                if next.len() == ids.len()+1 && next.starts_with(&ids) {
+                    Some(append(vec![current.clone()]))
+                } else { Some(batch(page_mutations(&ids,&rows,false))) }
+            } else { None };
+            if let Some(change) = change { self.notify(render(conversation, &view_id, change)); }
+        }
+    }
+
+    /// A long active Send may replace rows in its small live overlay before
+    /// the durable range includes them. Once Root seals that Send, reacquire
+    /// the authoritative newest range so every evicted row is reachable
+    /// through the new Root boundary, rather than an invented live cursor.
+    fn start_tail_refresh(&self, state: &mut State, conversation: &WireText, send: &WireText) {
+        let targets: Vec<_> = state.views.iter()
+            .filter(|(_,v)| &v.conversation == conversation && !v.loading && !v.edges().1)
+            .map(|(id,v)|(id.clone(),v.identity,v.revision)).collect();
+        if targets.is_empty() || !state.refreshing.insert(conversation.clone()) {return;}
+        let generation=state.generation(conversation);
+        let conversation=conversation.clone();
+        let send=send.clone();
+        let owner=self.clone();
+        tokio::spawn(async move {
+            let result=owner.load(&conversation,generation,true,Range::latest(PAGE)).await;
+            let mut state=owner.state();
+            if state.generation(&conversation)!=generation {return;}
+            state.refreshing.remove(&conversation);
+            match result {
+                Ok(page) => {
+                    let eligible: Vec<_>=targets.into_iter().filter(|(id,identity,revision)|
+                        state.views.get(id).is_some_and(|v| v.identity==*identity && v.revision==*revision && !v.edges().1)).collect();
+                    if eligible.is_empty() {return;}
+                    let completed: std::collections::HashSet<_> = state.activities.iter()
+                        .filter(|((c,_),a)| c==&conversation && a.get("status").and_then(W::as_str)!=Some("running"))
+                        .map(|((_,s),_)|s.clone()).collect();
+                    if let Some(live)=state.live.get_mut(&conversation) {
+                        live.retain(|_,r| member(r,"sendId").is_none_or(|s| s!=&send && !completed.contains(s)));
+                    }
+                    state.live_overflow.remove(&conversation);
+                    for (id,_,_) in eligible {
+                        let view=state.views.get_mut(&id).expect("eligible view");
+                        view.pages.clear();
+                        view.pages.push_back(HistoryPage {bounds:page.bounds.clone(),rows:page.rows.clone()});
+                        let rows=state.rows(state.views.get(&id).expect("eligible view"));
+                        let view=state.views.get_mut(&id).expect("eligible view");
+                        let (older,newer)=view.edges();
+                        view.window.replace_range(&rows,older,newer);
+                        owner.notify(render(&conversation,&id,page_result(
+                            vec![obj([("type",string("clear"))]),append(rows)],None,0,older,newer)));
+                    }
+                }
+                Err(cause)=>owner.notify(obj([("type",string("error")),("error",error_value(WireHhError {
+                    source:"chat_workspace".into(),operation:"history_tail_refresh".into(),kind:"dependency_error".into(),
+                    message:"Could not refresh the sealed history tail".into(),
+                    data:vec![obj([("conversationId",text(&conversation)),("sendId",text(&send))])],
+                    causes:vec![cause],
+                }))])),
+            }
+        });
     }
 
     fn start_recovery(&self, state: &mut State, conversation: &WireText, send: &WireText) {
@@ -613,7 +735,7 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
         let owner = self.clone();
         tokio::spawn(async move {
             let (conversation, send) = &pair;
-            let result = owner.load(conversation, generation, false).await;
+            let result = owner.load(conversation, generation, false, Range::latest(PAGE)).await;
             let mut state = owner.state();
             if state.recovery.get(&pair) != Some(&generation)
                 || state.generation(conversation) != generation
@@ -622,8 +744,8 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
             }
             state.recovery.remove(&pair);
             match result {
-                Ok(rows) => {
-                    if let Some(row) = rows.into_iter().find(|row| duration(row, send)) {
+                Ok(page) => {
+                    if let Some(row) = page.rows.into_iter().find(|row| duration(row, send)) {
                         owner.render_event_locked(&mut state, conversation, row, true);
                     }
                 }
@@ -657,10 +779,16 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
             if let (Some(conversation), Some(row)) =
                 (member(&payload, "conversationId"), payload.get("row"))
             {
+                let mut row = row.clone();
+                if row.get("sendId").is_none() {
+                    if let Some(send) = member(&payload,"sendId") {
+                        put(&mut row,"sendId",text(send));
+                    }
+                }
                 self.render_event_locked(
                     &mut state,
                     conversation,
-                    row.clone(),
+                    row,
                     payload.get("initial").and_then(W::as_bool) == Some(true),
                 );
             }
@@ -694,7 +822,7 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                         .live
                         .get(conversation)
                         .and_then(|rows| rows.values().find(|row| duration(row, send)))
-                        .or_else(|| view.durable.iter().find(|row| duration(row, send)));
+                        .or_else(|| view.durable().find(|row| duration(row, send)));
                     if let Some(row) = found {
                         exists = true;
                         if !view.loading {
@@ -710,8 +838,14 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                         }
                     }
                 }
-                if !exists {
+                if state.live_overflow.contains(conversation) {
+                    self.start_tail_refresh(&mut state,conversation,send);
+                } else if !exists {
                     self.start_recovery(&mut state, conversation, send);
+                }
+                if !state.views.values().any(|v| &v.conversation == conversation) {
+                    state.live.remove(conversation);
+                    state.live_overflow.remove(conversation);
                 }
             }
         }
@@ -740,6 +874,9 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                 if let Some(conversations) = payload.get("conversations") {
                     put(&mut message, "conversations", conversations.clone());
                 }
+                if let Some(repositories) = payload.get("repositoryPaths") {
+                    put(&mut message, "repositoryPaths", repositories.clone());
+                }
                 self.notify(message);
             }
             "workspace_error" => self.notify(obj([("type", string("error")), ("error", payload)])),
@@ -754,6 +891,8 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
             | "workspace_access_requested"
             | "workspace_access_resolved"
             | "terminal_unsandboxed_requested"
+            | "extension_deploy_requested"
+            | "extension_deploy_resolved"
             | "terminal_unsandboxed_resolved"
             | "draft_queue"
             | "draft_confirmed" => {
@@ -781,40 +920,18 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                 Ok(array(self.state().activities.values().cloned().collect()))
             }
             Some("open") => self.open(&input).await,
-            Some("release_view") | Some("page") => {
-                let method = input.get("method").and_then(W::as_str).unwrap_or_default();
+            Some("page") => self.page(&input).await,
+            Some("release_view") => {
                 let (Some(id), Some(conversation)) =
                     (member(&input, "viewId"), member(&input, "conversationId"))
                 else {
                     return Ok(W::Bool(false));
                 };
                 let mut state = self.state();
-                let Some(view) = state.own(id, conversation) else {
+                let Some(_) = state.own(id, conversation) else {
                     return Ok(W::Bool(false));
                 };
-                if method == "release_view" {
-                    return Ok(W::Bool(state.release(id)));
-                }
-                if view.loading {
-                    return Ok(W::Bool(false));
-                }
-                let rows = state.rows(view);
-                let page = input.get("page");
-                let direction = page
-                    .and_then(|p| p.get("direction"))
-                    .and_then(W::as_str)
-                    .unwrap_or_default();
-                let request_id = page
-                    .and_then(|p| p.get("requestId"))
-                    .and_then(W::as_number)
-                    .and_then(|n| n.safe_u64())
-                    .map_or(f64::NAN, |n| n as f64);
-                let view = state.views.get_mut(id).expect("owned view");
-                Ok(window_change(
-                    view.window
-                        .page(&rows, direction, request_id, false)
-                        .map_err(WireHhError::from)?,
-                ))
+                Ok(W::Bool(state.release(id)))
             }
             Some("resync") => {
                 let (Some(id), Some(conversation)) =
@@ -846,17 +963,16 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                     .map(|(_, v)| v.clone())
                     .collect();
                 let activities = activities[activities.len().saturating_sub(64)..].to_vec();
-                let sync = state
-                    .views
-                    .get_mut(id)
-                    .expect("owned view")
-                    .window
-                    .sync(&rows);
+                let view = state.views.get_mut(id).expect("owned view");
+                let (older,newer) = view.edges();
+                view.window.replace_range(&rows, older, newer);
                 Ok(obj([
                     ("conversationId", text(conversation)),
                     ("viewId", text(id)),
-                    ("atTail", W::Bool(sync.at_tail)),
-                    ("rows", array(sync.rows.to_vec())),
+                    ("atTail", W::Bool(!newer)),
+                    ("hasOlder", W::Bool(older)),
+                    ("hasNewer", W::Bool(newer)),
+                    ("rows", array(if newer { vec![] } else { rows })),
                     ("conversations", conversations),
                     ("status", string("")),
                     ("activities", array(activities)),

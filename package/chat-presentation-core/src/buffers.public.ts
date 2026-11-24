@@ -30,7 +30,16 @@ export function createChatRenderBuffer<R extends PresentationRow>(initial: reado
   const items: R[] = []
   const listeners = new Set<(change: RenderChange<R>) => void>()
   let retained: ReadonlyMap<string, R> | undefined
-  const publish = (change: RenderChange<R>) => { for (const listener of listeners) listener(change) }
+  // A single receipt, not a cache of previously visited pages. Preserve the
+  // authoritative edges even if history arrives before the renderer mounts.
+  let edges: Readonly<{ hasOlder: boolean; hasNewer: boolean }> | undefined
+  const publish = (change: RenderChange<R>) => {
+    const response = "response" in change ? change.response : undefined
+    if (response && !response.rejected && typeof response.hasOlder === "boolean"
+      && typeof response.hasNewer === "boolean")
+      edges = { hasOlder: response.hasOlder, hasNewer: response.hasNewer }
+    for (const listener of listeners) listener(change)
+  }
   // Identity belongs to the producer; reconciliation belongs to this UI buffer.
   // Preserve the existing object (and mounted DOM) when a snapshot repeats it.
   const equal = (left: unknown, right: unknown): boolean => {
@@ -187,6 +196,7 @@ export function createChatRenderBuffer<R extends PresentationRow>(initial: reado
   }
   return {
     snapshot: () => options.snapshot === "live" ? items : [...items],
+    historyEdges: () => edges,
     reconcileSnapshot,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
     push(item) {
@@ -222,6 +232,10 @@ export function createChatRenderBuffer<R extends PresentationRow>(initial: reado
       } finally { retained = undefined }
       if (effective.length || response !== undefined) publish({ type: "batch", mutations: reconcile ? effective : mutations, direction, response })
     },
-    clear() { if (apply({ type: "clear" })) publish({ type: "clear" }) },
+    clear() {
+      const hadEdges = edges !== undefined
+      edges = undefined
+      if (apply({ type: "clear" }) || hadEdges) publish({ type: "clear" })
+    },
   }
 }

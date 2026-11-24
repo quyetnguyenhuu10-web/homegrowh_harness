@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "stream_deltas": [
+    {
+      "items": ["choices"],
+      "delta": ["delta"],
+      "fields": ["content", "reasoning", "reasoning_content", "tool_calls"]
+    },
+    {
+      "event_type": ["type"],
+      "values": [
+        "response.output_text.delta",
+        "response.reasoning_summary_text.delta",
+        "response.function_call_arguments.delta",
+        "response.output_item.done"
+      ]
+    }
+  ],
+  "native_snapshots": {
+    "completed_event_types": ["response.output_item.done"],
+    "cases": [
+      {
+        "action": "content",
+        "match": [
+          {"path": ["type"], "equals": "response.output_item.done"},
+          {"path": ["item", "type"], "equals": "message"},
+          {"path": ["item", "role"], "equals": "assistant"}
+        ],
+        "parts": ["item", "content"],
+        "part_type": "output_text",
+        "part_text": ["text"]
+      },
+      {
+        "action": "tool_call",
+        "match": [
+          {"path": ["type"], "equals": "response.output_item.done"},
+          {"path": ["item", "type"], "equals": "function_call"}
+        ],
+        "id": ["item", "call_id"],
+        "name": ["item", "name"],
+        "arguments": ["item", "arguments"],
+        "index": ["output_index"]
+      },
+      {
+        "action": "reasoning",
+        "match": [
+          {"path": ["type"], "equals": "response.output_item.done"},
+          {"path": ["item", "type"], "equals": "reasoning"}
+        ],
+        "parts": ["item", "summary"],
+        "part_type": "summary_text",
+        "part_text": ["text"]
+      }
+    ]
+  },
+  "native_response": {
+    "match": [
+      {"path": ["source"], "equals": "provider"},
+      {"path": ["type"], "equals": "data"},
+      {"path": ["data", "phase"], "equals": "request"}
+    ],
+    "json": ["data", "raw"],
+    "authoritative_output": ["data", "native_output"],
+    "cases": [
+      {
+        "action": "response_output",
+        "match": [
+          {"path": ["type"], "equals": "response.completed"},
+          {"path": ["response", "status"], "equals": "completed"}
+        ],
+        "value": ["response", "output"]
+      }
+    ]
+  },
+  "events": {
+    "user": {
+      "match": [{"path": ["type"], "equals": "user_message"}],
+      "content": [["data", "content"]],
+      "provider": [["data", "provider"]],
+      "model_id": [["data", "model_id"]]
+    },
+    "request_start": {
+      "match": [{"path": ["type"], "equals": "request_start"}]
+    },
+    "declare_request": {
+      "match": [{"path": ["source"], "equals": "session_runtime"},
+                {"path": ["type"], "equals": "command_finished"},
+                {"path": ["data", "command"], "equals": "declare_request"}]
+    },
+    "complete_request": {
+      "match": [{"path": ["source"], "equals": "session_runtime"},
+                {"path": ["type"], "equals": "command_finished"},
+                {"path": ["data", "command"], "equals": "complete_request"}]
+    },
+    "content": {
+      "match": [{"path": ["source"], "equals": "provider"},
+                {"path": ["type"], "equals": "content_snapshot"},
+                {"path": ["data", "phase"], "equals": "request"}],
+      "value": [["data", "content"]],
+      "outputs": ["content"]
+    },
+    "reasoning": {
+      "match": [{"path": ["source"], "equals": "provider"},
+                {"path": ["type"], "equals": "reasoning_snapshot"},
+                {"path": ["data", "phase"], "equals": "request"}],
+      "value": [["data", "reasoning"], ["data", "reasoning_content"]],
+      "outputs": ["reasoning", "reasoning_content"]
+    },
+    "tool_call": {
+      "match": [{"path": ["type"], "equals": "tool_snapshot"}],
+      "value": [["data", "tool_call"]],
+      "index": [["data", "tool_index"]],
+      "turn_id": [["data", "turn_id"]]
+    },
+    "tool_result": {
+      "match": [{"path": ["type"], "equals": "tool_result"}],
+      "value": [["data", "result"]]
+    },
+    "generated_image": {
+      "match": [{"path": ["source"], "equals": "chat_workspace"},
+                {"path": ["type"], "equals": "generated_image"},
+                {"path": ["data", "images"], "nonempty_array": true}],
+      "value": [["data", "images"]]
+    },
+    "summary": {
+      "match": [{"path": ["source"], "equals": "provider"},
+                {"path": ["type"], "equals": "summary_snapshot"},
+                {"path": ["data", "phase"], "equals": "summary"}],
+      "value": [["data", "content"]]
+    },
+    "summary_finished": {
+      "match": [{"path": ["source"], "equals": "provider"},
+                {"path": ["type"], "equals": "finished"},
+                {"path": ["data", "phase"], "equals": "summary"}]
+    },
+    "compaction_session_current": {
+      "match": [{"path": ["source"], "equals": "sessions_v2"},
+                {"path": ["type"], "equals": "compaction_session_current"},
+                {"path": ["data", "version"], "equals": 1},
+                {"path": ["data", "phase"], "equals": "compaction"},
+                {"path": ["data", "special"], "equals": true}],
+      "value": [["data", "messages"]]
+    }
+  }
+}

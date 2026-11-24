@@ -17,8 +17,8 @@ export function createConversationNavigationState(
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
     open(conversationId, repositoryPath) {
       if (conversationId !== null && !conversationId.trim()) throw Error("Conversation ID must not be empty")
-      if (conversationId === null && repositoryPath !== null)
-        throw Error("An unselected conversation cannot own a repository")
+      if (repositoryPath !== null && !repositoryPath.trim())
+        throw Error("Repository path must not be empty")
       if (current.conversationId === conversationId && current.repositoryPath === repositoryPath) return
       current = { conversationId, repositoryPath }
       for (const listener of listeners) listener()

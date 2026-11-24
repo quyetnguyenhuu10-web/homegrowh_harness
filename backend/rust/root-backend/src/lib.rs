@@ -15,6 +15,7 @@ pub mod catalog;
 pub mod coordinator;
 pub mod error;
 pub mod event_store;
+mod external_tool;
 pub mod history;
 pub mod http;
 pub mod identity;

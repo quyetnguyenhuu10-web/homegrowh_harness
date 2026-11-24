@@ -170,9 +170,15 @@ impl<'a> RequestLifecycle<'a> {
     }
     pub async fn register(&mut self, config: Value) -> Result<NativeCommandResult, HHError> {
         self.require(RequestPhase::Unregistered)?;
-        let result = self
-            .execute(|command_id| SessionCommand::RegisterSession { command_id, config })
-            .await?;
+        let result = match self.execute(|command_id| SessionCommand::RegisterSession { command_id, config }).await {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                if self.runtime.registration_rejected() {
+                    self.phase = RequestPhase::Closed;
+                }
+                return Err(error);
+            }
+        };
         if result.state != "request" || result.result["state"] != "request" {
             return Err(failure("Invalid RegisterSession response"));
         }
@@ -239,6 +245,17 @@ impl<'a> RequestLifecycle<'a> {
         self.phase = RequestPhase::Streaming(turn);
         self.last_status = Some(status.clone());
         Ok(status)
+    }
+
+    pub(crate) fn record_retry_waiting(&mut self, maximum: u8, upcoming: u8, at: u64, deadline: u64, original: &HHError) -> Result<(), HHError> {
+        let RequestPhase::RetryAvailable(failed) = self.phase else { return Err(failure("Retry waiting requires Native proof")); };
+        let origin = self.retry_origin.ok_or_else(|| failure("Missing retry origin"))?;
+        if upcoming != self.retries + 1 || maximum > 5 || upcoming > maximum || deadline < at {
+            return Err(failure("Invalid retry waiting policy"));
+        }
+        let error: Value = serde_json::from_str(&original.to_json()).map_err(|_| failure("Invalid Native error"))?;
+        self.pipeline.ingest_runtime(serde_json::json!({"kind":"event","sequence":at,"timestamp_ms":at,"source":"chat_workspace","level":2,"type":"retry_waiting",
+            "references":[],"data":{"upcoming_attempt":upcoming,"maximum":maximum,"failed_turn_id":failed.to_string(),"origin_turn_id":origin.to_string(),"wait_until_ms":deadline,"error":error}}))
     }
 
     /// The caller supplies policy/backoff; Native alone determines whether

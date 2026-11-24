@@ -4,7 +4,7 @@
 use crate::{
     catalog::{Catalog, CatalogOperations, Conversation},
     error::HHError,
-    event_store::ConversationEventStore,
+    event_store::{ConversationEventStore, HistorySelector},
     http::{Route, ValidatedJson},
     journal::SessionJournal,
     native_event_pipeline::NativeEventPipeline,
@@ -64,7 +64,7 @@ fn publish(p: &RootEventPublisher, mut v: Value) -> Result<(), HHError> {
     crate::history::http_integers(&mut v);
     p.publish_json(&v.to_string()).map(|_| ())
 }
-fn terminal(p: &RootEventPublisher, marker: TerminalMarker) -> Result<(), HHError> {
+fn terminal(p: &RootEventPublisher, marker: TerminalMarker, retract: bool, occurrence: Option<&str>) -> Result<(), HHError> {
     let mut v = json!({"kind":"send_finished","conversationId":marker.conversation_id.as_str(),"sendId":marker.send_id.as_str(),
         "status":if marker.status==SendStatus::Completed{"completed"}else{"failed"}});
     if let Some(e) = marker.error {
@@ -73,7 +73,63 @@ fn terminal(p: &RootEventPublisher, marker: TerminalMarker) -> Result<(), HHErro
     if let Some(pos) = marker.through_position {
         v["throughPosition"] = json!(pos);
     }
+    if retract && marker.status == SendStatus::Failed {
+        v["retractUserMessage"] = json!(true);
+    }
+    if let Some(id) = occurrence {
+        v["errorOccurrenceId"] = json!(id);
+    }
     publish(p, v)
+}
+fn retry_budget(request: &Value, default: u8) -> Result<u8, HHError> {
+    match request.get("maxRequestRetries") {
+        None => Ok(default),
+        Some(v) => v.as_u64().filter(|n| *n <= 5).map(|n| n as u8)
+            .ok_or_else(|| fault("send", "validation_error", "maxRequestRetries must be an integer from 0 to 5")),
+    }
+}
+#[cfg(test)]
+mod registry_contract_tests {
+    use super::*;
+    #[test]
+    fn send_retry_policy_is_bounded_and_overrides_only_when_present() {
+        assert_eq!(retry_budget(&json!({}),3).unwrap(),3);
+        for n in 0..=5 { assert_eq!(retry_budget(&json!({"maxRequestRetries":n}),0).unwrap(),n as u8); }
+        for bad in [json!(-1),json!(6),json!(1.5),json!("2"),json!(true),Value::Null] {
+            assert_eq!(retry_budget(&json!({"maxRequestRetries":bad}),2).unwrap_err().r#type,"validation_error");
+        }
+    }
+    #[test]
+    fn error_occurrences_keep_identity_and_nested_error_not_message_dedup() {
+        let error=json!({"source":"provider","operation":"request","type":"system_error","message":"Tiếng Việt","data":[{"exact":"18446744073709551615"}],"causes":[{"source":"native","operation":"read","type":"system_error","message":"cause","data":[],"causes":[]}]});
+        let mut event=json!({"source":"sessions_v2","type":"request_failed","sequence":1,"data":{"error":error}});
+        assert_eq!(native_error_occurrence(&event),Some(("native:1".into(),error.clone())));
+        event["sequence"]=json!(2);
+        assert_eq!(native_error_occurrence(&event),Some(("native:2".into(),error.clone())));
+        event["type"]=json!("tool_result");
+        assert!(native_error_occurrence(&event).is_none());
+        event["type"]=json!("retry_waiting");
+        assert!(native_error_occurrence(&event).is_none());
+    }
+}
+fn native_error_occurrence(event: &Value) -> Option<(String, Value)> {
+    let error = &event["data"]["error"];
+    if matches!(event["type"].as_str(), Some("tool_result" | "retry_waiting" | "retry_display_settled"))
+        || !crate::native_session::is_hh_error(error) {
+        return None;
+    }
+    let sequence = uint64_value(&event["sequence"])?;
+    let id = event["data"]["occurrenceId"].as_str()
+        .filter(|_| event["source"] == "root" && event["type"] == "send_error")
+        .map(str::to_owned).unwrap_or_else(|| format!("native:{sequence}"));
+    Some((id, error.clone()))
+}
+fn emit_error(p: &RootEventPublisher, conv: &ConversationId, send: &SendId, occurrence: &str, error: Value, event: Option<&Value>) -> Result<(), HHError> {
+    let mut frame = json!({"kind":"send_error","conversationId":conv.as_str(),"sendId":send.as_str(),"occurrenceId":occurrence,"error":error});
+    if let Some(event) = event {
+        frame["event"] = event.clone();
+    }
+    publish(p, frame)
 }
 struct Run {
     send: SendId,
@@ -93,6 +149,7 @@ struct Inner {
     catalog_ops: CatalogOperations,
     pool: ResidentPool,
     tools: ToolBrokerRoutes,
+    external_tools: crate::external_tool::ExternalToolRoutes,
     state: Mutex<State>,
     publisher: Mutex<Option<RootEventPublisher>>,
     closing: AtomicBool,
@@ -108,6 +165,9 @@ struct Job {
     text: String,
     images: Vec<crate::assets::ImageAttachment>,
     model: PreparedModel,
+    retry_maximum: u8,
+    external_tool_control: bool,
+    errors: Arc<Mutex<Vec<(String, Value)>>>,
     publisher: RootEventPublisher,
     cancelled: Arc<AtomicBool>,
 }
@@ -144,6 +204,7 @@ impl RootCoordinator {
             catalog_ops: CatalogOperations::from_shared(catalog),
             pool,
             tools: ToolBrokerRoutes::new(),
+            external_tools: Default::default(),
             state: Mutex::new(State::default()),
             publisher: Mutex::new(None),
             closing: AtomicBool::new(false),
@@ -166,7 +227,7 @@ impl RootCoordinator {
         if v.as_object().is_none_or(|m| m.len() != 2)
             || r.as_object().is_none_or(|m| {
                 m.keys()
-                    .any(|k| !matches!(k.as_str(), "conversationId" | "sendId" | "text" | "images"))
+                    .any(|k| !matches!(k.as_str(), "conversationId" | "sendId" | "text" | "images" | "maxRequestRetries" | "externalToolControl"))
             })
         {
             return Err(fault(
@@ -175,6 +236,11 @@ impl RootCoordinator {
                 "Expected Send request and prepared model",
             ));
         }
+        let retry_maximum = retry_budget(r, self.0.retry_maximum)?;
+        let external_tool_control = match r.get("externalToolControl") {
+            None => false,
+            Some(value) => value.as_bool().ok_or_else(|| fault("send", "validation_error", "externalToolControl must be boolean"))?,
+        };
         let images = crate::assets::parse_send_images(r.get("images"))?;
         let conversation = ConversationId::parse(required(r, "conversationId")?)?;
         let send = SendId::parse(required(r, "sendId")?)?;
@@ -224,6 +290,9 @@ impl RootCoordinator {
                     text,
                     images,
                     model,
+                    retry_maximum,
+                    external_tool_control,
+                    errors: Arc::new(Mutex::new(Vec::new())),
                     publisher,
                     cancelled,
                 },
@@ -240,7 +309,7 @@ impl RootCoordinator {
         f(&mut self.0.state.lock().map_err(|_| poisoned())?.core)
     }
     fn pre_native_failure(&self, j: &Job, e: HHError) -> Result<(), HHError> {
-        self.finish(j, |c| {
+        self.finish(j, true, |c| {
             c.confirm_pre_native_failure(&j.conversation, &j.send)?;
             c.confirm_bridge_finished(&j.conversation, &j.send)?;
             c.finish_failed(&j.conversation, &j.send, e)
@@ -249,14 +318,31 @@ impl RootCoordinator {
     fn finish(
         &self,
         j: &Job,
+        retract: bool,
         make: impl FnOnce(&mut RootCore) -> Result<TerminalMarker, HHError>,
     ) -> Result<(), HHError> {
         // Keep admission serialized until the terminal frame is enqueued.
         let mut state = self.0.state.lock().map_err(|_| poisoned())?;
         let marker = make(&mut state.core)?;
-        let result = terminal(&j.publisher, marker);
+        let result = marker.error.as_ref().map(|e| self.error_occurrence(j, e)).transpose()
+            .and_then(|occurrence| terminal(&j.publisher, marker, retract, occurrence.as_deref()));
         state.runs.remove(&j.conversation);
         result
+    }
+    fn error_occurrence(&self, j: &Job, error: &HHError) -> Result<String, HHError> {
+        let value = err_value(error);
+        let mut errors = j.errors.lock().map_err(|_| poisoned())?;
+        if let Some((id, _)) = errors.iter().rev().find(|(_, e)| *e == value) {
+            return Ok(id.clone());
+        }
+        // A combined terminal wrapper is not another Native occurrence.
+        if let Some((id, _)) = errors.iter().rev().find(|(_, e)| value["causes"].as_array().is_some_and(|c| c.contains(e))) {
+            return Ok(id.clone());
+        }
+        let id = format!("root:{}", uuid::Uuid::new_v4());
+        emit_error(&j.publisher, &j.conversation, &j.send, &id, value.clone(), None)?;
+        errors.push((id.clone(), value));
+        Ok(id)
     }
     async fn run(&self, j: Job, _guard: OwnedRwLockReadGuard<()>) {
         if let Err(e) = self.run_inner(&j).await {
@@ -266,10 +352,10 @@ impl RootCoordinator {
             if let Ok(mut s) = self.0.state.lock() {
                 if let Some(run) = s.runs.get_mut(&j.conversation).filter(|r| r.send == j.send) {
                     run.control = None;
-                    let _ = publish(
-                        &j.publisher,
-                        json!({"kind":"send_finished","conversationId":j.conversation.as_str(),"sendId":j.send.as_str(),"status":"failed","error":err_value(&e)}),
-                    );
+                    let occurrence = self.error_occurrence(&j, &e).ok();
+                    let mut terminal = json!({"kind":"send_finished","conversationId":j.conversation.as_str(),"sendId":j.send.as_str(),"status":"failed","error":err_value(&e)});
+                    if let Some(id) = occurrence { terminal["errorOccurrenceId"] = json!(id); }
+                    let _ = publish(&j.publisher, terminal);
                 }
             }
             self.record(e);
@@ -369,6 +455,7 @@ impl RootCoordinator {
         let p = j.publisher.clone();
         let conv = j.conversation.clone();
         let send = j.send.clone();
+        let errors = j.errors.clone();
         pipe.bind_live_sink(move|event|{
             {
                 let mut o=obs.lock().map_err(|_|poisoned())?;
@@ -383,6 +470,19 @@ impl RootCoordinator {
             }
             if event["type"]!="send_handoff_ready"{
                 publish(&p,json!({"conversationId":conv.as_str(),"sendId":send.as_str(),"event":event}))?;
+            }
+            if let Some((id, error)) = native_error_occurrence(event) {
+                // Retry waiting copies the original error for presentation;
+                // it is not a new Native error occurrence.
+                if event["source"] != "chat_workspace" {
+                    let mut seen = errors.lock().map_err(|_| poisoned())?;
+                    if let Some((_, prior)) = seen.iter().find(|(key, _)| key == &id) {
+                        if prior != &error { return Err(fault("send", "protocol_error", "Conflicting Native error occurrence")); }
+                    } else {
+                        emit_error(&p, &conv, &send, &id, error.clone(), Some(event))?;
+                        seen.push((id, error));
+                    }
+                }
             }
             if event["source"]=="sessions_v2" && event["type"]=="user_message_request_accepted"{
                 let turn=uint64_value(&event["data"]["turn_id"]).ok_or_else(poisoned)?;
@@ -406,7 +506,9 @@ impl RootCoordinator {
             let mut lifecycle =
                 RequestLifecycle::new(lease.runtime(), &mut pipe, Duration::from_secs(3600));
             let outcome = async {
-                lifecycle.register(config).await?;
+                let receipt = lifecycle.register(config).await?;
+                publish(&j.publisher, json!({"kind":"send_accepted","conversationId":j.conversation.as_str(),"sendId":j.send.as_str(),
+                    "commandId":receipt.command_id.to_string(),"receipt":{"state":receipt.state,"result":receipt.result}}))?;
                 {
                     let mut state = self.0.state.lock().map_err(|_| poisoned())?;
                     state
@@ -415,7 +517,7 @@ impl RootCoordinator {
                         .ok_or_else(poisoned)?
                         .control = Some(control.clone());
                 }
-                drive(&mut lifecycle, &j.cancelled, self.0.retry_maximum).await
+                drive(&mut lifecycle, &j, &self.0.external_tools).await
             }
             .await;
             failure = outcome.err();
@@ -432,6 +534,9 @@ impl RootCoordinator {
                     if let Some(original) = failure.take() {
                         combined.causes.push(original);
                     }
+                    // Publish the actual cleanup error even if its original
+                    // command had no Native event; do not release the fence.
+                    let _ = self.error_occurrence(j, &e);
                     combined.causes.push(e);
                     return Err(combined);
                 }
@@ -472,6 +577,17 @@ impl RootCoordinator {
                 )
             });
         }
+        // Preserve a real coordinator error alongside raw Native events
+        // before freezing the journal; use the same occurrence in terminal.
+        if let Some(e) = failure.as_ref() {
+            let value = err_value(e);
+            let already = j.errors.lock().map_err(|_| poisoned())?.iter().any(|(_, v)| *v == value);
+            if !already {
+                pipe.ingest_runtime(json!({"kind":"event","sequence":now(),"timestamp_ms":now(),"source":"root","level":4,"type":"send_error",
+                    "references":[],"data":{"occurrenceId":format!("root:{}",uuid::Uuid::new_v4()),"error":value}}))?;
+            }
+        }
+        let mut retract = false;
         let finalized = (|| {
             if responded {
                 self.transition(|c| c.observe_model_response(&j.conversation, &j.send))?;
@@ -492,7 +608,7 @@ impl RootCoordinator {
                 self.transition(|c| c.mark_handoff_ready(&j.conversation, &j.send))?;
                 pipe.ingest_runtime(json!({"kind":"event","sequence":2,"timestamp_ms":now(),"source":"root","level":2,"type":"send_handoff_ready","references":[],"data":{"version":1}}))?;
             } else {
-                pipe.mark_failed_user_message(j.send.as_str())?;
+                retract = pipe.mark_failed_user_message(j.send.as_str())?;
             }
             pipe.checkpoint()?;
             self.transition(|c| c.checkpoint_succeeded(&j.conversation, &j.send))?;
@@ -506,10 +622,11 @@ impl RootCoordinator {
             }
             Ok(())
         })();
+        let durable = finalized.is_ok();
         if let Err(e) = finalized {
             failure.get_or_insert(e);
         }
-        self.finish(j, |c| match failure {
+        self.finish(j, retract && durable, |c| match failure {
             Some(e) => c.finish_failed(&j.conversation, &j.send, e),
             None => c.finish_completed(&j.conversation, &j.send),
         })
@@ -623,11 +740,64 @@ async fn pump(l: &mut RequestLifecycle<'_>) -> Result<(), HHError> {
         Err(e) => Err(e),
     }
 }
+// Wait on the existing Native EventPort/control pump rather than inventing
+// another status scheduler. The pending receipt is removed on any exit.
+async fn external_stage(
+    l: &mut RequestLifecycle<'_>, job: &Job,
+    external: &crate::external_tool::ExternalToolRoutes,
+    turn: u64, index: u64, call: &Value,
+) -> Result<Option<Value>, HHError> {
+    let Some(plan) = crate::tool_policy::extension_plan(call) else { return Ok(None); };
+    let parent = call["id"].as_str().ok_or_else(|| fault("external_tool", "validation_error", "Missing parent tool call ID"))?;
+    let mut children = Vec::new();
+    for item in plan {
+        let mut result = item.fallback;
+        if job.external_tool_control && result["error"]["type"] == "dependency_error" {
+            let mut identity = json!({"conversationId":job.conversation.as_str(),"sendId":job.send.as_str(),
+                "turnId":turn.to_string(),"toolIndex":index.to_string(),"toolCallId":parent});
+            if let Some((position, id)) = &item.child {
+                identity["toolCallId"] = json!(format!("{parent}/child/{position}"));
+                identity["parentToolCallId"] = json!(parent);
+                identity["childId"] = json!(id);
+            }
+            let mut pending = external.open(identity, &item.name, &item.arguments, job.cancelled.clone())?;
+            publish(&job.publisher, pending.frame.clone())?;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
+            loop {
+                if job.cancelled.load(Ordering::Acquire) || l.phase() == RequestPhase::Closed {
+                    return Err(fault("external_tool", "cancelled", "Send cancelled during external tool"));
+                }
+                match pending.reply.try_recv() {
+                    Ok(value) => { result = value; break; }
+                    Err(tokio::sync::oneshot::error::TryRecvError::Closed) => return Err(fault("external_tool", "cancelled", "External tool owner ended")),
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    // Do not stage a fabricated Host outcome or allow a late receipt.
+                    return Err(fault("external_tool", "timeout", "External tool receipt deadline expired"));
+                }
+                pump(l).await?;
+            }
+        }
+        if job.cancelled.load(Ordering::Acquire) || l.phase() == RequestPhase::Closed {
+            return Err(fault("external_tool", "cancelled", "Send cancelled before external staging"));
+        }
+        if let Some((_, id)) = item.child {
+            result["id"] = json!(id);
+            children.push(result);
+        } else {
+            return Ok(Some(result));
+        }
+    }
+    Ok(Some(json!({"value":{"results":children},"error":null})))
+}
 async fn drive(
     l: &mut RequestLifecycle<'_>,
-    cancel: &AtomicBool,
-    maximum: u8,
+    job: &Job,
+    external: &crate::external_tool::ExternalToolRoutes,
 ) -> Result<(), HHError> {
+    let cancel = &job.cancelled;
+    let maximum = job.retry_maximum;
     loop {
         if cancel.load(Ordering::Acquire) {
             return Err(fault("send", "cancelled", "Send cancelled"));
@@ -657,13 +827,15 @@ async fn drive(
                 l.status().await
             } {
                 Ok(s) => s,
-                Err(_e)
+                Err(e)
                     if matches!(l.phase(), RequestPhase::RetryAvailable(_))
                         && retries < maximum =>
                 {
                     retries += 1;
-                    let deadline =
-                        tokio::time::Instant::now() + Duration::from_secs(5 * u64::from(retries));
+                    let delay = Duration::from_secs(5 * u64::from(retries));
+                    let deadline = tokio::time::Instant::now() + delay;
+                    let failure_at = now();
+                    l.record_retry_waiting(maximum, retries, failure_at, failure_at + delay.as_millis() as u64, &e)?;
                     while tokio::time::Instant::now() < deadline {
                         if cancel.load(Ordering::Acquire) {
                             return Err(fault(
@@ -673,6 +845,9 @@ async fn drive(
                             ));
                         }
                         pump(l).await?;
+                    }
+                    if cancel.load(Ordering::Acquire) || l.phase() == RequestPhase::Closed {
+                        return Err(fault("send", "cancelled", "Send cancelled during retry backoff"));
                     }
                     l.retry(maximum).await?;
                     continue;
@@ -709,7 +884,7 @@ async fn drive(
                 let call = &next["tool_call"];
                 // Prepared Root does not stage Conversation Tools. Native
                 // dispatches their canonical child calls via the existing port.
-                if let Some(result) = crate::tool_policy::external_result(call) {
+                if let Some(result) = external_stage(l, job, external, status.turn_id, index, call).await? {
                     l.stage_external_result(index, call, result).await?;
                 }
                 next_status = Some(l.approve_tool(index, &next["tool_call"]).await?);
@@ -732,6 +907,109 @@ async fn drive(
     }
 }
 impl RootOperations for RootCoordinator {
+    fn history_stream(&self, route: Route, input: ValidatedJson) -> crate::transport::HistoryStreamFuture<'_> {
+        Box::pin(async move {
+            use base64::Engine as _;
+            let value = input.value;
+            let lookup = route == Route::LookupHistory;
+            let invalid = || fault(if lookup {"history_lookup"} else {"history_stream"}, "validation_error", "Invalid history request");
+            let fields = value.as_object().ok_or_else(invalid)?;
+            if fields.keys().any(|k| if lookup {
+                !matches!(k.as_str(),"conversationId"|"snapshotPosition"|"beforePosition"|"runId"|"callId"|"turnId")
+            } else {
+                !matches!(k.as_str(),"conversationId"|"selector"|"startRow"|"snapshotPosition"|"rowCount")
+            }) {
+                return Err(invalid());
+            }
+            let conversation = ConversationId::parse(value["conversationId"].as_str().ok_or_else(invalid)?)?;
+            let parse_cursor = |name: &str| -> Result<Option<i64>, HHError> {
+                fields.get(name).map(|v| {
+                    let s = v.as_str().ok_or_else(invalid)?;
+                    s.parse::<i64>().ok().filter(|n| *n>=0 && n.to_string()==s).ok_or_else(invalid)
+                }).transpose()
+            };
+            let requested = parse_cursor("snapshotPosition")?;
+            // Select either a contiguous row range or exactly one correlated
+            // raw Native snapshot. Both use the same bounded SSE framing.
+            let (selector_name, selection, identity) = if lookup {
+                let required_id = |name: &str| value[name].as_str().filter(|s| !s.is_empty() && s.len()<=4096).map(str::to_owned).ok_or_else(invalid);
+                let turn = fields.get("turnId").map(|v| {
+                    let s = v.as_str().ok_or_else(invalid)?;
+                    s.parse::<u64>().ok().filter(|n| n.to_string()==s).map(|_|s.to_owned()).ok_or_else(invalid)
+                }).transpose()?;
+                let identity = (requested.ok_or_else(invalid)?,parse_cursor("beforePosition")?.ok_or_else(invalid)?,required_id("runId")?,required_id("callId")?,turn);
+                ("tool_snapshot".to_owned(),None,Some(identity))
+            } else {
+                let selector_name = value["selector"].as_str().ok_or_else(invalid)?.to_owned();
+                let selector = match (selector_name.as_str(),parse_cursor("startRow")?) {
+                    ("start",Some(row)) => HistorySelector::Start(row),
+                    ("after",Some(row)) => HistorySelector::After(row),
+                    ("before",Some(row)) => HistorySelector::Before(row),
+                    ("latest",None) => HistorySelector::Latest,
+                    ("earliest",None) => HistorySelector::Earliest,
+                    _ => return Err(invalid()),
+                };
+                let limit = value["rowCount"].as_u64().filter(|n| (1..=1024).contains(n)).ok_or_else(invalid)? as usize;
+                (selector_name,Some((selector,limit)),None)
+            };
+            let guard = self.0.lifecycle.clone().read_owned().await;
+            if self.0.closing.load(Ordering::Acquire) { return Err(fault("history_stream","unavailable","Root is shutting down")); }
+            let catalog = self.0.catalog.clone();
+            let registry = self.0.config.protocol_path.clone();
+            // Single-frame queue: producer cannot read ahead the full range.
+            let (tx, rx) = tokio::sync::mpsc::channel::<String>(1);
+            let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+            tokio::task::spawn_blocking(move || {
+                let _guard = guard;
+                let prepare = (|| {
+                    let owner = catalog.owner(conversation.as_str())?;
+                    let store = ConversationEventStore::open(&owner)?;
+                    let rules = load_database_projection(&registry)?;
+                    let range = if let Some((snapshot,before,run,call,turn))=identity {
+                        store.history_tool_snapshot(snapshot,before,&run,&call,turn.as_deref())?
+                    } else if let Some((selector,limit))=selection {
+                        store.history_range(requested,selector,limit)?
+                    } else { return Err(poisoned()); };
+                    Ok::<_, HHError>((store,rules,range))
+                })();
+                let (store,rules,range) = match prepare {
+                    Ok(v) => v,
+                    Err(e) => { let _ = ready_tx.send(Err(e)); return; }
+                };
+                if ready_tx.send(Ok(())).is_err() { return; }
+                let emit = |v: Value| tx.blocking_send(v.to_string()).map_err(|_| fault("history_stream","cancelled","History consumer disconnected"));
+                let id = conversation.as_str();
+                let boundary = range.snapshot.to_string();
+                let first = range.first.map(|n| n.to_string());
+                let last = range.last.map(|n| n.to_string());
+                let outcome = (|| {
+                    emit(json!({"kind":"history_begin","conversationId":id,"snapshotPosition":boundary,"selector":selector_name,
+                        "firstPosition":first,"lastPosition":last,"hasOlder":range.has_older,"hasNewer":range.has_newer}))?;
+                    let count = store.stream_history_range(&range,&rules,|position,event,fragment| {
+                        let mut pair = json!({"event":event,"fragment":fragment});
+                        crate::history::http_integers(&mut pair);
+                        let bytes = serde_json::to_vec(&pair).map_err(|_| fault("history_stream","protocol_error","Cannot encode stored history record"))?;
+                        const CHUNK: usize = 48*1024;
+                        for (i, part) in bytes.chunks(CHUNK).enumerate() {
+                            emit(json!({"kind":"history_chunk","conversationId":id,"snapshotPosition":boundary,
+                                "rowPosition":position.to_string(),"offset":i*CHUNK,"totalBytes":bytes.len(),
+                                "bytesBase64":base64::engine::general_purpose::STANDARD.encode(part)}))?;
+                        }
+                        Ok(())
+                    })?;
+                    emit(json!({"kind":"history_end","conversationId":id,"snapshotPosition":boundary,"selector":selector_name,
+                        "firstPosition":first,"lastPosition":last,"hasOlder":range.has_older,"hasNewer":range.has_newer,"rowCount":count}))
+                })();
+                if let Err(e) = outcome {
+                    if !tx.is_closed() {
+                        let _ = emit(json!({"kind":"history_error","conversationId":id,"snapshotPosition":boundary,"error":err_value(&e)}));
+                    }
+                }
+            });
+            ready_rx.await.map_err(|_| fault("history_stream","system_error","History producer exited before opening"))??;
+            Ok(rx)
+        })
+    }
     fn bind_events(&self, p: RootEventPublisher) -> Result<(), HHError> {
         let mut slot = self.0.publisher.lock().map_err(|_| poisoned())?;
         if slot.is_some() {
@@ -747,6 +1025,7 @@ impl RootOperations for RootCoordinator {
                 Route::Control | Route::Input => {
                     self.control(route, input.ok_or_else(poisoned)?.value).await
                 }
+                Route::ExternalToolResult => self.0.external_tools.complete(input.ok_or_else(poisoned)?.value),
                 Route::ToolProgress | Route::ToolResult => {
                     self.0
                         .tools

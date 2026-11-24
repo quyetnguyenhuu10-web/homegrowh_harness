@@ -108,10 +108,21 @@ export type ChatErrorBannerRenderItem = {
   status: BannerStatus;
 };
 
+/** Original structured error. Never reduce a Send failure to a summary string. */
+export type SendErrorDetail = {
+  source: string; operation: string; type: string; message: string;
+  data: unknown[]; causes: SendErrorDetail[];
+};
+
 export type ChatRenderItem = {
   activeSessionId?: string;
   sendId?: string;
 } & (FileChangesRow | {
+  type: "error";
+  id: string;
+  sendId: string;
+  error: SendErrorDetail;
+} | {
   type: "session_duration";
   id: string;
   sendId: string;
@@ -259,6 +270,7 @@ export type ChatRenderBufferChange = {
 
 export type ChatRenderBuffer = {
   snapshot(): readonly ChatRenderItem[];
+  historyEdges?(): Readonly<{ hasOlder: boolean; hasNewer: boolean }> | undefined;
   subscribe(listener: (value: ChatRenderBufferChange) => void): Subscription;
 };
 
@@ -285,7 +297,7 @@ export type ChatInput = {
 };
 
 export type ChatInputBuffer = {
-  push(input: ChatInput): void | boolean | Promise<boolean>;
+  push(input: ChatInput, onPrepared?: () => void): void | boolean | Promise<boolean>;
 };
 
 export type ChatQueuedDrafts = {

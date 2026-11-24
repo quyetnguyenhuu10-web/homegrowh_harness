@@ -535,6 +535,12 @@ export type DesktopRequest = {
 } | {
   method: "create";
   repositoryPath: string;
+  intentId?: string;
+  select?: boolean;
+} | {
+  method: "remember_repository";
+  repositoryPath: string;
+  selectNewChat?: boolean;
 }
 /** Update the durable display title without changing conversation history. */ | {
   method: "rename_conversation";
@@ -688,6 +694,7 @@ export type FileChangesRow = { id: string; type: "file_changes"; conversationId:
     attempts: FileUndoAttempt[]; remaining: number } }
 
 export type ChatRenderItem = { activeSessionId?: string; sendId?: string } & (
+  | { id: string; type: "error"; sendId: string; error: HHError }
   | { id?: string; type: "user"; inputId?: string; content: string; images?: ImageAttachment[];
       timestampMs?: number; firstAiRowAtMs?: number; sessionEndedAtMs?: number }
   | { id?: string; type: "generated_image"; images: ImageAttachment[];
@@ -718,6 +725,8 @@ export type ChatRenderBufferChange = ChatRenderBufferMutation
 export type PersistenceIssue = { pending: number; failure: HHError }
 
 export type Bootstrap = { conversations: Conversation[]; models: Model[]; accessOptions: Access[];
+  repositoryPaths?: string[];
+  newChatRepositoryPath?: string | null;
   selectedId: string; activeModelId: string; activeSends: ConversationActivityEvent[];
   pendingWorkspaceAccess: WorkspaceAccessApproval[];
   pendingExtensionDeploy?: ExtensionDeployApproval[];
@@ -735,6 +744,7 @@ export type BootstrapWire = Omit<Bootstrap, "models"> & {
 }
 
 export type DesktopResync = { conversationId: string; viewId: string; atTail: boolean;
+  hasOlder?: boolean; hasNewer?: boolean;
   rows: ChatRenderItem[]; activities: ConversationActivityEvent[]; status: string;
   conversations: Conversation[]; usage?: ContextUsage; persistenceIssue?: PersistenceIssue | null;
   errorNotices?: { id: string; error: HHError }[] }
@@ -758,7 +768,7 @@ export type HostEvent =
   | { type: "status"; conversationId: string; text: string }
   | { type: "persistence"; conversationId: string; issue: PersistenceIssue | null }
   | { type: "context_usage"; conversationId: string; usage: ContextUsage }
-  | { type: "catalog"; conversations: Conversation[] }
+  | { type: "catalog"; conversations: Conversation[]; repositoryPaths?: string[] }
   | { type: "model_catalog"; models: Model[]; revision: number; modelCatalogToken?: string }
   | { type: "mcp_catalog"; servers: McpServer[]; revision: number }
   /** Complete, persisted appearance snapshot for every renderer. Electron

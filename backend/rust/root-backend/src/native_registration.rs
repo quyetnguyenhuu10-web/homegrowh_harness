@@ -175,6 +175,9 @@ impl PreparedModel {
             ));
         }
         let conversation = config["conversation"].as_object().unwrap();
+        if !conversation.get("context_prompt").is_some_and(Value::is_string) {
+            return Err(invalid("model.staticConfig.conversation.context_prompt must be a string"));
+        }
         if conversation.contains_key("history")
             || conversation.contains_key("current")
             || !config["conversation"]["compaction_prompt"].is_string()
@@ -186,10 +189,7 @@ impl PreparedModel {
         }
         config["protocol"]["registry_path"] = path_value(&root.protocol_path)?;
         config["runtime"]["runtime_path"] = path_value(&root.runtime_path)?;
-        // Root owns the fixed tool guide; repository identity is discovered
-        // through the Chat-owned SessionPermissions tool, never a Root path.
-        config["conversation"]["context_prompt"] =
-            json!(include_str!("../../../src/prompt/GUIDE_TOOL.md").trim());
+        // Preserve the admitted Chat-owned context_prompt literally.
         Ok(Self { config, profile })
     }
 
@@ -510,6 +510,45 @@ fn project_images(history: &mut Vec<Value>, current: &mut Vec<Value>) {
 #[cfg(test)]
 mod current_input_tests {
     use super::*;
+
+    #[test]
+    fn guide_is_required_literal_and_invalidates_context_reuse() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = RootConfig {
+            root: base.into(),
+            runtime_path: base.join("configs/runtimev2.toml"),
+            backend_config_path: base.join("configs/backend.toml"),
+            database_root: base.join("unused"),
+            catalog_db_path: base.join("unused/catalog.sqlite"),
+            protocol_path: base.join("configs/model_protocol.json"),
+            native_executable: base.join("unused.exe"),
+        };
+        let registry = ProtocolRegistry::load(&root.protocol_path).unwrap();
+        let mut input = json!({"provider":"openai","profile":{"vendor":"openai","endpoint":"chat_completions"},
+            "staticConfig":{
+                "model":{"id":"fixture","credential_signature":"test","url":"http://localhost/v1/chat/completions","protocol_id":"mock_chat"},
+                "protocol":{}, "conversation":{"compaction_prompt":"summary"},
+                "tools":{}, "context":{"limit_tokens":8192,"compact_threshold_tokens":4096},
+                "runtime":{"session_timeout_ms":1000}
+            }});
+        assert!(PreparedModel::from_chat(&input, &registry, &root).is_err());
+        for invalid in [json!(null), json!(false), json!(123), json!([]), json!({})] {
+            input["staticConfig"]["conversation"]["context_prompt"] = invalid;
+            let result = PreparedModel::from_chat(&input, &registry, &root);
+            assert!(result.is_err_and(|e| e.r#type == "validation_error" && e.message.contains("context_prompt")));
+        }
+        for guide in ["", "  Tiếng Việt\n\r\n  ", "C:/literal/guide.md", "https://example.invalid/guide"] {
+            input["staticConfig"]["conversation"]["context_prompt"] = json!(guide);
+            let model = PreparedModel::from_chat(&input, &registry, &root).unwrap();
+            assert_eq!(model.config["conversation"]["context_prompt"], guide);
+        }
+        let mut original = PreparedModel::from_chat(&input, &registry, &root).unwrap().config;
+        original["conversation"]["history"] = json!([{"role":"assistant","content":"prior"}]);
+        let previous = PreviousContext { used: 10, history_count: 0, fingerprint: "a".repeat(64), config: original.clone() };
+        assert!(previous.reusable(&original));
+        original["conversation"]["context_prompt"] = json!("changed");
+        assert!(!previous.reusable(&original));
+    }
 
     #[test]
     fn current_request_preserves_text_and_asset_references() {

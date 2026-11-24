@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
+import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.public.js"
 import { createToolHandle } from "../../../package/chat-ui-react/src/presentation/chat_container/tool_handle.js"
 import { SCROLL_ROW_COUNT, SCROLL_TURNS, scrollFixtures } from "../demo/scroll-fixtures.js"
 import { createScrollDemoPaging, SCROLL_MAX_RENDER_ITEMS, SCROLL_PAGE_SIZE } from "../demo/scroll-paging.js"

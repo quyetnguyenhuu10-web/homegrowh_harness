@@ -1,0 +1,18 @@
+{
+  "responses": {
+    "usage_path": ["usage"],
+    "fields": {
+      "prompt": [["input_tokens"]],
+      "prompt_cache": [["input_tokens_details", "cached_tokens"]],
+      "prompt_cache_write": [["input_tokens_details", "cache_write_tokens"]],
+      "completion": [["output_tokens"]],
+      "reasoning": [["output_tokens_details", "reasoning_tokens"]],
+      "total": [["total_tokens"]]
+    },
+    "calculations": {
+      "context": {
+        "add": [{"ref": "prompt"}, {"ref": "completion"}]
+      }
+    }
+  }
+}

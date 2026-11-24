@@ -82,6 +82,25 @@ pub struct ConversationEventStore {
     path: PathBuf,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HistorySelector {
+    Start(i64),
+    After(i64),
+    Before(i64),
+    Latest,
+    Earliest,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct HistoryRange {
+    pub snapshot: i64,
+    pub first: Option<i64>,
+    pub last: Option<i64>,
+    pub has_older: bool,
+    pub has_newer: bool,
+    pub count: usize,
+}
+
 impl ConversationEventStore {
     /// Root Catalog, not an untrusted HTTP payload, must supply the owner.
     /// Opening an existing database never creates an owner by scanning disk.
@@ -190,6 +209,11 @@ impl ConversationEventStore {
             tx.execute_batch(include_str!("event_store_schema.sql"))
                 .map_err(|e| sqlite("initialize", e))?;
         }
+        // For legacy DBs this installs only empty index tables and write
+        // triggers; existing records are indexed exclusively by explicit
+        // maintenance, never as a side effect of history restoration.
+        tx.execute_batch(include_str!("history_identity_schema.sql"))
+            .map_err(|e| sqlite("initialize", e))?;
         tx.commit().map_err(|e| sqlite("initialize", e))?;
         Ok(())
     }
@@ -1001,6 +1025,35 @@ impl ConversationEventStore {
         let mut history = crate::history::CanonicalHistory::default();
         let mut changed = false;
         let mut bytes = 0usize;
+        while let Some(row) = rows
+            .next()
+            .map_err(|e| sqlite("read_canonical_events", e))?
+        {
+            let (event, fragment, row_changed) = Self::decode_canonical_row(row, rules)?;
+            changed |= row_changed;
+            bytes = bytes
+                .saturating_add(event.to_string().len())
+                .saturating_add(fragment.as_ref().map_or(0, |v| v.to_string().len()));
+            if bytes > 128 * 1024 * 1024 || history.events.len() >= 262144 {
+                return Err(error(
+                    "read_canonical_events",
+                    "capacity",
+                    "Canonical history exceeds bounded replay capacity",
+                ));
+            }
+            history.events.push(event);
+            history.fragments.push(fragment);
+        }
+        Ok((history, changed))
+    }
+
+    /// Decode exactly one durable row, sharing the legacy reader's validation
+    /// and normalization semantics without collecting the conversation.
+    fn decode_canonical_row(
+        row: &rusqlite::Row<'_>,
+        rules: Option<&crate::protocol::ProtocolRules>,
+    ) -> Result<(Value, Option<Value>, bool), HHError> {
+        let mut changed = false;
         let invalid = || {
             error(
                 "read_canonical_events",
@@ -1016,82 +1069,216 @@ impl ConversationEventStore {
             }
             Ok(crate::native_session::json_uint64(n))
         };
-        while let Some(row) = rows
-            .next()
-            .map_err(|e| sqlite("read_canonical_events", e))?
-        {
-            let str_col = |i| {
-                row.get::<_, String>(i)
-                    .map_err(|e| sqlite("read_canonical_events", e))
-            };
-            let opt_str = |i| {
-                row.get::<_, Option<String>>(i)
-                    .map_err(|e| sqlite("read_canonical_events", e))
-            };
-            let num = |i| {
-                row.get::<_, i64>(i)
-                    .map_err(|e| sqlite("read_canonical_events", e))
-            };
-            let position = u64::try_from(num(0)?)
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(invalid)?;
-            let mut event = json!({"row_position":crate::native_session::json_uint64(position),"kind":str_col(1)?,
-                "sequence":uint(&str_col(2)?)?,"timestamp_ms":uint(&str_col(3)?)?,"source":str_col(4)?,
-                "level":num(5)?,"type":str_col(6)?,"references":parse(&str_col(7)?)?,"data":parse(&str_col(8)?)?});
-            for (key, index) in [("error", 9), ("result", 12)] {
-                if let Some(s) = opt_str(index)? {
-                    event[key] = parse(&s)?;
-                }
+        let str_col = |i| {
+            row.get::<_, String>(i)
+                .map_err(|e| sqlite("read_canonical_events", e))
+        };
+        let opt_str = |i| {
+            row.get::<_, Option<String>>(i)
+                .map_err(|e| sqlite("read_canonical_events", e))
+        };
+        let num = |i| {
+            row.get::<_, i64>(i)
+                .map_err(|e| sqlite("read_canonical_events", e))
+        };
+        let position = u64::try_from(num(0)?)
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(invalid)?;
+        let mut event = json!({"row_position":crate::native_session::json_uint64(position),"kind":str_col(1)?,
+            "sequence":uint(&str_col(2)?)?,"timestamp_ms":uint(&str_col(3)?)?,"source":str_col(4)?,
+            "level":num(5)?,"type":str_col(6)?,"references":parse(&str_col(7)?)?,"data":parse(&str_col(8)?)?});
+        for (key, index) in [("error", 9), ("result", 12)] {
+            if let Some(s) = opt_str(index)? {
+                event[key] = parse(&s)?;
             }
-            if let Some(s) = opt_str(10)? {
-                event["command_id"] = uint(&s)?;
-            }
-            if let Some(s) = opt_str(11)? {
-                event["state"] = json!(s);
-            }
-            for (key, index) in [("protocol_version", 13), ("exit_code", 14)] {
-                if let Some(n) = row
-                    .get::<_, Option<i64>>(index)
-                    .map_err(|e| sqlite("read_canonical_events", e))?
-                {
-                    event[key] = json!(n);
-                }
-            }
-            crate::protocol::validate_runtime_event(&event)?;
-            let stored = opt_str(15)?;
-            let fragment = match stored.as_deref() {
-                Some(s) => match parse(s) {
-                    Ok(v) if crate::protocol::is_canonical_event(&v) => Some(v),
-                    _ if rules.is_some() => {
-                        changed = true;
-                        crate::protocol::canonicalize_event(&event, rules.unwrap())?
-                    }
-                    _ => return Err(invalid()),
-                },
-                None => {
-                    let fragment = rules
-                        .map(|r| crate::protocol::canonicalize_event(&event, r))
-                        .transpose()?
-                        .flatten();
-                    changed |= fragment.is_some();
-                    fragment
-                }
-            };
-            bytes = bytes
-                .saturating_add(event.to_string().len())
-                .saturating_add(fragment.as_ref().map_or(0, |v| v.to_string().len()));
-            if bytes > 128 * 1024 * 1024 || history.events.len() >= 262144 {
-                return Err(error(
-                    "read_canonical_events",
-                    "capacity",
-                    "Canonical history exceeds bounded replay capacity",
-                ));
-            }
-            history.events.push(event);
-            history.fragments.push(fragment);
         }
-        Ok((history, changed))
+        if let Some(s) = opt_str(10)? {
+            event["command_id"] = uint(&s)?;
+        }
+        if let Some(s) = opt_str(11)? {
+            event["state"] = json!(s);
+        }
+        for (key, index) in [("protocol_version", 13), ("exit_code", 14)] {
+            if let Some(n) = row
+                .get::<_, Option<i64>>(index)
+                .map_err(|e| sqlite("read_canonical_events", e))?
+            {
+                event[key] = json!(n);
+            }
+        }
+        crate::protocol::validate_runtime_event(&event)?;
+        let stored = opt_str(15)?;
+        let fragment = match stored.as_deref() {
+            Some(s) => match parse(s) {
+                Ok(v) if crate::protocol::is_canonical_event(&v) => Some(v),
+                _ if rules.is_some() => {
+                    changed = true;
+                    crate::protocol::canonicalize_event(&event, rules.unwrap())?
+                }
+                _ => return Err(invalid()),
+            },
+            None => {
+                let fragment = rules
+                    .map(|r| crate::protocol::canonicalize_event(&event, r))
+                    .transpose()?
+                    .flatten();
+                changed |= fragment.is_some();
+                fragment
+            }
+        };
+        Ok((event, fragment, changed))
+    }
+
+    /// Freeze an append-only row-position boundary. Existing raw rows are
+    /// immutable; legacy normalization is derived from the same Root registry
+    /// per row, without backfilling or materializing the conversation.
+    pub(crate) fn history_range(&self, requested: Option<i64>, selector: HistorySelector, limit: usize) -> Result<HistoryRange, HHError> {
+        let db = self.reader()?;
+        let high: i64 = db.query_row("SELECT COALESCE(MAX(row_position),0) FROM events", [], |r| r.get(0))
+            .map_err(|e| sqlite("history_stream", e))?;
+        let snapshot = requested.unwrap_or(high);
+        if snapshot < 0 || snapshot > high || !(1..=1024).contains(&limit) {
+            return Err(error("history_stream", "invalid_cursor", "Invalid history snapshot or cursor"));
+        }
+        // Only the row identifiers participate in the bounded inner query.
+        // The INTEGER PRIMARY KEY supports range seeks and reverse traversal.
+        let (condition, direction, anchor) = match selector {
+            HistorySelector::Start(row) => ("row_position>=?2", "ASC", row),
+            HistorySelector::After(row) => ("row_position>?2", "ASC", row),
+            HistorySelector::Before(row) => ("row_position<?2", "DESC", row),
+            HistorySelector::Latest => ("row_position>=?2", "DESC", 0),
+            HistorySelector::Earliest => ("row_position>=?2", "ASC", 0),
+        };
+        if anchor < 0 {
+            return Err(error("history_stream", "invalid_cursor", "Invalid history snapshot or cursor"));
+        }
+        let sql = format!("SELECT MIN(row_position),MAX(row_position),COUNT(*) FROM (SELECT row_position FROM events WHERE row_position<=?1 AND {condition} ORDER BY row_position {direction} LIMIT ?3)");
+        let (first,last,count): (Option<i64>,Option<i64>,i64) = db.query_row(&sql, params![snapshot,anchor,limit as i64], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))
+            .map_err(|e| sqlite("history_stream",e))?;
+        let count = usize::try_from(count).ok().filter(|n| *n <= limit)
+            .ok_or_else(|| error("history_stream","state_error","Invalid history range count"))?;
+        let exists = |comparison: &str, row: i64| -> Result<bool, HHError> {
+            let sql = format!("SELECT EXISTS(SELECT 1 FROM events WHERE row_position<=?1 AND row_position {comparison} ?2)");
+            db.query_row(&sql, params![snapshot,row], |r| r.get(0)).map_err(|e| sqlite("history_stream",e))
+        };
+        let (has_older,has_newer) = match (first,last) {
+            (Some(first),Some(last)) => (exists("<",first)?,exists(">",last)?),
+            (None,None) => match selector {
+                HistorySelector::Start(row) => (exists("<",row)?, false),
+                HistorySelector::After(row) => (exists("<=",row)?, false),
+                HistorySelector::Before(row) => (false, exists(">=",row)?),
+                HistorySelector::Latest | HistorySelector::Earliest => (false,false),
+            },
+            _ => return Err(error("history_stream","state_error","Invalid history range bounds")),
+        };
+        Ok(HistoryRange { snapshot,first,last,has_older,has_newer,count })
+    }
+
+    /// Explicit offline maintenance for legacy databases. Each transaction
+    /// indexes at most 1024 existing durable rows, retaining only a cursor.
+    /// New writes are independently covered by the installed SQL triggers.
+    /// A failed/interrupted migration leaves the complete flag false.
+    pub fn migrate_history_tool_index(&self) -> Result<(), HHError> {
+        const OP: &str = "migrate_history_tool_index";
+        let mut db = self.writer()?;
+        let (complete,high): (bool,i64) = db.query_row(
+            "SELECT complete,(SELECT COALESCE(MAX(row_position),0) FROM events) FROM history_tool_index_state WHERE id=1",
+            [],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|sqlite(OP,e))?;
+        if complete { return Ok(()); }
+        let mut cursor = 0;
+        loop {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e|sqlite(OP,e))?;
+            let last: Option<i64> = tx.query_row(
+                "SELECT MAX(row_position) FROM (SELECT row_position FROM events WHERE row_position>?1 AND row_position<=?2 ORDER BY row_position LIMIT 1024)",
+                params![cursor,high],|r|r.get(0)).map_err(|e|sqlite(OP,e))?;
+            if let Some(last) = last {
+                tx.execute("INSERT OR IGNORE INTO history_tool_snapshots(run_id,call_id,turn_id,row_position)
+                    SELECT run_id,call_id,turn_id,row_position FROM history_tool_snapshot_candidates WHERE row_position>?1 AND row_position<=?2",
+                    params![cursor,last]).map_err(|e|sqlite(OP,e))?;
+                tx.commit().map_err(|e|sqlite(OP,e))?;
+                cursor = last;
+            } else {
+                tx.execute("UPDATE history_tool_index_state SET complete=1 WHERE id=1",[]).map_err(|e|sqlite(OP,e))?;
+                tx.commit().map_err(|e|sqlite(OP,e))?;
+                return Ok(());
+            }
+        }
+    }
+
+    /// Resolve one ready raw Native snapshot strictly before a correlated
+    /// result, with no lookup into Chat render/cache state.
+    pub(crate) fn history_tool_snapshot(&self, snapshot: i64, before: i64, run: &str, call: &str, turn: Option<&str>) -> Result<HistoryRange, HHError> {
+        const OP: &str = "history_lookup";
+        let db = self.reader()?;
+        let (complete,high): (bool,i64) = db.query_row(
+            "SELECT complete,(SELECT COALESCE(MAX(row_position),0) FROM events) FROM history_tool_index_state WHERE id=1",
+            [],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|sqlite(OP,e))?;
+        if snapshot < 0 || snapshot > high || before <= 0 || before > snapshot {
+            return Err(error(OP,"invalid_cursor","Invalid history lookup boundary"));
+        }
+        if !complete {
+            return Err(error(OP,"unavailable","Legacy history tool identity index requires explicit migration"));
+        }
+        let resolved_turn = if let Some(turn) = turn {
+            Some(turn.to_owned())
+        } else {
+            // One entry per turn, with the earliest ready snapshot indexed by
+            // row position. LIMIT 2 detects ambiguity without scanning every
+            // repeated snapshot or a future turn outside the boundary.
+            let mut query = db.prepare("SELECT turn_id FROM history_tool_turns WHERE run_id=?1 AND call_id=?2 AND first_position<?3 ORDER BY first_position LIMIT 2").map_err(|e|sqlite(OP,e))?;
+            let mut rows = query.query(params![run,call,before]).map_err(|e|sqlite(OP,e))?;
+            let first: Option<String> = rows.next().map_err(|e|sqlite(OP,e))?.map(|r|r.get(0)).transpose().map_err(|e|sqlite(OP,e))?;
+            if rows.next().map_err(|e|sqlite(OP,e))?.is_some() {
+                return Err(error(OP,"conflict","Tool call identity is ambiguous across Native turns"));
+            }
+            first
+        };
+        let position = match resolved_turn {
+            Some(turn) => db.query_row("SELECT row_position FROM history_tool_snapshots WHERE run_id=?1 AND call_id=?2 AND turn_id=?3 AND row_position<?4 ORDER BY row_position DESC LIMIT 1",
+                params![run,call,turn,before],|r|r.get(0)).optional().map_err(|e|sqlite(OP,e))?,
+            None => None,
+        };
+        Ok(HistoryRange {snapshot,first:position,last:position,has_older:false,has_newer:false,count:usize::from(position.is_some())})
+    }
+
+    /// One indexed keyset read at a time. Release SQLite's read statement
+    /// before awaiting downstream capacity, so a slow client does not hold
+    /// a read lock over Native persistence. Root's owner guard prevents deletion.
+    pub(crate) fn stream_history_range(
+        &self, range: &HistoryRange,
+        rules: &crate::protocol::ProtocolRules,
+        mut emit: impl FnMut(i64, Value, Option<Value>) -> Result<(), HHError>,
+    ) -> Result<usize, HHError> {
+        let (Some(first),Some(last)) = (range.first,range.last) else { return Ok(0); };
+        let db = self.reader()?;
+        let mut cursor = first;
+        let mut query = db.prepare("SELECT row_position,kind,sequence,timestamp_ms,source,level,type,references_json,data_json,error_json,command_id,state,result_json,protocol_version,exit_code,normalized_json FROM events WHERE row_position>=?1 AND row_position<=?2 ORDER BY row_position LIMIT 1")
+            .map_err(|e| sqlite("history_stream", e))?;
+        for index in 0..range.count {
+            let record = {
+                let mut rows = query.query(params![cursor, last]).map_err(|e| sqlite("history_stream", e))?;
+                match rows.next().map_err(|e| sqlite("history_stream", e))? {
+                    Some(row) => {
+                        let position: i64 = row.get(0).map_err(|e| sqlite("history_stream", e))?;
+                        let (event, fragment, _) = Self::decode_canonical_row(row, Some(rules))?;
+                        Some((position,event,fragment))
+                    }
+                    None => None,
+                }
+            };
+            let Some((position,event,fragment)) = record else {
+                return Err(error("history_stream","state_error","History range changed while streaming"));
+            };
+            if (index == 0 && position != first) || (index + 1 == range.count) != (position == last) {
+                return Err(error("history_stream","state_error","History range changed while streaming"));
+            }
+            emit(position,event,fragment)?;
+            if index + 1 < range.count {
+                cursor = position.checked_add(1).ok_or_else(|| error("history_stream","state_error","History cursor overflow"))?;
+            }
+        }
+        Ok(range.count)
     }
 
     pub fn read_normalized_history_all(&self) -> Result<Vec<Value>, HHError> {
@@ -2601,7 +2788,7 @@ mod tests {
         .unwrap();
         assert!(f.store.read_canonical_events().is_err());
         let rules = crate::protocol::load_database_projection(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../configs/model_protocol.json"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("configs/model_protocol.json"),
         )
         .unwrap();
         f.store.ensure_normalized_history(&rules).unwrap();

@@ -838,7 +838,7 @@ pub fn decode(bytes: &[u8]) -> Result<Value, HHError> {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     fn unhex(text: &str) -> Vec<u8> {
         let hex = text.as_bytes();
@@ -1035,21 +1035,15 @@ mod tests {
     }
 
     fn cbor_x_package() -> Option<PathBuf> {
-        // The checked-out TS original is a sibling worktree. This is an
-        // optional independent cross-runtime check, not a build dependency.
-        let current = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let worktrees = current
-            .ancestors()
-            .find(|ancestor| ancestor.file_name().is_some_and(|name| name == "worktrees"))?;
-        let package =
-            worktrees.join("root-g2-dependencies-c006/lib/session-runtime-v2/node_modules/cbor-x");
+        // Optional independent cross-runtime oracle, explicitly supplied.
+        let package = PathBuf::from(std::env::var_os("HH_G4_CBOR_X_PACKAGE")?);
         package.join("package.json").exists().then_some(package)
     }
 
     #[test]
     fn actual_original_cbor_x_cross_runtime_bytes_decode_both_directions() {
         let Some(package) = cbor_x_package() else {
-            eprintln!("Original cbor-x worktree absent; static cross-runtime vectors still run");
+            eprintln!("HH_G4_CBOR_X_PACKAGE not supplied; static cross-runtime vectors still run");
             return;
         };
         if std::process::Command::new("node")

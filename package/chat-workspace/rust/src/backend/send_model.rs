@@ -15,6 +15,9 @@ use crate::dependencies::{
 };
 use std::path::PathBuf;
 type R<T> = Result<T, WireHhError>;
+// The complete Chat-owned Guide is included in the Send snapshot. Root
+// receives content only, never a filesystem locator.
+const GUIDE_TOOL: &str = include_str!("../../assets/GUIDE_TOOL.md");
 fn fault(message: &str) -> WireHhError {
     HhError::new(
         "chat_workspace",
@@ -175,6 +178,9 @@ fn portable_model(
     };
     remove(field_mut(&mut static_config, "protocol")?, "registry_path");
     remove(field_mut(&mut static_config, "runtime")?, "runtime_path");
+    // Preserve the canonical default's historical preparation (Root previously
+    // trimmed its embedded asset). Root now receives the exact prepared string.
+    put(field_mut(&mut static_config, "conversation")?, "context_prompt", st(GUIDE_TOOL.trim()));
     let model = field_mut(&mut static_config, "model")?;
     remove(model, "reasoning_effort");
     if let Some(effort) = selection.get("reasoning_effort") {
@@ -308,6 +314,11 @@ mod tests {
         let s = portable.get("staticConfig").unwrap();
         assert!(s.get("runtime").unwrap().get("runtime_path").is_none());
         assert!(s.get("protocol").unwrap().get("registry_path").is_none());
+        assert_eq!(
+            str_field(s.get("conversation").unwrap(), "context_prompt"),
+            Some(GUIDE_TOOL.trim())
+        );
+        assert!(!GUIDE_TOOL.is_empty());
         assert_eq!(
             str_field(s.get("model").unwrap(), "reasoning_effort"),
             Some("high")

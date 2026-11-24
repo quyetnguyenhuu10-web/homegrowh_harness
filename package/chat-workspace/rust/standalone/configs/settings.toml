@@ -1,0 +1,16 @@
+# Replace the endpoint and credential reference with an explicitly provisioned
+# model before Send. This example never points to a real provider by default.
+active_model = "local-example"
+
+[[model]]
+model_id = "local-example"
+name = "Local example"
+provider_id = "openai"
+protocol_id = "openai_chat"
+credential_id = "REPLACE_WITH_PROVISIONED_CREDENTIAL_REFERENCE"
+active_endpoint = "https://example.invalid/v1/chat/completions"
+context_limit = 20000
+compact_threshold = 16000
+compaction_prompt_path = "../COMPACTION.md"
+reasoning_efforts = []
+multimodal = []

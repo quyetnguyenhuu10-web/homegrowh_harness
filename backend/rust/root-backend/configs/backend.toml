@@ -1,0 +1,4 @@
+# Root-owned storage, relative to this file. Fresh storage is created on start.
+[storage]
+conversation_root = "../data"
+catalog_db = "../data/catalog.sqlite"

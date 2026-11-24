@@ -182,6 +182,7 @@ function renderChatItem(item: ChatRenderItem, terminalRequestBuffer?: TerminalRe
   onRateSession?: ChatContainerOptions["onRateSession"],
   sendUserStarts?: ReadonlyMap<string, number>) {
   switch (item.type) {
+    case "error": return <SendErrorRow item={item} copyText={copyText} onCopyError={onCopyError}/>
     case "file_changes": return <FileChanges item={item} onUndo={onUndoFiles}/>
     case "generated_image":
       return <div className="message assistant generated-image-message">
@@ -234,6 +235,55 @@ function renderChatItem(item: ChatRenderItem, terminalRequestBuffer?: TerminalRe
       </div>
   }
   return null
+}
+
+/** A correlated failure is a standalone execution timeline branch, not a
+ * fabricated tool invocation. Keep its raw payload accessible after retraction. */
+export function SendErrorRow({ item, copyText, onCopyError }: {
+  item: Extract<ChatRenderItem, { type: "error" }>
+  copyText?: (text: string) => Promise<void>
+  onCopyError?: (cause: unknown) => void
+}) {
+  const [expanded, setExpanded] = useState(true)
+  const [copied, setCopied] = useCopyFeedback()
+  const generation = useRef(0)
+  const bodyId = useId()
+  const raw = JSON.stringify(item.error, null, 2)
+  const toggle = () => {
+    generation.current++
+    setCopied(false)
+    setExpanded(value => !value)
+  }
+  const copy = async () => {
+    const current = generation.current
+    try {
+      if (copyText) await copyText(raw)
+      else await navigator.clipboard.writeText(raw)
+      if (generation.current === current) setCopied(true)
+    } catch (cause) {
+      if (generation.current === current) setCopied(false)
+      onCopyError?.(cause)
+    }
+  }
+  return <div className="execute-reason-run send-error-run">
+    <section className="execute-reason-branch send-error-branch" data-send-id={item.sendId}>
+      <span className="execute-reason-marker send-error-marker" aria-hidden="true">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor"><circle cx="5.5" cy="6.5" r="5"/>
+          <path strokeLinecap="round" d="M5.5 3.5v3"/><circle cx="5.5" cy="9" r="1" stroke="none" fill="currentColor"/></svg>
+      </span>
+      <button type="button" className="execute-reason-label send-error-label" aria-expanded={expanded}
+        aria-controls={bodyId} onClick={toggle}>
+        <span>{item.error.message}</span><span className="send-error-chevron"><Icon name="chevron" size={14}/></span>
+      </button>
+      <div id={bodyId} className="send-error-bubble" hidden={!expanded}>
+        <button type="button" className="send-error-copy" onClick={() => { void copy() }}
+          aria-label={copied ? "Đã sao chép" : "Sao chép chi tiết lỗi"} title={copied ? "Đã sao chép" : "Sao chép chi tiết lỗi"}>
+          <Icon name={copied ? "check" : "copy"} size={14}/>
+        </button>
+        <pre>{raw}</pre>
+      </div>
+    </section>
+  </div>
 }
 
 /** Keep stable DOM rows mounted while the Render Buffer updates one other ID.
@@ -433,12 +483,12 @@ export function ChatContainer(options: ChatContainerOptions) {
       || row.id === options.activeSession?.sendId)) : -1
   const activeTodoTasks = activeRowIndex < 0 ? undefined
     : latestTodoTasks(transcript.rows.slice(activeRowIndex + 1))
-  const inputBuffer = useMemo(() => ({ push(input: Parameters<typeof options.inputBuffer.push>[0]) {
+  const inputBuffer = useMemo(() => ({ push(input: Parameters<typeof options.inputBuffer.push>[0], onPrepared?: () => void) {
     const id = options.conversationId
     if (!id) {
-      return options.inputBuffer.push(input)
+      return options.inputBuffer.push(input, onPrepared)
     }
-    return options.inputBuffer.push({ ...input, conversationId: id })
+    return options.inputBuffer.push({ ...input, conversationId: id }, onPrepared)
   } }), [options.inputBuffer, options.conversationId])
   // Reuse unchanged groups across immutable buffer snapshots. React.memo can
   // then skip their presenters AND their per-commit layout measurements while
@@ -592,7 +642,14 @@ export function ChatContainer(options: ChatContainerOptions) {
       <div className="transcript-inner">
         {active && pageDirection === "older" && <ChatPagePlaceholder phase={pagePhase as "requested" | "delayed" | "received" | "rejected"}
           direction="older" onRetry={transcript.retryPage}/>}
-        {items.length === 0 && (options.transcriptLoading ? <ChatTranscriptSkeleton spinnerOnly/> : <div className="empty-chat">
+        {items.length === 0 && (options.transcriptLoading ? <ChatTranscriptSkeleton spinnerOnly/>
+          : options.requestBuffer && transcript.edgeProof && (transcript.hasOlder || transcript.hasNewer)
+          ? <div className="empty-chat">
+              {transcript.hasOlder && <button type="button" disabled={transcript.pageProgress.phase === "requested" || transcript.pageProgress.phase === "delayed" || transcript.pageProgress.phase === "received"}
+                onClick={() => transcript.requestPage("older", "keyboard", true)}>{t("history.loadOlder")}</button>}
+              {transcript.hasNewer && <button type="button" disabled={transcript.pageProgress.phase === "requested" || transcript.pageProgress.phase === "delayed" || transcript.pageProgress.phase === "received"}
+                onClick={() => transcript.requestPage("newer", "keyboard", true)}>{t("history.loadNewer")}</button>}
+            </div> : <div className="empty-chat">
           <h2>Homegrowth harness</h2>
           {options.workspacePath
             ? <p>{t("chat.startProject")}{" "}

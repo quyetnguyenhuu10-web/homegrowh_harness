@@ -59,9 +59,9 @@ test("completed and wrong-conversation receipts never restore a successful draft
   expect(restored).toHaveLength(0)
   owner.begin(send())
   owner.rejected("send-1")
-  expect(restored).toHaveLength(0)
-  // The Composer still contains the failed attempt. Losing the renderer now
-  // must not lose that text and its uploaded image.
+  expect(restored).toHaveLength(1)
+  // COMPOSER-001: the submitted draft was cleared before transport; definite
+  // rejection must restore it immediately and keep the crash recovery copy.
   const fresh: unknown[] = []
   const afterCrash = createUiSendOwner(store, draft => fresh.push(draft) ,desktopError, createChatSendOwner)
   afterCrash.recoverOrphans("repo-a", new Set())
@@ -105,11 +105,11 @@ test("native failure before HTTP ACK retracts optimistic row without duplicating
   await Promise.resolve(); await Promise.resolve()
   owner.terminal("repo-a", "send-1", "failed", true)
   expect(stages).toContain("retract")
-  expect(recovered).toHaveLength(0) // Visible Composer still holds the draft.
+  expect(recovered).toHaveLength(1) // COMPOSER-001: immediate clear, exact restore.
   finish({ accepted: true, sendId: "send-1" })
   expect(await result).toBe(false)
   owner.terminal("repo-a", "send-1", "failed", true)
-  expect(recovered).toHaveLength(0)
+  expect(recovered).toHaveLength(1)
 })
 
 test("HTTP ACK resolves Composer submission while terminal success releases recovery backup", async () => {

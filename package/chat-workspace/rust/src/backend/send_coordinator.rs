@@ -18,7 +18,7 @@ use indexmap::IndexSet;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::{Arc, Mutex as SyncMutex, Weak},
+    sync::{Arc, Mutex as SyncMutex, Weak, atomic::{AtomicU8, Ordering}},
 };
 use tokio::sync::{Mutex, watch};
 use tokio_util::sync::CancellationToken;
@@ -49,6 +49,11 @@ fn identity_wire(id: &SendIdentity) -> W {
         ("conversationId", tx(&id.conversation_id)),
         ("sendId", tx(&id.send_id)),
     ])
+}
+fn rejected_wire(id: &SendIdentity) -> W {
+    let mut value=identity_wire(id);
+    put(&mut value,"accepted",W::Bool(false));
+    value
 }
 fn error_wire(e: &WireHhError) -> W {
     obj([
@@ -86,6 +91,8 @@ pub struct TerminalReceipt {
     pub status: WireText,
     pub error: Option<WireHhError>,
     pub through_position: Option<WireText>,
+    pub retract_user_message: bool,
+    pub error_occurrence_id: Option<WireText>,
 }
 impl TerminalReceipt {
     pub fn from_wire(frame: &W) -> R<Self> {
@@ -95,7 +102,7 @@ impl TerminalReceipt {
         if m.keys().any(|k| {
             !matches!(
                 k.as_str(),
-                Some("kind" | "conversationId" | "sendId" | "status" | "error" | "throughPosition")
+                Some("kind" | "conversationId" | "sendId" | "status" | "error" | "throughPosition" | "retractUserMessage" | "errorOccurrenceId")
             )
         }) || frame.get("kind").and_then(W::as_str) != Some("send_finished")
         {
@@ -135,11 +142,22 @@ impl TerminalReceipt {
                     .ok_or_else(|| fault("Invalid durable Send receipt position"))
             })
             .transpose()?;
+        let retract_user_message = match frame.get("retractUserMessage") {
+            None => false,
+            Some(W::Bool(true)) if status == "failed" => true,
+            _ => return Err(fault("Invalid Send retraction receipt")),
+        };
+        let error_occurrence_id = frame.get("errorOccurrenceId").map(|v| {
+            v.as_text().filter(|v| v.as_str().is_some_and(|s| !s.is_empty())).cloned()
+                .ok_or_else(|| fault("Invalid Send error occurrence identity"))
+        }).transpose()?;
         Ok(Self {
             identity,
             status,
             error,
             through_position,
+            retract_user_message,
+            error_occurrence_id,
         })
     }
 }
@@ -161,6 +179,7 @@ pub trait SendEvents: Send + Sync {
     -> BoxFuture<'_, R<()>>;
 }
 pub trait SendRuntime: Send + Sync + 'static {
+    fn retry_maximum(&self) -> u8 { 0 }
     fn validate_link(&self, id: &SendIdentity) -> R<()>;
     fn prepare_model(&self, request: W) -> BoxFuture<'_, R<PreparedSend>>;
     fn prepare_executor(&self, prepared: PreparedSend) -> BoxFuture<'_, R<()>>;
@@ -179,6 +198,7 @@ pub trait SendRuntime: Send + Sync + 'static {
 /// executor must supply the required prepare/release capability; construction
 /// does not silently substitute a no-op executor.
 pub struct ComposedSendRuntime {
+    retry_maximum: AtomicU8,
     config: ChatLocalConfig,
     repository: Arc<RepositoryStore>,
     models: Arc<Mutex<ModelCatalog>>,
@@ -198,6 +218,7 @@ impl ComposedSendRuntime {
         events: Arc<dyn SendEvents>,
     ) -> Self {
         Self {
+            retry_maximum: AtomicU8::new(0),
             config,
             repository,
             models,
@@ -207,8 +228,15 @@ impl ComposedSendRuntime {
             events,
         }
     }
+    pub fn set_retry_maximum(&self, maximum: u8) {
+        assert!(maximum <= 5, "validated retry policy");
+        self.retry_maximum.store(maximum, Ordering::Release);
+    }
 }
 impl SendRuntime for ComposedSendRuntime {
+    fn retry_maximum(&self) -> u8 {
+        self.retry_maximum.load(Ordering::Acquire)
+    }
     fn validate_link(&self, id: &SendIdentity) -> R<()> {
         self.repository
             .require_link(
@@ -314,6 +342,8 @@ pub enum SendPhase {
 }
 struct JobState {
     phase: SendPhase,
+    native_acceptance: Option<W>,
+    errors: HashMap<WireText, W>,
     model_selection: Option<W>,
     terminal: Option<TerminalReceipt>,
     terminal_ready: bool,
@@ -322,24 +352,32 @@ struct JobState {
     terminal_controls: usize,
 }
 struct Job {
+    external_cancel: CancellationToken,
+    retry_maximum: u8,
     id: SendIdentity,
     request: W,
     fingerprint: String,
     state: SyncMutex<JobState>,
     admission: watch::Sender<Option<R<W>>>,
+    native_receipt: watch::Sender<Option<R<W>>>,
     finished: watch::Sender<Option<R<()>>>,
 }
 impl Job {
-    fn new(id: SendIdentity, request: W) -> Self {
+    fn new(id: SendIdentity, request: W, retry_maximum: u8) -> Self {
         let fingerprint = request.to_json();
         let (admission, _) = watch::channel(None);
+        let (native_receipt, _) = watch::channel(None);
         let (finished, _) = watch::channel(None);
         Self {
+            external_cancel: CancellationToken::new(),
+            retry_maximum,
             id,
             request,
             fingerprint,
             state: SyncMutex::new(JobState {
                 phase: SendPhase::Preparing,
+                native_acceptance: None,
+                errors: HashMap::new(),
                 model_selection: None,
                 terminal: None,
                 terminal_ready: false,
@@ -348,6 +386,7 @@ impl Job {
                 terminal_controls: 0,
             }),
             admission,
+            native_receipt,
             finished,
         }
     }
@@ -428,7 +467,11 @@ impl SendCoordinator {
     /// Once admitted, the job runs independently of a dropped HTTP caller.
     /// Duplicates join the exact original admission receipt.
     pub async fn send(self: &Arc<Self>, request: W) -> R<W> {
-        self.send_inner(request, None).await
+        self.send_inner(request, None, false).await
+    }
+    /// Renderer success is the actual native registration receipt, not HTTP ACK.
+    pub async fn send_confirmed(self: &Arc<Self>, request: W) -> R<W> {
+        self.send_inner(request, None, true).await
     }
     pub(crate) async fn send_agent_reserved(
         self: &Arc<Self>,
@@ -441,28 +484,29 @@ impl SendCoordinator {
             return Err(fault("Sending Session no longer owns this tool call"));
         }
         self.agent_source(source, "SendMessage")?;
-        self.send_inner(request, Some(reservation)).await
+        self.send_inner(request, Some(reservation), false).await
     }
     async fn send_inner(
         self: &Arc<Self>,
         request: W,
         reservation: Option<&AgentReservation>,
+        native: bool,
     ) -> R<W> {
         let id = send_model::request_identity(&request)?;
         self.runtime.validate_link(&id)?;
         let fingerprint = request.to_json();
         if let Some(job) = self.existing(&id, &fingerprint)? {
-            return receipt(job.admission.subscribe()).await;
+            return receipt(if native { job.native_receipt.subscribe() } else { job.admission.subscribe() }).await;
         }
         let lane = self.lane(&id.conversation_id)?;
         let guard = lane.lock().await;
         if let Some(job) = self.existing(&id, &fingerprint)? {
             drop(guard);
-            return receipt(job.admission.subscribe()).await;
+            return receipt(if native { job.native_receipt.subscribe() } else { job.admission.subscribe() }).await;
         }
         // Link lifetime may have changed while waiting for this lane.
         self.runtime.validate_link(&id)?;
-        let job = Arc::new(Job::new(id.clone(), request));
+        let job = Arc::new(Job::new(id.clone(), request, self.runtime.retry_maximum()));
         {
             let mut s = self.state.lock().unwrap();
             if s.closed {
@@ -493,7 +537,7 @@ impl SendCoordinator {
             coordinator.run_admission(owned).await;
         });
         drop(guard);
-        receipt(job.admission.subscribe()).await
+        receipt(if native { job.native_receipt.subscribe() } else { job.admission.subscribe() }).await
     }
     /// FIFO permission-write admission; later Sends cannot insert while an
     /// earlier writer waits for the actual preceding Send release receipt.
@@ -543,6 +587,11 @@ impl SendCoordinator {
     }
     pub fn owns_send(&self, id: &SendIdentity) -> bool {
         self.state.lock().unwrap().jobs.contains_key(id)
+    }
+    pub(crate) fn external_cancel(&self, id: &SendIdentity) -> R<CancellationToken> {
+        self.agent_source(id, "external_tool")?;
+        self.state.lock().unwrap().jobs.get(id).map(|j|j.external_cancel.clone())
+            .ok_or_else(||fault("External tool Send ended"))
     }
     pub(crate) fn agent_source(&self, id: &SendIdentity, op: &str) -> R<W> {
         let s = self.state.lock().unwrap();
@@ -840,6 +889,7 @@ impl SendCoordinator {
             }
             if action == "cancel" {
                 status.cancel_requested = true;
+                job.external_cancel.cancel();
             }
             job.id.clone()
         };
@@ -852,6 +902,7 @@ impl SendCoordinator {
         let job = self.state.lock().unwrap().jobs.get(id).cloned();
         if let Some(job) = job {
             job.state.lock().unwrap().cancel_requested = true;
+            job.external_cancel.cancel();
             self.runtime.deny_approvals(id)?;
             Ok(true)
         } else {
@@ -904,6 +955,76 @@ impl SendCoordinator {
     fn report(&self, e: WireHhError) {
         let _ = self.runtime.emit("workspace_error", error_wire(&e));
     }
+    fn render_error(&self, id: &SendIdentity, occurrence: &WireText, error: W) -> R<()> {
+        let row = obj([
+            ("type", st("error")),
+            ("id", st(&format!("error:{}:{}:{}", id.conversation_id.as_str().unwrap_or(""), id.send_id.as_str().unwrap_or(""), occurrence.as_str().unwrap_or("")))),
+            ("sendId", tx(&id.send_id)),
+            ("error", error),
+        ]);
+        let mut payload = identity_wire(id);
+        put(&mut payload, "row", row);
+        put(&mut payload, "initial", W::Bool(true));
+        self.runtime.emit("presentation.render", payload)
+    }
+    fn local_error(&self, job: &Job, error: &WireHhError) {
+        let occurrence = WireText::from(format!("chat:{}", uuid::Uuid::new_v4()));
+        if let Err(e) = self.render_error(&job.id, &occurrence, error_wire(error)) {
+            self.report(e);
+        }
+    }
+    pub fn stream_failed(&self, error: &WireHhError) {
+        let jobs:Vec<_>=self.state.lock().unwrap().jobs.values().cloned().collect();
+        for job in jobs {
+            let state=job.state.lock().unwrap();
+            if state.native_acceptance.is_none() && state.terminal.is_none()
+                && matches!(state.phase,SendPhase::Handoff|SendPhase::Accepted|SendPhase::Uncertain) {
+                self.local_error(&job,error);
+                job.native_receipt.send_if_modified(|v| {
+                    if v.is_none(){*v=Some(Err(error.clone()));true}else{false}
+                });
+            }
+        }
+    }
+    pub fn on_native_accepted(&self, frame: &W) -> R<bool> {
+        let id = SendIdentity::from_frame(frame)?;
+        let Some(job) = self.state.lock().unwrap().jobs.get(&id).cloned() else {
+            return Ok(false);
+        };
+        let mut state = job.state.lock().unwrap();
+        if let Some(previous) = &state.native_acceptance {
+            return if previous == frame { Ok(false) } else { Err(fault("Native acceptance receipt changed")) };
+        }
+        if !matches!(state.phase, SendPhase::Handoff | SendPhase::Accepted | SendPhase::Uncertain) || state.terminal.is_some() {
+            return Err(fault("Native acceptance outside its admitted Send"));
+        }
+        state.native_acceptance = Some(frame.clone());
+        let mut activity = identity_wire(&id);
+        put(&mut activity, "status", st("running"));
+        self.runtime.emit("activity", activity)?;
+        let mut accepted = identity_wire(&id);
+        put(&mut accepted, "accepted", W::Bool(true));
+        job.native_receipt.send_replace(Some(Ok(accepted)));
+        Ok(true)
+    }
+    pub fn on_native_error(&self, frame: &W) -> R<bool> {
+        let id = SendIdentity::from_frame(frame)?;
+        let occurrence = frame.get("occurrenceId").and_then(W::as_text)
+            .filter(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+            .ok_or_else(|| fault("Invalid Send error occurrence identity"))?;
+        let error = frame.get("error").cloned().ok_or_else(|| fault("Missing Send error"))?;
+        WireHhError::from_http_json(error.clone()).map_err(|_| fault("Invalid Send error"))?;
+        let Some(job) = self.state.lock().unwrap().jobs.get(&id).cloned() else {
+            return Ok(false);
+        };
+        let mut state = job.state.lock().unwrap();
+        if let Some(previous) = state.errors.get(occurrence) {
+            return if previous == frame { Ok(false) } else { Err(fault("Send error occurrence changed")) };
+        }
+        self.render_error(&id, occurrence, error)?;
+        state.errors.insert(occurrence.clone(), frame.clone());
+        Ok(true)
+    }
     fn finish_local(&self, job: &Arc<Job>, remember: bool) {
         let mut s = self.state.lock().unwrap();
         if s.jobs.get(&job.id).is_some_and(|j| Arc::ptr_eq(j, job)) {
@@ -937,7 +1058,7 @@ impl SendCoordinator {
         let mut rejected = false;
         let mut root_accepted = false;
         let result = async {
-            let model = self.runtime.prepare_model(job.request.clone()).await?;
+            let mut model = self.runtime.prepare_model(job.request.clone()).await?;
             if model.identity != job.id {
                 return Err(fault("Prepared model changed Send identity"));
             }
@@ -953,6 +1074,12 @@ impl SendCoordinator {
                 state.phase = SendPhase::Handoff;
             }
             handed = true;
+            if let W::Object(fields) = &mut model.root_payload {
+                if let Some(request) = fields.get_mut(&WireText::from("request")) {
+                    put(request, "maxRequestRetries", serde_json::json!(job.retry_maximum).into());
+                    put(request, "externalToolControl", W::Bool(true));
+                }
+            }
             let admission = self.runtime.admit_root(model.root_payload).await?;
             let accepted = admission
                 .get("accepted")
@@ -963,17 +1090,13 @@ impl SendCoordinator {
                 rejected = true;
                 job.state.lock().unwrap().phase = SendPhase::Rejected;
                 self.release_local(&job, true).await?;
+                job.native_receipt.send_replace(Some(Ok(admission.clone())));
                 return Ok(admission);
             }
             root_accepted = true;
             self.runtime.bind_unsent(&job.id)?;
             {
                 let mut state = job.state.lock().unwrap();
-                if state.terminal.is_none() {
-                    let mut event = identity_wire(&job.id);
-                    put(&mut event, "status", st("running"));
-                    self.runtime.emit("activity", event)?;
-                }
                 state.phase = SendPhase::Accepted;
             }
             self.try_release_terminal(job.clone());
@@ -982,21 +1105,43 @@ impl SendCoordinator {
         .await;
         let result = match result {
             Ok(v) => Ok(v),
-            Err(e) if rejected => Err(e),
+            Err(e) if rejected => {
+                self.local_error(&job, &e);
+                job.native_receipt.send_replace(Some(Err(e.clone())));
+                Err(e)
+            },
             Err(e) if handed && (root_accepted || !definitive(&e)) => {
-                job.state.lock().unwrap().phase = SendPhase::Uncertain;
+                self.local_error(&job, &e);
+                {
+                    let mut state=job.state.lock().unwrap();
+                    state.phase=SendPhase::Uncertain;
+                    if state.native_acceptance.is_none() && state.terminal.is_none() {
+                        job.native_receipt.send_if_modified(|v| {
+                            if v.is_none(){*v=Some(Err(e.clone()));true}else{false}
+                        });
+                    }
+                }
                 self.try_release_terminal(job.clone());
                 Err(e)
             }
             Err(e) => {
+                self.local_error(&job, &e);
                 if prepared {
                     let remember = job.state.lock().unwrap().terminal.is_some();
                     match self.release_local(&job, remember).await {
-                        Ok(()) => Err(e),
-                        Err(close) => Err(cleanup_error(&job.id, e, close)),
+                        Ok(()) => {
+                            job.native_receipt.send_replace(Some(Ok(rejected_wire(&job.id))));
+                            Err(e)
+                        },
+                        Err(close) => {
+                            let error=cleanup_error(&job.id,e,close);
+                            job.native_receipt.send_replace(Some(Err(error.clone())));
+                            Err(error)
+                        },
                     }
                 } else {
                     self.finish_local(&job, false);
+                    job.native_receipt.send_replace(Some(Ok(rejected_wire(&job.id))));
                     Err(e)
                 }
             }
@@ -1024,6 +1169,17 @@ impl SendCoordinator {
                 return Ok(false);
             }
             state.terminal = Some(terminal);
+            job.external_cancel.cancel();
+            if state.native_acceptance.is_none() {
+                let terminal = state.terminal.as_ref().expect("terminal inserted");
+                if terminal.status == "failed" && terminal.retract_user_message {
+                    let mut rejected = identity_wire(&job.id);
+                    put(&mut rejected, "accepted", W::Bool(false));
+                    job.native_receipt.send_replace(Some(Ok(rejected)));
+                } else {
+                    job.native_receipt.send_replace(Some(Err(fault("Send ended without a Native acceptance receipt"))));
+                }
+            }
         }
         let approvals = self.runtime.deny_approvals(&job.id);
         job.state.lock().unwrap().terminal_ready = true;
@@ -1054,11 +1210,16 @@ impl SendCoordinator {
         let id = &job.id;
         let mut activity = identity_wire(id);
         put(&mut activity, "status", tx(&terminal.status));
+        if terminal.retract_user_message {
+            put(&mut activity, "retractUserMessage", W::Bool(true));
+        }
         if let Err(e) = self.runtime.emit("activity", activity) {
             self.report(e);
         }
         if let Some(e) = terminal.error.clone() {
-            self.report(e);
+            if terminal.error_occurrence_id.is_none() {
+                self.report(e);
+            }
         }
         let display = async {
             self.runtime.finish_presentation(id.clone()).await?;
@@ -1169,6 +1330,8 @@ mod tests {
     }
     struct Runtime {
         log: SyncMutex<Vec<String>>,
+        retry: AtomicU8,
+        captured: SyncMutex<Option<W>>,
         entered: Notify,
         admission: Mutex<Option<oneshot::Receiver<R<W>>>>,
         released: Notify,
@@ -1183,6 +1346,8 @@ mod tests {
             (
                 Arc::new(Self {
                     log: SyncMutex::new(vec![]),
+                    retry: AtomicU8::new(0),
+                    captured: SyncMutex::new(None),
                     entered: Notify::new(),
                     admission: Mutex::new(Some(rx)),
                     released: Notify::new(),
@@ -1193,6 +1358,7 @@ mod tests {
         }
     }
     impl SendRuntime for Runtime {
+        fn retry_maximum(&self)->u8 {self.retry.load(Ordering::Acquire)}
         fn validate_link(&self, _: &SendIdentity) -> R<()> {
             Ok(())
         }
@@ -1207,7 +1373,7 @@ mod tests {
                         endpoint: "test".into(),
                     },
                     terminal_directory: PathBuf::new(),
-                    root_payload: request,
+                    root_payload: obj([("request",request)]),
                 })
             })
         }
@@ -1229,8 +1395,9 @@ mod tests {
                 Ok(())
             })
         }
-        fn admit_root(&self, _: W) -> BoxFuture<'_, R<W>> {
+        fn admit_root(&self, payload: W) -> BoxFuture<'_, R<W>> {
             Box::pin(async move {
+                *self.captured.lock().unwrap()=Some(payload);
                 self.record("root");
                 self.entered.notify_one();
                 let rx = self.admission.lock().await.take().unwrap();
@@ -1290,6 +1457,28 @@ mod tests {
         w(
             r#"{"kind":"send_finished","conversationId":"c","sendId":"s","status":"completed","throughPosition":"18446744073709551615"}"#,
         )
+    }
+    #[tokio::test]
+    async fn retry_snapshot_and_native_acceptance_are_not_http_ack() {
+        let (runtime,ack)=Runtime::new();
+        runtime.retry.store(3,Ordering::Release);
+        let c=SendCoordinator::new(runtime.clone());
+        let task=tokio::spawn({let c=c.clone();async move{c.send_confirmed(request()).await}});
+        runtime.entered.notified().await;
+        runtime.retry.store(0,Ordering::Release);
+        assert_eq!(runtime.captured.lock().unwrap().as_ref().unwrap().get("request").unwrap().get("maxRequestRetries"),Some(&serde_json::json!(3).into()));
+        ack.send(Ok(w(r#"{"accepted":true,"sendId":"s"}"#))).unwrap();
+        let id=send_model::request_identity(&request()).unwrap();
+        let job=c.state.lock().unwrap().jobs.get(&id).unwrap().clone();
+        receipt(job.admission.subscribe()).await.unwrap();
+        assert!(!task.is_finished());
+        assert!(!runtime.log.lock().unwrap().iter().any(|v|v=="running"));
+        let frame=w(r#"{"kind":"send_accepted","conversationId":"c","sendId":"s","commandId":"1","receipt":{"state":"request","result":{"state":"request"}}}"#);
+        assert!(c.on_native_accepted(&frame).unwrap());
+        assert!(!c.on_native_accepted(&frame).unwrap());
+        assert_eq!(task.await.unwrap().unwrap().get("accepted"),Some(&W::Bool(true)));
+        assert!(c.on_terminal(&terminal()).unwrap());
+        c.wait_finished(&id).await.unwrap();
     }
     #[tokio::test]
     async fn marker_before_admission_waits_actual_release_and_preserves_seal_order() {

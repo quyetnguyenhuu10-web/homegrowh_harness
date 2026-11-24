@@ -59,6 +59,9 @@ fn identity(v: &W) -> R<SendIdentity> {
 }
 /// Required application capabilities: no default approval, draft or file-change receipt.
 pub trait SendApplication: SendEvents + Send + Sync + 'static {
+    fn external_tool(&self, _id: SendIdentity, _frame: W) -> BoxFuture<'_, R<W>> {
+        Box::pin(async { Err(fault("external_tool","Extension Host unavailable")) })
+    }
     fn conversation_tool(
         &self,
         id: SendIdentity,
@@ -183,6 +186,55 @@ impl<A> Clone for Bridge<A> {
     }
 }
 impl<A: SendApplication> Bridge<A> {
+    fn external_request(&self, frame: W) -> R<()> {
+        let id = identity(&frame)?;
+        let request = field(&frame,"requestId")?.to_owned();
+        let coordinator = self.coordinator()?;
+        if !coordinator.owns_send(&id) { return Ok(()); }
+        let replay = {
+            let mut map = self.0.requests.lock().unwrap();
+            map.retain(|_,v|coordinator.owns_send(&v.id));
+            let fingerprint = frame.to_json();
+            if let Some(e) = map.get_mut(&request) {
+                if e.fingerprint != fingerprint { return Err(fault("external_tool","External request replay changed")); }
+                if let Phase::Unconfirmed(v) = &e.phase {
+                    let v = v.clone();
+                    e.phase = Phase::Submitting;
+                    Some(v)
+                } else { return Ok(()); }
+            } else {
+                if map.len()>=2048 { return Err(fault("external_tool","Too many pending tool requests")); }
+                map.insert(request.clone(),Entry{id:id.clone(),fingerprint,phase:Phase::Executing});
+                None
+            }
+        };
+        let this=self.clone();
+        tokio::spawn(async move {
+            let submission = if let Some(v)=replay { v } else {
+                let result = this.0.app.external_tool(id.clone(),frame.clone()).await;
+                let result = match result {
+                    Ok(v)=>obj([("value",v),("error",W::Null)]),
+                    Err(e)=>obj([("value",W::Null),("error",error_wire(&e))]),
+                };
+                let mut fields = frame.as_object().expect("validated").clone();
+                for k in ["kind","toolName","arguments"] { fields.shift_remove(&crate::dependencies::json_wire::WireText::from(k)); }
+                fields.insert("result".into(),result);
+                let v=W::Object(fields);
+                if let Some(e)=this.0.requests.lock().unwrap().get_mut(&request) {e.phase=Phase::Submitting;}
+                v
+            };
+            if coordinator.agent_source(&id,"external_tool").is_err() { return; }
+            let ack=this.0.root.external_tool_result(submission.clone(), &CancellationToken::new()).await.and_then(|v| {
+                if v.get("accepted").and_then(W::as_bool)==Some(true) {Ok(())}
+                else {Err(fault("external_tool","Root did not acknowledge external result"))}
+            });
+            if let Some(e)=this.0.requests.lock().unwrap().get_mut(&request) {
+                e.phase=if ack.is_ok(){Phase::Acked}else{Phase::Unconfirmed(submission)};
+            }
+            if let Err(e)=ack {this.report_error(e);}
+        });
+        Ok(())
+    }
     fn coordinator(&self) -> R<Arc<SendCoordinator>> {
         self.0
             .links
@@ -301,8 +353,19 @@ impl<A: SendApplication> PresentationHooks for Bridge<A> {
     fn on_tool_request(&self, frame: W) -> R<()> {
         self.request(frame)
     }
+    fn on_external_tool_request(&self, frame: W) -> R<()> { self.external_request(frame) }
     fn on_send_finished(&self, frame: W) -> R<()> {
         self.coordinator()?.on_terminal(&frame).map(|_| ())
+    }
+    fn on_send_accepted(&self, frame: W) -> R<()> {
+        self.coordinator()?.on_native_accepted(&frame).map(|_| ())
+    }
+    fn on_send_error(&self, frame: W) -> R<()> {
+        self.coordinator()?.on_native_error(&frame).map(|_| ())
+    }
+    fn on_stream_failure(&self, error: &WireHhError) -> R<()> {
+        self.coordinator()?.stream_failed(error);
+        Ok(())
     }
     fn on_input_included(&self, frame: W) -> R<()> {
         self.0.app.input_included(frame)

@@ -1,0 +1,56 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "ToolCatalog",
+      "description": "Optional schema lookup when you forget a tool name, arguments, or connected MCP server ID. NOT required before Execute: every registered native tool (standard, extension, computer_use) is directly callable, and Execute can resolve connected MCP aliases on demand. action=list_native lists available native groups and their complete original schemas; action=native returns one group's schemas without enabling anything; action=list_mcp lists connected MCP servers; action=mcp returns original schemas for explicitly selected connected servers. This tool never grants permissions. Results are readable text containing JSON.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {"type": "string", "enum": ["list_native", "list_mcp", "native", "mcp"]},
+          "group": {"type": "string", "description": "Required for action=native; lookup only, does not activate or authorize the group."},
+          "servers": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": true, "description": "Required for action=mcp; lookup connected servers' tools, not a permission grant."}
+        },
+        "required": ["action"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "Execute",
+      "strict": false,
+      "description": "Call any known registered native tool DIRECTLY, without first calling ToolCatalog; computer_use and extension groups need no activation. Also call known MCP aliases directly: connected MCP servers are resolved on demand. Use ToolCatalog only if you need to look up a forgotten name or exact original schema. Execute accepts 1..64 calls and requires a top-level statusMessage: a short, user-facing description of what you are doing. REUSE EXACTLY THE SAME statusMessage for successive Execute batches continuing the same activity; the UI combines equal messages into one activity group. Do not invent alternative wording for each batch. Change statusMessage when the activity actually changes. statusMessage is not a permission or a tool argument. Each calls[].data is the EXACT original tool arguments object, unchanged. Every child has a distinct id. Independent read-only calls may run concurrently; stateful calls retain order. Host sandbox permissions, Computer Use session registration and Extension deployment approvals still apply. Results match calls[].id; never nest ToolCatalog inside Execute.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "statusMessage": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "\\S",
+            "description": "Brief user-facing message explaining what you are doing with this tool batch (e.g. 'Checking the relevant source files'). Reuse the EXACT SAME statusMessage for every subsequent Execute batch that continues the SAME activity; identical messages are merged into one UI group. Never make up a different statusMessage just because you are calling another batch. Change it only when the actual activity changes. Describe current action, not expected results or private reasoning. This is presentation-only and never grants permissions or changes calls[].data."
+          },
+          "calls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "tool": {"type": "string", "minLength": 1},
+                "data": {"type": "object", "additionalProperties": true}
+              },
+              "required": ["id", "tool", "data"]
+            }
+          }
+        },
+        "required": ["statusMessage", "calls"]
+      }
+    }
+  }
+]

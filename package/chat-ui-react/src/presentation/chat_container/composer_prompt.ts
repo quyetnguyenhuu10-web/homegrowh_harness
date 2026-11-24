@@ -154,12 +154,13 @@ export function insertPromptReference(prompt: ComposerPrompt, server: ChatCompos
 
 /** Existing failed Send payloads carry names/IDs, not editor offsets. */
 export function recoverPrompt(prompt: ComposerPrompt, text: string, servers: readonly ChatComposerMcp[]): ComposerPrompt {
-  let next = prompt.text.trim() ? promptText(prompt) === text ? prompt
-    : editPrompt(prompt, prompt.text.length, prompt.text.length, "\n\n" + text)
-    : { text, references: [] }
+  // The Send owner deduplicates by (conversationId, sendId), never by text.
+  // Preserve even whitespace-only current input and search only the recovered suffix.
+  const separator = prompt.text.length && text.length ? "\n\n" : ""
+  let next: ComposerPrompt = { text: prompt.text + separator + text, references: [...prompt.references] }
+  const suffix = prompt.text.length + separator.length
   for (const server of servers) {
-    if (next.references.some(reference => reference.server.serverId === server.serverId)) continue
-    const start = next.text.indexOf(server.name)
+    const start = next.text.indexOf(server.name, suffix)
     if (start >= 0 && !next.references.some(reference => start < reference.end && start + server.name.length > reference.start))
       next = { ...next, references: [...next.references, { start, end: start + server.name.length, server }]
         .sort((a, b) => a.start - b.start) }

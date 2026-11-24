@@ -566,7 +566,7 @@ mod tests {
             let catalog = Catalog::open(&root, root.join("catalog.sqlite")).unwrap();
             let owner = catalog.create(Some("native_pipeline")).unwrap();
             let registry =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../configs/model_protocol.json");
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("configs/model_protocol.json");
             Self {
                 root,
                 owner,
@@ -767,6 +767,186 @@ mod tests {
         assert!(pipe.persist_terminal_inbox(&changed).is_err());
     }
 
+    #[tokio::test]
+    async fn root_history_range_sse_selectors_and_snapshot() {
+        use base64::Engine as _;
+        use crate::{coordinator::RootCoordinator, http::ListenerConfig, static_config::RootConfig, transport::{RootHttpOptions, RootHttpServer}};
+        use http_body_util::{BodyExt, Full};
+        use hyper::{body::Bytes, Request};
+        use hyper_util::rt::TokioIo;
+        use std::{net::SocketAddr, sync::Arc};
+        async fn request(addr: SocketAddr, query: Value) -> hyper::Response<hyper::body::Incoming> {
+            request_on(addr,"/v1/conversation/history/stream",query).await
+        }
+        async fn request_on(addr: SocketAddr, path: &str, query: Value) -> hyper::Response<hyper::body::Incoming> {
+            let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(
+                tokio::net::TcpStream::connect(addr).await.unwrap()
+            )).await.unwrap();
+            tokio::spawn(async move { connection.await.unwrap(); });
+            sender.send_request(Request::builder().method("POST").uri(path)
+                .header("host",addr.to_string()).header("content-type","application/json")
+                .header("authorization",format!("Bearer {}","a".repeat(64)))
+                .body(Full::new(Bytes::from(query.to_string()))).unwrap()).await.unwrap()
+        }
+        let f = TestOwner::new();
+        let store = ConversationEventStore::open(&f.owner).unwrap();
+        let db = rusqlite::Connection::open(store.path()).unwrap();
+        let append = |row: i64, content: &str| {
+            db.execute("INSERT INTO events(row_position,kind,sequence,timestamp_ms,source,level,type,references_json,data_json) VALUES(?1,'event','1',?2,'database',2,'user_message','[]',?3)",
+                rusqlite::params![row,(100-row).to_string(),json!({"content":content,"input_id":format!("input-{row}")}).to_string()]).unwrap();
+        };
+        let large = "Tiếng Việt🙂".repeat(15000);
+        append(2,"first"); append(7,"second"); append(19,&large); append(42,"last");
+        let mut server = RootHttpServer::open(RootHttpOptions {
+            listener: ListenerConfig {host:"127.0.0.1".into(),port:0,token:Some("a".repeat(64)),tls_enabled:false},
+            tls:None,
+            operations:Some(Arc::new(RootCoordinator::open(RootConfig {
+                root:f.root.clone(),runtime_path:f.registry.clone(),backend_config_path:f.registry.clone(),
+                database_root:f.root.clone(),catalog_db_path:f.root.join("catalog.sqlite"),
+                protocol_path:f.registry.clone(),native_executable:std::env::current_exe().unwrap(),
+            }).unwrap())),
+        }).await.unwrap();
+        let addr = server.local_addr();
+        async fn check(addr:SocketAddr, query:Value, positions:&[&str], snapshot:&str, older:bool,newer:bool, large:&str) {
+            let response=request(addr,query.clone()).await;
+            assert_eq!(response.status().as_u16(),200);
+            assert_eq!(response.headers()["content-type"],"text/event-stream; charset=utf-8");
+            let wire=String::from_utf8(response.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+            let frames:Vec<Value>=wire.lines().filter_map(|l|l.strip_prefix("data: ")).map(|l|serde_json::from_str(l).unwrap()).collect();
+            let first=frames.first().unwrap(); let end=frames.last().unwrap();
+            assert_eq!(first["kind"],"history_begin"); assert_eq!(end["kind"],"history_end","{end}");
+            for boundary in [first,end] {
+                assert_eq!(boundary["selector"],query["selector"]);
+                assert_eq!(boundary["snapshotPosition"],snapshot);
+                assert_eq!(boundary["firstPosition"],json!(positions.first()));
+                assert_eq!(boundary["lastPosition"],json!(positions.last()));
+                assert_eq!(boundary["hasOlder"],older); assert_eq!(boundary["hasNewer"],newer);
+            }
+            assert_eq!(end["rowCount"],positions.len());
+            let mut bytes=Vec::new(); let mut actual=Vec::new(); let mut split=false;
+            for frame in &frames[1..frames.len()-1] {
+                assert_eq!(frame["kind"],"history_chunk");
+                assert_eq!(frame["conversationId"],query["conversationId"]);
+                assert_eq!(frame["snapshotPosition"],snapshot);
+                assert_eq!(frame["rowPosition"],positions[actual.len()]);
+                assert_eq!(frame["offset"],bytes.len());
+                let chunk=base64::engine::general_purpose::STANDARD.decode(frame["bytesBase64"].as_str().unwrap()).unwrap();
+                assert!(chunk.len()<=48*1024); bytes.extend(chunk);
+                let total=frame["totalBytes"].as_u64().unwrap() as usize;
+                assert!(bytes.len()<=total);
+                if bytes.len()==total {
+                    let pair:Value=serde_json::from_slice(&bytes).unwrap();
+                    let position=crate::native_session::uint64_value(&pair["event"]["row_position"]).unwrap().to_string();
+                    assert_eq!(position,positions[actual.len()]);
+                    assert_eq!(pair["fragment"]["action"],"user");
+                    assert_eq!(pair["fragment"]["message"]["role"],"user");
+                    assert_eq!(pair["fragment"]["message"]["content"],pair["event"]["data"]["content"]);
+                    if position=="19" { assert_eq!(pair["event"]["data"]["content"],large); }
+                    actual.push(position); bytes.clear();
+                } else { split=true; }
+            }
+            assert!(bytes.is_empty()); assert_eq!(actual,positions);
+            assert_eq!(split,positions.contains(&"19"));
+        }
+        let query=|selector:&str,anchor:Option<&str>,count:usize,snapshot:Option<&str>| {
+            let mut q=json!({"conversationId":f.owner.id,"selector":selector,"rowCount":count});
+            if let Some(v)=anchor { q["startRow"]=json!(v); }
+            if let Some(v)=snapshot { q["snapshotPosition"]=json!(v); }
+            q
+        };
+        check(addr,query("latest",None,2,None),&["19","42"],"42",true,false,&large).await;
+        append(50,"live");
+        check(addr,query("earliest",None,2,Some("42")),&["2","7"],"42",false,true,&large).await;
+        check(addr,query("start",Some("7"),2,Some("42")),&["7","19"],"42",true,true,&large).await;
+        check(addr,query("start",Some("8"),2,Some("42")),&["19","42"],"42",true,false,&large).await;
+        check(addr,query("before",Some("19"),2,Some("42")),&["2","7"],"42",false,true,&large).await;
+        check(addr,query("after",Some("7"),2,Some("42")),&["19","42"],"42",true,false,&large).await;
+        check(addr,query("before",Some("2"),2,Some("42")),&[],"42",false,true,&large).await;
+        check(addr,query("after",Some("42"),2,Some("42")),&[],"42",true,false,&large).await;
+        check(addr,query("after",Some("42"),2,None),&["50"],"50",true,false,&large).await;
+        check(addr,query("latest",None,1,Some("0")),&[],"0",false,false,&large).await;
+        let catalog=Catalog::open(&f.root,f.root.join("catalog.sqlite")).unwrap();
+        let empty=catalog.create(Some("empty")).unwrap();
+        check(addr,json!({"conversationId":empty.id,"selector":"latest","rowCount":10}),&[],"0",false,false,&large).await;
+        for q in [query("start",None,2,None),query("latest",Some("2"),2,None),query("latest",None,0,None),query("latest",None,1025,None),query("after",Some("07"),2,None)] {
+            let res=request(addr,q).await; assert_eq!(res.status().as_u16(),400);
+        }
+        assert_eq!(request(addr,query("latest",None,2,Some("51"))).await.status().as_u16(),409);
+        let backfilled: i64 = db.query_row("SELECT COUNT(*) FROM events WHERE normalized_json IS NOT NULL",[],|r|r.get(0)).unwrap();
+        assert_eq!(backfilled,0,"history range must not backfill legacy rows");
+        let insert_tool = |db: &rusqlite::Connection,row:i64,run:&str,turn:Value,ready:bool| {
+            db.execute("INSERT INTO events(row_position,kind,sequence,timestamp_ms,source,level,type,references_json,data_json) VALUES(?1,'event','1','100','sessions_v2',2,'tool_snapshot',?2,?3)",
+                rusqlite::params![row,json!([{"type":"desktop_run_id","value":run}]).to_string(),
+                    json!({"turn_id":turn,"tool_index":0,"ready":ready,"tool_call":{"id":"shared","type":"function","function":{"name":"read","arguments":"{}"}}}).to_string()]).unwrap();
+        };
+        insert_tool(&db,60,"run-a",json!(9),true);
+        insert_tool(&db,61,"run-a",json!(9),true);
+        insert_tool(&db,62,"run-a",json!(9),false);
+        insert_tool(&db,65,"other-run",json!(9),true);
+        insert_tool(&db,80,"run-a",crate::native_session::tagged_uint64(u64::MAX),true);
+        append(90,"after tools");
+        let lookup = |conversation:&str,before:&str,snapshot:&str,run:&str,turn:Option<&str>| {
+            let mut q=json!({"conversationId":conversation,"snapshotPosition":snapshot,"beforePosition":before,"runId":run,"callId":"shared"});
+            if let Some(turn)=turn {q["turnId"]=json!(turn);}
+            q
+        };
+        async fn lookup_position(addr:SocketAddr, query:Value, expected:Option<&str>) {
+            let response=request_on(addr,"/v1/conversation/history/lookup",query.clone()).await;
+            assert_eq!(response.status().as_u16(),200);
+            let wire=String::from_utf8(response.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+            let frames:Vec<Value>=wire.lines().filter_map(|l|l.strip_prefix("data: ")).map(|l|serde_json::from_str(l).unwrap()).collect();
+            assert_eq!(frames[0]["selector"],"tool_snapshot");
+            let end=frames.last().unwrap();
+            assert_eq!(end["kind"],"history_end","{wire}");
+            for f in [&frames[0],end] {
+                assert_eq!(f["firstPosition"],json!(expected)); assert_eq!(f["lastPosition"],json!(expected));
+                assert_eq!(f["hasOlder"],false); assert_eq!(f["hasNewer"],false);
+                assert_eq!(f["snapshotPosition"],query["snapshotPosition"]);
+                assert_eq!(f["conversationId"],query["conversationId"]);
+            }
+            assert_eq!(end["rowCount"],usize::from(expected.is_some()));
+            if let Some(position)=expected {
+                let frame=&frames[1]; assert_eq!(frame["rowPosition"],position);
+                let bytes=base64::engine::general_purpose::STANDARD.decode(frame["bytesBase64"].as_str().unwrap()).unwrap();
+                let pair:Value=serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(pair["event"]["type"],"tool_snapshot");
+                assert_eq!(pair["event"]["references"][0]["value"],query["runId"]);
+                assert_eq!(pair["event"]["data"]["tool_call"]["id"],query["callId"]);
+                assert_eq!(pair["event"]["data"]["ready"],true);
+            } else { assert_eq!(frames.len(),2); }
+        }
+        lookup_position(addr,lookup(&f.owner.id,"65","65","run-a",None),Some("61")).await;
+        lookup_position(addr,lookup(&f.owner.id,"61","90","run-a",None),Some("60")).await;
+        lookup_position(addr,lookup(&f.owner.id,"90","90","run-a",Some("9")),Some("61")).await;
+        lookup_position(addr,lookup(&f.owner.id,"90","90","run-a",Some("18446744073709551615")),Some("80")).await;
+        lookup_position(addr,lookup(&f.owner.id,"90","90","other-run",None),Some("65")).await;
+        lookup_position(addr,lookup(&f.owner.id,"90","90","missing-run",None),None).await;
+        let ambiguous=request_on(addr,"/v1/conversation/history/lookup",lookup(&f.owner.id,"90","90","run-a",None)).await;
+        assert_eq!(ambiguous.status().as_u16(),409);
+        // Old DB fixture: no new tables/triggers yet. Opening the range does
+        // not index legacy rows. Explicit migration is the only backfill path.
+        let legacy=catalog.create(Some("legacy-tool-history")).unwrap();
+        let legacy_db=rusqlite::Connection::open(legacy.directory.join(&legacy.database_file)).unwrap();
+        legacy_db.execute_batch(include_str!("event_store_schema.sql")).unwrap();
+        insert_tool(&legacy_db,2,"legacy-run",json!(9),true);
+        legacy_db.execute("INSERT INTO events(row_position,kind,sequence,timestamp_ms,source,level,type,references_json,data_json) VALUES(5,'event','1','100','database',2,'user_message','[]','{\"content\":\"legacy\"}')",[]).unwrap();
+        check(addr,json!({"conversationId":legacy.id,"selector":"latest","rowCount":1}),&["5"],"5",true,false,&large).await;
+        let unavailable=request_on(addr,"/v1/conversation/history/lookup",lookup(&legacy.id,"5","5","legacy-run",None)).await;
+        assert_eq!(unavailable.status().as_u16(),503);
+        let indexed:i64=legacy_db.query_row("SELECT COUNT(*) FROM history_tool_snapshots",[],|r|r.get(0)).unwrap();
+        assert_eq!(indexed,0);
+        let legacy_store=ConversationEventStore::open(&legacy).unwrap();
+        legacy_store.migrate_history_tool_index().unwrap();
+        legacy_store.migrate_history_tool_index().unwrap();
+        lookup_position(addr,lookup(&legacy.id,"5","5","legacy-run",None),Some("2")).await;
+        // Index maintenance handles an actual raw-row change and removal.
+        db.execute("DELETE FROM events WHERE row_position=80",[]).unwrap();
+        lookup_position(addr,lookup(&f.owner.id,"90","90","run-a",None),Some("61")).await;
+        db.execute("UPDATE events SET data_json=json_set(data_json,'$.ready',json('false')) WHERE row_position=61",[]).unwrap();
+        lookup_position(addr,lookup(&f.owner.id,"90","90","run-a",None),Some("60")).await;
+        server.close().await.unwrap();
+    }
+
     /// Actual Native Request against a loopback-only SSE provider. The unique
     /// synthetic credential is created/deleted through the Native credential CLI.
     #[cfg(windows)]
@@ -923,7 +1103,11 @@ mod tests {
         let stream = request(addr, "GET", "/session-events", Value::Null).await;
         assert_eq!(stream.status().as_u16(), 200);
         let mut stream = stream.into_body();
-        let payload = json!({"request":{"conversationId":fixture.owner.id,"sendId":"http-native-run","text":"fixture","images":[image]},"model":model});
+        let payload = json!({"request":{"conversationId":fixture.owner.id,"sendId":"http-native-run","text":"fixture","images":[image],"maxRequestRetries":0},"model":model});
+        let mut invalid = payload.clone();
+        invalid["request"]["maxRequestRetries"] = json!(6);
+        let bad = request(addr,"POST","/v1/session/send",invalid).await;
+        assert_eq!(bad.status().as_u16(),400);
         assert_eq!(
             post(addr, "/v1/session/send", payload.clone(), 202).await,
             json!({"accepted":true,"sendId":"http-native-run"})
@@ -934,6 +1118,8 @@ mod tests {
         );
         let mut raw = Vec::new();
         let mut calls = 0;
+        let mut accepted = None;
+        let mut register_receipt = None;
         let mut finished = false;
         let mut eof = false;
         let mut through = String::new();
@@ -947,7 +1133,21 @@ mod tests {
                     let frame:Value=serde_json::from_str(line).unwrap();
                     assert_eq!(frame["conversationId"],fixture.owner.id);
                     assert_eq!(frame["sendId"],"http-native-run");
+                    if frame["event"]["type"] == "command_finished" && frame["event"]["data"]["command"] == "register_session" {
+                        register_receipt = crate::native_session::uint64_value(&frame["event"]["command_id"]).map(|n|n.to_string());
+                    }
+                    if frame["event"]["type"] == "request_start" {
+                        assert!(accepted.is_some(), "Native acceptance must precede model request");
+                    }
                     match frame["kind"].as_str(){
+                        Some("send_accepted")=>{
+                            assert!(accepted.is_none(),"duplicate Native acceptance");
+                            assert_eq!(frame["receipt"]["state"],"request");
+                            assert_eq!(frame["receipt"]["result"]["state"],"request");
+                            accepted=frame["commandId"].as_str().map(str::to_owned);
+                            assert_eq!(accepted,register_receipt);
+                        }
+                        Some("send_error")=>panic!("Unexpected physical Send error: {frame}"),
                         Some("tool_request")=>{
                             let args=&frame["args"];
                             let native_id=&args["packet"]["id"];
@@ -975,6 +1175,7 @@ mod tests {
             }
         }).await.unwrap();
         assert_eq!(calls, 3);
+        assert!(accepted.is_some());
         let states = post(
             addr,
             "/v1/session/states",
@@ -1023,6 +1224,85 @@ mod tests {
             && m["content"].as_array().is_some_and(|a| a.iter().any(
                 |p| p["image_url"] == format!("hhasset:{}.png", image["id"].as_str().unwrap())
             ))));
+        // Verify the actual HTTP SSE history endpoint is ordered and paged
+        // against the same persisted event/fragment pairs. Append after the
+        // first page: subsequent pages must respect the original boundary.
+        let store = ConversationEventStore::open(&fixture.owner).unwrap();
+        let mut large = event(900001,"fixture","large_history_record",json!({"text":"Tiếng Việt🙂".repeat(12000)})).to_runtime_value();
+        large["references"] = json!([{"type":"desktop_run_id","value":"history-fixture"}]);
+        let raw = large.to_string();
+        store.append_session_prefix(&[crate::event_store::PreparedDelivery{
+            delivery_id:"history-fixture:large".into(),raw_event_json:raw,normalized_json:None,persist_event:true
+        }],&[]).unwrap();
+        let expected = store.read_canonical_events().unwrap().wire();
+        let mut after = "0".to_owned();
+        let mut snapshot = None;
+        let mut restored_events = Vec::<Value>::new();
+        let mut restored_fragments = Vec::<Value>::new();
+        let mut split = false;
+        let mut pages = 0;
+        loop {
+            let mut query = json!({"conversationId":fixture.owner.id,"selector":"after","startRow":after,"rowCount":5});
+            if let Some(ref s) = snapshot { query["snapshotPosition"]=json!(s); }
+            let response = request(addr,"POST","/v1/conversation/history/stream",query).await;
+            assert_eq!(response.status().as_u16(),200);
+            assert_eq!(response.headers()["content-type"],"text/event-stream; charset=utf-8");
+            let wire = String::from_utf8(response.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+            let frames:Vec<Value> = wire.lines().filter_map(|l|l.strip_prefix("data: ")).map(|l|serde_json::from_str(l).unwrap()).collect();
+            assert_eq!(frames.first().unwrap()["kind"],"history_begin");
+            let boundary=frames[0]["snapshotPosition"].as_str().unwrap().to_owned();
+            if let Some(ref old) = snapshot { assert_eq!(old,&boundary); }
+            else { snapshot=Some(boundary.clone()); }
+            assert_eq!(frames[0]["selector"],"after");
+            let mut count = 0;
+            let mut bytes=Vec::new();
+            let mut row_position=String::new();
+            for f in &frames[1..frames.len()-1] {
+                assert_eq!(f["kind"],"history_chunk","{f}");
+                assert_eq!(f["conversationId"],fixture.owner.id);
+                assert_eq!(f["snapshotPosition"],boundary);
+                let row=f["rowPosition"].as_str().unwrap();
+                if bytes.is_empty() { row_position=row.to_owned(); }
+                assert_eq!(row,row_position);
+                assert_eq!(f["offset"].as_u64().unwrap() as usize,bytes.len());
+                let chunk=base64::engine::general_purpose::STANDARD.decode(f["bytesBase64"].as_str().unwrap()).unwrap();
+                assert!(chunk.len()<=48*1024);
+                bytes.extend_from_slice(&chunk);
+                let total=f["totalBytes"].as_u64().unwrap() as usize;
+                assert!(bytes.len()<=total);
+                if bytes.len()==total {
+                    let pair:Value=serde_json::from_slice(&bytes).unwrap();
+                    assert_eq!(crate::native_session::uint64_value(&pair["event"]["row_position"]).unwrap().to_string(),row_position);
+                    restored_events.push(pair["event"].clone());
+                    restored_fragments.push(pair["fragment"].clone());
+                    count += 1;
+                    bytes.clear();
+                } else { split=true; }
+            }
+            assert!(bytes.is_empty());
+            let end=frames.last().unwrap();
+            assert_eq!(end["kind"],"history_end","{end}");
+            assert_eq!(end["snapshotPosition"],boundary);
+            assert_eq!(end["rowCount"],count);
+            assert_eq!(end["firstPosition"],frames[0]["firstPosition"]);
+            assert_eq!(end["lastPosition"],frames[0]["lastPosition"]);
+            assert_eq!(end["hasOlder"],frames[0]["hasOlder"]);
+            assert_eq!(end["hasNewer"],frames[0]["hasNewer"]);
+            after=end["lastPosition"].as_str().unwrap().to_owned();
+            pages+=1;
+            if pages==1 {
+                let later=event(900002,"fixture","post_snapshot",json!({"text":"excluded"})).to_runtime_value();
+                store.append_session_prefix(&[crate::event_store::PreparedDelivery{
+                    delivery_id:"history-fixture:later".into(),raw_event_json:later.to_string(),normalized_json:None,persist_event:true
+                }],&[]).unwrap();
+            }
+            if end["hasNewer"]==false { break; }
+            assert!(pages<100);
+        }
+        assert!(pages>1 && split);
+        assert_eq!(json!(restored_events),expected["events"]);
+        assert_eq!(json!(restored_fragments),expected["fragments"]);
+        println!("History SSE: {pages} ordered pages, large Unicode row fragmented, post-snapshot append excluded");
         let feedback = post(
             addr,
             "/v1/session/feedback",
@@ -1174,8 +1454,8 @@ mod tests {
                     let request_json: Value = serde_json::from_slice(&body).unwrap();
                     if http_coordinator{
                         assert!(request_json["messages"].as_array().unwrap().iter().any(|m|
-                            m["role"] == "system" && m["content"] == include_str!("../../../src/prompt/GUIDE_TOOL.md").trim()),
-                            "Provider must receive the original Root guide");
+                            m["role"] == "system" && m["content"] == "  G4 Chat guide: Tiếng Việt\n\n  "),
+                            "Provider must receive the exact Chat guide");
                         // A slow provider must not trigger repeated status commands.
                         tokio::time::sleep(Duration::from_millis(1200)).await;
                         // Native materialized the stored reference into an
@@ -1221,10 +1501,12 @@ mod tests {
         prior.checkpoint().unwrap();
         assert_eq!(prior.flush().unwrap().events, 2);
         let mut pipe = fixture.pipeline();
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let runtime_path = PathBuf::from(std::env::var_os("HH_G4_RUNTIME_CONFIG")
+            .expect("Native fixture requires explicit HH_G4_RUNTIME_CONFIG"));
         let root = RootConfig {
-            root: repo.clone(),
-            runtime_path: repo.join("configs/runtimev2.toml"),
+            root: repo.into(),
+            runtime_path,
             backend_config_path: repo.join("configs/backend.toml"),
             database_root: fixture.root.clone(),
             catalog_db_path: fixture.root.join("catalog.sqlite"),
@@ -1234,7 +1516,8 @@ mod tests {
         let registry = ProtocolRegistry::load(&root.protocol_path).unwrap();
         let definitions = if with_tools {
             let all: Value = serde_json::from_slice(
-                &fs::read(repo.join("package/tools/src/tool_groups/standard.json")).unwrap(),
+                &fs::read(std::env::var_os("HH_G4_TOOL_DEFINITIONS")
+                    .expect("Tool fixture requires explicit HH_G4_TOOL_DEFINITIONS")).unwrap(),
             )
             .unwrap();
             let definitions: Vec<_> = all
@@ -1254,7 +1537,7 @@ mod tests {
             "model":{"id":"g4-native-request","url":format!("http://{address}/v1/chat/completions"),
                 "credential_signature":credential.signature,"provider_id":"hh-stress","protocol_id":"mock_chat","transport_id":"http_sse","transcript":false},
             "protocol":{"include_thinking_in_history":false},
-            "conversation":{"compaction_prompt":"Summarize.","context_prompt":""},
+            "conversation":{"compaction_prompt":"Summarize.","context_prompt":"  G4 Chat guide: Tiếng Việt\n\n  "},
             "tools":{"definitions":definitions,"result_timeout_ms":5000},
             "context":{"limit_tokens":8192,"compact_threshold_tokens":4096},
             "runtime":{"session_timeout_ms":15000}
@@ -1729,7 +2012,8 @@ mod tests {
         };
         let fixture = TestOwner::new();
         let mut pipe = fixture.pipeline();
-        let config_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../configs");
+        let runtime_path = PathBuf::from(std::env::var_os("HH_G4_RUNTIME_CONFIG")
+            .expect("Native fixture requires explicit HH_G4_RUNTIME_CONFIG"));
         let config = json!({
             "model": {
                 "id": "g4-registration-only", "url": "http://127.0.0.1:1/v1/responses",
@@ -1745,7 +2029,7 @@ mod tests {
             "tools": {"definitions": [], "groups": {}, "result_timeout_ms": 5000},
             "context": {"limit_tokens": 8192, "compact_threshold_tokens": 4096},
             "runtime": {
-                "runtime_path": config_root.join("runtimev2.toml").to_string_lossy(),
+                "runtime_path": runtime_path.to_string_lossy(),
                 "session_timeout_ms": 10000,
                 "tool_executor": {
                     "endpoint": format!(r"\\.\pipe\hh-session-tool-{}", Uuid::new_v4()),

@@ -112,6 +112,7 @@ pub struct WorkspaceSendApplication {
     native: PathBuf,
     coordinator: OnceLock<Weak<SendCoordinator>>,
     workspace: OnceLock<Weak<super::workspace_service::WorkspaceService>>,
+    extension_host: OnceLock<Arc<super::extension_host::ExtensionHost>>,
     pub approvals: ToolApprovalOwner,
     pub drafts: Arc<DraftSendOwner>,
     // Undo/file persistence is serialized only within the linked conversation;
@@ -143,6 +144,7 @@ impl WorkspaceSendApplication {
             native,
             coordinator: OnceLock::new(),
             workspace: OnceLock::new(),
+            extension_host: OnceLock::new(),
             approvals,
             drafts,
             files: Mutex::new(HashMap::new()),
@@ -152,6 +154,9 @@ impl WorkspaceSendApplication {
         self.coordinator
             .set(Arc::downgrade(owner))
             .map_err(|_| fault("workspace_send", "Send coordinator already bound"))
+    }
+    pub fn bind_extension_host(&self, host: Arc<super::extension_host::ExtensionHost>) -> R<()> {
+        self.extension_host.set(host).map_err(|_|fault("extension_host","Extension Host already bound"))
     }
     pub(crate) fn bind_workspace(
         &self,
@@ -202,6 +207,15 @@ impl WorkspaceSendApplication {
                 &e,
             ))
         })?
+    }
+    pub async fn rows_for_sends(&self, conversation: &str, sends: Vec<String>) -> R<Vec<W>> {
+        let link = self.link(conversation)?;
+        let files = self.files(conversation);
+        tokio::task::spawn_blocking(move || {
+            files.lock().unwrap().owner.rows_for_sends(&link,&sends)
+                .map(|rows| rows.into_iter().map(W::from).collect())
+                .map_err(WireHhError::from)
+        }).await.map_err(|e| WireHhError::from(HhError::from_std_error("chat_workspace","file_changes_rows",&e)))?
     }
     pub async fn undo(&self, id: SendIdentity) -> R<W> {
         let guard = self
@@ -352,6 +366,35 @@ impl SendEvents for WorkspaceSendApplication {
     }
 }
 impl SendApplication for WorkspaceSendApplication {
+    fn external_tool(&self, id: SendIdentity, frame: W) -> BoxFuture<'_, R<W>> {
+        Box::pin(async move {
+            let coordinator=self.coordinator()?;
+            let cancel=coordinator.external_cancel(&id)?;
+            let invalid=||fault("external_tool","Invalid Extension tool request");
+            let args=frame.get("arguments").and_then(W::as_object).ok_or_else(invalid)?;
+            let field=|k:&str|frame.get(k).and_then(W::as_str).filter(|v|!v.is_empty()&&!v.contains('\0')).map(str::to_owned).ok_or_else(invalid);
+            let name=field("toolName")?;
+            let ext=frame.get("arguments").and_then(|a|a.get("extensionId")).and_then(W::as_str);
+            let valid_extension=|s:&str|s.len()<=80 && s.bytes().next().is_some_and(|b|b.is_ascii_lowercase()) && s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-');
+            let command=match name.as_str() {
+                "ExtensionList" if args.is_empty()=>obj([("method",st("list"))]),
+                "ExtensionOpen" if args.len()==1 && ext.is_some_and(valid_extension)=>obj([
+                    ("method",st("open")),("extensionId",st(ext.unwrap())),("conversationId",tx(&id.conversation_id))]),
+                "ExtensionDeploy" if args.len()==2 && ext.is_some_and(valid_extension)=>{
+                    let install=frame.get("arguments").and_then(|a|a.get("install")).and_then(W::as_bool).ok_or_else(invalid)?;
+                    let route=ToolRoute{request_id:field("requestId")?,turn_id:field("turnId")?,tool_index:field("toolIndex")?,tool_call_id:field("toolCallId")?};
+                    if !self.approvals.approve_extension(id.clone(),route,ext.unwrap().to_owned(),install,cancel.clone()).await? {
+                        return Err(HhError::new("chat_workspace","extension_deploy","permission_denied","Extension deployment was not approved").into());
+                    }
+                    obj([("method",st("deploy")),("extensionId",st(ext.unwrap())),("install",W::Bool(install))])
+                }
+                _=>return Err(invalid())
+            };
+            coordinator.agent_source(&id,"external_tool")?;
+            if cancel.is_cancelled(){return Err(fault("external_tool","Send cancelled before Host operation"));}
+            self.extension_host.get().ok_or_else(||fault("extension_host","Extension Host is not bound"))?.call(command,&cancel).await
+        })
+    }
     fn conversation_tool(
         &self,
         id: SendIdentity,

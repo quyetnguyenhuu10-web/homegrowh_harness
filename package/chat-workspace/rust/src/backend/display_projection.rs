@@ -948,6 +948,23 @@ fn tool_matches(tool: &W, id: &ToolIdentity) -> bool {
                 .is_none_or(|t| text(tool, "turn_id") == Some(t))
     }
 }
+/// Decode a raw Root snapshot using the same Chat projection identity as a
+/// snapshot inside the current range. Root does not construct display rows.
+pub fn lookup_tool_snapshot(owner:&WireText, parser:&ToolStatusParser, event:&W, identity:&ToolIdentity) -> DisplayResult<W> {
+    let parsed=parser.parse(event)?.filter(|v|string(v,"kind")==Some("snapshot"))
+        .ok_or_else(||err("Lookup returned a non-snapshot tool event"))?;
+    let run=reference(event,"desktop_run_id").cloned().ok_or_else(||err("Lookup snapshot lacks Send identity"))?;
+    let call=text(&parsed,"callId").ok_or_else(||err("Lookup snapshot lacks call identity"))?.clone();
+    let turn=text(&parsed,"turnId").ok_or_else(||err("Lookup snapshot lacks turn identity"))?.clone();
+    let id=WireText::from(tool_row_id(owner,&run,&turn,&call));
+    let tool=obj([
+        ("id",tx(&id)),("run_id",tx(&run)),("turn_id",tx(&turn)),("call_id",tx(&call)),
+        ("snapshot_position",tx(&position(event)?)),("name",parsed.get("name").ok_or_else(||err("Lookup snapshot lacks name"))?.clone()),
+        ("arguments",parsed.get("arguments").ok_or_else(||err("Lookup snapshot lacks arguments"))?.clone()),
+    ]);
+    if !tool_matches(&tool,identity) { return Err(err("Lookup returned mismatched tool identity")); }
+    Ok(tool)
+}
 fn batch_value<'a>(name: &str, result: Option<&'a W>) -> Option<&'a W> {
     if !matches!(name, "TerminalRun" | "TerminalWrite") {
         return None;
@@ -1278,11 +1295,29 @@ impl DisplayProjection {
         let at = stamp(event.get("timestamp_ms"))?;
         let source = string(event, "source");
         let mut row = None;
+        if run != "legacy-history"
+            && !matches!(ty,Some("tool_result"|"retry_waiting"|"retry_display_settled"))
+            && let Some(error)=d.get("error")
+            && crate::dependencies::error_contract::WireHhError::from_http_json(error.clone()).is_ok()
+        {
+            let occurrence=if source==Some("root") && ty==Some("send_error") {
+                text(d,"occurrenceId").cloned()
+            }else{
+                event.get("sequence").and_then(|v|v.as_text().cloned().or_else(||safe(v).map(|n|WireText::from(n.to_string()))))
+                    .map(|v|concat(&[&"native".into(),&v],":"))
+            };
+            if let Some(occurrence)=occurrence {
+                let id=concat(&[&"error".into(),&self.owner,&run,&occurrence],":");
+                self.rows.insert(id.clone(),obj([("type",st("error")),("id",tx(&id)),("sendId",tx(&run)),("error",error.clone())]));
+            }
+        }
         if ty == Some("user_message")
             && d.get("user_message_failed").and_then(W::as_bool) == Some(true)
             && string(d, "user_message_failure_stage") == Some("before_request")
         {
             if run != "legacy-history" && text(d, "input_id") == Some(&run) {
+                self.rows.retain(|_,row| type_is(row,"error") ||
+                    (text(row,"sendId")!=Some(&run) && text(row,"inputId")!=Some(&run)));
                 self.retracted_runs.insert(run);
             }
             return Ok(());
@@ -1470,9 +1505,10 @@ impl DisplayProjection {
             if string(&parsed, "kind") == Some("snapshot") {
                 let turn = turn.ok_or_else(|| err("Invalid parsed tool identity"))?;
                 let id = WireText::from(tool_row_id(&self.owner, &run, &turn, &call));
-                if let Some(known) = self
-                    .current_tool(identity)
-                    .await?
+                // The snapshot itself supplies its identity; only result or
+                // dependent events need an indexed cross-range lookup.
+                if let Some(known) = self.tools.values().rev()
+                    .find(|tool|tool_matches(tool,&identity))
                     .filter(|t| text(t, "id") == Some(&id))
                 {
                     if known.get("name") != parsed.get("name")

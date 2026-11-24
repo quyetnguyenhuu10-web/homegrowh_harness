@@ -1,4 +1,4 @@
-import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.public.js'
 import { expect, test } from "bun:test"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
@@ -74,8 +74,9 @@ test("Send commits its existing spinner synchronously before invoking the owner"
   const props = {
     composerItems: [],
     pinToBottom() {},
-    inputBuffer: { push() {
+    inputBuffer: { push(_input: ChatInput, prepared?: () => void) {
       spinnerAtDispatch = !!host.querySelector(".chat-composer__send-spinner")
+      prepared?.()
       return request
     } },
     recoveredSend: { revision: 1, input: {
@@ -88,6 +89,7 @@ test("Send commits its existing spinner synchronously before invoking the owner"
     await act(async () => { host.querySelector<HTMLButtonElement>(".chat-composer__send")!.click() })
     expect(spinnerAtDispatch).toBe(true)
     expect(host.querySelector(".chat-composer__send-spinner")).not.toBeNull()
+    expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("")
     expect(host.querySelector<HTMLButtonElement>(".chat-composer__send")?.disabled).toBe(true)
     await act(async () => { resolveSend(true); await request })
     expect(host.querySelector(".chat-composer__send-spinner")).toBeNull()

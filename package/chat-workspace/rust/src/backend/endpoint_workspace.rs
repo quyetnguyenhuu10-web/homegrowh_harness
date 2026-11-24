@@ -59,6 +59,7 @@ fn request_id(request: &W) -> R<&str> {
 }
 type Notify = Arc<dyn Fn(W) + Send + Sync>;
 pub struct EndpointWorkspace {
+    pub extension_host: Arc<super::extension_host::ExtensionHost>,
     local: ChatLocalConfig,
     root: Arc<RootEndpointClient>,
     service: OnceCell<Arc<WorkspaceService>>,
@@ -92,7 +93,11 @@ impl WorkspaceEvents for Events {
 }
 impl EndpointWorkspace {
     pub fn new(local: ChatLocalConfig, root: Arc<RootEndpointClient>, notify: Notify) -> Arc<Self> {
+        Self::new_with_extension_host(local, root, notify, super::extension_host::ExtensionHost::new(None,None).expect("disabled Host"))
+    }
+    pub fn new_with_extension_host(local: ChatLocalConfig, root: Arc<RootEndpointClient>, notify: Notify, extension_host: Arc<super::extension_host::ExtensionHost>) -> Arc<Self> {
         Arc::new_cyclic(|weak| Self {
+            extension_host,
             local,
             root,
             service: OnceCell::new(),
@@ -110,12 +115,14 @@ impl EndpointWorkspace {
     async fn local(self: &Arc<Self>) -> R<&Arc<WorkspaceService>> {
         self.service
             .get_or_try_init(|| async {
-                WorkspaceService::open_local_with_owned_transport(
+                let service = WorkspaceService::open_local_with_owned_transport(
                     self.local.clone(),
                     self.root.clone(),
                     Arc::new(Events(Arc::downgrade(self))),
                 )
-                .await
+                .await?;
+                service.bind_extension_host(self.extension_host.clone())?;
+                Ok(service)
             })
             .await
     }
@@ -269,13 +276,13 @@ impl Drop for Temporary {
     }
 }
 impl ConversationViewPorts for Ports {
-    fn read_history(&self, conversation: WireText) -> BoxFuture<'_, ViewResult> {
+    fn read_history(&self, conversation: WireText, range: super::history_stream::Range) -> BoxFuture<'_, ViewResult> {
         Box::pin(async move {
             let owner = self.owner()?;
             owner
                 .local()
                 .await?
-                .read_history(as_str(&conversation)?)
+                .read_history(as_str(&conversation)?, range)
                 .await
         })
     }
@@ -299,21 +306,10 @@ impl ConversationViewPorts for Ports {
             owner.local().await?.handle(method, &input).await
         })
     }
-    fn file_change_rows(&self, conversation: WireText) -> BoxFuture<'_, ViewResult<Vec<W>>> {
+    fn file_change_rows(&self, conversation: WireText, sends: Vec<String>) -> BoxFuture<'_, ViewResult<Vec<W>>> {
         Box::pin(async move {
             let owner = self.owner()?;
-            let value = owner
-                .local()
-                .await?
-                .handle(
-                    "file_changes.rows",
-                    &obj([("conversationId", st(as_str(&conversation)?))]),
-                )
-                .await?;
-            value
-                .as_array()
-                .map(|rows| rows.to_vec())
-                .ok_or_else(|| fault("file_changes", "Invalid Chat file change rows"))
+            owner.local().await?.read_file_change_rows(as_str(&conversation)?,sends).await
         })
     }
     fn desktop_bootstrap(&self, known: Option<W>, activities: Vec<W>) -> BoxFuture<'_, ViewResult> {

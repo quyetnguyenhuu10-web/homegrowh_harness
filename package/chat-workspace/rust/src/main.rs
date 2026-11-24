@@ -100,10 +100,11 @@ async fn run(
     local: hh_chat_backend::backend::local_config::ChatLocalConfig,
     root: RootEndpointClient,
     port: u16,
+    extension_host: Arc<hh_chat_backend::backend::extension_host::ExtensionHost>,
 ) -> R<()> {
     let events = Arc::new(RendererEvents::new());
     let sink = events.clone();
-    let workspace = EndpointWorkspace::new(local, Arc::new(root), Arc::new(move |v| sink.emit(v)));
+    let workspace = EndpointWorkspace::new_with_extension_host(local, Arc::new(root), Arc::new(move |v| sink.emit(v)), extension_host);
     let listener = RendererHttp::start(workspace.clone(), events, port).await?;
     let ready = serde_json::json!({"type":"chat_control_ready","url":listener.url()});
     let ready_result = (|| -> io::Result<()> {
@@ -148,10 +149,14 @@ fn start() -> R<()> {
         .to_str()
         .ok_or_else(|| fault("configuration", "Invalid Root API origin"))?;
     let token = std::env::var("HH_ROOT_API_TOKEN").ok();
+    let extension_token = std::env::var("HH_CHAT_EXTENSION_HOST_TOKEN").ok();
+    let extension_url = std::env::var("HH_CHAT_EXTENSION_HOST_URL").ok();
     // Single-threaded process entrypoint: consume the secret before runtime
     // or any Native child is started. No process-wide mutation after threads.
     unsafe {
         std::env::remove_var("HH_ROOT_API_TOKEN");
+        std::env::remove_var("HH_CHAT_EXTENSION_HOST_TOKEN");
+        std::env::remove_var("HH_CHAT_EXTENSION_HOST_URL");
     }
     let root = RootEndpointClient::new(endpoint, token.as_deref())?;
     let env: Environment = std::env::vars_os()
@@ -175,7 +180,8 @@ fn start() -> R<()> {
         .enable_all()
         .build()
         .map_err(|e| std_error("service", &e))?;
-    runtime.block_on(run(local, root, port))
+    let extension_host = hh_chat_backend::backend::extension_host::ExtensionHost::new(extension_token,extension_url)?;
+    runtime.block_on(run(local, root, port, extension_host))
 }
 fn main() {
     if let Err(e) = start() {

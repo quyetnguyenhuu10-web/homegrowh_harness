@@ -129,6 +129,8 @@ async fn real_native_pre_response_reset_retries_with_new_turn_and_finishes_broke
     let server = tokio::spawn(async move {
         let (mut first, _) = listener.accept().await.unwrap();
         let original = receive_post(&mut first).await;
+        assert!(original["messages"].as_array().unwrap().iter().any(|m|
+            m["role"] == "system" && m["content"] == "  Retry guide: Tiếng Việt\n  "));
         #[allow(deprecated)]
         first.set_linger(Some(Duration::ZERO)).unwrap();
         drop(first);
@@ -156,10 +158,12 @@ async fn real_native_pre_response_reset_retries_with_new_turn_and_finishes_broke
     std::fs::create_dir(&temp.0).unwrap();
     let catalog = Catalog::open(&temp.0, temp.0.join("catalog.sqlite")).unwrap();
     let owner = catalog.create(Some("retry-fixture")).unwrap();
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let runtime_path = PathBuf::from(std::env::var_os("HH_G4_RUNTIME_CONFIG")
+        .expect("Native fixture requires explicit HH_G4_RUNTIME_CONFIG"));
     let root = RootConfig {
-        root: repo.clone(),
-        runtime_path: repo.join("configs/runtimev2.toml"),
+        root: repo.into(),
+        runtime_path,
         backend_config_path: repo.join("configs/backend.toml"),
         database_root: temp.0.clone(),
         catalog_db_path: temp.0.join("catalog.sqlite"),
@@ -172,7 +176,7 @@ async fn real_native_pre_response_reset_retries_with_new_turn_and_finishes_broke
         "model":{"id":"g4-native-retry","url":format!("http://{address}/v1/chat/completions"),
             "credential_signature":credential.signature,"provider_id":"hh-stress","protocol_id":"mock_chat","transport_id":"http_sse","transcript":false},
         "protocol":{"include_thinking_in_history":false},
-        "conversation":{"compaction_prompt":"Summarize.","context_prompt":""},
+        "conversation":{"compaction_prompt":"Summarize.","context_prompt":"  Retry guide: Tiếng Việt\n  "},
         "tools":{"definitions":[],"result_timeout_ms":5000},
         "context":{"limit_tokens":8192,"compact_threshold_tokens":4096},
         "runtime":{"session_timeout_ms":30000}

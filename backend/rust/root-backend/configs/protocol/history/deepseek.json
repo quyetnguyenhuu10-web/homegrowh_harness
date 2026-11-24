@@ -1,0 +1,72 @@
+{"responses":
+ {"rules":
+  {"user":
+   [{"emit":
+     {"object":
+      {"role": {"const": "user"}, "content": {"path": ["content"]}}}}],
+   "tool":
+   [{"emit":
+     {"object":
+      {"type": {"const": "function_call_output"},
+       "output": {"path": ["content"]},
+       "call_id": {"path": ["tool_call_id"]}}}}],
+   "assistant":
+   [{"when_present": ["content"],
+     "emit":
+     {"object":
+      {"role": {"const": "assistant"}, "content": {"path": ["content"]}}}},
+    {"emit":
+     {"object":
+      {"type": {"const": "function_call"},
+       "name": {"path": ["function", "name"]},
+       "call_id": {"path": ["id"]},
+       "arguments": {"path": ["function", "arguments"]}}},
+     "each": ["tool_calls"]}]}},
+ "chat_completions":
+ {"rules":
+  {"user":
+   [{"emit":
+     {"object":
+      {"role": {"const": "user"},
+       "content":
+       {"map_if_array":
+        {"source": {"path": ["content"]},
+         "cases":
+         [{"when": {"path": ["type"], "equals": "input_text"},
+           "emit": {"object": {"type": {"const": "text"}, "text": {"path": ["text"]}}}},
+          {"when": {"path": ["type"], "equals": "input_image"},
+           "emit": {"object": {"type": {"const": "image_url"},
+                               "image_url": {"object": {"url": {"path": ["image_url"]}}}}}}
+         ],
+         "otherwise": {"path": []}}}}}}],
+   "tool":
+   [{"emit":
+     {"object":
+      {"tool_call_id": {"path": ["tool_call_id"]},
+       "role": {"const": "tool"},
+       "content": {"path": ["content"]}}}}],
+   "assistant":
+   [{"when_present": ["content"],
+     "emit":
+     {"object":
+      {"tool_calls": {"optional_path": ["tool_calls"]},
+       "role": {"const": "assistant"},
+       "reasoning_content": {"optional_path": ["reasoning_content"]},
+       "content": {"map_if_array":
+        {"source": {"optional_path": ["content"]},
+         "cases":
+         [{"when": {"path": ["type"], "equals": "input_text"},
+           "emit": {"object": {"type": {"const": "text"}, "text": {"path": ["text"]}}}},
+          {"when": {"path": ["type"], "equals": "input_image"},
+           "emit": {"object": {"type": {"const": "image_url"},
+                               "image_url": {"object": {"url": {"path": ["image_url"]}}}}}}
+         ],
+         "otherwise": {"path": []}}}}}},
+    {"when_present": ["tool_calls"],
+     "when_absent": ["content"],
+     "emit":
+     {"object":
+      {"tool_calls": {"optional_path": ["tool_calls"]},
+       "role": {"const": "assistant"},
+       "reasoning_content": {"optional_path": ["reasoning_content"]},
+       "content": {"optional_path": ["content"]}}}}]}}}

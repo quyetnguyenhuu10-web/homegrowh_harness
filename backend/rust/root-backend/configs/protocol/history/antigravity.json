@@ -1,0 +1,56 @@
+{
+  "responses": {
+    "rules": {
+      "user": [
+        {
+          "emit": {
+            "object": {
+              "role": {"const": "user"},
+              "content": {"path": ["content"]}
+            }
+          }
+        }
+      ],
+      "tool": [
+        {
+          "emit": {
+            "object": {
+              "type": {"const": "function_call_output"},
+              "call_id": {"path": ["tool_call_id"]},
+              "output": {"path": ["content"]}
+            }
+          }
+        }
+      ],
+      "assistant": [
+        {
+          "when_present": ["response_item"],
+          "emit": {"path": ["response_item"]}
+        },
+        {
+          "when_present": ["content"],
+          "when_absent": ["response_item"],
+          "emit": {
+            "object": {
+              "role": {"const": "assistant"},
+              "content": {"path": ["content"]}
+            }
+          }
+        },
+        {
+          "each": ["tool_calls"],
+          "when_absent": ["response_item"],
+          "emit": {
+            "object": {
+              "type": {"const": "function_call"},
+              "call_id": {"path": ["id"]},
+              "name": {"path": ["function", "name"]},
+              "arguments": {"path": ["function", "arguments"]},
+              "thought_signature": {"optional_path": ["thought_signature"]}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

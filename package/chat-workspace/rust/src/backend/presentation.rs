@@ -165,7 +165,7 @@ impl SendIdentity {
         s.validate()?;
         Ok(s)
     }
-    fn from_frame(v: &W) -> R<Self> {
+    pub(crate) fn from_frame(v: &W) -> R<Self> {
         Self::new(identity(v, "conversationId")?, identity(v, "sendId")?)
     }
     fn validate(&self) -> R<()> {
@@ -216,9 +216,12 @@ pub trait PresentationHooks: Send + Sync {
     fn on_send_finished(&self, _frame: W) -> R<()> {
         Ok(())
     }
+    fn on_send_accepted(&self, _frame: W) -> R<()> { Ok(()) }
+    fn on_send_error(&self, _frame: W) -> R<()> { Ok(()) }
     fn on_tool_request(&self, _frame: W) -> R<()> {
         Ok(())
     }
+    fn on_external_tool_request(&self, _frame: W) -> R<()> { Ok(()) }
     fn on_input_included(&self, _frame: W) -> R<()> {
         Ok(())
     }
@@ -501,8 +504,11 @@ struct State {
 #[derive(Clone, Copy)]
 enum Control {
     ToolRequest,
+    ExternalToolRequest,
     InputIncluded,
     SendFinished,
+    SendAccepted,
+    SendError,
 }
 /// Single owner of the active projection. Native events and terminal
 /// projection are serialized in state; Root I/O never holds that state lock.
@@ -691,8 +697,11 @@ impl PresentationOwner {
         // Commit the cursor before delivering controls to their actual owners.
         match control {
             Some((Control::ToolRequest, f)) => self.hooks.on_tool_request(f),
+            Some((Control::ExternalToolRequest, f)) => self.hooks.on_external_tool_request(f),
             Some((Control::InputIncluded, f)) => self.hooks.on_input_included(f),
             Some((Control::SendFinished, f)) => self.hooks.on_send_finished(f),
+            Some((Control::SendAccepted, f)) => self.hooks.on_send_accepted(f),
+            Some((Control::SendError, f)) => self.hooks.on_send_error(f),
             None => Ok(()),
         }
     }
@@ -706,6 +715,17 @@ impl PresentationOwner {
     fn accept(&self, state: &mut State, frame: &W) -> R<Option<Control>> {
         let kind = string(frame, "kind");
         match kind {
+            Some("external_tool_request") => {
+                SendIdentity::from_frame(frame)?;
+                if !exact_keys(frame,&["kind","conversationId","sendId","requestId","turnId","toolIndex","toolCallId","parentToolCallId","childId","toolName","arguments"])
+                    || ["requestId","toolCallId","toolName"].iter().any(|k|nonempty(frame,k).is_none())
+                    || ["turnId","toolIndex"].iter().any(|k|!string(frame,k).is_some_and(decimal))
+                    || frame.get("arguments").and_then(W::as_object).is_none()
+                    || frame.get("childId").is_some()!=frame.get("parentToolCallId").is_some()
+                    || ["childId","parentToolCallId"].iter().any(|k|frame.get(k).is_some() && nonempty(frame,k).is_none())
+                { return Err(stream_fault("Malformed external tool request")); }
+                return Ok(Some(Control::ExternalToolRequest));
+            }
             Some("input_included") => {
                 if nonempty(frame, "inputId").is_none()
                     || !string(frame, "turnId").is_some_and(decimal)
@@ -752,6 +772,27 @@ impl PresentationOwner {
                 }
                 return Ok(Some(Control::ToolRequest));
             }
+            Some("send_accepted") => {
+                SendIdentity::from_frame(frame)?;
+                let receipt = frame.get("receipt").ok_or_else(|| stream_fault("Missing Native acceptance receipt"))?;
+                if !exact_keys(frame, &["kind", "conversationId", "sendId", "commandId", "receipt"])
+                    || !string(frame, "commandId").is_some_and(decimal)
+                    || string(receipt, "state") != Some("request")
+                    || receipt.get("result").and_then(|r| string(r, "state")) != Some("request")
+                {
+                    return Err(stream_fault("Malformed Native acceptance receipt"));
+                }
+                return Ok(Some(Control::SendAccepted));
+            }
+            Some("send_error") => {
+                SendIdentity::from_frame(frame)?;
+                if nonempty(frame, "occurrenceId").is_none()
+                    || frame.get("error").is_none_or(|v| WireHhError::from_http_json(v.clone()).is_err())
+                {
+                    return Err(stream_fault("Malformed correlated Send error"));
+                }
+                return Ok(Some(Control::SendError));
+            }
             Some("send_finished") => {
                 if !exact_keys(
                     frame,
@@ -762,6 +803,8 @@ impl PresentationOwner {
                         "status",
                         "error",
                         "throughPosition",
+                        "retractUserMessage",
+                        "errorOccurrenceId",
                     ],
                 ) || !matches!(string(frame, "status"), Some("completed" | "failed"))
                     || frame
@@ -770,6 +813,8 @@ impl PresentationOwner {
                     || frame
                         .get("throughPosition")
                         .is_some_and(|v| !v.as_str().is_some_and(decimal))
+                    || frame.get("retractUserMessage").is_some_and(|v| v.as_bool() != Some(true) || string(frame, "status") != Some("failed"))
+                    || frame.get("errorOccurrenceId").is_some_and(|v| v.as_str().is_none_or(str::is_empty))
                 {
                     return Err(stream_fault("Malformed Send completion envelope"));
                 }
@@ -1254,6 +1299,38 @@ impl PresentationOwner {
         }
         Ok(true)
     }
+    /// Apply each authoritative Root record before requesting the next record.
+    /// The projection retains row state, but never retains the raw history array.
+    pub async fn project_history(
+        &self,
+        root: &super::root_endpoint_client::RootEndpointClient,
+        conversation: &str,
+        cancel: CancellationToken,
+        range: super::history_stream::Range,
+    ) -> R<W> {
+        let owner = WireText::from(conversation);
+        let access = Arc::new(RootDisplayAccess {
+            owner: owner.clone(),
+            root: self.root.clone(),
+            cancel: cancel.clone(),
+            lookup: Some(RangeLookup {client:root.clone(),parser:self.tools.clone(),cursor:SyncMutex::new(None)}),
+        });
+        let mut builder = DisplayProjection::new(owner, self.tools.clone(), access.clone(), now);
+        let mut reader = super::history_stream::HistoryReader::new(root, conversation, cancel, range);
+        while let Some(pair) = reader.next_record().await? {
+            let event = pair.get("event").ok_or_else(|| fault("history_stream", "Missing Root event"))?;
+            if !display::is_display_event(event) {
+                return Err(fault("history_stream", "Invalid Root display event"));
+            }
+            *access.lookup.as_ref().expect("range lookup").cursor.lock().unwrap() = Some(reader.current_cursor()?);
+            builder.event(event).await?;
+        }
+        let mut result = builder.changes();
+        if let W::Object(ref mut fields) = result {
+            fields.insert("bounds".into(), reader.bounds()?.value());
+        }
+        Ok(result)
+    }
     pub async fn display_delta(&self, input: &W) -> R<W> {
         let owner = identity(input, "conversationId")?;
         let (Some(events), Some(terminals)) = (
@@ -1275,6 +1352,7 @@ impl PresentationOwner {
             owner: owner.clone(),
             root: self.root.clone(),
             cancel: self.shutdown.child_token(),
+            lookup: None,
         });
         let mut builder = DisplayProjection::new(owner, self.tools.clone(), access, now);
         for event in events {
@@ -1357,10 +1435,29 @@ struct RootDisplayAccess {
     owner: WireText,
     root: Arc<dyn PresentationRoot>,
     cancel: CancellationToken,
+    lookup: Option<RangeLookup>,
+}
+struct RangeLookup {
+    client: RootEndpointClient,
+    parser: Arc<ToolStatusParser>,
+    cursor: SyncMutex<Option<(u64,u64)>>,
 }
 impl DisplayAccess for RootDisplayAccess {
-    fn tool(&self, _: ToolIdentity) -> BoxFuture<'_, R<Option<W>>> {
-        Box::pin(async { Ok(None) })
+    fn tool(&self, identity: ToolIdentity) -> BoxFuture<'_, R<Option<W>>> {
+        Box::pin(async move {
+            let Some(lookup)=&self.lookup else {return Ok(None);};
+            let (Some(run),Some(call))=(identity.run_id.as_ref().and_then(WireText::as_str),
+                identity.call_id.as_ref().and_then(WireText::as_str)) else {return Ok(None);};
+            let (snapshot,before)=(*lookup.cursor.lock().unwrap()).ok_or_else(||fault("history_lookup","Missing current range cursor"))?;
+            let conversation=self.owner.as_str().ok_or_else(||fault("history_lookup","Invalid conversation identity"))?;
+            let mut reader=super::history_stream::HistoryReader::tool_lookup(&lookup.client,conversation,self.cancel.child_token(),
+                snapshot,before,run,call,identity.turn_id.as_ref().and_then(WireText::as_str));
+            let Some(pair)=reader.next_record().await? else {return Ok(None);};
+            let event=pair.get("event").ok_or_else(||fault("history_lookup","Missing tool snapshot event"))?;
+            let tool=display::lookup_tool_snapshot(&self.owner,&lookup.parser,event,&identity)?;
+            if reader.next_record().await?.is_some() {return Err(fault("history_lookup","Multiple tool snapshots returned"));}
+            Ok(Some(tool))
+        })
     }
     fn row(&self, _: WireText) -> BoxFuture<'_, R<Option<W>>> {
         Box::pin(async { Ok(None) })

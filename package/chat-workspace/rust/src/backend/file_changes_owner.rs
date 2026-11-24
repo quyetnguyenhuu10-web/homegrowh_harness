@@ -67,6 +67,21 @@ impl FileChangesOwner {
         read_rows(&link.model_directory.join("undo"), &mut rows)?;
         Ok(rows)
     }
+    /// Lookup only the Sends in a bounded display range. Each Send owns its
+    /// row file, so history restoration does not enumerate the undo directory.
+    pub fn rows_for_sends(&self, link: &FileChangesLink, sends: &[String]) -> Result<Vec<Value>, HhError> {
+        let mut rows = Vec::new();
+        for send in sends {
+            let dir = file_undo::send_dir(&link.model_directory, send)?;
+            let bytes = match fs::read(dir.join("row.json")) {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(fs_error("read_file_changes_row",&e)),
+            };
+            rows.push(serde_json::from_slice(&bytes).map_err(|e| fs_error("parse_file_changes_row",&e))?);
+        }
+        Ok(rows)
+    }
     /// On the first recorder error, the caller receives the original error for
     /// reporting. A poisoned Send never publishes a partial row.
     pub fn observe(

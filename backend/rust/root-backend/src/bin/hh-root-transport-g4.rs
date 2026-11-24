@@ -20,6 +20,7 @@ struct ParsedArgs {
     installation: Option<RootConfig>,
     supervised: bool,
     retry_maximum: u8,
+    migrate_history_tool_index: Option<String>,
 }
 
 fn parse_args() -> Result<ParsedArgs, String> {
@@ -38,6 +39,7 @@ fn parse_args() -> Result<ParsedArgs, String> {
     let mut protocol_path = None;
     let mut supervised = false;
     let mut retry_maximum = 0;
+    let mut migrate_history_tool_index = None;
     let mut args = std::env::args().skip(1);
     while let Some(key) = args.next() {
         let value = args
@@ -54,6 +56,7 @@ fn parse_args() -> Result<ParsedArgs, String> {
             "--installation" => installation = Some(PathBuf::from(value)),
             "--runtime-config" => runtime_path = Some(PathBuf::from(value)),
             "--protocol-registry" => protocol_path = Some(PathBuf::from(value)),
+            "--migrate-history-tool-index" => migrate_history_tool_index = Some(value),
             "--supervised" if value == "true" => supervised = true,
             "--max-request-retries" => {
                 retry_maximum = value
@@ -131,6 +134,7 @@ fn parse_args() -> Result<ParsedArgs, String> {
         installation,
         supervised,
         retry_maximum,
+        migrate_history_tool_index,
     })
 }
 
@@ -143,6 +147,7 @@ async fn main() {
         installation,
         supervised,
         retry_maximum,
+        migrate_history_tool_index,
     } = match parse_args() {
         Ok(result) => result,
         Err(message) => {
@@ -150,6 +155,27 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(conversation_id) = migrate_history_tool_index {
+        // Explicit maintenance mode: run with Root stopped. No listener,
+        // native process, provider call or history read starts migration.
+        let locators = installation.as_ref().map(|config|
+            (config.database_root.clone(),config.catalog_db_path.clone())).or_else(||catalog.clone());
+        let Some((root,index)) = locators else {
+            eprintln!("History identity migration requires explicit catalog or installation paths");
+            std::process::exit(2);
+        };
+        let result = (|| {
+            let catalog = Catalog::open(root,index)?;
+            let owner = catalog.owner(&conversation_id)?;
+            let store = hh_root_backend::event_store::ConversationEventStore::open(&owner)?;
+            store.migrate_history_tool_index()
+        })();
+        match result {
+            Ok(()) => println!("{}",serde_json::json!({"type":"history_tool_index_migrated","conversationId":conversation_id})),
+            Err(error) => { eprintln!("{}",error.to_json()); std::process::exit(1); }
+        }
+        return;
+    }
     let composed = installation.is_some();
     let operations: Option<Arc<dyn RootOperations>> = if let Some(config) = installation {
         match RootCoordinator::open_with_retries(config, retry_maximum) {

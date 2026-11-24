@@ -77,6 +77,8 @@
   "nav.deleteFailed": "Không thể xóa hội thoại. Vui lòng thử lại.",
   "chat.startProject": "Bắt đầu với dự án của bạn",
   "chat.startNew": "Bắt đầu cuộc trò chuyện mới",
+  "history.loadOlder": "Tải lịch sử cũ hơn",
+  "history.loadNewer": "Tải lịch sử mới hơn",
   "chat.hideExtensions": "Ẩn thanh icon Extension",
   "chat.showExtensions": "Hiện thanh icon Extension",
   "composer.attachImage": "Thêm ảnh",

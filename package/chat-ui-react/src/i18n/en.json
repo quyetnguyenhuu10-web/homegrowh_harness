@@ -77,6 +77,8 @@
   "nav.deleteFailed": "Could not delete the conversation. Please try again.",
   "chat.startProject": "Get started with your project",
   "chat.startNew": "Start a new conversation",
+  "history.loadOlder": "Load older history",
+  "history.loadNewer": "Load newer history",
   "chat.hideExtensions": "Hide the Extensions rail",
   "chat.showExtensions": "Show the Extensions rail",
   "composer.attachImage": "Add image",

@@ -316,7 +316,10 @@ pub fn is_request(v: &W) -> bool {
         }
         "mcp_connect" => nonempty(v, "mcpId") && b(v, "connected"),
         "mcp_create" => mcp_create(v),
-        "create" => nonempty(v, "repositoryPath"),
+        "create" => nonempty(v, "repositoryPath")
+            && opt(v, "intentId", |v| cid(v, "intentId"))
+            && opt(v, "select", |v| b(v, "select")),
+        "remember_repository" => nonempty(v, "repositoryPath") && opt(v, "selectNewChat", |v| b(v, "selectNewChat")),
         "tool_dispatch_next" => exact_len(v, 1),
         "tool_dispatch_started" | "tool_dispatch_result" => {
             exact_len(v, 3)

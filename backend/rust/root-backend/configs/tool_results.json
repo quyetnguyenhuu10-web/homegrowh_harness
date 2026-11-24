@@ -1,0 +1,61 @@
+{
+  "rules": [
+    {
+      "when": [
+        {"path": ["modelText"], "type": "string"},
+        {"path": ["results"], "type": "array"}
+      ],
+      "text": ["modelText"]
+    },
+    {
+      "when": [
+        {"path": ["content"], "length": 1},
+        {"path": ["content", 0, "type"], "equals": "text"},
+        {"path": ["content", 0, "text"], "type": "string"}
+      ],
+      "text": ["content", 0, "text"]
+    },
+    {
+      "when": [
+        {"path": ["results"], "length": 1},
+        {"path": ["results", 0, "ok"], "equals": true},
+        {"path": ["results", 0, "error"], "equals": null},
+        {"path": ["results", 0, "value", "modelText"], "type": "string"}
+      ],
+      "text": ["results", 0, "value", "modelText"]
+    },
+    {
+      "when": [
+        {"path": ["results"], "length": 1},
+        {"path": ["results", 0, "ok"], "equals": false},
+        {"path": ["results", 0, "error", "data", 0, "modelText"], "type": "string"}
+      ],
+      "text": ["results", 0, "error", "data", 0, "modelText"]
+    },
+    {
+      "when": [
+        {"path": ["title"], "exists": true},
+        {"path": ["metadata"], "exists": true},
+        {"path": ["output"], "type": "string"},
+        {"path": ["ansiOutput"], "exists": false},
+        {"path": ["terminalOutput"], "exists": false}
+      ],
+      "text": ["output"]
+    },
+    {
+      "when": [
+        {"path": ["results"], "length": 1},
+        {"path": ["results", 0, "ok"], "equals": true},
+        {"path": ["results", 0, "error"], "equals": null},
+        {"path": ["results", 0, "value", "title"], "exists": true},
+        {"path": ["results", 0, "value", "metadata"], "exists": true},
+        {"path": ["results", 0, "value", "output"], "type": "string"},
+        {"path": ["results", 0, "value", "ansiOutput"], "exists": false},
+        {"path": ["results", 0, "value", "terminalOutput"], "exists": false}
+      ],
+      "text": ["results", 0, "value", "output"]
+    }
+  ],
+  "remove_fields": [],
+  "format": "concise_text_v1"
+}

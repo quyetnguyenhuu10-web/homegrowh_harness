@@ -163,6 +163,8 @@ function isActiveModel(value: unknown): value is ActiveModelSelection {
 function isResync(value: unknown): value is DesktopResync {
   return object(value) && typeof value.conversationId === "string" && typeof value.viewId === "string"
     && typeof value.atTail === "boolean" && Array.isArray(value.rows)
+    && ((value.hasOlder === undefined && value.hasNewer === undefined)
+      || (typeof value.hasOlder === "boolean" && typeof value.hasNewer === "boolean"))
     && Array.isArray(value.activities) && typeof value.status === "string"
     && Array.isArray(value.conversations)
 }
@@ -227,6 +229,12 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   const usage = ui.contextUsage
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null)
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [repositoryPaths, setRepositoryPaths] = useState<string[]>([])
+  type NewChat = { intentId: string; repositoryPath: string; buffer: ReturnType<typeof createChatRenderBuffer<ChatRenderItem>>; pending: boolean;
+    images: Map<string, { file: File; url: string }>; permissions: Record<string, string | boolean> }
+  const newChatRef = useRef<NewChat | null>(null)
+  const [newChat, setNewChat] = useState<NewChat | null>(null)
+  const [newChatRecovery, setNewChatRecovery] = useState<{ revision: number; input: RecoverableSend }>()
   const [view, setView] = useState<ReturnType<typeof ui.open> | null>(null)
   // Only a backend receipt after SQLite's last write/seal may unlock a
   // Session's clipboard and feedback actions. Native session_finished is NOT
@@ -362,9 +370,9 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   // The Host has no transcript rendering branch; native load failures are
   // errors rather than permission to instantiate a second ChatContainer.
   // Child guests alone hold the 120-row render window.
-  const startupReady = !!bootstrap && !!view && navigationReady && readyView === view.viewId
-    && openedModel?.viewId === view.viewId
-    && nativePrimary
+  const startupReady = !!bootstrap && navigationReady && (newChat !== null
+    ? readyView === newChat.intentId : !!view && readyView === view.viewId
+      && openedModel?.viewId === view.viewId && nativePrimary)
   useEffect(() => {
     if (secondary) return
     document.documentElement.dataset.desktopStartupError = String(!!startupError)
@@ -476,6 +484,26 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     }
   }, [])
   useEffect(() => { if (secondary) resyncCurrent.current() }, [activation])
+  const showNewChat = (repositoryPath: string) => {
+    const next: NewChat = { intentId: crypto.randomUUID(), repositoryPath,
+      buffer: createChatRenderBuffer<ChatRenderItem>([]), pending: false, images: new Map(), permissions: {} }
+    newChatRef.current = next
+    setNewChat(next)
+    setNewChatRecovery(undefined)
+    ui.closeView()
+    ui.navigation.open(null, repositoryPath)
+    setView(null); setLoading(null); setOpenedModel(null); setOpenedAccess(null)
+    setOpenedFilesystem(null); setOpenedHostLoopback(null); setOpenedReadOnlyFolders(null)
+    historyReadiness.reset()
+    setActiveAppView("home")
+  }
+  const rememberNewChat = async (path: string) => {
+    const remembered = await call({ method: "remember_repository", repositoryPath: path, selectNewChat: true })
+    if (!object(remembered) || typeof remembered.repositoryPath !== "string")
+      throw error("remember_repository", "Repository membership was not acknowledged")
+    if (Array.isArray(remembered.repositoryPaths)) setRepositoryPaths(remembered.repositoryPaths as string[])
+    showNewChat(remembered.repositoryPath)
+  }
   const open = async (conversation: Conversation, recordHistory = true) => {
     if (!secondary && conversation.chat_vendor && window.desktopNative.vendorConversations) {
       await window.desktopNative.vendorConversations.open(conversation)
@@ -494,6 +522,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
     }
     setStartupError("")
+    newChatRef.current = null
+    setNewChat(null)
     setOpenedModel(null)
     setOpenedAccess(null)
     setOpenedFilesystem(null)
@@ -661,6 +691,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
       if (event.type === "catalog") {
         setConversations(event.conversations)
+        if (event.repositoryPaths) setRepositoryPaths(event.repositoryPaths)
       }
       if (event.type === "model_catalog" && event.revision > modelRevision.current) {
         modelRevision.current = event.revision
@@ -805,6 +836,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         applyUiPreferencesSnapshot(value.uiPreferences, setMaxRequestRetries)
       modelRevision.current = Math.max(modelRevision.current, value.modelCatalogRevision ?? 0)
       setBootstrap(value); setConversations(value.conversations)
+      setRepositoryPaths(value.repositoryPaths ?? value.conversations.map(item => item.repositoryPath))
       for (const { conversationId, issue } of value.persistenceIssues ?? []) {
         if (!persistenceEventsSeen.current.has(conversationId)) ui.receive({ type: "persistence", conversationId, issue })
       }
@@ -815,6 +847,10 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       const model = value.models.find(item => item.model_id === value.activeModelId)
       ui.setDefaultContextLimit(model?.context_limit ?? 0)
       const selected = value.conversations.find(item => item.id === (secondaryConversationId ?? value.selectedId))
+      if (!selected && !secondary && value.newChatRepositoryPath) {
+        showNewChat(value.newChatRepositoryPath)
+        return undefined
+      }
       if (!selected) throw error("bootstrap", "Initial conversation is missing")
       if (!secondary && selected.chat_vendor) {
         const ordinary = value.conversations.find(item => !item.chat_vendor)
@@ -859,6 +895,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   }, [conversations, secondary])
   const navigationItems = useMemo<ConversationNavigationItem[]>(() => {
     const groups = new Map<string, Conversation[]>()
+    for (const path of repositoryPaths) groups.set(path, [])
     for (const conversation of conversations) {
       const group = groups.get(conversation.repositoryPath) ?? []
       group.push(conversation); groups.set(conversation.repositoryPath, group)
@@ -869,7 +906,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         opensOutsidePrimary: !!item.chat_vendor,
         icon: item.chat_vendor ? <VendorIcon extensionId={item.chat_vendor.extension_id}/>
           : <span className="hh-vendor-navigation-icon" aria-label="Harness"><img src="./homegrowth_harness.svg" alt=""/></span> })) }))
-  }, [conversations])
+  }, [conversations, repositoryPaths])
   // The embedded navigation SDK can still optimistically select a clicked row
   // before its Host request is dispatched. Vendor rows open outside the primary
   // chat, so the application must not let that selection replace the main one.
@@ -928,6 +965,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         throw error("delete_conversation", "Desktop did not confirm conversation deletion")
       const remaining = result.conversations as Conversation[]
       setConversations(remaining)
+      if (Array.isArray(result.repositoryPaths)) setRepositoryPaths(result.repositoryPaths as string[])
       const wasCurrent = ui.current()?.owner === request.conversationId
       ui.forget(request.conversationId)
       sendOwner.forgetConversation(request.conversationId)
@@ -942,27 +980,19 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         setView(null); setOpenedModel(null); setOpenedAccess(null); setOpenedHostLoopback(null); setLoading(null)
         historyReadiness.reset()
         setActiveAppView("home"); setRightPanel(null)
-        const next = remaining.find(item => item.id === result.selectedId) ?? remaining[0]
+        const next = remaining.find(item => item.id === result.selectedId)
         // Deletion is already committed. A subsequent open/create failure must
         // not make the confirmation dialog claim that deletion failed.
         if (next) void open(next).catch(report)
-        else if (deleted) void (async () => {
-          const created = await call({ method: "create", repositoryPath: deleted.repositoryPath })
-          if (!object(created) || typeof created.id !== "string" || typeof created.repositoryPath !== "string")
-            throw error("create", "Invalid conversation response")
-          if (!ui.current()) await open({ id: created.id, repositoryPath: created.repositoryPath,
-            title: "Cuộc trò chuyện mới" })
-        })().catch(report)
+        else if (typeof result.newChatRepositoryPath === "string") showNewChat(result.newChatRepositoryPath)
+        else if (deleted) void rememberNewChat(deleted.repositoryPath).catch(report)
       }
       return
     }
     const path = request.type === "add_repo" ? await desktop.chooseRepository()
       : request.repositoryPath ?? ui.navigation.snapshot().repositoryPath
     if (!path) return
-    const created = await call({ method: "create", repositoryPath: path })
-    if (!object(created) || typeof created.id !== "string" || typeof created.repositoryPath !== "string") throw error("create", "Invalid conversation response")
-    if (secondary) shared.openSidebar({ id: created.id, title: "Cuộc trò chuyện mới" })
-    else await open({ id: created.id, repositoryPath: created.repositoryPath, title: "Cuộc trò chuyện mới" })
+    await rememberNewChat(path)
   }
   useEffect(() => {
     if (secondary || !window.desktopNative?.chatSurfaces) return
@@ -975,11 +1005,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       if (surfaceId === `hh-chat-primary:${view?.viewId}`) {
         void navigate(request).catch(report)
       } else if (surfaceId.startsWith("hh-chat-sidebar:")) {
-        void call({ method: "create", repositoryPath: request.repositoryPath }).then(created => {
-          if (!object(created) || typeof created.id !== "string" || typeof created.repositoryPath !== "string")
-            throw error("create", "Invalid conversation response")
-          shared.openSidebar({ id: created.id, title: "Cuộc trò chuyện mới" })
-        }).catch(report)
+        void rememberNewChat(request.repositoryPath).catch(report)
       } else if (surfaceId.startsWith("hh-chat-vendor:")) {
         const source = conversations.find(item => item.chat_vendor
           && surfaceId.startsWith(`hh-chat-vendor:${item.id}:`))
@@ -989,7 +1015,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     window.addEventListener("hh:chat-surface-navigation", receive)
     return () => window.removeEventListener("hh:chat-surface-navigation", receive)
   }, [secondary, view?.viewId, conversations, shared])
-  const send = (input: ChatInput) => {
+  const send = (input: ChatInput, onPrepared?: () => void) => {
     const result = sendOwner.dispatch(input, {
     current: () => ui.current(),
     running: owner => ui.activity.running(owner),
@@ -1013,6 +1039,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       if (!previous[owner]) return previous
       const next = { ...previous }; delete next[owner]; return next
     }),
+    onPrepared,
     report: shared.report,
     })
     if (result instanceof Promise) {
@@ -1020,6 +1047,82 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       void result.then(() => submissions.current.delete(result), () => submissions.current.delete(result))
     }
     return result
+  }
+  const submitNewChat = async (draft: NewChat, input: ChatInput, onPrepared?: () => void): Promise<boolean> => {
+    if (newChatRef.current !== draft || draft.pending) return false
+    const frozen = structuredClone(input)
+    const permissions = { ...draft.permissions }
+    const journal = "hh.chat_workspace.first_send." + draft.intentId
+    try {
+      // The local intent is never a conversation ID. Write recovery before
+      // discarding the input; the backend durably binds this intent to one ID.
+      window.localStorage.setItem(journal, JSON.stringify({
+        intentId: draft.intentId, repositoryPath: draft.repositoryPath, input: frozen, permissions,
+      }))
+    } catch (cause) { report(cause); return false }
+    draft.pending = true
+    draft.buffer.push({ type: "user", id: frozen.id, inputId: frozen.id,
+      content: frozen.text, images: frozen.images, timestampMs: Date.now() })
+    onPrepared?.()
+    let dispatched = false
+    let actual: Conversation | undefined
+    let bound: ChatInput | undefined
+    try {
+      const created = await call({ method: "create", repositoryPath: draft.repositoryPath,
+        intentId: draft.intentId, select: false })
+      if (!object(created) || typeof created.id !== "string" || !created.id
+        || typeof created.repositoryPath !== "string")
+        throw error("create", "Invalid conversation creation receipt")
+      actual = { id: created.id, repositoryPath: created.repositoryPath, title: t("composer.newConversation") }
+      const images = await Promise.all((frozen.images ?? []).map(async attachment => {
+        const stage = draft.images.get(attachment.id)
+        if (!stage || !desktop.uploadImage) throw error("image_upload", "Staged image is unavailable")
+        return desktop.uploadImage(actual!.id, stage.file, () => {})
+      }))
+      for (const [field, value] of Object.entries(permissions)) {
+        if (field === "access" && typeof value === "string") await call({ method: "set_access", conversationId: actual.id, access: value })
+        if (field === "filesystem_mode" && typeof value === "string") {
+          if (value !== "workspace_rw_deny" && value !== "workspace_rw_ask" && value !== "workspace_rw_auto" && value !== "workspace_ro_ask")
+            throw error("set_filesystem_mode", "Invalid permission mode")
+          await call({ method: "set_filesystem_mode", conversationId: actual.id, mode: value })
+        }
+        if (field === "host_loopback" && typeof value === "boolean") await call({ method: "set_host_loopback", conversationId: actual.id, enabled: value })
+      }
+      bound = { ...frozen, conversationId: actual.id, ...(images.length ? { images } : {}) }
+      sendOwner.begin({ ...bound, conversationId: actual.id })
+      sendOwner.markDispatched(actual.id, frozen.id)
+      dispatched = true
+      const receipt = await call({ method: "send", input: bound })
+      if (!object(receipt) || receipt.sendId !== frozen.id || typeof receipt.accepted !== "boolean")
+        throw error("send", "Uncorrelated first Send receipt")
+      if (!receipt.accepted) {
+        dispatched = false
+        sendOwner.terminal(actual.id, frozen.id, "failed", true)
+        throw error("send", "Native did not accept the first Send")
+      }
+      sendOwner.wasFailed(frozen.id, actual.id)
+      window.localStorage.removeItem(journal)
+      for (const image of draft.images.values()) URL.revokeObjectURL(image.url)
+      draft.images.clear()
+      if (newChatRef.current === draft) {
+        try { await open(actual) } catch (cause) { report(cause) }
+      }
+      return true
+    } catch (cause) {
+      const original = normalize_error(cause, { source: "chat_workspace", operation: "first_send" })
+      if (!dispatched) {
+        draft.pending = false
+        draft.buffer.reconcileSnapshot(draft.buffer.snapshot().filter(row => row.id !== frozen.id))
+        if (newChatRef.current === draft)
+          setNewChatRecovery(previous => ({ revision: (previous?.revision ?? 0) + 1,
+            input: { id: frozen.id, conversationId: draft.intentId, text: frozen.text,
+              images: frozen.images, mcpMentions: frozen.mcpMentions } }))
+      }
+      // An uncertain admission remains locked, never silently duplicated.
+      draft.buffer.push({ type: "error", id: "first-send:" + frozen.id, sendId: frozen.id, error: original })
+      report(original)
+      return false
+    }
   }
   const openMcp = (recordHistory = true) => {
     if (activeAppView === "mcp") return
@@ -1496,7 +1599,28 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         if (selected) void navigate({ type: "new_conversation", repositoryPath: selected.repositoryPath }).catch(report)
       }}
       mountOverviewAction={window.desktopNative?.mountOverviewAction}
-      slotId={`hh-native-primary-content-${view.viewId}`}/> : <ChatContainerSkeleton showHeader/>}
+      slotId={`hh-native-primary-content-${view.viewId}`}/> : newChat
+      ? <ChatContainer loadContainer={loadChatContainer} selectionCore={selectionCore}
+          key={newChat.intentId} renderBuffer={newChat.buffer} conversationTitle={t("composer.newConversation")}
+          showHeader composerItems={composerItems} workspacePath={newChat.repositoryPath}
+          inputBuffer={{ push: (input, prepared) => submitNewChat(newChat, input, prepared) }}
+          onReady={() => setReadyView(newChat.intentId)} onLoadError={report}
+          recoveredSend={newChatRecovery} canSend={!newChat.pending}
+          connectedMcpServers={connectedMcpServers} onAddPanelOpen={refreshMcp}
+          onPermissionSelectionChange={(field, value) => { newChat.permissions[field] = value }}
+          onAccessSelectionChange={value => { newChat.permissions.access = value }}
+          onHostLoopbackSelectionChange={value => { newChat.permissions.host_loopback = value }}
+          uploadImage={desktop.uploadImage ? async (file, progress) => {
+            const id = "staged-" + crypto.randomUUID()
+            newChat.images.set(id, { file, url: URL.createObjectURL(file) })
+            progress(file.size, file.size)
+            return { id, mime: file.type, size: file.size }
+          } : undefined}
+          imageUrl={id => newChat.images.get(id)?.url ?? ""}
+          onImageError={(_message, cause) => report(cause)}
+          copyText={copyText}
+          onNewConversation={() => { if (!newChat.pending) void rememberNewChat(newChat.repositoryPath).catch(report) }}/>
+      : <ChatContainerSkeleton showHeader/>}
   </ConversationSplitLayout>
   </NavigationReady>
   </LoadingRegion>

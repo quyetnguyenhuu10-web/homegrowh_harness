@@ -1,0 +1,1107 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerRegisterSession",
+      "description": "Register the Computer Use V2 session owned by this Session resident Computer Use process. No arguments. Registration must be completed before using any Computer Use inspection, screenshot or interaction tool. Cancellation immediately disables every Computer Use tool until registered again.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerCancelSession",
+      "description": "Cancel the Computer Use V2 session owned by this Session resident Computer Use process. No arguments. Registration must be completed before using any Computer Use inspection, screenshot or interaction tool. Cancellation immediately disables every Computer Use tool until registered again.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerMovePoint",
+      "description": "Move the real cursor without clicking or pressing keys using a window-bound point. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Physical pixels relative to this window top-left."
+          }
+        },
+        "required": [
+          "window",
+          "point"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerLeftClickPoint",
+      "description": "Move and left-click using a window-bound point. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Physical pixels relative to this window top-left."
+          }
+        },
+        "required": [
+          "window",
+          "point"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerRightClickPoint",
+      "description": "Move and right-click using a window-bound point. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Physical pixels relative to this window top-left."
+          }
+        },
+        "required": [
+          "window",
+          "point"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerDoubleClickPoint",
+      "description": "Move and double-click using a window-bound point. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Physical pixels relative to this window top-left."
+          }
+        },
+        "required": [
+          "window",
+          "point"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerScrollPoint",
+      "description": "Move and scroll by the specified wheel delta using a window-bound point. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Physical pixels relative to this window top-left."
+          },
+          "delta": {
+            "type": "integer",
+            "description": "Signed Win32 wheel units (120 per detent); V2 sends a separate real wheel event for each detent, not one oversized event. Range -12000..12000, nonzero.",
+            "minimum": -12000,
+            "maximum": 12000
+          }
+        },
+        "required": [
+          "window",
+          "point",
+          "delta"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerTypeTextPoint",
+      "description": "Move, left-click once to focus, then type the supplied text using a window-bound point. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Physical pixels relative to this window top-left."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text to type after one left-click."
+          }
+        },
+        "required": [
+          "window",
+          "point",
+          "text"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerPressKeyPoint",
+      "description": "Move and press the specified Windows virtual key using a window-bound point. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Physical pixels relative to this window top-left."
+          },
+          "virtual_key": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Windows virtual-key code."
+          }
+        },
+        "required": [
+          "window",
+          "point",
+          "virtual_key"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerDragPoint",
+      "description": "Move, hold left mouse button, and drag to the destination using a window-bound point. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Physical pixels relative to this window top-left."
+          },
+          "to": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Destination point (no target wrapper)."
+          }
+        },
+        "required": [
+          "window",
+          "point",
+          "to"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerMoveElement",
+      "description": "Move the real cursor without clicking or pressing keys using a window-bound element. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "element": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Full UIA element reference from ComputerListElements, copied unchanged. Only used to locate and move the cursor; never implicitly clicks.",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          }
+        },
+        "required": [
+          "window",
+          "element"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerLeftClickElement",
+      "description": "Move and left-click using a window-bound element. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "element": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Full UIA element reference from ComputerListElements, copied unchanged. Only used to locate and move the cursor; never implicitly clicks.",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          }
+        },
+        "required": [
+          "window",
+          "element"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerRightClickElement",
+      "description": "Move and right-click using a window-bound element. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "element": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Full UIA element reference from ComputerListElements, copied unchanged. Only used to locate and move the cursor; never implicitly clicks.",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          }
+        },
+        "required": [
+          "window",
+          "element"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerDoubleClickElement",
+      "description": "Move and double-click using a window-bound element. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "element": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Full UIA element reference from ComputerListElements, copied unchanged. Only used to locate and move the cursor; never implicitly clicks.",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          }
+        },
+        "required": [
+          "window",
+          "element"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerScrollElement",
+      "description": "Move and scroll by the specified wheel delta using a window-bound element. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "element": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Full UIA element reference from ComputerListElements, copied unchanged. Only used to locate and move the cursor; never implicitly clicks.",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          },
+          "delta": {
+            "type": "integer",
+            "description": "Signed Win32 wheel units (120 per detent); V2 sends a separate real wheel event for each detent, not one oversized event. Range -12000..12000, nonzero.",
+            "minimum": -12000,
+            "maximum": 12000
+          }
+        },
+        "required": [
+          "window",
+          "element",
+          "delta"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerTypeTextElement",
+      "description": "Move, left-click once to focus, then type the supplied text using a window-bound element. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "element": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Full UIA element reference from ComputerListElements, copied unchanged. Only used to locate and move the cursor; never implicitly clicks.",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Text to type after one left-click."
+          }
+        },
+        "required": [
+          "window",
+          "element",
+          "text"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerPressKeyElement",
+      "description": "Move and press the specified Windows virtual key using a window-bound element. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "element": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Full UIA element reference from ComputerListElements, copied unchanged. Only used to locate and move the cursor; never implicitly clicks.",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          },
+          "virtual_key": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Windows virtual-key code."
+          }
+        },
+        "required": [
+          "window",
+          "element",
+          "virtual_key"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerDragElement",
+      "description": "Move, hold left mouse button, and drag to the destination using a window-bound element. Window is a required HWND. The target only locates the mouse; only this tool's named action generates mouse or keyboard input.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "element": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Full UIA element reference from ComputerListElements, copied unchanged. Only used to locate and move the cursor; never implicitly clicks.",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          },
+          "to": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Destination element (no target wrapper).",
+            "properties": {
+              "window": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+              },
+              "process_id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "runtime_id": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "automation_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_name": {
+                "type": "string"
+              },
+              "control_type": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "window",
+              "process_id",
+              "path",
+              "runtime_id",
+              "automation_id",
+              "name",
+              "class_name",
+              "control_type"
+            ]
+          }
+        },
+        "required": [
+          "window",
+          "element",
+          "to"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerScreenshotWindow",
+      "description": "Pin the requested window to the foreground first, then capture its PNG into a model-visible input_image. If pinning fails, return an error without capturing. Window handle must come from ComputerScanWindows.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          }
+        },
+        "required": [
+          "window"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerGetWindow",
+      "description": "Read HWND state and physical window bounds. Use ComputerListElements to obtain UIA element references.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          }
+        },
+        "required": [
+          "window"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerScanWindows",
+      "description": "List available top-level Windows GUI windows and HWND identifiers.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "visible_only": {
+            "type": "boolean",
+            "description": "Defaults true."
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ComputerListElements",
+      "description": "Inspect UI Automation elements of the selected window and return complete, unmodified element references for ComputerUseElement. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Decimal HWND from ComputerScanWindows; independent required window parameter."
+          },
+          "max_depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64,
+            "description": "UIA scan depth; default 8."
+          },
+          "max_elements": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Maximum elements; default 500."
+          }
+        },
+        "required": [
+          "window"
+        ]
+      }
+    }
+  }
+]

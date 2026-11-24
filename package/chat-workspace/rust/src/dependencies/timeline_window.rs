@@ -118,6 +118,13 @@ impl TimelineWindow {
     pub fn set_has_older(&mut self, value: bool) {
         self.has_older = value;
     }
+    /// Range-backed owner supplies authoritative edges and the retained IDs.
+    /// No local row-index inference is used for remote history.
+    pub fn replace_range(&mut self, rows: &[WireValue], older: bool, newer: bool) {
+        self.visible = rows.iter().filter_map(key).cloned().collect();
+        self.has_older = older;
+        self.has_newer = newer;
+    }
 
     pub fn range(&self, rows: &[WireValue]) -> WindowRange {
         let first = rows.iter().position(|row| id(row) == self.visible.first());

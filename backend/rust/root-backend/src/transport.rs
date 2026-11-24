@@ -60,6 +60,7 @@ pub enum ResourceReply {
     Image { bytes: Vec<u8>, mime: &'static str },
     Database(crate::store_routes::DatabaseSnapshot),
 }
+pub type HistoryStreamFuture<'a> = Pin<Box<dyn Future<Output = Result<tokio::sync::mpsc::Receiver<String>, HHError>> + Send + 'a>>;
 pub type ResourceFuture<'a> =
     Pin<Box<dyn Future<Output = Result<ResourceReply, HHError>> + Send + 'a>>;
 
@@ -71,6 +72,9 @@ pub trait RootOperations: Send + Sync + 'static {
         Ok(())
     }
     fn execute(&self, route: Route, input: Option<ValidatedJson>) -> OperationFuture<'_>;
+    fn history_stream(&self, _route: Route, _input: ValidatedJson) -> HistoryStreamFuture<'_> {
+        Box::pin(async { Err(HHError::root("history_stream", "unavailable", "History stream owner is not installed")) })
+    }
     fn resource(&self, _route: Route, _body: Vec<u8>) -> ResourceFuture<'_> {
         Box::pin(async {
             Err(HHError::root(
@@ -592,6 +596,18 @@ async fn process_request(
     } else {
         None
     };
+    if matches!(plan.route, Route::StreamHistory | Route::LookupHistory) {
+        let Some(owner) = &shared.operations else {
+            return failure(503, "history_stream", "unavailable", "History stream owner is not installed");
+        };
+        let Some(input) = input else {
+            return failure(400, "history_stream", "validation_error", "Missing history request");
+        };
+        return match owner.history_stream(plan.route, input).await {
+            Ok(receiver) => history_sse_response(shared.clone(), receiver),
+            Err(error) => json_response(JsonReply::failure(crate::http::status_for_error(&error), error)),
+        };
+    }
     match &shared.operations {
         Some(owner) => json_response(JsonReply::from_operation(
             &plan.route,
@@ -674,6 +690,29 @@ impl Drop for SubscriptionGuard {
             events.unsubscribe(self.id);
         }
     }
+}
+
+fn history_sse_response(shared: Arc<Shared>, mut receiver: tokio::sync::mpsc::Receiver<String>) -> Response<WireBody> {
+    let stream = async_stream::stream! {
+        let mut closing = shared.closing.subscribe();
+        while !*closing.borrow() {
+            let next = tokio::select! {
+                biased;
+                _ = closing.changed() => break,
+                value = receiver.recv() => value,
+            };
+            let Some(data) = next else { break; };
+            yield Ok::<Frame<Bytes>,Infallible>(Frame::data(Bytes::from(format!("data: {data}\n\n"))));
+        }
+    };
+    let mut response = Response::new(StreamBody::new(stream).boxed_unsync());
+    for (key, value) in EventStream::sse_headers() {
+        response.headers_mut().insert(
+            hyper::header::HeaderName::from_bytes(key.as_bytes()).expect("static SSE header"),
+            HeaderValue::from_static(value),
+        );
+    }
+    response
 }
 
 fn sse_response(shared: Arc<Shared>, id: SubscriptionId) -> Response<WireBody> {

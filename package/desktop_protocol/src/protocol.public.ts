@@ -222,7 +222,13 @@ export function isRequest(value: unknown): value is DesktopRequest {
             && !["__proto__", "constructor", "prototype"].includes(key) && typeof envValue === "string" && !envValue.includes("\0"))))
       && (server.protocolVersion === "2025-11-25" || server.protocolVersion === "2026-07-28")
   }
-  if (value.method === "create") return typeof value.repositoryPath === "string" && !!value.repositoryPath
+  if (value.method === "create")
+    return typeof value.repositoryPath === "string" && !!value.repositoryPath
+      && (value.intentId === undefined || typeof value.intentId === "string" && !!value.intentId)
+      && (value.select === undefined || typeof value.select === "boolean")
+  if (value.method === "remember_repository")
+    return typeof value.repositoryPath === "string" && !!value.repositoryPath
+      && (value.selectNewChat === undefined || typeof value.selectNewChat === "boolean")
   if (value.method === "tool_dispatch_next") return Object.keys(value).length === 1
   if (value.method === "tool_dispatch_started") return Object.keys(value).length === 3
     && typeof value.id === "string" && /^[a-f0-9-]{36}$/.test(value.id)
@@ -365,6 +371,8 @@ export function isRequest(value: unknown): value is DesktopRequest {
 /** Trusted producer still crosses a process boundary; reject malformed row envelopes. */
 export function isRenderItem(value: unknown): value is ChatRenderItem {
   if (!object(value) || typeof value.id !== "string" || !value.id) return false
+  if (value.type === "error") return typeof value.sendId === "string" && !!value.sendId
+    && structuredRowError(value.error)
   if (value.type === "session_duration") return typeof value.sendId === "string" && !!value.sendId
     && typeof value.firstAiRowAtMs === "number" && Number.isSafeInteger(value.firstAiRowAtMs)
     && value.firstAiRowAtMs >= 0
@@ -401,6 +409,12 @@ export function isRenderItem(value: unknown): value is ChatRenderItem {
       && Number.isSafeInteger(image.size) && image.size > 0)
   return value.type === "tool" ? typeof value.name === "string" && object(value.payload)
     : (value.type === "user" || value.type === "reply" || value.type === "thinking") && typeof value.content === "string"
+}
+function structuredRowError(value: unknown): value is HHError {
+  return object(value) && typeof value.source === "string" && typeof value.operation === "string"
+    && typeof value.type === "string" && typeof value.message === "string"
+    && Array.isArray(value.data) && Array.isArray(value.causes)
+    && value.causes.every(structuredRowError)
 }
 export function encodeWire(value: unknown): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(value, (_key, entry: unknown) =>

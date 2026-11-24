@@ -61,6 +61,8 @@ function canonicalSnapshot(raw: unknown, scope: ClientViewScope): ClientSnapshot
   const value = object(raw)
   if (!value || value.conversationId !== scope.conversationId
     || value.viewId !== scope.viewId || typeof value.atTail !== "boolean"
+    || ((value.hasOlder !== undefined || value.hasNewer !== undefined)
+      && (typeof value.hasOlder !== "boolean" || typeof value.hasNewer !== "boolean"))
     || !Array.isArray(value.rows) || value.rows.length > 240
     || !Array.isArray(value.activities) || value.activities.length > 64)
     return fail("resync", "invalid_response", "Native resync belongs to another View or is unbounded")

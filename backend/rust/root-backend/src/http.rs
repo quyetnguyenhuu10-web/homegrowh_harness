@@ -53,6 +53,8 @@ pub enum Route {
     ListConversations,
     CreateConversation,
     ReadHistory,
+    StreamHistory,
+    LookupHistory,
     ReadSendStates,
     RenameConversation,
     DeleteConversation,
@@ -65,6 +67,7 @@ pub enum Route {
     TerminalHistory,
     ToolProgress,
     ToolResult,
+    ExternalToolResult,
     SessionEvents,
     ExportDatabase {
         conversation_id: String,
@@ -419,6 +422,8 @@ fn find_route(method: &str, path: &str) -> Option<Route> {
         ("GET", "/v1/conversations") => Route::ListConversations,
         ("POST", "/v1/conversations") => Route::CreateConversation,
         ("POST", "/v1/conversation/history") => Route::ReadHistory,
+        ("POST", "/v1/conversation/history/stream") => Route::StreamHistory,
+        ("POST", "/v1/conversation/history/lookup") => Route::LookupHistory,
         ("POST", "/v1/session/states") => Route::ReadSendStates,
         ("POST", "/v1/conversation/title") => Route::RenameConversation,
         ("POST", "/v1/conversation/delete") => Route::DeleteConversation,
@@ -431,6 +436,7 @@ fn find_route(method: &str, path: &str) -> Option<Route> {
         ("POST", "/v1/conversation/terminal/history") => Route::TerminalHistory,
         ("POST", "/v1/tool/progress") => Route::ToolProgress,
         ("POST", "/v1/tool/result") => Route::ToolResult,
+        ("POST", "/v1/tool/external-result") => Route::ExternalToolResult,
         ("GET", "/session-events") => Route::SessionEvents,
         _ => {
             let rest = path.strip_prefix("/v1/conversation/")?;
@@ -598,6 +604,8 @@ mod tests {
             ("GET", "/v1/conversations", Route::ListConversations),
             ("POST", "/v1/conversations", Route::CreateConversation),
             ("POST", "/v1/conversation/history", Route::ReadHistory),
+            ("POST", "/v1/conversation/history/stream", Route::StreamHistory),
+            ("POST", "/v1/conversation/history/lookup", Route::LookupHistory),
             ("POST", "/v1/session/states", Route::ReadSendStates),
             ("POST", "/v1/conversation/title", Route::RenameConversation),
             ("POST", "/v1/conversation/delete", Route::DeleteConversation),
@@ -618,6 +626,7 @@ mod tests {
             ),
             ("POST", "/v1/tool/progress", Route::ToolProgress),
             ("POST", "/v1/tool/result", Route::ToolResult),
+            ("POST", "/v1/tool/external-result", Route::ExternalToolResult),
             ("GET", "/session-events", Route::SessionEvents),
         ];
         for (method, path, route) in routes {

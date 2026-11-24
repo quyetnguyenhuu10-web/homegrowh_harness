@@ -1,0 +1,34 @@
+{
+  "chat_completions": {
+    "usage_path": ["usage"],
+    "fields": {
+      "prompt": [["prompt_tokens"]],
+      "prompt_cache": [["cache_read_input_tokens"], ["prompt_tokens_details", "cached_tokens"]],
+      "prompt_cache_write": [["cache_creation_input_tokens"]],
+      "completion": [["completion_tokens"]],
+      "reasoning": [["completion_tokens_details", "reasoning_tokens"], ["reasoning_tokens"]],
+      "total": [["total_tokens"]]
+    },
+    "calculations": {
+      "context": {
+        "add": [{"ref": "prompt"}, {"ref": "completion"}]
+      }
+    }
+  },
+  "responses": {
+    "usage_path": ["usage"],
+    "fields": {
+      "prompt": [["input_tokens"]],
+      "prompt_cache": [["input_tokens_details", "cached_tokens"], ["cache_read_input_tokens"]],
+      "prompt_cache_write": [["input_tokens_details", "cache_write_tokens"], ["cache_creation_input_tokens"]],
+      "completion": [["output_tokens"]],
+      "reasoning": [["output_tokens_details", "reasoning_tokens"], ["reasoning_tokens"]],
+      "total": [["total_tokens"]]
+    },
+    "calculations": {
+      "context": {
+        "add": [{"ref": "prompt"}, {"ref": "completion"}]
+      }
+    }
+  }
+}

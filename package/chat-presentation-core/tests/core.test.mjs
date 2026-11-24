@@ -1,6 +1,19 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createChatRenderBuffer,createChatActivityBuffer,createChatContextUsageBuffer,createConversationActivityState,createRetryHandle,createImageGenerationHandle} from '../dist/index.js'
+
+test("HISTORY-001 retains only the latest authoritative edge proof, including empty projection", () => {
+ const b=createChatRenderBuffer()
+ assert.equal(b.historyEdges(),undefined)
+ b.reconcileSnapshot([],undefined,{requestId:0,hasMore:true,hasOlder:true,hasNewer:false})
+ assert.deepEqual(b.historyEdges(),{hasOlder:true,hasNewer:false})
+ b.batch([],"older",{requestId:1,hasMore:false,hasOlder:false,hasNewer:true})
+ assert.deepEqual(b.historyEdges(),{hasOlder:false,hasNewer:true})
+ b.batch([],"newer",{requestId:2,hasMore:true,hasOlder:true,hasNewer:true,rejected:true})
+ assert.deepEqual(b.historyEdges(),{hasOlder:false,hasNewer:true})
+ b.clear()
+ assert.equal(b.historyEdges(),undefined)
+})
 const row=(id,content='hello')=>({id,type:'reply',content})
 const error=e=>e.source==='chat_presentation_core' && e.type==='validation_error' && Array.isArray(e.data) && Array.isArray(e.causes)
 test('default reconciles IDs within and across pages without mutating input',()=>{

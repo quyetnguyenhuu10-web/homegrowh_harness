@@ -1,0 +1,2 @@
+[storage]
+workspace_db_directory = "../data/chat"

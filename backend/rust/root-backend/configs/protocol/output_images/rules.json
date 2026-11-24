@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "protocols": {
+    "openai_responses": "responses",
+    "mock_responses": "responses",
+    "nanogpt_responses": "responses",
+    "deepseek_responses": "responses"
+  },
+  "rule_sets": {
+    "responses": {
+      "activity_cases": [
+        {"event": {"path": ["type"], "equals": "response.output_item.added"}, "item_when": {"path": ["item", "type"], "equals": "image_generation_call"}, "identity": ["item", "id"], "status": "running"},
+        {"event": {"path": ["type"], "equals": "response.image_generation_call.in_progress"}, "identity": ["item_id"], "status": "running"},
+        {"event": {"path": ["type"], "equals": "response.image_generation_call.generating"}, "identity": ["item_id"], "status": "generating"},
+        {"event": {"path": ["type"], "equals": "response.image_generation_call.partial_image"}, "identity": ["item_id"], "status": "generating"},
+        {"event": {"path": ["type"], "equals": "response.image_generation_call.failed"}, "identity": ["item_id"], "status": "failed"}
+      ],
+      "cases": [
+        {
+          "event": {"path": ["type"], "equals": "response.output_item.done"},
+          "items": {"path": ["item"], "array": false},
+          "item_when": {"path": ["type"], "equals": "image_generation_call"},
+          "exclude": [{"path": ["status"], "equals": "failed"}],
+          "payload": ["result"],
+          "identity": ["id"],
+          "encoding": "base64"
+        },
+        {
+          "event": {"path": ["type"], "equals": "response.completed"},
+          "items": {"path": ["response", "output"], "array": true},
+          "item_when": {"path": ["type"], "equals": "image_generation_call"},
+          "exclude": [{"path": ["status"], "equals": "failed"}],
+          "payload": ["result"],
+          "identity": ["id"],
+          "encoding": "base64"
+        }
+      ]
+    }
+  }
+}

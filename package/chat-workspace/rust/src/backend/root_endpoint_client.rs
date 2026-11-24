@@ -429,6 +429,32 @@ impl RootEndpointClient {
         })
     }
 
+    /// Read a bounded Root-owned history page. No aggregate JSON fallback.
+    pub async fn history_stream(
+        &self, input: Value, cancel: impl Into<RequestSignal>,
+    ) -> Result<ByteStream, HhError> {
+        self.history_sse("/v1/conversation/history/stream",input,cancel.into()).await
+    }
+    pub async fn history_lookup(
+        &self, input: Value, cancel: impl Into<RequestSignal>,
+    ) -> Result<ByteStream, HhError> {
+        self.history_sse("/v1/conversation/history/lookup",input,cancel.into()).await
+    }
+    async fn history_sse(&self, path: &str, input: Value, cancel: RequestSignal) -> Result<ByteStream,HhError> {
+        let mut headers = header::HeaderMap::new();
+        headers.insert(header::ACCEPT, header::HeaderValue::from_static("text/event-stream"));
+        headers.insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json"));
+        let response = self.request(path, Method::POST, headers, Some(input.to_json().into_bytes().into()), &cancel.token)
+            .await.map_err(|e| e.into_hh(path, &cancel))?;
+        if !response.status().is_success() {
+            return Err(read_result(response, path, &cancel.token).await.expect_err("non-OK history result"));
+        }
+        let mime = response.content_type().unwrap_or_default().to_ascii_lowercase();
+        if !has_fetch_body(&response) || !(mime == "text/event-stream" || mime.starts_with("text/event-stream;")) {
+            return Err(protocol_error(path, "Root did not open the history stream", Some(response.status().as_u16())));
+        }
+        Ok(take_stream(response, path.into(), cancel))
+    }
     pub async fn events(
         &self,
         after: Option<&str>,
@@ -514,6 +540,8 @@ json_routes! {
     terminal_history => "/v1/conversation/terminal/history",
     tool_progress => "/v1/tool/progress",
     tool_result => "/v1/tool/result",
+    external_tool_result => "/v1/tool/external-result",
+    extension_host_control => "/extension-control",
 }
 
 #[cfg(test)]

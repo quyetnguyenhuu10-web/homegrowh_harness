@@ -1,9 +1,10 @@
-import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
+import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.public.js'
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { renderToStaticMarkup } from "react-dom/server"
 import { createHistoryReadiness } from "../../../package/chat-client/src/history.public.js"
-import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.js"
+import { createDesktopUiState } from "../../../package/chat-workspace/src/ui/state.public.js"
+import { error, isRenderItem } from "@hh/desktop-protocol"
 import { ChatContainer } from "./support/composed_chat_container.js"
 import type { ChatRenderBufferChange } from "../../../package/chat-workspace/src/protocol.public.js"
 
@@ -11,7 +12,7 @@ const initial = (items: { type: "reply"; id: string; content: string }[]): ChatR
   ({ type: "batch", mutations: [{ type: "clear" }, { type: "append", items }] })
 
 test("late SSE history cannot create a transient new-chat frame after HTTP open finishes", () => {
-  const ui = createDesktopUiState()
+  const ui = createDesktopUiState({ error, isRenderItem })
   const ready = createHistoryReadiness()
   const view = ui.open("long-history", "view-a")
   ready.begin(view.viewId)
@@ -37,7 +38,7 @@ test("late SSE history cannot create a transient new-chat frame after HTTP open 
 
 test("genuinely empty conversations unlock only after their authoritative empty history", () => {
   const ready = createHistoryReadiness()
-  const ui = createDesktopUiState()
+  const ui = createDesktopUiState({ error, isRenderItem })
   const empty = ui.open("new-conversation", "empty-view")
   ready.begin(empty.viewId)
   expect(ready.waitingFor(empty.viewId)).toBe(true)
@@ -45,6 +46,30 @@ test("genuinely empty conversations unlock only after their authoritative empty 
   const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore} renderBuffer={empty.buffer}
     inputBuffer={{ push() {} }} transcriptLoading={ready.waitingFor(empty.viewId)}/>)
   expect(html).toContain('class="empty-chat"')
+})
+
+test("HISTORY-001 empty projected range with an older durable edge is not a new conversation", () => {
+  const ui = createDesktopUiState({ error, isRenderItem })
+  const view = ui.open("history-with-hidden-events", "range-view")
+  const change: ChatRenderBufferChange = {
+    ...initial([]), response: { requestId: 0, hasMore: true, hasOlder: true, hasNewer: false },
+  } as ChatRenderBufferChange
+  ui.receive({ type: "render", conversationId: view.owner, viewId: view.viewId, change })
+  expect(view.buffer.snapshot()).toHaveLength(0)
+  expect(view.buffer.historyEdges()).toEqual({ hasOlder: true, hasNewer: false })
+  const html = renderToStaticMarkup(<ChatContainer selectionCore={selectionCore}
+    renderBuffer={view.buffer} transcriptLoading={false} requestBuffer={{push() {}}}
+    inputBuffer={{push() {}}}/>)
+  expect(html).toMatch(/Tải lịch sử cũ hơn|Load older history/)
+  expect(html).not.toMatch(/Bắt đầu cuộc trò chuyện mới|Start a new conversation/)
+})
+
+test("HISTORY-001 resync recovers edge proof after missed initial SSE", () => {
+  const ui = createDesktopUiState({ error, isRenderItem })
+  const view = ui.open("history", "view")
+  expect(ui.resync({ conversationId: view.owner, viewId: view.viewId, atTail: true,
+    rows: [], activities: [], hasOlder: true, hasNewer: false })).toBe(true)
+  expect(view.buffer.historyEdges()).toEqual({ hasOlder: true, hasNewer: false })
 })
 
 test("fallback resync releases only the current view; an older view cannot release a new one", () => {

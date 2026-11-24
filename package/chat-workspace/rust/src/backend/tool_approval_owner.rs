@@ -49,18 +49,21 @@ fn valid(s: &str) -> bool {
 pub enum ApprovalKind {
     WorkspaceAccess,
     TerminalUnsandboxed,
+    ExtensionDeploy,
 }
 impl ApprovalKind {
     fn name(self) -> &'static str {
         match self {
             Self::WorkspaceAccess => "workspace_access",
             Self::TerminalUnsandboxed => "terminal_unsandboxed",
+            Self::ExtensionDeploy => "extension_deploy",
         }
     }
     fn decision(self) -> &'static str {
         match self {
             Self::WorkspaceAccess => "workspace_access_decision",
             Self::TerminalUnsandboxed => "terminal_unsandboxed_decision",
+            Self::ExtensionDeploy => "extension_deploy_decision",
         }
     }
 }
@@ -409,12 +412,14 @@ enum Payload {
     Terminal {
         commands: Vec<W>,
     },
+    Extension { extension_id: String, install: bool },
 }
 impl Payload {
     fn kind(&self) -> ApprovalKind {
         match self {
             Self::Workspace { .. } => ApprovalKind::WorkspaceAccess,
             Self::Terminal { .. } => ApprovalKind::TerminalUnsandboxed,
+            Self::Extension { .. } => ApprovalKind::ExtensionDeploy,
         }
     }
 }
@@ -447,6 +452,10 @@ impl Pending {
             }
             Payload::Terminal { commands } => {
                 view.insert("commands".into(), W::Array(commands.clone()));
+            }
+            Payload::Extension { extension_id, install } => {
+                view.insert("extensionId".into(), st(extension_id));
+                view.insert("install".into(), W::Bool(*install));
             }
         }
         W::Object(view)
@@ -521,7 +530,7 @@ impl ToolApprovalOwner {
         let answer = if allow {
             match &item.payload {
                 Payload::Workspace { path, .. } => st(path),
-                Payload::Terminal { .. } => W::Bool(true),
+                Payload::Terminal { .. } | Payload::Extension { .. } => W::Bool(true),
             }
         } else {
             W::Bool(false)
@@ -647,7 +656,8 @@ impl ToolApprovalOwner {
             "terminal_unsandboxed_pending" => {
                 return Ok(self.pending(ApprovalKind::TerminalUnsandboxed));
             }
-            "extension_deploy_pending" => return Ok(W::Array(vec![])),
+            "extension_deploy_pending" => return Ok(self.pending(ApprovalKind::ExtensionDeploy)),
+            "extension_deploy_decision" => ApprovalKind::ExtensionDeploy,
             "workspace_access_decision" => ApprovalKind::WorkspaceAccess,
             "terminal_unsandboxed_decision" => ApprovalKind::TerminalUnsandboxed,
             _ => return Err(fault(method, "Unknown tool approval operation")),
@@ -708,6 +718,9 @@ impl ToolApprovalOwner {
                 .await?
                 == W::Bool(true))
         })
+    }
+    pub async fn approve_extension(&self, id: SendIdentity, route: ToolRoute, extension_id: String, install: bool, cancel: CancellationToken) -> R<bool> {
+        Ok(self.approve(id, route, Payload::Extension { extension_id, install }, cancel).await? == W::Bool(true))
     }
     async fn approve(
         &self,

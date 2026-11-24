@@ -112,7 +112,7 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
    * the user bubble. Native rows have sendId; provisional users have inputId.
    * Never suppress another Send or an unowned renderer diagnostic. */
   const visibleSendRow = (owner: string, row: { type: string; inputId?: string; id?: string; sendId?: string }) =>
-    !failedSends.get(owner)?.has(row.type === "user"
+    row.type === "error" || !failedSends.get(owner)?.has(row.type === "user"
       ? row.inputId ?? row.sendId ?? row.id ?? "" : row.sendId ?? "")
   // Renderer-only Cancel intent: the native command ID does not exist yet.
   // Never store this temporary row in Session RAM/SQLite or pretend that its
@@ -247,8 +247,8 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
       const aligned = placeLateSendUsers(before)
       if (aligned !== before) reconcileRows(buffer, aligned)
     }
-    // The backend retains the full Session/history RAM. This single viewport
-    // keeps only the bounded current window regardless of its row source.
+    // The backend owns the bounded history window and active Session state.
+    // This viewport independently enforces the mounted-row limit.
     const overflow = buffer.snapshot().length - MAX_RENDER_ROWS
     if (overflow > 0) {
       // Paging older must preserve the newly prepended rows and the scroll
@@ -276,6 +276,11 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
       if (current === null) contextUsage.set({ used: null, limit })
     },
     current: () => current,
+    closeView() {
+      current = null
+      renderBuffer.clear()
+      contextUsage.set({ used: null, limit: defaultContextLimit })
+    },
     forget(owner: string) {
       pendingCancels.delete(owner)
       pending.delete(owner); failedSends.delete(owner); settledSends.delete(owner)
@@ -321,6 +326,10 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
     resync(snapshot: ClientSnapshot, changes?: ResyncChanges): boolean {
       const target = current
       if (!target || target.owner !== snapshot.conversationId || target.viewId !== snapshot.viewId) return false
+      const edgeReceipt = !changes?.structural && typeof snapshot.hasOlder === "boolean"
+        && typeof snapshot.hasNewer === "boolean"
+        ? { requestId: 0, hasMore: snapshot.hasOlder, hasOlder: snapshot.hasOlder, hasNewer: snapshot.hasNewer }
+        : undefined
       for (const event of snapshot.activities) {
         if (event.conversationId !== snapshot.conversationId) throw error("resync", "Activity has another owner")
         if (changes?.activities.has(event.sendId)) continue
@@ -350,7 +359,7 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
       if (!snapshot.atTail || changes?.structural) {
         const before = target.buffer.snapshot()
         const visible = before.filter(row => visibleSendRow(snapshot.conversationId, row))
-        if (visible.length !== before.length) reconcileRows(target.buffer, visible)
+        if (visible.length !== before.length || edgeReceipt) reconcileRows(target.buffer, visible, undefined, edgeReceipt)
         return true
       }
       const remote = uiRows(snapshot.rows).filter(row => visibleSendRow(snapshot.conversationId, row))
@@ -403,7 +412,7 @@ export function createChatClientState<B extends ClientRenderBuffer, N extends Na
       // Repeated full snapshots and shifted windows both converge through the
       // single UI-owned keyed buffer. Identical snapshots have no notification;
       // only changed rows or a genuine insert/remove reach React.
-      reconcileRows(target.buffer, next)
+      reconcileRows(target.buffer, next, undefined, edgeReceipt)
       return true
     },
     receive(event: ClientEvent) {

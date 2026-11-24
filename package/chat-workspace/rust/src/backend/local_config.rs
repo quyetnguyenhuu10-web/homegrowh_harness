@@ -109,25 +109,12 @@ fn override_path(
         None => Ok(default),
     }
 }
-pub fn discover_chat_app_root(entrypoint: &str, env: &Environment) -> ConfigResult<PathBuf> {
+pub fn discover_chat_app_root(_entrypoint: &str, env: &Environment) -> ConfigResult<PathBuf> {
     if let Some(root) = env.get("HH_CHAT_APP_ROOT") {
         return local_path(root, "application root");
     }
-    let entry = local_path(entrypoint, "service entrypoint")?;
-    let mut directory = entry.parent().unwrap_or(&entry);
-    for _ in 0..9 {
-        if directory.join("configs/chat-workspace.toml").exists()
-            && directory.join("configs/runtimev2.toml").exists()
-        {
-            return Ok(directory.to_owned());
-        }
-        let Some(parent) = directory.parent() else {
-            break;
-        };
-        directory = parent;
-    }
     Err(fault(
-        "Chat app root cannot be discovered from the local service executable; set HH_CHAT_APP_ROOT",
+        "Chat requires an explicit HH_CHAT_APP_ROOT installation path",
     ))
 }
 /// Synchronous owner operation; startup caller dispatches blocking I/O before listener admission.
@@ -331,7 +318,7 @@ mod tests {
             self.0.join("bin/service.exe").to_str().unwrap().to_owned()
         }
         fn env(&self) -> Environment {
-            Environment::new()
+            Environment::from([("HH_CHAT_APP_ROOT".into(), self.0.to_str().unwrap().into())])
         }
     }
     impl Drop for Fixture {
@@ -340,7 +327,7 @@ mod tests {
         }
     }
     #[test]
-    fn discovers_and_provisions_only_local_storage() {
+    fn provisions_only_explicit_local_storage() {
         let f = Fixture::new();
         let c = resolve_chat_local_config(&f.entry(), &f.env()).unwrap();
         assert_eq!(c.app_root, f.0);
@@ -350,6 +337,13 @@ mod tests {
         assert_eq!(c.initial_repository_path, Some(f.0.join("repo")));
         assert_eq!(c.initial_conversation_id, "auto");
         assert!(!c.mcp_config_path.exists());
+    }
+    #[test]
+    fn does_not_discover_parent_installation_without_explicit_config() {
+        let f = Fixture::new();
+        let error = resolve_chat_local_config(&f.entry(), &Environment::new()).unwrap_err();
+        assert_eq!(error.message, "Chat requires an explicit HH_CHAT_APP_ROOT installation path");
+        assert!(!f.0.join("metadata").exists());
     }
     #[cfg(windows)]
     #[test]
