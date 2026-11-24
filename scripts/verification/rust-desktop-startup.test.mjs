@@ -38,8 +38,8 @@ test("real Rust stack loads Electron renderer through the production launcher", 
       HH_CHAT_NATIVE_EXECUTABLE: native, HH_CHAT_MCP_CONFIG_PATH: join(temp, "mcp.toml"),
       HH_DESKTOP_PROFILE: profile,
       ...(process.env.HH_EXECUTABLE_DIR ? { HH_EXECUTABLE_DIR: process.env.HH_EXECUTABLE_DIR } : {}),
-      ...(process.env.HH_ROOT_EXECUTABLE ? { HH_ROOT_EXECUTABLE: resolve(process.env.HH_ROOT_EXECUTABLE) } : {}),
-      ...(process.env.HH_CHAT_EXECUTABLE ? { HH_CHAT_EXECUTABLE: resolve(process.env.HH_CHAT_EXECUTABLE) } : {}),
+      HH_ROOT_EXECUTABLE: resolve(process.env.HH_ROOT_EXECUTABLE ?? join(root, "root/target/release/hh-root-transport-g4.exe")),
+      HH_CHAT_EXECUTABLE: resolve(process.env.HH_CHAT_EXECUTABLE ?? join(root, "chat/target/release/hh-chat-backend.exe")),
     })
     child = spawn(process.execPath, [resolve(root, "scripts/start-all.mjs"), "--check-desktop"], {
       cwd: root, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],

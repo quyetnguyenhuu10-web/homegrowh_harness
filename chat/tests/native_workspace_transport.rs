@@ -196,6 +196,7 @@ impl Fixture {
         // the remaining fields are isolated placeholders, not installation data.
         ChatLocalConfig {
             app_root: self.0.clone(),
+            renderer_assets: self.0.join("renderer"),
             workspace_config_path: self.0.join("workspace.toml"),
             workspace_root: self.0.clone(),
             runtime_path: self.0.join("runtime.toml"),

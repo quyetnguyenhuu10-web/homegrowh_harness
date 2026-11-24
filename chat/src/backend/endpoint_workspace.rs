@@ -108,9 +108,7 @@ impl EndpointWorkspace {
         })
     }
     pub fn assets(&self) -> PathBuf {
-        self.local
-            .app_root
-            .join("plugins/chat-workspace/dist/desktop")
+        self.local.renderer_assets.clone()
     }
     async fn local(self: &Arc<Self>) -> R<&Arc<WorkspaceService>> {
         self.service

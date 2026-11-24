@@ -1159,6 +1159,7 @@ mod tests {
         std::fs::write(assets.join("index.html"), b"<html>fixture</html>").unwrap();
         let local = ChatLocalConfig {
             app_root: fixture.clone(),
+            renderer_assets: assets.clone(),
             workspace_config_path: fixture.join("workspace.toml"),
             workspace_root: fixture.clone(),
             runtime_path: fixture.join("runtime.toml"),

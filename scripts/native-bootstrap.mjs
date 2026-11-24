@@ -45,6 +45,13 @@ export async function generateLocalRuntime({ root = repository } = {}) {
   const runtime = portableRuntimeConfig(await readFile(join(root, "configs/runtimev2.toml"), "utf8"), bin)
   const runtimePath = join(directory, "runtimev2.toml")
   await writeFile(runtimePath, runtime)
+  // The Desktop clone is an explicit deployment. Its two backend locators
+  // are separate, even when Native's deployment policy is compatible.
+  const rootRuntimePath = join(directory, "runtime-root.toml")
+  const chatRuntimePath = join(directory, "runtime-chat.toml")
+  await writeFile(rootRuntimePath, runtime)
+  const chatRuntime = runtime.replaceAll("../package/tools/src/", "../chat/standalone/assets/tools/")
+  await writeFile(chatRuntimePath, chatRuntime)
   const settingsPath = join(root, "configs/settings.toml")
   if (existsSync(settingsPath) && !existsSync(join(directory, "settings.toml")))
     await writeFile(join(directory, "settings.toml"),
@@ -54,7 +61,7 @@ export async function generateLocalRuntime({ root = repository } = {}) {
     if (existsSync(from) && !existsSync(join(directory, file)))
       await cp(from, join(directory, file))
   }
-  return { runtimePath, bin }
+  return { runtimePath, rootRuntimePath, chatRuntimePath, bin }
 }
 
 async function command(args, root, env) {

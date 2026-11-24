@@ -2,17 +2,19 @@
 
 The Rust crate has its own manifest, lockfile, Rust source, and compile-time
 assets. Copy the crate (excluding target) to a clean repository and build
-`cargo build --locked --release --manifest-path rust/Cargo.toml --target-dir target`.
+`cargo build --locked --release --manifest-path Cargo.toml --target-dir target`.
 No Root, Desktop or TypeScript source is required.
 
 For a separate installation, copy the contents of this standalone directory to
-an absolute installation directory, and place the resulting executable there.
+an absolute installation directory, and place the resulting executable under
+`bin/` (the default location for the external supervisor).
 Provision the real Native multi-call executable and its runtime dependencies
 under native/ (see runtimev2.toml). Native tool-host scripts and Node used by
 Native tools are explicit external runtime dependencies, not a Chat backend
 sidecar. Adjust all native locators and permission roots to the deployment.
 The optional renderer assets, if desired, are separately deployed under
-plugins/chat-workspace/dist/desktop; HTTP backend APIs do not require them.
+plugins/chat-workspace/dist/desktop, or supplied explicitly via the absolute
+`HH_CHAT_RENDERER_ASSETS` locator; HTTP backend APIs do not require them.
 Do not copy production storage, credentials or settings. Edit settings.toml
 to select an actual provisioned model/credential; the example is nonfunctional
 for Send until configured. The model/protocol/tool assets in this installation
@@ -24,7 +26,7 @@ PowerShell (from an empty working directory):
 $env:HH_CHAT_APP_ROOT = 'D:/isolated-chat/install'
 $env:HH_CHAT_INITIAL_REPOSITORY = 'D:/isolated-chat/empty-workspace'
 $env:HH_ROOT_API_TOKEN = '<token issued by Root>'
-& "$env:HH_CHAT_APP_ROOT/hh-chat-backend.exe" --root-url http://127.0.0.1:8080
+& "$env:HH_CHAT_APP_ROOT/bin/hh-chat-backend.exe" --root-url http://127.0.0.1:8080
 ```
 
 For remote deployments use the authenticated HTTPS Root origin. The listener

@@ -113,7 +113,7 @@ impl Fixture {
         fs::write(cfg.join("chat-workspace.toml"),format!("[storage]\nworkspace_db_directory={}\n[startup]\ninitial_repository_path={}\ninitial_conversation_id='{CID}'\n",toml_path(&metadata),toml_path(&repo))).unwrap();
         let root_db = fixture.0.join("root-db");
         fs::write(
-            cfg.join("backend.toml"),
+            fixture.0.join("root-app/configs/backend.toml"),
             format!(
                 "[storage]\nconversation_root={}\ncatalog_db={}\n",
                 toml_path(&root_db),
@@ -182,17 +182,6 @@ fn start_root(fixture: &Fixture, executable: &Path, composed: bool) -> (Process,
     );
     let root_db = fixture.0.join("root-db");
     let cfg = fixture.0.join("root-app/configs");
-    for file in fs::read_dir(fixture.0.join("app/configs")).unwrap() {
-        let file = file.unwrap();
-        assert!(file.file_type().unwrap().is_file());
-        if matches!(
-            file.file_name().to_str(),
-            Some("chat-workspace.toml" | "settings.toml" | "providers.toml" | "prompt.txt")
-        ) {
-            continue;
-        }
-        fs::copy(file.path(), cfg.join(file.file_name())).unwrap();
-    }
     let mut command = fixture.command(executable);
     command
         .args(["--host", "127.0.0.1", "--port", "0", "--supervised", "true"])
@@ -784,15 +773,18 @@ impl Drop for SyntheticCredential<'_> {
         }
     }
 }
-fn prepare_send_protocol(fixture: &Fixture, registry_path: &Path) {
-    // The explicitly supplied bundle is test-only. Its rule paths must
-    // resolve inside its own directory. Copy only the public fields used by
-    // chat-direct-endpoint.test.mjs, never follow outside the fixture bundle.
+fn prepare_send_protocol(cfg: &Path, registry_path: &Path, owner: &str) {
+    // The two explicitly supplied owner bundles are independent. Allow the
+    // shipped configs/../assets layout, but never read outside the bundle.
     let source = registry_path
         .canonicalize()
         .expect("test-only protocol registry");
     let source_dir = source.parent().unwrap();
-    let cfg = fixture.0.join("app/configs");
+    let source_root = if source_dir.file_name().is_some_and(|n| n == "configs") {
+        source_dir.parent().unwrap()
+    } else {
+        source_dir
+    };
     let mut registry: Value = serde_json::from_slice(&fs::read(&source).unwrap()).unwrap();
     let mock = registry["protocols"]
         .get("mock_chat")
@@ -807,12 +799,12 @@ fn prepare_send_protocol(fixture: &Fixture, registry_path: &Path) {
                 .canonicalize()
                 .expect("test-only protocol rule file");
             assert!(
-                path.starts_with(source_dir) && path.is_file(),
+                path.starts_with(source_root) && path.is_file(),
                 "protocol rule escapes isolated bundle: {}",
                 path.display()
             );
             n += 1;
-            let destination = cfg.join(format!("fixture-rule-{n}.json"));
+            let destination = cfg.join(format!("{owner}-fixture-rule-{n}.json"));
             fs::copy(path, &destination).unwrap();
             record[field] = json!(destination.file_name().unwrap().to_str().unwrap());
         }
@@ -834,20 +826,28 @@ fn prepare_send_config(
     native: &Path,
     provider: &str,
     signature: &str,
-    registry: &Path,
+    chat_registry: &Path,
+    root_registry: &Path,
     tool_mode: bool,
 ) {
-    prepare_send_protocol(fixture, registry);
     let cfg = fixture.0.join("app/configs");
+    let root_cfg = fixture.0.join("root-app/configs");
+    prepare_send_protocol(&cfg, chat_registry, "chat");
+    prepare_send_protocol(&root_cfg, root_registry, "root");
     let native = serde_json::to_string(&native.to_string_lossy()).unwrap();
     let root = serde_json::to_string(&fixture.0.to_string_lossy()).unwrap();
-    fs::write(cfg.join("runtimev2.toml"),format!("version=2\n[runtime]\nsession_timeout_ms=25000\ntool_result_timeout_ms=15000\n[runtime.tool_runtime_executable]\npath={native}\narguments=['--','tool_runtime']\n[runtime.session_runtime_executable]\npath={native}\narguments=['--','session_runtime_v2']\n[runtime.terminal_runtime_executable]\npath={native}\narguments=['--','terminal_runtime_v2']\n[runtime.native_terminal_launcher_executable]\npath={native}\n[runtime.tool_definitions]\npath='tools.json'\n[permissions]\nread_execute_roots=[{root}]\nnetwork_access=['none']\n")).unwrap();
-    if tool_mode {
-        fs::write(cfg.join("tools.json"), include_bytes!("../standalone/assets/tools/tool_definitions.json")).unwrap();
-        fs::write(cfg.join("standard.json"), include_bytes!("../standalone/assets/tools/tool_groups/standard.json")).unwrap();
-        let mut runtime = fs::read_to_string(cfg.join("runtimev2.toml")).unwrap();
-        runtime.push_str("\n[runtime.tool_groups]\nstandard={path='standard.json'}\n");
-        fs::write(cfg.join("runtimev2.toml"), runtime).unwrap();
+    // Native policy and test tool definitions are explicitly supplied deployment
+    // inputs. Write each configuration independently, not by reading a peer.
+    for owner_cfg in [&cfg, &root_cfg] {
+        let mut runtime = format!("version=2\n[runtime]\nsession_timeout_ms=25000\ntool_result_timeout_ms=15000\n[runtime.tool_runtime_executable]\npath={native}\narguments=['--','tool_runtime']\n[runtime.session_runtime_executable]\npath={native}\narguments=['--','session_runtime_v2']\n[runtime.terminal_runtime_executable]\npath={native}\narguments=['--','terminal_runtime_v2']\n[runtime.native_terminal_launcher_executable]\npath={native}\n[runtime.tool_definitions]\npath='tools.json'\n[permissions]\nread_execute_roots=[{root}]\nnetwork_access=['none']\n");
+        if tool_mode {
+            fs::write(owner_cfg.join("tools.json"), include_bytes!("../standalone/assets/tools/tool_definitions.json")).unwrap();
+            fs::write(owner_cfg.join("standard.json"), include_bytes!("../standalone/assets/tools/tool_groups/standard.json")).unwrap();
+            runtime.push_str("\n[runtime.tool_groups]\nstandard={path='standard.json'}\n");
+        } else {
+            fs::write(owner_cfg.join("tools.json"), "[]").unwrap();
+        }
+        fs::write(owner_cfg.join("runtimev2.toml"), runtime).unwrap();
     }
     fs::write(
         cfg.join("providers.toml"),
@@ -885,7 +885,7 @@ async fn next_event(sse: &mut Http, pending: &mut Vec<u8>) -> Value {
     }
 }
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "physical Send via Rust Root/Chat, installed Native and local SSE provider; requires HH_ROOT_EXECUTABLE, HH_NATIVE_EXECUTABLE, HH_CHAT_SEND_PROTOCOL_FIXTURE (test-only rule bundle)"]
+#[ignore = "physical Send via Rust Root/Chat, installed Native and local SSE provider; requires HH_ROOT_EXECUTABLE, HH_NATIVE_EXECUTABLE, distinct HH_CHAT_SEND_PROTOCOL_FIXTURE and HH_ROOT_SEND_PROTOCOL_FIXTURE"]
 async fn installed_chat_endpoint_send() {
     run_installed_chat_endpoint_send(false).await;
 }
@@ -901,6 +901,8 @@ async fn run_installed_chat_endpoint_send(tool_mode: bool) {
     let native = Pin::env("HH_NATIVE_EXECUTABLE");
     let chat_binary = Pin::chat_binary();
     let registry = Pin::env("HH_CHAT_SEND_PROTOCOL_FIXTURE");
+    let root_registry = Pin::env("HH_ROOT_SEND_PROTOCOL_FIXTURE");
+    assert_ne!(registry.path, root_registry.path, "each owner supplies its registry");
     let fixture = Fixture::new(&native.path);
     let trace = fixture.0.join("provider-requests.jsonl");
     let mut provider_cmd = fixture.command(&node());
@@ -925,6 +927,7 @@ async fn run_installed_chat_endpoint_send(tool_mode: bool) {
         &provider_origin,
         &credential.signature,
         &registry.path,
+        &root_registry.path,
         tool_mode,
     );
     credential.create();
@@ -1059,4 +1062,5 @@ async fn run_installed_chat_endpoint_send(tool_mode: bool) {
     native.verify();
     chat_binary.verify();
     registry.verify();
+    root_registry.verify();
 }

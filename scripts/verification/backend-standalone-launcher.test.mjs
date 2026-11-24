@@ -18,7 +18,8 @@ import { readHistoryPageSse } from "../../package/chat-workspace/src/ui/page_str
 const scripts = fileURLToPath(new URL("../", import.meta.url))
 // Public protocol bundle is copied into each installation; never referenced
 // from the running business processes or the empty working repository.
-const protocolBundle = resolve(process.env.HH_BACKEND_PROTOCOL_FIXTURE ?? join(scripts, "../backend/rust/root-backend/configs"))
+const rootPackage = resolve(process.env.HH_BACKEND_ROOT_CONFIG_FIXTURE ?? process.env.HH_BACKEND_PROTOCOL_FIXTURE ?? join(scripts, "../root/configs"))
+const chatPackage = resolve(process.env.HH_BACKEND_CHAT_INSTALL_FIXTURE ?? join(scripts, "../chat/standalone"))
 const hash = async file => createHash("sha256").update(await readFile(file)).digest("hex")
 const q = JSON.stringify
 async function freePort() {
@@ -44,9 +45,6 @@ async function commonConfig(dir, native) {
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, "runtimev2.toml"), `version=2\n[runtime]\ntool_result_timeout_ms=15000\n[runtime.tool_runtime_executable]\npath=${q(native)}\narguments=['--','tool_runtime']\n[runtime.session_runtime_executable]\npath=${q(native)}\narguments=['--','session_runtime_v2']\n[runtime.tool_definitions]\npath='tools.json'\n[permissions]\nnetwork_access=['none']\n`)
   await writeFile(join(dir, "tools.json"), "[]")
-  await copyFile(join(protocolBundle, "model_protocol.json"), join(dir, "model_protocol.json"))
-  await copyFile(join(protocolBundle, "tool_results.json"), join(dir, "tool_results.json"))
-  await cp(join(protocolBundle, "protocol"), join(dir, "protocol"), { recursive: true })
 }
 
 // Actual ready and process exit events; no process/HTTP readiness polling.
@@ -284,8 +282,7 @@ async function lifecycle({ base, rootBinary, chatBinary, rootCwd, chatCwd, root,
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
   const rootArgs = ["--installation", root, "--host", "127.0.0.1", "--port", String(port),
-    "--supervised", "true", "--database-root", join(base, "direct-root-storage"),
-    "--runtime-config", join(rootConfig, "runtimev2.toml"), "--protocol-registry", join(rootConfig, "model_protocol.json")]
+    "--supervised", "true", "--database-root", join(base, "direct-root-storage")]
   const rootEnv = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("HH_")))
   rootEnv.HH_ROOT_API_TOKEN = token
   const chatEnv = { ...env, HH_ROOT_API_TOKEN: token, HH_CHAT_HTTP_PORT: "0",
@@ -432,6 +429,10 @@ test("physical standalone owners and production supervisor", { timeout: 180000 }
     const [rootBinary, chatBinary, native] = pins.map(pin => pin.destination)
     const rootConfig = join(root, "configs")
     const chatConfig = join(chat, "configs")
+    // Copy each owner's own distribution assets. Never substitute Root's
+    // registry for Chat's or synthesize sibling-derived registry paths.
+    await cp(rootPackage, rootConfig, { recursive: true })
+    await cp(chatPackage, chat, { recursive: true })
     await commonConfig(rootConfig, native)
     await commonConfig(chatConfig, native)
     await writeFile(join(rootConfig, "backend.toml"), `[storage]\nconversation_root=${q(database)}\ncatalog_db=${q(join(database, "catalog.sqlite"))}\n`)
@@ -448,13 +449,8 @@ test("physical standalone owners and production supervisor", { timeout: 180000 }
     Object.assign(env, {
       HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, TEMP: temp, TMP: temp,
       HH_ROOT_API_PORT: String(await freePort()),
-      HH_ROOT_EXECUTABLE: rootBinary, HH_CHAT_EXECUTABLE: chatBinary,
       HH_ROOT_INSTALLATION: root, HH_CHAT_APP_ROOT: chat,
       HH_ROOT_CWD: rootCwd, HH_CHAT_CWD: chatCwd,
-      HH_ROOT_NATIVE_CONFIG: join(rootConfig, "runtimev2.toml"),
-      HH_CHAT_RUNTIME_PATH: join(chatConfig, "runtimev2.toml"),
-      HH_ROOT_PROTOCOL_PATH: join(rootConfig, "model_protocol.json"),
-      HH_CHAT_PROTOCOL_PATH: join(chatConfig, "model_protocol.json"),
       HH_ROOT_DATABASE: database, HH_CHAT_WORKSPACE_ROOT: metadata,
       HH_CHAT_INITIAL_REPOSITORY: repo, HH_CHAT_NATIVE_EXECUTABLE: native,
       HH_CHAT_MCP_CONFIG_PATH: join(chatConfig, "mcp.toml"),

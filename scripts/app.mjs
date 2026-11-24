@@ -19,9 +19,10 @@ export const repository = resolve(fileURLToPath(new URL("..", import.meta.url)))
 export const requiredArtifacts = Object.freeze([
   "executable/homegrowth_harness.exe", "executable/job_owner_host.exe",
   "executable/node/node.exe", "executable/tool_runtime_tools/src/_runtime/tool_host_operation.public.js",
-  ".local/runtimev2.toml", ".local/settings.toml", ".local/providers.toml",
-  "backend/rust/root-backend/target/release/hh-root-transport-g4.exe",
-  "package/chat-workspace/rust/target/release/hh-chat-backend.exe",
+  ".local/runtimev2.toml", ".local/runtime-root.toml", ".local/runtime-chat.toml",
+  ".local/settings.toml", ".local/providers.toml",
+  "root/target/release/hh-root-transport-g4.exe",
+  "chat/target/release/hh-chat-backend.exe",
   "plugins/chat-workspace/dist/desktop/index.html", "host/desktop/dist/main.cjs",
   "host/desktop/node_modules/electron/dist/electron.exe",
   "plugins/native-mcp/dist/plugin.mjs", "plugins/terminal/dist/plugin.mjs",
@@ -40,12 +41,17 @@ export function instanceEnvironment(root, base = process.env) {
     ...base,
     // Never reuse the Native multi-call image from another clone/installation.
     HH_EXECUTABLE_DIR: bin,
-    HH_ROOT_NATIVE_CONFIG: runtime,
-    HH_CHAT_RUNTIME_PATH: runtime,
+    HH_ROOT_NATIVE_CONFIG: base.HH_ROOT_NATIVE_CONFIG ?? join(root, ".local", "runtime-root.toml"),
+    HH_CHAT_RUNTIME_PATH: base.HH_CHAT_RUNTIME_PATH ?? join(root, ".local", "runtime-chat.toml"),
     HH_CHAT_NATIVE_EXECUTABLE: join(bin, "homegrowth_harness.exe"),
     HH_RUNTIME_CONFIG_PATH: runtime,
-    HH_ROOT_INSTALLATION: root,
-    HH_CHAT_APP_ROOT: root,
+    HH_ROOT_INSTALLATION: join(root, "root"),
+    HH_CHAT_APP_ROOT: join(root, "chat", "standalone"),
+    HH_CHAT_RENDERER_ASSETS: base.HH_CHAT_RENDERER_ASSETS ?? join(root, "plugins/chat-workspace/dist/desktop"),
+    // Checkout development uses explicitly built binaries and deployment
+    // runtime configs. Neither backend searches the repository for source.
+    HH_ROOT_EXECUTABLE: base.HH_ROOT_EXECUTABLE ?? join(root, "root/target/release/hh-root-transport-g4.exe"),
+    HH_CHAT_EXECUTABLE: base.HH_CHAT_EXECUTABLE ?? join(root, "chat/target/release/hh-chat-backend.exe"),
     // Root and Chat retain independent ownership; data live outside the
     // checkout and cannot collide with another clone or disappear on re-clone.
     HH_ROOT_DATABASE: base.HH_ROOT_DATABASE ?? join(userData, "conversations"),
@@ -127,8 +133,8 @@ async function run(executable, args, cwd, env) {
 const setupSteps = (root, env) => [
   [process.execPath, [join(root, "scripts/bootstrap-dependencies.mjs")]],
   [process.execPath, [join(root, "scripts/native-bootstrap.mjs")]],
-  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "backend/rust/root-backend/Cargo.toml")]],
-  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "package/chat-workspace/rust/Cargo.toml")]],
+  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "root/Cargo.toml")]],
+  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "chat/Cargo.toml")]],
   [process.execPath, [npmCli(root, env), "--version"]],
   [process.execPath, [npmCli(root, env), "run", "build:js", "--prefix", join(root, "host/desktop")]],
   [process.execPath, [npmCli(root, env), "run", "build", "--prefix", join(root, "plugins/native-mcp")]],

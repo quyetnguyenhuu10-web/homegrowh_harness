@@ -15,6 +15,7 @@ const OP: &str = "chat_local_config";
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatLocalConfig {
     pub app_root: PathBuf,
+    pub renderer_assets: PathBuf,
     pub workspace_config_path: PathBuf,
     pub workspace_root: PathBuf,
     pub runtime_path: PathBuf,
@@ -123,6 +124,13 @@ pub fn resolve_chat_local_config(
     env: &Environment,
 ) -> ConfigResult<ChatLocalConfig> {
     let app_root = discover_chat_app_root(entrypoint, env)?;
+    // Optional UI delivery is a separate artifact, not a source dependency.
+    let renderer_assets = override_path(
+        env,
+        "HH_CHAT_RENDERER_ASSETS",
+        app_root.join("plugins").join("chat-workspace").join("dist").join("desktop"),
+        "renderer asset directory",
+    )?;
     let configs = app_root.join("configs");
     let workspace_config_path = config_file(
         configs.join("chat-workspace.toml"),
@@ -273,6 +281,7 @@ pub fn resolve_chat_local_config(
     }
     Ok(ChatLocalConfig {
         app_root,
+        renderer_assets,
         workspace_config_path,
         workspace_root,
         runtime_path,
@@ -331,6 +340,7 @@ mod tests {
         let f = Fixture::new();
         let c = resolve_chat_local_config(&f.entry(), &f.env()).unwrap();
         assert_eq!(c.app_root, f.0);
+        assert_eq!(c.renderer_assets, f.0.join("plugins/chat-workspace/dist/desktop"));
         assert_eq!(c.workspace_root, f.0.join("metadata"));
         assert!(c.workspace_root.is_dir());
         assert_eq!(c.native_executable, f.0.join("native.exe"));
@@ -345,6 +355,18 @@ mod tests {
         assert_eq!(error.message, "Chat requires an explicit HH_CHAT_APP_ROOT installation path");
         assert!(!f.0.join("metadata").exists());
     }
+    #[test]
+    fn renderer_delivery_is_explicit_and_optional() {
+        let f = Fixture::new();
+        let mut env = f.env();
+        let assets = f.0.join("separate-renderer-artifact");
+        env.insert("HH_CHAT_RENDERER_ASSETS".into(), assets.to_str().unwrap().into());
+        let c = resolve_chat_local_config(&f.entry(), &env).unwrap();
+        assert_eq!(c.renderer_assets, assets);
+        assert!(!assets.exists(), "headless backend does not require the UI");
+        env.insert("HH_CHAT_RENDERER_ASSETS".into(), "relative-assets".into());
+        assert!(resolve_chat_local_config(&f.entry(), &env).is_err());
+    }
     #[cfg(windows)]
     #[test]
     fn windows_config_dto_paths_use_native_separators() {
@@ -353,6 +375,7 @@ mod tests {
         let assert_paths = |c: &ChatLocalConfig| {
             for path in [
                 &c.app_root,
+                &c.renderer_assets,
                 &c.workspace_config_path,
                 &c.workspace_root,
                 &c.runtime_path,
@@ -380,6 +403,7 @@ mod tests {
         assert_paths(&c);
         let env = [
             ("HH_CHAT_APP_ROOT", &c.app_root),
+            ("HH_CHAT_RENDERER_ASSETS", &c.renderer_assets),
             ("HH_CHAT_WORKSPACE_ROOT", &c.workspace_root),
             ("HH_CHAT_RUNTIME_PATH", &c.runtime_path),
             ("HH_CHAT_NATIVE_EXECUTABLE", &c.native_executable),

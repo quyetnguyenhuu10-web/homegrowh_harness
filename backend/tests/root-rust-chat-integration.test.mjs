@@ -69,7 +69,7 @@ test("actual Chat, Rust and Native execute terminal and conversation tools throu
   timeout: 110000,
 }, async () => {
   const rootExe = resolve(process.env.HH_TEST_RUST_ROOT_EXE
-    ?? join(repo, "backend/rust/root-backend/target/release/hh-root-transport-g4.exe"))
+    ?? join(repo, "root/target/release/hh-root-transport-g4.exe"))
   const runtimeSource = resolve(process.env.HH_TEST_CHAT_RUNTIME_CONFIG ?? join(repo, "configs/runtimev2.toml"))
   const runtime = parse(await readFile(runtimeSource, "utf8"))
   const nativeExe = resolve(process.env.HH_G4_NATIVE_EXE

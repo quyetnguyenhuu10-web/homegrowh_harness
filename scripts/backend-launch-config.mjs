@@ -1,10 +1,24 @@
 import { resolve } from "node:path"
 
+// Explicit deployments resolve executable defaults inside their own installation.
+// A missing deployed binary must fail, never fall back to a checkout target.
+export function backendExecutablePaths(root, env, exe = process.platform === "win32" ? ".exe" : "") {
+  const { rootInstallation, chatInstallation } = backendLaunchConfig(root, env)
+  return {
+    rootEntry: resolve(root, env.HH_ROOT_EXECUTABLE ?? (env.HH_ROOT_INSTALLATION !== undefined
+      ? resolve(rootInstallation, "bin", "hh-root-transport-g4" + exe)
+      : "root/target/release/hh-root-transport-g4" + exe)),
+    chatEntry: resolve(root, env.HH_CHAT_EXECUTABLE ?? (env.HH_CHAT_APP_ROOT !== undefined
+      ? resolve(chatInstallation, "bin", "hh-chat-backend" + exe)
+      : "chat/target/release/hh-chat-backend" + exe)),
+  }
+}
+
 // Preserve the original single-installation override contract, while allowing
 // separate deployments to declare independent runtime and protocol locations.
 export function backendLaunchConfig(root, env) {
-  const rootInstallation = resolve(root, env.HH_ROOT_INSTALLATION ?? "backend/rust/root-backend")
-  const chatInstallation = resolve(root, env.HH_CHAT_APP_ROOT ?? "package/chat-workspace/rust/standalone")
+  const rootInstallation = resolve(root, env.HH_ROOT_INSTALLATION ?? "root")
+  const chatInstallation = resolve(root, env.HH_CHAT_APP_ROOT ?? "chat/standalone")
   const normalize = value => resolve(root, value)
   const compare = value => process.platform === "win32" ? value.toLowerCase() : value
   const sharedInstallation = compare(rootInstallation) === compare(chatInstallation)

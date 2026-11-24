@@ -1,19 +1,35 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { resolve } from "node:path"
-import { backendLaunchConfig } from "../../backend-launch-config.mjs"
+import { backendLaunchConfig, backendExecutablePaths } from "../../backend-launch-config.mjs"
 
 const root = resolve("fixture-checkout")
 const path = (...parts) => resolve(root, ...parts)
+
+test("explicit installations resolve deployed binaries, not checkout targets", () => {
+  assert.deepEqual(backendExecutablePaths(root, {
+    HH_ROOT_INSTALLATION: "root-install", HH_CHAT_APP_ROOT: "chat-install",
+  }, ".exe"), {
+    rootEntry: path("root-install/bin/hh-root-transport-g4.exe"),
+    chatEntry: path("chat-install/bin/hh-chat-backend.exe"),
+  })
+})
+
+test("checkout build defaults and explicit executable overrides stay independent", () => {
+  assert.deepEqual(backendExecutablePaths(root, { HH_ROOT_EXECUTABLE: "custom/root.exe" }, ".exe"), {
+    rootEntry: path("custom/root.exe"),
+    chatEntry: path("chat/target/release/hh-chat-backend.exe"),
+  })
+})
 
 // BACKEND-001 owner clarification B16: default locators are separate;
 // shared legacy compatibility now requires an explicit shared installation.
 test("default startup uses separate owner-local config paths", () => {
   const c = backendLaunchConfig(root, {})
-  assert.equal(c.rootRuntime, path("backend/rust/root-backend/configs/runtimev2.toml"))
-  assert.equal(c.chatRuntime, path("package/chat-workspace/rust/standalone/configs/runtimev2.toml"))
-  assert.equal(c.rootRegistry, path("backend/rust/root-backend/configs/model_protocol.json"))
-  assert.equal(c.chatRegistry, path("package/chat-workspace/rust/standalone/configs/model_protocol.json"))
+  assert.equal(c.rootRuntime, path("root/configs/runtimev2.toml"))
+  assert.equal(c.chatRuntime, path("chat/standalone/configs/runtimev2.toml"))
+  assert.equal(c.rootRegistry, path("root/configs/model_protocol.json"))
+  assert.equal(c.chatRegistry, path("chat/standalone/configs/model_protocol.json"))
   assert.equal(c.desktopRuntime, c.chatRuntime)
 })
 

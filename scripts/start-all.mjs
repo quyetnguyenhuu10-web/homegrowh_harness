@@ -14,26 +14,20 @@ import { fileURLToPath } from "node:url"
 import { createInterface } from "node:readline"
 import { setTimeout as sleep } from "node:timers/promises"
 import { installedExecutable } from "./runtime-install.mjs"
-import { backendLaunchConfig } from "./backend-launch-config.mjs"
+import { backendLaunchConfig, backendExecutablePaths } from "./backend-launch-config.mjs"
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const rootPort = Number(process.env.HH_ROOT_API_PORT ?? 8080)
 if (!Number.isSafeInteger(rootPort) || rootPort < 1 || rootPort > 65535)
   throw Error("Invalid HH_ROOT_API_PORT for the local Root listener")
 const rootOrigin = `http://127.0.0.1:${rootPort}`
-const exe = process.platform === "win32" ? ".exe" : ""
-const rootBinary = `backend/rust/root-backend/target/release/hh-root-transport-g4${exe}`
-const chatBinary = `package/chat-workspace/rust/target/release/hh-chat-backend${exe}`
-// Explicit installations may be entirely outside this checkout. Keep the
-// repository build paths as development defaults only.
-const rootEntry = resolve(root, process.env.HH_ROOT_EXECUTABLE ?? rootBinary)
-const chatEntry = resolve(root, process.env.HH_CHAT_EXECUTABLE ?? chatBinary)
+const { rootEntry, chatEntry } = backendExecutablePaths(root, process.env)
 const desktopEntry = resolve(root, "host/desktop/scripts/start.mjs")
 
 function validateBuild(checkBackends = false) {
   const required = [
-    ["Rust Root", rootEntry, "cargo build --locked --release --manifest-path backend/rust/root-backend/Cargo.toml"],
-    ["Rust Chat", chatEntry, "cargo build --locked --release --manifest-path package/chat-workspace/rust/Cargo.toml"],
+    ["Rust Root", rootEntry, "cargo build --locked --release --manifest-path root/Cargo.toml"],
+    ["Rust Chat", chatEntry, "cargo build --locked --release --manifest-path chat/Cargo.toml"],
     ...(!checkBackends ? [["Chat renderer", "plugins/chat-workspace/dist/desktop/index.html",
       "npm --prefix host/desktop run build:js"]] : []),
     ...(!checkBackends ? [["Desktop", "host/desktop/dist/main.cjs", "npm --prefix host/desktop run build:js"]] : []),
@@ -198,6 +192,8 @@ async function main() {
   const chatEnv = { ...inherited, ...Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("HH_CHAT_"))),
     HH_ROOT_API_TOKEN: token, HH_CHAT_APP_ROOT: chatInstallation,
     HH_CHAT_RUNTIME_PATH: chatRuntime, HH_CHAT_PROTOCOL_PATH: chatRegistry }
+  if (!checkBackends && env.HH_CHAT_APP_ROOT === undefined && chatEnv.HH_CHAT_RENDERER_ASSETS === undefined)
+    chatEnv.HH_CHAT_RENDERER_ASSETS = resolve(root, "plugins/chat-workspace/dist/desktop")
   const rootArgs = ["--installation", rootInstallation,
     "--host", "127.0.0.1", "--port", String(rootPort), "--supervised", "true",
     "--runtime-config", rootRuntime, "--protocol-registry", rootRegistry]
