@@ -1,7 +1,0 @@
-note = "keep"
-[mcpServers.a]
-name = "Alpha"
-connected = false
-[mcpServers.b]
-name = "Beta"
-connected = true

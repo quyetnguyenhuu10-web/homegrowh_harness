@@ -18,7 +18,7 @@ test("explicit installations resolve deployed binaries, not checkout targets", (
 test("checkout build defaults and explicit executable overrides stay independent", () => {
   assert.deepEqual(backendExecutablePaths(root, { HH_ROOT_EXECUTABLE: "custom/root.exe" }, ".exe"), {
     rootEntry: path("custom/root.exe"),
-    chatEntry: path("chat/target/release/hh-chat-backend.exe"),
+    chatEntry: path("workspace-backend/target/release/hh-chat-backend.exe"),
   })
 })
 
@@ -26,10 +26,10 @@ test("checkout build defaults and explicit executable overrides stay independent
 // shared legacy compatibility now requires an explicit shared installation.
 test("default startup uses separate owner-local config paths", () => {
   const c = backendLaunchConfig(root, {})
-  assert.equal(c.rootRuntime, path("root/configs/runtimev2.toml"))
-  assert.equal(c.chatRuntime, path("chat/standalone/configs/runtimev2.toml"))
-  assert.equal(c.rootRegistry, path("root/configs/model_protocol.json"))
-  assert.equal(c.chatRegistry, path("chat/standalone/configs/model_protocol.json"))
+  assert.equal(c.rootRuntime, path("session-backend/configs/runtimev2.toml"))
+  assert.equal(c.chatRuntime, path("workspace-backend/standalone/configs/runtimev2.toml"))
+  assert.equal(c.rootRegistry, path("session-backend/configs/model_protocol.json"))
+  assert.equal(c.chatRegistry, path("workspace-backend/standalone/configs/model_protocol.json"))
   assert.equal(c.desktopRuntime, c.chatRuntime)
 })
 

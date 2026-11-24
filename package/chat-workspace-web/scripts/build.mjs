@@ -25,7 +25,7 @@ const options = {
     "@hh/conversation-store": resolve(repository, "lib/conversation-store/src/index.ts"),
     "@hh/conversation-history-pager": resolve(repository, "package/conversation-history-pager/src/index.ts"),
     "@hh/conversation-timeline/timeline": resolve(repository, "package/conversation-timeline/src/timeline.public.ts"),
-    "@hh/root-session-persistence": resolve(repository, "backend/internal/session_persistence/src/dispatcher.public.ts"),
+    "@hh/root-session-persistence": resolve(repository, "package/session-persistence/src/dispatcher.public.ts"),
     "@hh/tool-presentation-dispatcher": resolve(repository, "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"),
   },
   nodePaths: [

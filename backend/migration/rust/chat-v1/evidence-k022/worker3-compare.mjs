@@ -1,8 +1,0 @@
-import {readFileSync,writeFileSync} from 'node:fs';import {isDeepStrictEqual as eq} from 'node:util';
-const base='independent-k021-c001/worker3-';
-const a=JSON.parse(readFileSync(base+'source.json')),b=JSON.parse(readFileSync(base+'rust.json'));
-if(a.length!==b.length)throw Error('case count mismatch');
-const counts={},diffs=[];
-function first(x,y,path='$'){if(eq(x,y))return null;if(x===null||y===null||typeof x!=='object'||typeof y!=='object')return {path,source:x,target:y};if(Array.isArray(x)!==Array.isArray(y))return {path,source:x,target:y};for(const k of new Set([...Object.keys(x),...Object.keys(y)])){if(!Object.hasOwn(x,k)||!Object.hasOwn(y,k))return {path:path+'.'+k,source:x[k],target:y[k]};const d=first(x[k],y[k],path+'.'+k);if(d)return d;}return {path,source:x,target:y};}
-for(let i=0;i<a.length;i++){const x=a[i],y=b[i];if(x.owner!==y.owner||x.name!==y.name)throw Error('identity mismatch');const c=counts[x.owner]??={total:0,exact:0,steps:0,exactSteps:0};c.total++;const steps=[];if(x.trace.length!==y.trace.length)throw Error('step count mismatch '+x.name);for(let k=0;k<x.trace.length;k++){const l=x.trace[k],r=y.trace[k];if(l[0]!==r[0])throw Error('step identity mismatch '+x.name);c.steps++;if(eq(l,r))c.exactSteps++;else steps.push({step:l[0],first:first(l[1],r[1]),source:l[1],target:r[1]});}if(eq(x,y))c.exact++;else diffs.push({owner:x.owner,name:x.name,steps});}
-writeFileSync(base+'diff.json',JSON.stringify({counts,diffs},null,2));console.log(JSON.stringify({counts,divergences:diffs.map(d=>({owner:d.owner,name:d.name,steps:d.steps.map(x=>({step:x.step,first:x.first}))}))},null,2));process.exitCode=diffs.length?1:0;

@@ -1,8 +1,0 @@
-[mcpServers.a]
-name = "A"
-connected = false
-command = "x"
-args = ["a", "b"]
-
-[mcpServers.a.env]
-X = "y"

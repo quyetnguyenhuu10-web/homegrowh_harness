@@ -7,18 +7,18 @@ export function backendExecutablePaths(root, env, exe = process.platform === "wi
   return {
     rootEntry: resolve(root, env.HH_ROOT_EXECUTABLE ?? (env.HH_ROOT_INSTALLATION !== undefined
       ? resolve(rootInstallation, "bin", "hh-root-transport-g4" + exe)
-      : "root/target/release/hh-root-transport-g4" + exe)),
+      : "session-backend/target/release/hh-root-transport-g4" + exe)),
     chatEntry: resolve(root, env.HH_CHAT_EXECUTABLE ?? (env.HH_CHAT_APP_ROOT !== undefined
       ? resolve(chatInstallation, "bin", "hh-chat-backend" + exe)
-      : "chat/target/release/hh-chat-backend" + exe)),
+      : "workspace-backend/target/release/hh-chat-backend" + exe)),
   }
 }
 
 // Preserve the original single-installation override contract, while allowing
 // separate deployments to declare independent runtime and protocol locations.
 export function backendLaunchConfig(root, env) {
-  const rootInstallation = resolve(root, env.HH_ROOT_INSTALLATION ?? "root")
-  const chatInstallation = resolve(root, env.HH_CHAT_APP_ROOT ?? "chat/standalone")
+  const rootInstallation = resolve(root, env.HH_ROOT_INSTALLATION ?? "session-backend")
+  const chatInstallation = resolve(root, env.HH_CHAT_APP_ROOT ?? "workspace-backend/standalone")
   const normalize = value => resolve(root, value)
   const compare = value => process.platform === "win32" ? value.toLowerCase() : value
   const sharedInstallation = compare(rootInstallation) === compare(chatInstallation)

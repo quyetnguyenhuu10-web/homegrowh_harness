@@ -130,12 +130,11 @@ try {
   report.shortcut = JSON.parse(launch.stdout);
   assert.equal(report.shortcut.ok, true);
   checked("normal installed shortcut starts an owned, running Electron Host");
-  // File-lock reads and writes must use the executable from runtimev2.toml,
-  // not infer a path from the release layout or process environment.
+  // Installed workspace backend is a Rust executable; the real API smoke
+  // below exercises repository writes using the explicit runtime locator.
   const workspaceBackend = await readFile(join(install, "app",
-    "resources/app/plugins/chat-workspace/dist/backend/runtime.mjs"), "utf8");
-  assert.doesNotMatch(workspaceBackend, /function nativeFileLockExecutable\(\)/);
-  assert.match(workspaceBackend, /async function readLockedFile\(path\d*, executable\)/);
+    "resources/app/bin/hh-chat-backend.exe"));
+  assert.equal(workspaceBackend.subarray(0, 2).toString("ascii"), "MZ");
   const fileLock = await exec(process.execPath,
     ["--test", join(sourceRoot, "package/chat-workspace/tests/installed-file-lock.test.mjs")], {
       env: { ...process.env,

@@ -19,7 +19,7 @@ export const installOwners = Object.freeze([
   "package/file-change-ledger",
   "lib/mcp-workspace",
   "lib/session-runtime-v2",
-  "backend/internal/session_persistence",
+  "package/session-persistence",
   "lib/parse-token",
   "lib/tool-status",
   "package/chat-workspace/internal/tool_presentation",
@@ -36,7 +36,7 @@ export const installOwners = Object.freeze([
 // dispatcher against its installed SDK before downstream composition uses it.
 // Consumers never read another package's mutable source/dist via a junction.
 export const builtBeforeConsumers = new Set([
-  "package/desktop_protocol", "package/file-explorer-icons", "package/chat-ui-react", "package/chat-client", "package/chat-presentation-core", "package/composer-selection-core", "package/conversation-timeline", "package/conversation-history-pager", "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "backend/internal/session_persistence", "package/chat-workspace/internal/tool_presentation", "package/plugin",
+  "package/desktop_protocol", "package/file-explorer-icons", "package/chat-ui-react", "package/chat-client", "package/chat-presentation-core", "package/composer-selection-core", "package/conversation-timeline", "package/conversation-history-pager", "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "package/session-persistence", "package/chat-workspace/internal/tool_presentation", "package/plugin",
 ])
 const lockfileOwners = new Set(["lib/session-runtime-v2", "package/chat-workspace/internal/tool_presentation", "package/chat-workspace", "plugins/chat-workspace"])
 /** Select before running npm, never recover from a failed ci with install.

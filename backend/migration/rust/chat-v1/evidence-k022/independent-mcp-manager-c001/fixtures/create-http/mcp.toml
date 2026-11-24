@@ -1,9 +1,0 @@
-[mcpServers.3fccb976-ba6a-4ed5-97be-7d966351026f]
-type = "http"
-url = "http://127.0.0.1:1/mcp"
-connection_kind = "server_url"
-name = "New"
-description = "retained"
-protocol_version = "2025-11-25"
-timeout_ms = 30000
-connected = false

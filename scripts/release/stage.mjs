@@ -169,12 +169,15 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
       "docs/ERROR_SCHEMA.md", "AGENTS.md", "CONTRACT.md",
     ]) await copyAllowed(relativeSource);
     await writeFile(join(app, "configs", "extension.toml"), releaseExtensionConfig);
-    await writeFile(join(app, "configs", "backend.toml"),
-      '[storage]\nconversation_root = "../data/root"\ncatalog_db = "../data/root/catalog.sqlite"\n');
     await writeFile(join(app, "configs", "chat-workspace.toml"),
       '[storage]\nworkspace_db_directory = "../data/chat-workspace"\n');
-    await copyAllowed("backend/dist/main.mjs");
-    await copyAllowed("backend/dist/root.mjs");
+    await copyAllowed("session-backend/target/release/hh-root-transport-g4.exe", "session-backend/bin/hh-root-transport-g4.exe");
+    await copyAllowed("workspace-backend/target/release/hh-chat-backend.exe", "bin/hh-chat-backend.exe");
+    for (const name of ["backend.toml", "model_protocol.json", "protocol", "tool_results.json"])
+      await copyAllowed("session-backend/configs/" + name);
+    for (const name of ["model_protocol.json", "tool_results.json"])
+      await copyAllowed("workspace-backend/standalone/configs/" + name, "configs/" + name);
+    await copyAllowed("workspace-backend/standalone/assets", "assets");
     for (const pkg of appPackages) await copyAllowed(pkg);
     await copyAllowed("host/desktop/dist");
     // The Desktop-owned managed plugin child composes canonical ErrorPort
@@ -230,6 +233,7 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     await writeFile(join(app, "configs", "mcp.toml"), "# No personal MCP servers distributed.\n");
     await writeFile(join(app, "configs", "settings.toml"), "# User model settings are seeded under LOCALAPPDATA.\n");
     await copyFile(fileURLToPath(new URL("./bootstrap.cjs", import.meta.url)), join(app, "bootstrap.cjs"));
+    await copyFile(fileURLToPath(new URL("./rust-backends.cjs", import.meta.url)), join(app, "rust-backends.cjs"));
     await copyFile(fileURLToPath(new URL("./first-run.cjs", import.meta.url)), join(app, "first-run.cjs"));
     await copyFile(fileURLToPath(new URL("./install-config.cjs", import.meta.url)), join(app, "install-config.cjs"));
     await writeFile(join(app, "package.json"), JSON.stringify({
@@ -251,6 +255,8 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
       criticalSha256: Object.fromEntries(await Promise.all([
         ["Homegrowh Harness.exe", join(scratch, "Homegrowh Harness.exe")],
         ["native", join(runtime, "bin", "homegrowth_harness.exe")],
+        ["sessionBackend", join(app, "session-backend/bin/hh-root-transport-g4.exe")],
+        ["workspaceBackend", join(app, "bin/hh-chat-backend.exe")],
         ["node", join(runtime, "bin", "node", "node.exe")],
         ["desktop", join(app, "host", "desktop", "dist", "main.cjs")],
         ["jobOwner", join(runtime, "bin", "job_owner.exe")],

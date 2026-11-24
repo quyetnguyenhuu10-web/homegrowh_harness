@@ -18,8 +18,8 @@ import { readHistoryPageSse } from "../../package/chat-workspace/src/ui/page_str
 const scripts = fileURLToPath(new URL("../", import.meta.url))
 // Public protocol bundle is copied into each installation; never referenced
 // from the running business processes or the empty working repository.
-const rootPackage = resolve(process.env.HH_BACKEND_ROOT_CONFIG_FIXTURE ?? process.env.HH_BACKEND_PROTOCOL_FIXTURE ?? join(scripts, "../root/configs"))
-const chatPackage = resolve(process.env.HH_BACKEND_CHAT_INSTALL_FIXTURE ?? join(scripts, "../chat/standalone"))
+const rootPackage = resolve(process.env.HH_BACKEND_ROOT_CONFIG_FIXTURE ?? process.env.HH_BACKEND_PROTOCOL_FIXTURE ?? join(scripts, "../session-backend/configs"))
+const chatPackage = resolve(process.env.HH_BACKEND_CHAT_INSTALL_FIXTURE ?? join(scripts, "../workspace-backend/standalone"))
 const hash = async file => createHash("sha256").update(await readFile(file)).digest("hex")
 const q = JSON.stringify
 async function freePort() {

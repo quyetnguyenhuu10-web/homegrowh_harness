@@ -1,5 +1,5 @@
 import { createToolEventDispatcher as createDispatcher } from "../dist/dispatcher.public.js"
-import { rootSessionJournal } from "../../../../../backend/dist/session_commit_journal.mjs"
+import { rootSessionJournal } from "../../../../session-persistence/dist/session_commit_journal.mjs"
 
 // Exercise the real Root-owned journal through the explicit database-owner
 // capability. Chat presentation in production receives no such capability.

@@ -25,10 +25,9 @@ export const installOwners = Object.freeze([
   "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/message_hub",
   "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "package/plugin",
   "package/chat-workspace/internal/tool_presentation", "package/chat-workspace/internal/session",
-  "backend/internal/session",
-  "lib/conversation-store", "backend/internal/session_persistence", "package/chat-workspace/lib/conversation_list",
+  "lib/conversation-store", "package/session-persistence", "package/chat-workspace/lib/conversation_list",
   "package/chat-workspace", "lib/priority-transport", "lib/sequence-journal",
-  "lib/sequence-replay", "backend", "package/tools", "plugins/chat-workspace",
+  "lib/sequence-replay", "package/tools", "plugins/chat-workspace",
   "plugins/chat-workspace/cli/runtime", "plugins/chat-workspace/cli/tui",
   "plugins/camera", "plugins/browser", "plugins/github", "plugins/open-file",
   "plugins/codex_gateway", "plugins/antigravity", "plugins/native-mcp",
@@ -41,9 +40,8 @@ export const sdkBuildOwners = Object.freeze([
   "package/composer-selection-core", "package/conversation-timeline",
   "package/conversation-history-pager", "package/native-file-lock",
   "package/file-change-ledger", "lib/mcp-workspace", "lib/session-runtime-v2",
-  "backend/internal/session",
   "lib/parse-token", "lib/tool-status", "package/plugin", "lib/conversation-store",
-  "backend/internal/session_persistence",
+  "package/session-persistence",
   "package/chat-workspace/lib/conversation_list", "package/chat-workspace/internal/session",
   "package/chat-workspace/internal/tool_presentation", "lib/priority-transport",
   "lib/sequence-journal", "lib/sequence-replay", "package/harness-gateway",
@@ -96,9 +94,7 @@ async function copyBuiltLocalDependencies(root, owner) {
 
 async function stageVisibleDependencies(root, owner) {
   // TypeScript's NodeNext resolver walks up parent node_modules directories.
-  // The Root Session (@hh/root-session) and Chat Session (@hh/desktop-session)
-  // have separate identities, paths, artifacts and dependency graphs. Stage
-  // each local SDK without allowing either owner to borrow the other's dist.
+  // Stage each local SDK without borrowing another owner's dist.
   let current = resolve(root, owner)
   while (current === root || current.startsWith(root + sep)) {
     if (existsSync(join(current, "package.json")))

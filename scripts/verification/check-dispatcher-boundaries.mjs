@@ -12,8 +12,7 @@ import { fileURLToPath } from "node:url"
  */
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const runtimeTrees = [
-  "backend/src",
-  "backend/internal/session_persistence/src",
+  "package/session-persistence/src",
   "package/chat-workspace/src",
   "package/chat-workspace/internal/tool_presentation/src",
   "package/chat-workspace-web/src",
@@ -21,7 +20,7 @@ const runtimeTrees = [
   "plugins/chat-workspace/scripts",
 ]
 const buildFiles = [
-  "backend/scripts/build.mjs",
+  "package/session-persistence/scripts/build.mjs",
   "package/chat-workspace-web/scripts/build.mjs",
   "package/chat-workspace-mobile/scripts/build.mjs",
   "host/desktop/scripts/build.mjs",
@@ -29,7 +28,7 @@ const buildFiles = [
   "scripts/chat-workspace/install.mjs",
 ]
 const manifests = [
-  "backend/package.json",
+  "package/session-persistence/package.json",
   "package/chat-workspace/package.json",
   "package/chat-workspace-web/package.json",
   "package/chat-workspace-mobile/package.json",
@@ -45,8 +44,7 @@ const verify = path => {
   for (const expression of forbidden)
     if (expression.test(data))
       issues.push(`${path}: retired shared event dispatcher dependency is forbidden (${expression})`)
-  const backend = path.startsWith("backend/src/")
-    || path.startsWith("backend/internal/session_persistence/src/")
+  const backend = path.startsWith("package/session-persistence/src/")
   const chat = path.startsWith("package/chat-workspace/src/")
     || path.startsWith("package/chat-workspace/internal/tool_presentation/src/")
     || path.startsWith("plugins/chat-workspace/scripts/")
@@ -54,7 +52,7 @@ const verify = path => {
     issues.push(`${path}: Root cannot import Chat's presentation capability`)
   if (chat && /@hh\/root-session-persistence|createSessionPersistenceDispatcher/.test(data))
     issues.push(`${path}: Chat cannot directly import Root's persistence implementation; use HTTP`)
-  if (path.startsWith("backend/internal/session_persistence/src/")
+  if (backend
     && /@hh\/tool-status|@hh\/tool-presentation-dispatcher/.test(data))
     issues.push(`${path}: Root persistence must not import a tool presentation parser`)
   if (path.startsWith("package/chat-workspace/internal/tool_presentation/src/")
@@ -64,7 +62,7 @@ const verify = path => {
 const walk = directory => {
   for (const entry of readdirSync(resolve(root, directory), { withFileTypes: true })) {
     if (["dist", "build", "node_modules", ".git"].includes(entry.name)) continue
-    const next = join(directory, entry.name)
+    const next = join(directory, entry.name).replaceAll("\\", "/")
     if (entry.isDirectory()) walk(next)
     else if ([".ts", ".tsx", ".mjs", ".js", ".cjs"].includes(extname(entry.name))) verify(next)
   }
@@ -76,9 +74,9 @@ for (const path of manifests) {
   const dependencies = { ...json.dependencies, ...json.devDependencies }
   if (dependencies["@hh/desktop-event-dispatcher"])
     issues.push(`${path}: must not declare the retired shared package`)
-  if (path === "backend/package.json") {
-    if (!dependencies["@hh/root-session-persistence"])
-      issues.push(`${path}: missing Root-owned persistence dependency`)
+  if (path === "package/session-persistence/package.json") {
+    if (json.name !== "@hh/root-session-persistence")
+      issues.push(`${path}: must retain the persistence SDK identity`)
     if (dependencies["@hh/tool-presentation-dispatcher"])
       issues.push(`${path}: Root cannot depend on Chat presentation`)
   }

@@ -1,5 +1,8 @@
 # Server — composition root của Homegrowh Harness
 
+> **Experimental / planned retirement:** This Server/Gateway implementation is unfinished and scheduled for removal. Its legacy TypeScript backend launch path is unavailable on the standalone Rust backend branch. It is not a supported deployment path; the instructions below are historical.
+
+
 **Mục tiêu:** thư mục `D:\homegrowh_harness\server` là nơi đặt composition root và CLI server. Về sau `host/*` chỉ là **client mỏng**, không sở hữu logic backend riêng.
 
 ## Đã triển khai — server nội bộ V0

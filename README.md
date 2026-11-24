@@ -28,6 +28,15 @@ theo đường dẫn checkout, nên giữ lại khi xóa/re-clone tại cùng v�
 Khi cổng 8080 đã có một Root khác, launcher tìm cổng loopback còn trống và
 không tự đóng tiến trình của ứng dụng khác.
 
+## Hai Rust Backend độc lập
+
+| Project | Trách nhiệm |
+|---|---|
+| [`session-backend/`](session-backend/README.md) (Root cũ) | Vòng đời phiên, sự kiện, lịch sử, lưu trữ, phục hồi và Native session coordination. |
+| [`workspace-backend/`](workspace-backend/README.md) (Chat cũ) | Hội thoại, model, repository, tool execution và presentation. |
+
+Workspace Backend sử dụng public HTTP/SSE API của Session Backend; chiều ngược lại không tồn tại. Native C++ là runtime riêng. Mỗi Rust Backend có Cargo manifest, config, assets và test riêng, có thể build ngoài monorepo. Tên binary và biến môi trường `HH_ROOT_*` / `HH_CHAT_*` giữ nguyên để tương thích deployment.
+
 ## Contract kiến trúc
 
 Trước khi sửa code, đọc [`CONTRACT.md`](CONTRACT.md). File này khóa ba boundary

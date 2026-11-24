@@ -1,8 +1,0 @@
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.39s
-     Running unittests src\lib.rs (target\debug\deps\hh_chat_backend-974c486538f558ad.exe)
-
-running 1 test
-test backend::file_changes_owner::tests::physical_native_undo_mutates_only_fixture ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 108 filtered out; finished in 0.11s
-

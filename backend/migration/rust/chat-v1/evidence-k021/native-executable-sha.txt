@@ -1,5 +1,0 @@
-
-Algorithm : SHA256
-Hash      : CC2DC68B79E4C6EE222FFDBE100C5792BC1BFDCEDDCDECDE84753DFF7A9C21D2
-Path      : D:\homegrowh_harness\executable\homegrowth_harness.exe
-

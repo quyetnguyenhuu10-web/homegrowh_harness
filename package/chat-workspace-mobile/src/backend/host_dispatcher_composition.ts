@@ -1,7 +1,7 @@
 import { createSessionPersistenceDispatcher, type DatabaseHandle } from "@hh/root-session-persistence"
 import { createToolPresentationDispatcher, type ToolPresentationOptions,
   type TerminalInbox } from "@hh/tool-presentation-dispatcher"
-import { rootSessionJournal } from "../../../../backend/src/backend/session_commit_journal.js"
+import { rootSessionJournal } from "../../../session-persistence/src/session_commit_journal.js"
 import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
 
 const conversationIdentity = /^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/

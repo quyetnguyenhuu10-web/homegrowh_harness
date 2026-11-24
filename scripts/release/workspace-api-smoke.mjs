@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { createHmac } from "node:crypto"
 import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
@@ -7,7 +6,6 @@ import { resolve, join, relative, sep, isAbsolute, dirname } from "node:path"
 import { parse } from "smol-toml"
 import { sourceRoot } from "./audit.mjs"
 import { splitConversationStorage } from "../migrations/split_conversations.mjs"
-import { startIndependentBackendFixture } from "../../host/desktop/scripts/independent-backend-fixture.mjs"
 
 // Real Chat Workspace API test, not a window-visible smoke. The installer
 // source setup script selects the database folder; the worker reads only the
@@ -26,8 +24,8 @@ if (!offset || offset === ".." || offset.startsWith(".." + sep) || isAbsolute(of
 const appRoot = join(stage, "resources/app")
 const runtimeRoot = join(stage, "resources/runtime")
 const executable = join(stage, "Homegrowh Harness.exe")
-const backend = join(appRoot, "backend/dist/main.mjs")
-const chat = join(appRoot, "plugins/chat-workspace/dist/backend/workspace_service.mjs")
+const backend = join(appRoot, "session-backend/bin/hh-root-transport-g4.exe")
+const chat = join(appRoot, "bin/hh-chat-backend.exe")
 for (const item of [executable, backend, chat, join(runtimeRoot, "bin/homegrowth_harness.exe")])
   assert.ok(existsSync(item), `Missing test asset: ${item}`)
 const fixture = await mkdtemp(resolve(sourceRoot, "release-dist/.workspace-api-"))
@@ -37,6 +35,7 @@ const workspace = join(fixture, "repository")
 await mkdir(workspace)
 const require = createRequire(join(appRoot, "first-run.cjs"))
 const { prepareUserState } = require("./first-run.cjs")
+const { startReleaseBackends } = require("./rust-backends.cjs")
 prepareUserState({ appRoot, runtimeRoot, stateRoot, databaseRoot: selectedDb })
 const runtimePath = join(stateRoot, "config/runtimev2.toml")
 const config = parse(await readFile(runtimePath, "utf8"))
@@ -48,7 +47,7 @@ assert.equal(parse(await readFile(join(stateRoot, "config/conversation.toml"), "
 const workspaceRoot = join(fixture, "chat-workspace")
 let backends
 async function request(base, message) {
-  const response = await fetch(new URL("./api", base), {
+  const response = await fetch(new URL("/v1/chat/requests", base), {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ request: message }), signal: AbortSignal.timeout(15000),
   })
@@ -60,15 +59,12 @@ async function request(base, message) {
 try {
   await splitConversationStorage({ legacyRoot: join(fixture, "no-legacy-source"),
     conversationRoot: selectedDb, workspaceRoot, apply: true })
-  backends = await startIndependentBackendFixture({
-    root: appRoot, repository: workspace, databaseRoot: selectedDb, workspaceRoot,
-    executable, electronAsNode: true, rootEntry: backend, chatEntry: chat, runtimePath,
-    protocolPath: join(appRoot, "configs/model_protocol.json"),
-    mcpConfigPath: join(stateRoot, "config/mcp.toml"),
-    processEnv: { LOCALAPPDATA: fixture, HH_EXECUTABLE_DIR: join(fixture, "nonexistent-native-bin") },
+  backends = await startReleaseBackends({
+    appRoot, bin: join(runtimeRoot, "bin"), configRoot: join(stateRoot, "config"),
+    repository: workspace, databaseRoot: selectedDb, workspaceRoot,
+    environment: { ...process.env, LOCALAPPDATA: fixture, HH_EXECUTABLE_DIR: join(fixture, "nonexistent-native-bin") },
   })
-  const renderer = createHmac("sha256", backends.grant).update("hh-chat-renderer-v1").digest("hex")
-  const url = new URL("/" + renderer + "/index.html", backends.chatModelUrl)
+  const url = new URL(backends.chatModelUrl)
   const bootstrap = await request(url, { method: "bootstrap" })
   assert.ok(typeof bootstrap.selectedId === "string" && bootstrap.selectedId.length > 0)
   const conversationId = bootstrap.selectedId

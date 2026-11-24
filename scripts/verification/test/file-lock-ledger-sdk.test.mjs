@@ -19,11 +19,10 @@ test('File Lock and Ledger packages own standard lifecycles and build before pac
  }
 })
 test('Chat owns repository native file lock; Root remains a flat conversation catalog',()=>{
- const flatCatalog=read('backend/src/backend/catalog.ts')
- const rootRuntime=read('backend/src/root_backend.public.ts')
- for(const rootSource of [rootRuntime,flatCatalog]){
-  assert.doesNotMatch(rootSource,/from ["']@hh\/native-file-lock["']/)
-  assert.doesNotMatch(rootSource,/createNativeFileLockClient|isFileLockContention|localLeases|readLockedFile/)
+ const flatCatalog=read('session-backend/src/catalog.rs')
+ const rootRuntime=read('session-backend/src/lib.rs')
+ for(const rootSource of [rootRuntime,flatCatalog,read('session-backend/Cargo.toml')]){
+  assert.doesNotMatch(rootSource,/native[-_]file[-_]lock|createNativeFileLockClient|isFileLockContention|localLeases|readLockedFile/)
  }
  const chatRepository=read('package/chat-workspace/src/backend/repository.public.ts')
  const chatPermissions=read('package/chat-workspace/src/backend/repository.permissions.ts')
@@ -57,6 +56,6 @@ test('File changes adapter composes one ledger and keeps native decoding, permis
  const chat=read('plugins/chat-workspace/scripts/workspace-backend-service.mjs')
  assert.match(chat,/fileChanges = createChatFileChangesOwner\(/)
  assert.match(adapter,/await saveRow\(id, row\)/)
- const backend=read('backend/src/root_backend.public.ts')
- assert.doesNotMatch(backend,/createChatFileChangesOwner|createFileUndoOwner/)
+ const backend=read('session-backend/src/lib.rs')
+ assert.doesNotMatch(backend,/file_change_ledger|file_undo_owner|createChatFileChangesOwner|createFileUndoOwner/)
 })

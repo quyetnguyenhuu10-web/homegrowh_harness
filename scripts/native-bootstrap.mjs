@@ -50,7 +50,7 @@ export async function generateLocalRuntime({ root = repository } = {}) {
   const rootRuntimePath = join(directory, "runtime-root.toml")
   const chatRuntimePath = join(directory, "runtime-chat.toml")
   await writeFile(rootRuntimePath, runtime)
-  const chatRuntime = runtime.replaceAll("../package/tools/src/", "../chat/standalone/assets/tools/")
+  const chatRuntime = runtime.replaceAll("../package/tools/src/", "../workspace-backend/standalone/assets/tools/")
   await writeFile(chatRuntimePath, chatRuntime)
   const settingsPath = join(root, "configs/settings.toml")
   if (existsSync(settingsPath) && !existsSync(join(directory, "settings.toml")))

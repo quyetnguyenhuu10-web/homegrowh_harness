@@ -30,8 +30,8 @@ await mkdir(output) // fail closed on existing output
 const out = await realpath(output)
 if (!outside(out)) throw Error("Evidence directory resolves inside source checkout or main repository")
 const owners = {
-  root: { prefix: "root", manifestPath: "Cargo.toml", binary: "hh-root-transport-g4" },
-  chat: { prefix: "chat", manifestPath: "Cargo.toml", binary: "hh-chat-backend" },
+  root: { prefix: "session-backend", manifestPath: "Cargo.toml", binary: "hh-root-transport-g4" },
+  chat: { prefix: "workspace-backend", manifestPath: "Cargo.toml", binary: "hh-chat-backend" },
 }
 const selection = args[1] === "both" || !args[1] ? Object.keys(owners) : [args[1]]
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>

@@ -26,8 +26,8 @@ const desktopEntry = resolve(root, "host/desktop/scripts/start.mjs")
 
 function validateBuild(checkBackends = false) {
   const required = [
-    ["Rust Root", rootEntry, "cargo build --locked --release --manifest-path root/Cargo.toml"],
-    ["Rust Chat", chatEntry, "cargo build --locked --release --manifest-path chat/Cargo.toml"],
+    ["Rust Root", rootEntry, "cargo build --locked --release --manifest-path session-backend/Cargo.toml"],
+    ["Rust Chat", chatEntry, "cargo build --locked --release --manifest-path workspace-backend/Cargo.toml"],
     ...(!checkBackends ? [["Chat renderer", "plugins/chat-workspace/dist/desktop/index.html",
       "npm --prefix host/desktop run build:js"]] : []),
     ...(!checkBackends ? [["Desktop", "host/desktop/dist/main.cjs", "npm --prefix host/desktop run build:js"]] : []),

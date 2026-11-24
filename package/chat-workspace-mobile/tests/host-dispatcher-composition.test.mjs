@@ -23,7 +23,7 @@ before(async () => {
     alias: {
       "@hh/error-contract": resolve(root, "package/error_contract/error.mjs"),
       "@hh/root-session-persistence":
-        resolve(root, "backend/internal/session_persistence/src/dispatcher.public.ts"),
+        resolve(root, "package/session-persistence/src/dispatcher.public.ts"),
       "@hh/tool-presentation-dispatcher":
         resolve(root, "package/chat-workspace/internal/tool_presentation/src/dispatcher.public.ts"),
     },

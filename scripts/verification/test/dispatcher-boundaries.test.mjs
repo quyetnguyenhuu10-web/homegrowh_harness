@@ -14,9 +14,10 @@ test("Root and Chat are distinct dispatcher dependencies and neither can referen
     { cwd: repository, encoding: "utf8", timeout: 30000 })
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Root persistence and Chat presentation are separate/)
-  const root = readManifest("backend/package.json").dependencies
+  const persistence = readManifest("package/session-persistence/package.json")
+  const root = persistence.dependencies
   const chat = readManifest("package/chat-workspace/package.json").dependencies
-  assert.ok(root["@hh/root-session-persistence"])
+  assert.equal(persistence.name, "@hh/root-session-persistence")
   assert.equal(root["@hh/tool-presentation-dispatcher"], undefined)
   assert.ok(chat["@hh/tool-presentation-dispatcher"])
   assert.equal(chat["@hh/root-session-persistence"], undefined)

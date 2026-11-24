@@ -1,6 +1,0 @@
-[mcpServers.b]
-name = "B"
-connected = true
-[mcpServers.a]
-type = "stdio"
-args = ["x", "y"]

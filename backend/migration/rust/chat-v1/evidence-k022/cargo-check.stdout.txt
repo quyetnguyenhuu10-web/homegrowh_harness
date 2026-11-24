@@ -1,2 +1,0 @@
-    Checking hh-chat-backend v0.1.0 (D:\homegrowh_harness\.local\worktrees\chat-rust-migration\package\chat-workspace\rust)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 35.61s
