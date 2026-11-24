@@ -262,6 +262,12 @@ impl NativeRuntime {
             .is_some_and(|c| c.finished_event && c.finished_command)
             && self.session_state == ResidentSessionState::Idle
     }
+    pub fn cancellation_pending(&self) -> bool {
+        self.cancel.is_some()
+    }
+    pub(crate) fn can_cancel(&self) -> bool {
+        self.session_state == ResidentSessionState::Registered
+    }
     pub fn pause_state(&self) -> crate::session_control::PauseState {
         self.control.as_ref().map_or(
             crate::session_control::PauseState::Running,
@@ -520,7 +526,7 @@ impl NativeRuntime {
         mut accept: F,
     ) -> Result<NativeCommandResult, HHError>
     where
-        F: FnMut(&NativeEvent) -> Result<(), HHError>,
+        F: FnMut(&NativeEvent) -> Result<(), HHError> + Send,
     {
         self.execute_command_with_pump(command, deadline, |event| match event {
             Some(event) => accept(event),
@@ -539,7 +545,7 @@ impl NativeRuntime {
         mut pump: F,
     ) -> Result<NativeCommandResult, HHError>
     where
-        F: FnMut(Option<&NativeEvent>) -> Result<(), HHError>,
+        F: FnMut(Option<&NativeEvent>) -> Result<(), HHError> + Send,
     {
         self.drain_buffered_events(|event| pump(Some(event)))?;
         self.execute_command_inner(command, deadline, Some(&mut pump))
@@ -888,7 +894,7 @@ impl Drop for NativeRuntime {
     }
 }
 
-type EventPump<'a> = dyn FnMut(Option<&NativeEvent>) -> Result<(), HHError> + 'a;
+type EventPump<'a> = dyn FnMut(Option<&NativeEvent>) -> Result<(), HHError> + Send + 'a;
 
 fn event_weight(event: &NativeEvent) -> usize {
     event

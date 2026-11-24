@@ -393,8 +393,11 @@ pub struct CatalogOperations {
 
 impl CatalogOperations {
     pub fn new(catalog: Catalog) -> Self {
+        Self::from_shared(Arc::new(catalog))
+    }
+    pub(crate) fn from_shared(catalog: Arc<Catalog>) -> Self {
         Self {
-            catalog: Arc::new(catalog),
+            catalog,
             lifecycle: Arc::new(tokio::sync::RwLock::new(())),
             closing: Arc::new(AtomicBool::new(false)),
         }

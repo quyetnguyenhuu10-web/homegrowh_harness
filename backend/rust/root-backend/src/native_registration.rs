@@ -138,6 +138,9 @@ impl PreparedModel {
             .as_str()
             .expect("validated model ID")
     }
+    pub fn provider(&self) -> &str {
+        &self.profile.vendor
+    }
 
     /// Cold Send bootstrap uses only Catalog-owned committed canonical history.
     /// The caller must recover pending journals and fence competing Sends

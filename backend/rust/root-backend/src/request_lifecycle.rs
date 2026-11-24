@@ -388,6 +388,28 @@ impl<'a> RequestLifecycle<'a> {
         self.last_status = None;
         Ok(())
     }
+    /// A coordinator error must not release the lease until Native itself
+    /// has settled. Even a failed ordinary command can leave a registered
+    /// Session which needs a real cancellation.
+    pub async fn settle_failure(&mut self) -> Result<(), HHError> {
+        if self.phase == RequestPhase::Closed {
+            return Ok(());
+        }
+        if self.runtime.cancellation_pending() {
+            return self.await_cancel().await;
+        }
+        if !self.runtime.can_cancel() {
+            return Err(failure("Native closure remains uncertain"));
+        }
+        let receipt = self
+            .execute(|command_id| SessionCommand::CancelSession { command_id })
+            .await?;
+        if receipt.state != "closed" || !self.runtime.cancellation_confirmed() {
+            return Err(failure("Native cancellation unconfirmed"));
+        }
+        self.phase = RequestPhase::Closed;
+        Ok(())
+    }
     /// Explicit live persistence boundary, not request completion.
     pub fn flush_active(&mut self) -> Result<crate::event_store::CommitCount, HHError> {
         self.pipeline.flush_active()

@@ -11,6 +11,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod catalog;
+pub mod coordinator;
 pub mod error;
 pub mod event_store;
 pub mod history;

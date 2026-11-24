@@ -37,9 +37,7 @@ fn read_toml(path: &Path) -> Result<toml::Value, HHError> {
         )
     })?;
     // Parser diagnostics can include the original document, so do not attach them.
-    content
-        .parse()
-        .map_err(|_| invalid("Invalid TOML configuration"))
+    toml::from_str::<toml::Value>(&content).map_err(|_| invalid("Invalid TOML configuration"))
 }
 
 fn resolve(base: &Path, path: &Path) -> PathBuf {

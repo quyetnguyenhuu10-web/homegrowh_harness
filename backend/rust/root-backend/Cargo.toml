@@ -27,3 +27,4 @@ url = "2.5"
 
 [dev-dependencies]
 rcgen = "0.14"
+hyper = { version = "=1.12.0", features = ["client", "http1"] }

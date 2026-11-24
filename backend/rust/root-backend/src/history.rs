@@ -35,7 +35,7 @@ impl CanonicalHistory {
     }
 }
 
-fn http_integers(value: &mut Value) {
+pub(crate) fn http_integers(value: &mut Value) {
     if value["$hh_type"] == "bigint" {
         if let Some(s) = value["value"].as_str() {
             *value = if let Ok(n) = s.parse::<i64>() {

@@ -772,29 +772,190 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn real_native_prepared_model_request_lifecycle() {
-        run_native_request_fixture(false, false, false).await;
+        run_native_request_fixture(false, false, false, false).await;
     }
 
     #[cfg(windows)]
     #[tokio::test]
     async fn real_native_tool_broker_single_and_batch() {
-        run_native_request_fixture(true, false, false).await;
+        run_native_request_fixture(true, false, false, false).await;
     }
 
     #[cfg(windows)]
     #[tokio::test]
     async fn real_native_cancel_during_blocked_tool_and_reuse() {
-        run_native_request_fixture(true, true, false).await;
+        run_native_request_fixture(true, true, false, false).await;
     }
 
     #[cfg(windows)]
     #[tokio::test]
     async fn real_native_pause_intervention_resume_and_send_seal() {
-        run_native_request_fixture(true, false, true).await;
+        run_native_request_fixture(true, false, true, false).await;
     }
 
     #[cfg(windows)]
-    async fn run_native_request_fixture(with_tools: bool, cancel_tool: bool, intervention: bool) {
+    #[tokio::test]
+    async fn real_http_rust_root_send_and_tool_roundtrip() {
+        run_native_request_fixture(true, false, false, true).await;
+    }
+
+    #[cfg(windows)]
+    async fn run_http_coordinator(
+        root: crate::static_config::RootConfig,
+        fixture: &TestOwner,
+        model: Value,
+    ) {
+        use crate::coordinator::RootCoordinator;
+        use crate::http::ListenerConfig;
+        use crate::transport::{RootHttpOptions, RootHttpServer};
+        use http_body_util::{BodyExt, Full};
+        use hyper::{body::Bytes, Request};
+        use hyper_util::rt::TokioIo;
+        use std::{net::SocketAddr, sync::Arc, time::Duration};
+        use tokio::net::TcpStream;
+        async fn request(
+            addr: SocketAddr,
+            method: &str,
+            path: &str,
+            body: Value,
+        ) -> hyper::Response<hyper::body::Incoming> {
+            let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(
+                TcpStream::connect(addr).await.unwrap(),
+            ))
+            .await
+            .unwrap();
+            tokio::spawn(async move {
+                let _ = connection.await;
+            });
+            sender
+                .send_request(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("host", addr.to_string())
+                        .header("content-type", "application/json")
+                        .body(Full::new(if method == "GET" {
+                            Bytes::new()
+                        } else {
+                            Bytes::from(body.to_string())
+                        }))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+        }
+        async fn post(addr: SocketAddr, path: &str, v: Value, expected: u16) -> Value {
+            let response = request(addr, "POST", path, v).await;
+            let status = response.status().as_u16();
+            let body: Value =
+                serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(status, expected, "{body}");
+            assert!(body["error"].is_null(), "{body}");
+            body["value"].clone()
+        }
+        let mut root_server = RootHttpServer::open(RootHttpOptions {
+            listener: ListenerConfig {
+                host: "127.0.0.1".into(),
+                port: 0,
+                token: None,
+                tls_enabled: false,
+            },
+            tls: None,
+            operations: Some(Arc::new(RootCoordinator::open(root).unwrap())),
+        })
+        .await
+        .unwrap();
+        let addr = root_server.local_addr();
+        let stream = request(addr, "GET", "/session-events", Value::Null).await;
+        assert_eq!(stream.status().as_u16(), 200);
+        let mut stream = stream.into_body();
+        let payload = json!({"request":{"conversationId":fixture.owner.id,"sendId":"http-native-run","text":"fixture"},"model":model});
+        assert_eq!(
+            post(addr, "/v1/session/send", payload.clone(), 202).await,
+            json!({"accepted":true,"sendId":"http-native-run"})
+        );
+        assert_eq!(
+            post(addr, "/v1/session/send", payload, 202).await,
+            json!({"accepted":true,"sendId":"http-native-run"})
+        );
+        let mut raw = Vec::new();
+        let mut calls = 0;
+        let mut finished = false;
+        let mut eof = false;
+        let mut through = String::new();
+        tokio::time::timeout(Duration::from_secs(25),async{
+            while !finished{
+                let frame=stream.frame().await.expect("Root SSE closed").unwrap();
+                if let Ok(data)=frame.into_data(){raw.extend_from_slice(&data);}
+                while let Some(end)=raw.windows(2).position(|b|b==b"\n\n"){
+                    let data=String::from_utf8(raw.drain(..end+2).collect()).unwrap();
+                    let Some(line)=data.lines().find_map(|l|l.strip_prefix("data: ")) else{continue;};
+                    let frame:Value=serde_json::from_str(line).unwrap();
+                    assert_eq!(frame["conversationId"],fixture.owner.id);
+                    assert_eq!(frame["sendId"],"http-native-run");
+                    match frame["kind"].as_str(){
+                        Some("tool_request")=>{
+                            let args=&frame["args"];
+                            let native_id=&args["packet"]["id"];
+                            let mut reply=json!({"requestId":frame["requestId"],"operation":frame["operation"],"conversationId":frame["conversationId"],"sendId":frame["sendId"]});
+                            if frame["operation"]=="executor.tool_dispatch"{
+                                calls+=1;
+                                for k in ["turnId","toolIndex","toolCallId"]{reply[k]=args[k].clone();}
+                                reply["packet"]=json!({"version":1,"id":native_id,"operation":"executed","events":[],"error":null,
+                                    "value":{"tool_call":args["packet"]["call"],"result_message":{"role":"tool","tool_call_id":args["toolCallId"],"content":"{\"modelText\":\"G4_HTTP_TOOL_OK\"}"}}});
+                            }else{
+                                assert_eq!(frame["operation"],"executor.tool_finish");
+                                reply["packet"]=json!({"version":1,"id":native_id,"operation":"finished","events":[],"value":true,"error":null});
+                            }
+                            assert_eq!(post(addr,"/v1/tool/result",reply,200).await,true);
+                        }
+                        Some("native_eof")=>{assert!(!eof);eof=true;}
+                        Some("send_finished")=>{
+                            assert!(eof,"{frame}");
+                            assert_eq!(frame["status"],"completed","{frame}");
+                            through=frame["throughPosition"].as_str().unwrap().to_owned();finished=true;
+                        }
+                        _=>{}
+                    }
+                }
+            }
+        }).await.unwrap();
+        assert_eq!(calls, 3);
+        let states = post(
+            addr,
+            "/v1/session/states",
+            json!({"conversationId":fixture.owner.id,"sendIds":["http-native-run"]}),
+            200,
+        )
+        .await;
+        assert_eq!(states["http-native-run"]["sealed"], true);
+        assert_eq!(states["http-native-run"]["through_position"], through);
+        let history = post(
+            addr,
+            "/v1/conversation/history",
+            json!({"conversationId":fixture.owner.id}),
+            200,
+        )
+        .await;
+        assert!(history["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["type"] == "content_snapshot"
+                && e["data"].to_string().contains("G4_NATIVE_REQUEST_OK")));
+        drop(stream);
+        root_server.close().await.unwrap();
+        println!("Actual Rust HTTP Send -> Native provider + 3 tool replies via HTTP -> SSE EOF -> SQLite seal {through}");
+    }
+
+    #[cfg(windows)]
+    async fn run_native_request_fixture(
+        with_tools: bool,
+        cancel_tool: bool,
+        intervention: bool,
+        http_coordinator: bool,
+    ) {
         use crate::http::Route;
         use crate::native_registration::{PreparedModel, ProtocolRegistry};
         use crate::request_lifecycle::{RequestLifecycle, RequestPhase};
@@ -946,6 +1107,13 @@ mod tests {
             "context":{"limit_tokens":8192,"compact_threshold_tokens":4096},
             "runtime":{"session_timeout_ms":15000}
         }});
+        if http_coordinator {
+            drop(pipe);
+            run_http_coordinator(root, &fixture, prepared).await;
+            server.await.unwrap();
+            assert!(credential.operation("erase"));
+            return;
+        }
         let model = PreparedModel::from_chat(&prepared, &registry, &root).unwrap();
         let current = json!({"model_id":"g4-native-request","messages":[{"role":"user","content":"fixture"}]});
         let owner = SendOwner {

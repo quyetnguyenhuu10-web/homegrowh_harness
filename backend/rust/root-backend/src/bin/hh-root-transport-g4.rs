@@ -1,4 +1,5 @@
-//! G4 transport-only executable, NOT the production Root Backend.
+//! G4 Root executable. Explicit installation mode enables the composed
+//! text Send owner; unsupported business routes still fail closed.
 //!
 //! All unimplemented business routes fail closed. It is useful for real
 //! Windows HTTP/TLS/SSE verification without launching TypeScript or Native.
@@ -9,7 +10,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use hh_root_backend::catalog::{Catalog, CatalogOperations};
+use hh_root_backend::coordinator::RootCoordinator;
 use hh_root_backend::http::ListenerConfig;
+use hh_root_backend::static_config::{ConfigOverrides, RootConfig};
 use hh_root_backend::transport::{RootHttpOptions, RootHttpServer, RootOperations, TlsIdentity};
 use tokio_rustls::rustls::pki_types::PrivateKeyDer;
 
@@ -17,16 +20,25 @@ struct ParsedArgs {
     listener: ListenerConfig,
     tls: Option<TlsIdentity>,
     catalog: Option<(PathBuf, PathBuf)>,
+    installation: Option<RootConfig>,
+    supervised: bool,
 }
 
 fn parse_args() -> Result<ParsedArgs, String> {
     let mut host = "127.0.0.1".to_owned();
     let mut port: u16 = 0;
-    let mut token = None;
+    let mut token = std::env::var("HH_ROOT_API_TOKEN")
+        .ok()
+        .filter(|s| !s.is_empty());
+    std::env::remove_var("HH_ROOT_API_TOKEN");
     let mut cert_path = None;
     let mut key_path = None;
     let mut database_root = None;
     let mut catalog_path = None;
+    let mut installation = None;
+    let mut runtime_path = None;
+    let mut protocol_path = None;
+    let mut supervised = false;
     let mut args = std::env::args().skip(1);
     while let Some(key) = args.next() {
         let value = args
@@ -40,6 +52,10 @@ fn parse_args() -> Result<ParsedArgs, String> {
             "--tls-key" => key_path = Some(value),
             "--database-root" => database_root = Some(PathBuf::from(value)),
             "--catalog-db" => catalog_path = Some(PathBuf::from(value)),
+            "--installation" => installation = Some(PathBuf::from(value)),
+            "--runtime-config" => runtime_path = Some(PathBuf::from(value)),
+            "--protocol-registry" => protocol_path = Some(PathBuf::from(value)),
+            "--supervised" if value == "true" => supervised = true,
             _ => return Err(format!("Unknown argument {key}")),
         }
     }
@@ -68,10 +84,34 @@ fn parse_args() -> Result<ParsedArgs, String> {
         }
         _ => return Err("--tls-cert and --tls-key must both be provided".into()),
     };
-    let catalog = match (database_root, catalog_path) {
-        (None, None) => None,
-        (Some(root), Some(index)) => Some((root, index)),
-        _ => return Err("--database-root and --catalog-db must both be provided".into()),
+    let installation = installation
+        .map(|root| {
+            let mut config = RootConfig::load(
+                &root,
+                ConfigOverrides {
+                    runtime_path,
+                    database_root: database_root.clone(),
+                    catalog_db_path: catalog_path.clone(),
+                    backend_config_path: None,
+                },
+            )
+            .map_err(|e| e.to_json())?;
+            if let Some(path) = protocol_path {
+                config.protocol_path = std::env::current_dir()
+                    .map_err(|e| e.to_string())?
+                    .join(path);
+            }
+            Ok::<_, String>(config)
+        })
+        .transpose()?;
+    let catalog = if installation.is_some() {
+        None
+    } else {
+        match (database_root, catalog_path) {
+            (None, None) => None,
+            (Some(root), Some(index)) => Some((root, index)),
+            _ => return Err("--database-root and --catalog-db must both be provided".into()),
+        }
     };
     Ok(ParsedArgs {
         listener: ListenerConfig {
@@ -82,6 +122,8 @@ fn parse_args() -> Result<ParsedArgs, String> {
         },
         tls,
         catalog,
+        installation,
+        supervised,
     })
 }
 
@@ -91,6 +133,8 @@ async fn main() {
         listener,
         tls,
         catalog,
+        installation,
+        supervised,
     } = match parse_args() {
         Ok(result) => result,
         Err(message) => {
@@ -98,15 +142,26 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let operations: Option<Arc<dyn RootOperations>> = match catalog {
-        Some((root, index)) => match Catalog::open(root, index) {
-            Ok(catalog) => Some(Arc::new(CatalogOperations::new(catalog))),
-            Err(error) => {
-                eprintln!("{}", error.to_json());
+    let composed = installation.is_some();
+    let operations: Option<Arc<dyn RootOperations>> = if let Some(config) = installation {
+        match RootCoordinator::open(config) {
+            Ok(c) => Some(Arc::new(c)),
+            Err(e) => {
+                eprintln!("{}", e.to_json());
                 std::process::exit(1);
             }
-        },
-        None => None,
+        }
+    } else {
+        match catalog {
+            Some((root, index)) => match Catalog::open(root, index) {
+                Ok(catalog) => Some(Arc::new(CatalogOperations::new(catalog))),
+                Err(error) => {
+                    eprintln!("{}", error.to_json());
+                    std::process::exit(1);
+                }
+            },
+            None => None,
+        }
     };
     let catalog_installed = operations.is_some();
     let mut server = match RootHttpServer::open(RootHttpOptions {
@@ -123,11 +178,25 @@ async fn main() {
         }
     };
     println!(
-        "G4 partial Root listener at {} (Catalog/history/terminal persistence: {}; Native Send/Delete: unavailable)",
+        "G4 Root listener at {} (Catalog/history/terminal persistence: {}; Native Send: {}; unsupported routes fail closed)",
         server.local_addr(),
-        if catalog_installed { "SQLite" } else { "not installed" }
+        if catalog_installed { "SQLite" } else { "not installed" },
+        if composed {"composed"}else{"not installed"}
     );
-    if let Err(error) = tokio::signal::ctrl_c().await {
+    let stop = if supervised {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        // This thread is not a Tokio blocking task, so an open stdin does
+        // not prevent runtime teardown when an OS signal wins the race.
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            let _ = tx.send(());
+        });
+        tokio::select! {r=tokio::signal::ctrl_c()=>r,_=rx=>Ok(())}
+    } else {
+        tokio::signal::ctrl_c().await
+    };
+    if let Err(error) = stop {
         eprintln!("Cannot wait for shutdown signal: {error}");
         std::process::exit(1);
     }

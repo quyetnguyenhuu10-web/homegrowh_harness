@@ -19,13 +19,16 @@ const rootPort = Number(process.env.HH_ROOT_API_PORT ?? 8080)
 if (!Number.isSafeInteger(rootPort) || rootPort < 1 || rootPort > 65535)
   throw Error("Invalid HH_ROOT_API_PORT for the local Root listener")
 const rootOrigin = `http://127.0.0.1:${rootPort}`
-const rootEntry = resolve(root, "backend/scripts/start.mjs")
+const rustRoot = process.env.HH_ROOT_BACKEND === "rust"
+const rootEntry = resolve(root, rustRoot ? "backend/scripts/start-rust.mjs" : "backend/scripts/start.mjs")
 const chatEntry = resolve(root, "plugins/chat-workspace/scripts/start-backend.mjs")
 const desktopEntry = resolve(root, "host/desktop/scripts/start.mjs")
 
 function validateBuild() {
   const required = [
-    ["Root", "backend/dist/root.mjs", "npm --prefix backend run build"],
+    rustRoot
+      ? ["Rust Root", "backend/rust/root-backend/target/release/" + (process.platform === "win32" ? "hh-root-transport-g4.exe" : "hh-root-transport-g4"), "cargo build --release --manifest-path backend/rust/root-backend/Cargo.toml"]
+      : ["Root", "backend/dist/root.mjs", "npm --prefix backend run build"],
     ["Chat", "plugins/chat-workspace/dist/backend/workspace_service.mjs",
       "node plugins/chat-workspace/scripts/build-backend.mjs"],
     ["Chat renderer", "plugins/chat-workspace/dist/desktop/index.html",
