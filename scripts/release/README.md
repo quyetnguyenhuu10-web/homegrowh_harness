@@ -136,11 +136,11 @@ release stage using the packaged Node/npm/esbuild, then removes the probe.
 ## Verify the REAL Setup
 
 ```powershell
-node scripts/release/installer-smoke.mjs release-dist/Homegrowh-Harness-Setup-0.2.0-internal.1-win-x64.exe
+node scripts/release/installer-smoke.mjs build/release-dist/Homegrowh-Harness-Setup-0.2.0-internal.1-win-x64.exe
 ```
 
 This runs Setup and Uninstall on the current machine, in a unique directory
-under `release-dist`. It temporarily changes the per-user Preview uninstall key
+under `build/release-dist`. It temporarily changes the per-user Preview uninstall key
 and Start menu shortcuts, backing up/restoring previous values/files. It checks
 unsafe-target rejection, a new nested path with spaces, native launch, installed
 Electron boot, preinstalled extensions, empty MCP, reinstall and uninstall.

@@ -18,7 +18,7 @@ declare global {
   interface Window {
     hostViewRegistry: {
       register(contribution: Contribution): void
-      registerBuffer(id: string, receive: (value: { repositoryPath: string }) => void): () => void
+      registerBuffer(id: string, receive: (value: { repositoryPath: string } | null) => void): () => void
     }
     hhGitPanelRuntime?: { mount(frame: HTMLElement, onInitialStatus: () => void, publishOverview?: (summary: GitOverviewSummary) => void): () => void }
   }

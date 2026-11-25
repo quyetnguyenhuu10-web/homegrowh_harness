@@ -6,7 +6,7 @@ import { once } from "node:events";
 import assert from "node:assert/strict";
 
 const root = resolve(import.meta.dirname, "../../..");
-const executable = resolve(root, "Debug/sessions_v2_loop_gateway_probe.exe");
+const executable = resolve(root, "build/Debug/sessions_v2_loop_gateway_probe.exe");
 test("real native Session loop identity reaches gateway across tool/compaction/restart", {
   skip: process.env.HH_TEST_NATIVE_LOOP !== "1", timeout: 60000,
 }, async () => {

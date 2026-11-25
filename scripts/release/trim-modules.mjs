@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appPackages } from "./audit.mjs";
 
-const defaultAppRoot = resolve(import.meta.dirname, "../../release-dist/win-x64-portable/resources/app");
+const defaultAppRoot = resolve(import.meta.dirname, "../../build/release-dist/win-x64-portable/resources/app");
 const consumerRoots = [".", "host/desktop", ...appPackages];
 // Some extension modules use these as implicit runtime dependencies without a
 // direct package.json dependency declaration. Retain them until the package

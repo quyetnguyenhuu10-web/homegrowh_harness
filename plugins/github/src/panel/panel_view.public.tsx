@@ -74,14 +74,16 @@ export function GitPanel({ setLayoutMode, onReady, onInitialStatus, publishOverv
   loadChanges }: GitPanelProps & { loadChanges: LoadChanges }) {
   const explorer = useMemo(() => createPanelExplorer(reportPanelError), [])
   const [status, setStatus] = useState<{ root: { path: string; name: string }; git: boolean } | null>(null)
+  const [noRepository, setNoRepository] = useState(false)
   const [repoEpoch, setRepoEpoch] = useState(0)
   const repositoryGeneration = useRef(0)
   useLayoutEffect(() => {
     const registry = (window as Window & { hostViewRegistry?: {
-      registerBuffer(id: string, receive: (value: { repositoryPath: string }) => void): () => void
+      registerBuffer(id: string, receive: (value: { repositoryPath: string } | null) => void): () => void
     } }).hostViewRegistry
     const load = (repositoryPath?: string) => {
       const current = ++repositoryGeneration.current
+      setNoRepository(false)
       setStatus(null)
       setStartupFailed(false)
       setChanges(null)
@@ -104,7 +106,12 @@ export function GitPanel({ setLayoutMode, onReady, onInitialStatus, publishOverv
         publishOverview?.({ state: "error", ...overviewMessage("overview.repoError") })
       })
     }
-    const unregister = registry?.registerBuffer("github", value => load(value.repositoryPath))
+    const unregister = registry?.registerBuffer("github", value => {
+      if (value) { load(value.repositoryPath); return }
+      ++repositoryGeneration.current
+      setStatus(null); setChanges(null); setStartupFailed(false); setNoRepository(true)
+      publishOverview?.({ state: "unavailable", ...overviewMessage("overview.noRepository") })
+    })
     if (!registry) load()
     return () => { ++repositoryGeneration.current; unregister?.() }
   }, [publishOverview])
@@ -125,10 +132,10 @@ export function GitPanel({ setLayoutMode, onReady, onInitialStatus, publishOverv
     return () => window.clearTimeout(request)
   }, [onReady])
   useEffect(() => {
-    if (!onInitialStatus || (!startupFailed && (status === null || status.git))) return
+    if (!onInitialStatus || (!noRepository && !startupFailed && (status === null || status.git))) return
     const frame = requestAnimationFrame(onInitialStatus)
     return () => cancelAnimationFrame(frame)
-  }, [onInitialStatus, status, startupFailed])
+  }, [onInitialStatus, status, startupFailed, noRepository])
   useEffect(() => {
     if (!status?.git) return
     let active = true
@@ -142,7 +149,8 @@ export function GitPanel({ setLayoutMode, onReady, onInitialStatus, publishOverv
       })
     return () => { active = false }
   }, [status?.git, repoEpoch, publishOverview, loadChanges])
-  const fallback = startupFailed ? <div className="github-panel-not-repo" role="status">
+  const fallback = noRepository ? <div className="github-panel-not-repo" role="status"><strong>Chưa chọn repository</strong></div>
+    : startupFailed ? <div className="github-panel-not-repo" role="status">
       <strong>Không thể tải dữ liệu Git</strong>
       <span>GitHub đã nhận lỗi. Chi tiết nằm trong banner của panel.</span>
     </div> : status && !status.git ? <div className="github-panel-not-repo">

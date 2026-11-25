@@ -15,8 +15,8 @@ export type ErrorSegment = { kind: "error"; row: Extract<ChatRenderItem, { type:
 export type SessionControlSegment = { kind: "control"; row: ToolRow }
 export type ExecuteReasonSegment = ReasonSegment | LegacyToolSegment | ErrorSegment | SessionControlSegment
 
-export function isSessionControlRow(row: ChatRenderItem): row is ToolRow & { name: "cancel" | "retry" } {
-  return row.type === "tool" && (row.name === "cancel" || row.name === "retry")
+export function isSessionControlRow(row: ChatRenderItem): row is ToolRow & { name: "cancel" | "retry" | "summary" } {
+  return row.type === "tool" && (row.name === "cancel" || row.name === "retry" || row.name === "summary")
 }
 
 export function isExecuteReasonRow(row: ChatRenderItem): row is ToolRow & {

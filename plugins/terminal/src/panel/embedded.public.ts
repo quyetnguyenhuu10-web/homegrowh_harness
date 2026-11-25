@@ -4,10 +4,10 @@ import { terminalError } from "../error.js";
 
 import type { TerminalTab } from "./panel.contract.js";
 import type { EmbeddedViewContribution } from "@hh/desktop-protocol";
-type ActiveRepository = { conversationId: string; repositoryPath: string };
+type ActiveRepository = { conversationId: string | null; repositoryPath: string };
 type TerminalRegistry = {
   register(contribution: EmbeddedViewContribution): void;
-  registerBuffer(extensionId: string, receive: (value: ActiveRepository) => void): () => void;
+  registerBuffer(extensionId: string, receive: (value: ActiveRepository | null) => void): () => void;
   activateTabs(extensionId: string): void;
 };
 
@@ -22,9 +22,10 @@ window.hostViewRegistry.register({
     const pages = new Map<number, { root: HTMLElement; dispose(): void }>();
     let destroyed = false, selectedKey: number | null = null;
     let activeRepositoryPath: string | null = null;
+    let selectionMissing = false;
     const unregister = window.hostViewRegistry.registerBuffer("terminal", value => {
-      if (typeof value.repositoryPath === "string" && value.repositoryPath)
-        activeRepositoryPath = value.repositoryPath;
+      activeRepositoryPath = value?.repositoryPath ?? null;
+      selectionMissing = value === null;
     });
     function createPage(hostTabKey: number) {
     const root = document.createElement("section");
@@ -94,6 +95,7 @@ window.hostViewRegistry.register({
     }
     function create() {
       if (disposed || tabs.length >= 16) return;
+      if (selectionMissing) { empty.hidden = tabs.length > 0; report(Error("Chưa chọn repository")); return; }
       const number = ++counter;
       const item = document.createElement("div"); item.className = "hh-terminal-tab";
       const button = document.createElement("button"); button.type = "button"; button.setAttribute("role", "tab");

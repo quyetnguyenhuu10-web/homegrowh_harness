@@ -24,11 +24,15 @@ function renderStatusBoundaries() {
     'const first=render([msg("user","first-user","First user"),parent("first","Inspecting"),child("first",0),msg("reply","first-reply","Reply")])',
     'const orphan=render([msg("thinking","orphan-thinking","Thinking"),parent("orphan","Rejected"),msg("reply","orphan-reply","Reply")])',
     'const legacy=render([msg("thinking","legacy-thinking","Thinking"),child("historic",0),msg("reply","legacy-reply","Reply")])',
+    'const spacing=render([parent("spacing","Checking files"),child("spacing",1),child("spacing",2),msg("reply","spacing-reply","Reply"),child("legacy",1),child("legacy",2)])',
     'const err={type:"error",id:"error-row",sendId:"send",error:{source:"chat_workspace",operation:"chat_request",type:"protocol_error",message:"Invalid renderer command",data:[],causes:[]}}',
     'const errorRun=render([msg("reply","before-error","Before"),parent("err-a","Inspect backend configuration"),child("err-a",1),err,parent("err-b","Investigate renderer command contract"),child("err-b",2),msg("reply","after-error","After")])',
     'const errorOnly=render([err])',
     'const controls=render([parent("control-a","Inspect"),child("control-a",1),{type:"tool",id:"retry",name:"retry",payload:{status:"running",attempt:1,maximum:3,turnId:"t"}},err,{type:"tool",id:"cancel",name:"cancel",payload:{status:"completed"}}])',
-    'console.log(JSON.stringify({mixed,symmetric,first,orphan,legacy,errorRun,errorOnly,controls}))',
+    'const summary=(id,status,finish)=>({type:"tool",id,name:"summary",payload:{status},lifecycle:{status,startedAtMs:1000,...(finish===undefined?{}:{finishedAtMs:finish})}})',
+    'const summaries=render([parent("sum-a","Inspect"),child("sum-a",1),summary("summary-running","running"),{type:"tool",id:"sum-retry",name:"retry",payload:{status:"completed",attempt:1,maximum:3,turnId:"t"}},summary("summary-done","completed",4500),{type:"tool",id:"sum-cancel",name:"cancel",payload:{status:"completed"}},summary("summary-failed","failed",3000)])',
+    'const summaryOnly=render([summary("summary-only","completed",4000)])',
+    'console.log(JSON.stringify({mixed,symmetric,first,orphan,legacy,errorRun,errorOnly,controls,summaries,summaryOnly,spacing}))',
     'process.exit(0)',
   ].join("\n")
   const result = spawnSync("bun", ["-e", program], {
@@ -85,6 +89,16 @@ test("Cancel and Retry use the same timeline as Goal and Error, without a divide
   assert.doesNotMatch(css,/border-top|::before|::after/)
 })
 
+test("Summary is a distinct status marker, preserves lifecycle duration and chronology", () => {
+  const {summaries,summaryOnly}=renderStatusBoundaries()
+  assert.equal((summaries.match(/class="execute-reason-run"/g)??[]).length,1)
+  assert.match(summaries,/class="execute-reason-branch session-control-branch compaction-tool" data-status="running" data-row-id="summary-running"/)
+  assert.match(summaries,/data-row-id="summary-running"[\s\S]*data-tool-icon="layers-3"[\s\S]*data-row-id="sum-retry"[\s\S]*data-row-id="summary-done"[\s\S]*\(3s\)[\s\S]*data-row-id="sum-cancel"[\s\S]*data-status="failed" data-row-id="summary-failed"[\s\S]*\(2s\)/)
+  assert.equal((summaries.match(/data-tool-icon="layers-3"/g)??[]).length,3)
+  assert.match(summaryOnly,/session-control-branch compaction-tool" data-status="finish" data-row-id="summary-only"/)
+  assert.doesNotMatch(summaryOnly,/tool-group__statistics|class="tool-row|<button/)
+})
+
 test("status run alone owns the tool-to-AI boundary and nested scrollers are compact", () => {
   const css = readFileSync(new URL(
     "../src/presentation/chat_container/tool_group_spacing.css", import.meta.url,
@@ -120,14 +134,14 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
   if (!chrome) { t.skip("Chromium not installed"); return }
   const dir = await mkdtemp(join(tmpdir(), "hh-execute-status-boundary-"))
   const css = ["styles.css", "theme.css", "bubble_group_spacing.css", "tool_group_spacing.css",
-    "../tools/styles.css", "../tools/shell/styles.css", "text_appearance.css"]
+    "../tools/styles.css", "../tools/shell/styles.css", "../tools/summary/styles.css", "text_appearance.css"]
     .map(name => `<link rel="stylesheet" href="${new URL("../dist/presentation/chat_container/" + name, import.meta.url).href}">`)
     .join("") + `<style>#appearance-test .hh-chat-container {
       --chat-tool-color: #3264c8; --chat-tool-font: monospace;
     }</style>`
   const fixture = join(dir, "transcript.html")
   const html = renderStatusBoundaries()
-  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${html.mixed}<section id="symmetry">${html.symmetric}</section><section id="appearance-test">${html.first}</section><section id="error-demo">${html.errorRun}</section></body></html>`)
+  await writeFile(fixture, `<!doctype html><html><head>${css}</head><body>${html.mixed}<section id="symmetry">${html.symmetric}</section><section id="appearance-test">${html.first}</section><section id="error-demo">${html.errorRun}</section><section id="summary-demo">${html.summaries}</section><section id="summary-only">${html.summaryOnly}</section><section id="child-spacing">${html.spacing}</section></body></html>`)
   const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-gpu",
     "--disable-extensions", "--remote-debugging-port=0", "--allow-file-access-from-files",
     `--user-data-dir=${dir}`, pathToFileURL(fixture).href], { stdio: "ignore", windowsHide: true })
@@ -169,6 +183,36 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
     }).then(response => response.result?.result?.value)
     for (let i = 0; i < 40 && await evaluate("document.readyState") !== "complete"; i++)
       await sleep(100)
+    await t.test("Adjacent child tools have 3px spacing inside Execute and legacy groups, without trailing padding", async () => {
+      const actual = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('#child-spacing .tool-group__content')].map(group=>[...group.children].map(row=>getComputedStyle(row).paddingBottom)))`))
+      assert.deepEqual(actual, [["3px", "0px"], ["3px", "0px"]])
+    })
+    await t.test("Summary, Cancel and Retry share the same label and icon axis", async () => {
+      const actual = JSON.parse(await evaluate(`JSON.stringify((()=>{
+        const root=document.getElementById('summary-demo')
+        const get=s=>root.querySelector(s)
+        const labels=[...root.querySelectorAll('.execute-reason-branch > .execute-reason-label')]
+        const markers=[...root.querySelectorAll('.execute-reason-marker')].map(e=>{const r=e.getBoundingClientRect();return r.left+r.width/2})
+        const running=get('[data-row-id="summary-running"] .compaction-tool__title')
+        const done=get('[data-row-id="summary-done"] .compaction-tool__title')
+        const failed=get('[data-row-id="summary-failed"] .compaction-tool__title')
+        const font=e=>{const s=getComputedStyle(e);return [s.fontFamily,s.fontSize,s.fontWeight,s.lineHeight]}
+        const only=document.querySelector('#summary-only .execute-reason-run')
+        const heights=labels.slice(1).map(e=>e.getBoundingClientRect().height)
+        return {sameFont:labels.every(e=>JSON.stringify(font(e))===JSON.stringify(font(labels[0]))),
+          normalWeight:labels.every(e=>getComputedStyle(e).fontWeight==='400'),
+          sameAxis:Math.max(...markers)-Math.min(...markers)<0.01,
+          sameHeight:Math.max(...heights)-Math.min(...heights)<0.01,
+          icon:get('[data-row-id="summary-running"] [data-tool-icon]').dataset.toolIcon,
+          running:getComputedStyle(running,'::after').animationName,
+          done:getComputedStyle(done,'::after').animationName,
+          failed:getComputedStyle(failed,'::after').animationName,
+          onlyRail:getComputedStyle(only,'::before').display,
+          nestedSummary:root.querySelectorAll('.tool-group .compaction-tool').length}
+      })())`))
+      assert.deepEqual(actual,{sameFont:true,normalWeight:true,sameAxis:true,sameHeight:true,icon:"layers-3",running:"compaction-title-scan",
+        done:"none",failed:"none",onlyRail:"none",nestedSummary:0})
+    })
     await t.test("Error follows the demo's Goal typography, marker geometry, rail and Terminal copy", async () => {
       const actual = JSON.parse(await evaluate(`JSON.stringify((()=>{
         const root=document.getElementById('error-demo'),get=s=>root.querySelector(s),style=s=>getComputedStyle(get(s))
@@ -188,7 +232,7 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
           collapsed:get('.send-error-label').getAttribute('aria-expanded')==='false'&&style('.send-error-bubble').display==='none',
           chevronTransform:style('.send-error-chevron').transform}
       })())`))
-      assert.deepEqual(actual,{sameFont:true,fontSize:"14.5px",weight:"500",markerWidth:"18px",
+      assert.deepEqual(actual,{sameFont:true,fontSize:"14.5px",weight:"400",markerWidth:"18px",
         markerTop:"11.2375px",markerColor:"rgb(217, 139, 139)",rail:"block",railTop:"15px",
         chevronWidth:"14px",copyWidth:"26px",copyVisibility:"hidden",copyOpacity:"0",preFont:"12px",preMaxHeight:"240px",headerPadding:"9px",
         railAligned:true,collapsed:true,chevronTransform:"none"})

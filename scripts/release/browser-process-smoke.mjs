@@ -9,7 +9,7 @@ const flag = process.argv.indexOf("--name");
 const name = flag >= 0 ? process.argv[flag + 1] : "win-x64-portable";
 if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name ?? ""))
   throw new Error("Invalid Browser smoke stage name");
-const stage = resolve(sourceRoot, "release-dist", name);
+const stage = resolve(sourceRoot, "build/release-dist", name);
 const appRoot = join(stage, "resources", "app");
 const electron = join(appRoot, "host", "desktop", "node_modules", "electron", "dist", "electron.exe");
 const workerPath = join(appRoot, "host", "desktop", "runtime", "managed_worker.mjs");
@@ -18,7 +18,7 @@ for (const file of [electron, workerPath, manifestPath])
   if (!existsSync(file)) throw new Error(`Missing packaged Browser artifact: ${file}`);
 const { createProcessBuffer } = await import(pathToFileURL(join(appRoot,
   "package", "plugin", "runtime", "process_buffer.mjs")).href);
-const profile = await mkdtemp(join(sourceRoot, "release-dist", ".browser-smoke-"));
+const profile = await mkdtemp(join(sourceRoot, "build/release-dist", ".browser-smoke-"));
 const previous = process.env.HH_BROWSER_PROFILE_DIR;
 process.env.HH_BROWSER_PROFILE_DIR = profile;
 const buffer = createProcessBuffer(pathToFileURL(workerPath), {

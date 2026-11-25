@@ -14,7 +14,7 @@ test("Read line range uses the same font-weight token as the containing tool hea
   const range = css.match(/\.hh-chat-container \.read-tool__range\s*\{([^}]*)\}/)?.[1]
   assert.ok(range, "Read line range CSS is missing")
   assert.match(range, /font-weight:\s*var\(--tool-header-font-weight,\s*inherit\)/,
-    "The range must not pin font-weight: 400 when Execute uses weight 500")
+    "The range must share the header typography token")
 })
 
 test("Chromium computes matching Read label, filename and line-range weights in legacy and status groups", {
@@ -102,7 +102,7 @@ test("Chromium computes matching Read label, filename and line-range weights in 
     )`))
     assert.deepEqual(actual, [
       { id: "legacy", header: "400", label: "400", filename: "400", range: "400" },
-      { id: "status", header: "500", label: "500", filename: "500", range: "500" },
+      { id: "status", header: "400", label: "400", filename: "400", range: "400" },
     ])
   } finally {
     ws?.close()

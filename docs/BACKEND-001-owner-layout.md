@@ -7,8 +7,8 @@ their wider project-first relocation is outside this implementation batch.
 
 ## Build and deployment
 
-- `cargo build --locked --release --manifest-path session-backend/Cargo.toml`
-- `cargo build --locked --release --manifest-path workspace-backend/Cargo.toml`
+- `cargo build --locked --release --manifest-path session-backend/Cargo.toml --target-dir session-backend/build`
+- `cargo build --locked --release --manifest-path workspace-backend/Cargo.toml --target-dir workspace-backend/build`
 - `node scripts/verification/build-standalone-backends.mjs <new-output-dir> both`
 
 The verifier freezes each entire Rust owner tree in a fresh Git repository

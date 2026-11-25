@@ -24,7 +24,7 @@ const SCOPES = [
   "https://www.googleapis.com/auth/experimentsandconfigs"
 ];
 const LOGIN_TIMEOUT_MS = 300_000;
-const REFRESH_LEAD_MS = 300_000;
+export const REFRESH_LEAD_MS = 300_000;
 const ID_PATTERN = /^[0-9a-f]{64}$/;
 const VAULT_NAME = "accounts.enc.json";
 const KEY_NAME = "vault.key.dpapi";
@@ -274,6 +274,7 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
   let pending: LoginFlow | null = null;
   let lastLoginError: AuthError | null = null;
   let persistQueue: Promise<void> = Promise.resolve();
+  const loginListeners = new Set<(id: string) => void>();
 
   function ensureOpen(operation: string): void {
     requireValue(!disposed, operation, "Antigravity auth manager is closed");
@@ -326,6 +327,8 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
     return {
       connected: selected !== null && accounts.has(selected),
       activeAccountId: selected,
+      selectedAccountId: selected,
+      hasCredentials: selected !== null && accounts.has(selected),
       login_pending: pending !== null,
       pendingLogin: pending !== null,
       lastLoginError,
@@ -335,6 +338,7 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
         projectId: item.projectId,
         projectReady: Boolean(item.projectId),
         selected: selected === item.id,
+        hasCredentials: Boolean(item.accessToken),
         expiresAt: item.expiresAt
       }))
     };
@@ -545,6 +549,7 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
       throw cause;
     }
     if (projectId) onboardAfterLogin(tokens.access_token, tierId);
+    for (const notify of loginListeners) notify(id);
   }
 
   function endFlow(flow: LoginFlow, failure: AuthError | null = null): void {
@@ -751,7 +756,8 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
       account = accounts.get(chosen);
       requireValue(account !== undefined, "access_account", "Antigravity account is unavailable");
     }
-    return { token: account.accessToken, projectId: account.projectId, accountId: chosen };
+    return { token: account.accessToken, projectId: account.projectId, accountId: chosen,
+      expiresAt: account.expiresAt };
   }
 
   async function close() {
@@ -762,6 +768,7 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
     key?.fill(0);
     key = null;
     accounts.clear();
+    loginListeners.clear();
     selected = null;
   }
 
@@ -783,6 +790,10 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
     disconnect: operation("disconnect_account", disconnect),
     remove: operation("remove_account", remove),
     access: operation("access_account", access),
+    onLoginSaved(listener: (id: string) => void) {
+      loginListeners.add(listener);
+      return () => { loginListeners.delete(listener); };
+    },
     current: () => status().accounts.find((account) => account.selected) ?? null,
     close: operation("close", close)
   };

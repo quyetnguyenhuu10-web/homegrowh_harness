@@ -79,7 +79,7 @@ void update_command_state(nlohmann::json& state, const nlohmann::json& status)
 } // namespace
 TerminalRegistry::TerminalRegistry(
     EventPortCapabilities port, const std::filesystem::path& workspace, const RuntimeRequirements& runtime, std::uint32_t timeout_ms,
-    std::function<void(const std::string&, std::string_view, bool)> live_output,
+    OutputSink live_output,
     const std::filesystem::path& conversation_db_path)
     : port_(port), workspace_(workspace), conversation_db_path_(conversation_db_path), runtime_(runtime),
       timeout_ms_(timeout_ms), live_output_(std::move(live_output))
@@ -168,7 +168,7 @@ std::shared_ptr<TerminalRegistry> acquire_terminal_registry(EventPortCapabilitie
     // separate conversations using the same repo must not share terminals.
     if (owner_id.empty())
         return std::make_shared<TerminalRegistry>(
-            port, workspace, runtime, timeout, std::function<void(const std::string&, std::string_view, bool)>{},
+            port, workspace, runtime, timeout, TerminalRegistry::OutputSink{},
             conversation_db_path);
     static std::mutex mutex;
     static std::map<std::string, std::shared_ptr<TerminalRegistry>> owners;
@@ -187,7 +187,7 @@ std::shared_ptr<TerminalRegistry> acquire_terminal_registry(EventPortCapabilitie
         return found->second;
     }
     auto created = std::make_shared<TerminalRegistry>(
-        port, workspace, runtime, timeout, std::function<void(const std::string&, std::string_view, bool)>{},
+        port, workspace, runtime, timeout, TerminalRegistry::OutputSink{},
         conversation_db_path);
     owners.emplace(owner_id, created);
     return created;

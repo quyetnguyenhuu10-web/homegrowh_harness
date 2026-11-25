@@ -42,7 +42,7 @@ const accountCard = (root, label) => {
   return card;
 };
 const accountAction = (root, label, action) => {
-  if (!["Đọc lại quota", "Kết nối", "Xóa"].includes(action)) press(accountCard(root, label), "Tùy chọn tài khoản");
+  if (!["Đọc lại quota", "Chọn tài khoản", "Xóa"].includes(action)) press(accountCard(root, label), "Tùy chọn tài khoản");
   press(accountCard(root, label), action);
 };
 const flush = async () => { for (let i = 0; i < 16; i++) await new Promise(done => setImmediate(done)); };
@@ -101,9 +101,9 @@ test("Codex account cards display independent quota and only switch through expl
     const route = url.pathname.split("/").at(-1);
     calls.push({ route, method: options.method || "GET" });
     if (route === "accounts") return { accounts: [
-      { id: a, label: "account-a", selected: selected === a, connected: true },
-      { id: b, label: "account-b", selected: selected === b, connected: true },
-    ], activeAccountId: selected, running: true, verified: true, ownedByPanel: true };
+      { id: a, label: "account-a", selected: selected === a, hasCredentials: true },
+      { id: b, label: "account-b", selected: selected === b, hasCredentials: true },
+    ], selectedAccountId: selected, running: true, verified: true, ownedByPanel: true };
     if (route === "usage") return usage(url.searchParams.get("accountId"));
     if (route === "action") {
       const command = JSON.parse(options.body);
@@ -112,8 +112,8 @@ test("Codex account cards display independent quota and only switch through expl
         return { running: true, verified: true, ownedByPanel: true };
       return { authorize_url };
     }
-    if (route === "select") { selected = options.body; return { selected }; }
-    if (route === "disconnect") { selected = null; return { activeAccountId: null }; }
+    if (route === "select") { selected = options.body; return { selectedAccountId: selected }; }
+    if (route === "clear-selection") { selected = null; return { selectedAccountId: null }; }
     throw Error("Unexpected route: " + url);
   });
   try {
@@ -147,10 +147,10 @@ test("Codex account cards display independent quota and only switch through expl
     assert.ok(nodes(view.root).some(node => node.textContent.includes("75% còn lại")));
     assert.ok(nodes(view.root).some(node => node.textContent.includes("50% còn lại")));
     assert.equal(selected, a, "mounting never auto-switches account");
-    accountAction(view.root, "account-b", "Kết nối"); await flush();
+    accountAction(view.root, "account-b", "Chọn tài khoản"); await flush();
     assert.equal(selected, b);
     assert.deepEqual(calls.filter(item => item.action).map(item => item.action), [],
-      "UI sends Connect intent, never orchestrates key/start policy");
+      "UI sends Select intent, never orchestrates key/start policy");
     assert.equal(calls.filter(item => item.route === "select").length, 1);
     const quotaReads = calls.filter(item => item.route === "usage").length;
     addAccount(view.root); await flush();
@@ -159,8 +159,8 @@ test("Codex account cards display independent quota and only switch through expl
       "Add Account does not re-check quota");
     assert.equal(nodes(view.root).find(node => node.attributes["aria-label"] === "Liên kết đăng nhập OAuth")?.value, authorize_url);
     assert.equal(selected, b, "OAuth login initiation does not change selected account");
-    accountAction(view.root, "account-b", "Ngắt kết nối"); await flush();
-    assert.equal(selected, null, "Disconnect is explicit and keeps both accounts in the list");
+    accountAction(view.root, "account-b", "Bỏ chọn"); await flush();
+    assert.equal(selected, null, "Clear selection is explicit and keeps both accounts in the list");
     assert.equal(nodes(view.root).filter(node => node.className === "cw-account-card").length, 2);
     view.dispose(); assert.equal(view.root.children.length, 0);
   } finally { await view.cleanup(); }
@@ -190,8 +190,8 @@ test("mount renders a skeleton until the account list loads", async () => {
     assert.equal(nodes(view.root).filter(node =>
       node.className === "cw-account-card cw-skeleton-card").length, 2);
     assert.ok(nodes(view.root).some(node => node.className === "cw-skeleton cw-skeleton--heading"));
-    resolveAccounts({ accounts: [{ id: a, label: "Account", selected: true, connected: true }],
-      activeAccountId: a, running: true, verified: true, ownedByPanel: true });
+    resolveAccounts({ accounts: [{ id: a, label: "Account", selected: true, hasCredentials: true }],
+      selectedAccountId: a, running: true, verified: true, ownedByPanel: true });
     await flush();
     assert.equal(nodes(view.root).filter(node =>
       node.className === "cw-account-card cw-skeleton-card").length, 0);
@@ -205,9 +205,9 @@ test("quotas load sequentially; each finished account replaces only its own skel
   const order = [];
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "First", selected: false, connected: true },
-      { id: b, label: "Second", selected: false, connected: true },
-    ], activeAccountId: null, running: true, verified: true, ownedByPanel: true };
+      { id: a, label: "First", selected: false, hasCredentials: true },
+      { id: b, label: "Second", selected: false, hasCredentials: true },
+    ], selectedAccountId: null, running: true, verified: true, ownedByPanel: true };
     if (url.pathname.endsWith("usage")) {
       const id = url.searchParams.get("accountId");
       order.push(id);
@@ -242,9 +242,9 @@ test("a failed quota request does not block later account cards", async () => {
   const order = [];
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "Unavailable", selected: false, connected: true },
-      { id: b, label: "Available", selected: false, connected: true },
-    ], activeAccountId: null, running: true, verified: true };
+      { id: a, label: "Unavailable", selected: false, hasCredentials: true },
+      { id: b, label: "Available", selected: false, hasCredentials: true },
+    ], selectedAccountId: null, running: true, verified: true };
     if (url.pathname.endsWith("usage")) {
       const id = url.searchParams.get("accountId"); order.push(id);
       return id === a ? Response.json({ value: null, error }, { status: 429 }) : usage(b);
@@ -267,7 +267,7 @@ test("new Free account displays its 30-day quota instead of empty 5-hour/weekly 
     const route = url.pathname.split("/").at(-1);
     calls.push(route);
     if (route === "accounts") return { accounts: [{ id: a, label: "new-free", selected: true,
-      connected: true }], activeAccountId: a, running: true, verified: true, ownedByPanel: true };
+      hasCredentials: true }], selectedAccountId: a, running: true, verified: true, ownedByPanel: true };
     if (route === "usage") return { fetchedAt: 1000, plan: "free", limitReached: false,
       fiveHour: null, weekly: null,
       windows: [{ durationSeconds: 2592000, usedPercent: 2, remainingPercent: 98, resetsAt: null }] };
@@ -301,9 +301,9 @@ test("header reads all quotas while each card icon below limits reads only its o
   const view = await mount(async url => {
     const route = url.pathname.split("/").at(-1);
     if (route === "accounts") return { accounts: [
-      { id: a, label: "Free account", selected: true, connected: true },
-      { id: b, label: "Plus account", selected: false, connected: true },
-    ], activeAccountId: a, running: true, verified: true, ownedByPanel: true };
+      { id: a, label: "Free account", selected: true, hasCredentials: true },
+      { id: b, label: "Plus account", selected: false, hasCredentials: true },
+    ], selectedAccountId: a, running: true, verified: true, ownedByPanel: true };
     if (route === "usage") {
       const id = url.searchParams.get("accountId");
       fetched.push(id);
@@ -319,19 +319,19 @@ test("header reads all quotas while each card icon below limits reads only its o
   });
   try {
     assert.ok(nodes(view.root).some(node => node.textContent === "Free account" &&
-      node.className === "cw-brand-name"), "header shows the actually connected account");
+      node.className === "cw-brand-name"), "header shows the actually selected account");
     assert.deepEqual(fetched, [a, b], "mount reads both accounts in order");
     press(accountCard(view.root, "Free account"), "Tùy chọn tài khoản");
     const menu = nodes(accountCard(view.root, "Free account"))
       .find(node => node.className === "cw-menu-popup");
     assert.deepEqual(menu.children.map(child => child.textContent),
-      ["Ngắt kết nối", "Đổi tên"]);
+      ["Bỏ chọn", "Đổi tên"]);
     const card = accountCard(view.root, "Free account");
     const actions = card.children.find(node => node.className === "cw-quota-actions");
     assert.ok(card.children.indexOf(actions) > card.children.findIndex(node => node.className === "cw-account-quotas"));
     assert.equal(card.children.at(-1), actions, "icon toolbar is the bottom-most card region");
     assert.equal(actions.children.length, 4);
-    assert.deepEqual(actions.children.map(node => node.attributes["aria-label"]), ["Kết nối", "Đọc lại quota", "Lượt đặt lại hạn mức", "Xóa"]);
+    assert.deepEqual(actions.children.map(node => node.attributes["aria-label"]), ["Chọn tài khoản", "Đọc lại quota", "Lượt đặt lại hạn mức", "Xóa"]);
     for (const action of actions.children) {
       assert.equal(action.textContent, "");
       assert.ok(nodes(action).some(node => node.tagName === "SVG" && node.attributes.width === "18"));
@@ -366,8 +366,8 @@ test("per-card refresh retains percentage nodes and accelerates the same sweep w
   const delayed = new Promise(done => { finish = done; });
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "Percent only", selected: true, connected: true },
-    ], activeAccountId: a, running: true, verified: true };
+      { id: a, label: "Percent only", selected: true, hasCredentials: true },
+    ], selectedAccountId: a, running: true, verified: true };
     if (url.pathname.endsWith("usage")) return ++reads === 1 ? usage(a) : delayed;
     throw Error("Unexpected route");
   }, undefined, undefined, { animations: true });
@@ -418,9 +418,9 @@ test("refresh all sweeps every old percentage, then restores each card independe
   const reads = { [a]: 0, [b]: 0 };
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "First account", selected: false, connected: true },
-      { id: b, label: "Second account", selected: false, connected: true },
-    ], activeAccountId: null, running: true, verified: true };
+      { id: a, label: "First account", selected: false, hasCredentials: true },
+      { id: b, label: "Second account", selected: false, hasCredentials: true },
+    ], selectedAccountId: null, running: true, verified: true };
     if (url.pathname.endsWith("usage")) {
       const id = url.searchParams.get("accountId");
       return ++reads[id] === 1 ? usage(id) : id === a ? deferredA : deferredB;
@@ -460,8 +460,8 @@ test("Refresh All begins percentage sweep before its account-list request return
   let releaseList, lists = 0;
   const heldList = new Promise(done => { releaseList = done; });
   const listing = { accounts: [
-    { id: a, label: "Click-time account", selected: true, connected: true },
-  ], activeAccountId: a, running: true, verified: true };
+    { id: a, label: "Click-time account", selected: true, hasCredentials: true },
+  ], selectedAccountId: a, running: true, verified: true };
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return ++lists === 1 ? listing : heldList;
     if (url.pathname.endsWith("usage")) return usage(a);
@@ -504,7 +504,7 @@ test("a previous account's HTTP 429 quota does not block opening a fresh OAuth l
   const view = await mount(async (url, options) => {
     const route = url.pathname.split("/").at(-1);
     if (route === "accounts") return { accounts: [{ id: a, label: "old account", selected: true,
-      connected: true }], activeAccountId: a, running: true, verified: true, ownedByPanel: true };
+      hasCredentials: true }], selectedAccountId: a, running: true, verified: true, ownedByPanel: true };
     if (route === "usage") { calls.push("usage"); return Response.json({ value: null, error: error429 }, { status: 429 }); }
     if (route === "action") {
       calls.push(JSON.parse(options.body).method);
@@ -539,7 +539,7 @@ test("failed OS browser opening exposes a copyable real OAuth URL instead of rep
     type: "system_error", message: "No desktop access", data: [{ code: "EACCES" }], causes: [] };
   const view = await mount(async (url, options) => {
     const route = url.pathname.split("/").at(-1);
-    if (route === "accounts") return { accounts: [], activeAccountId: null,
+    if (route === "accounts") return { accounts: [], selectedAccountId: null,
       running: true, verified: true, ownedByPanel: true };
     if (route === "action") {
       assert.equal(JSON.parse(options.body).method, "add_account");
@@ -568,7 +568,7 @@ test("rename and remove require explicit UI actions and never auto-connect anoth
   const view = await mount(async (url, options) => {
     const route = url.pathname.split("/").at(-1);
     if (route === "accounts") return { accounts: entries.map(item => ({ ...item,
-      selected: item.id === selected, connected: true })), activeAccountId: selected,
+      selected: item.id === selected, hasCredentials: true })), selectedAccountId: selected,
       running: false, verified: false, ownedByPanel: false };
     if (route === "rename") {
       const { id, label } = JSON.parse(options.body);
@@ -622,8 +622,8 @@ test("saved OAuth accounts read quota on mount without selecting an account, sta
     const route = url.pathname.split("/").at(-1);
     calls.push(route);
     if (route === "accounts") return { accounts: [
-      { id: a, label: "persisted-account", selected: false, connected: true },
-    ], activeAccountId: null, running, verified: running, ownedByPanel: running };
+      { id: a, label: "persisted-account", selected: false, hasCredentials: true },
+    ], selectedAccountId: null, running, verified: running, ownedByPanel: running };
     if (route === "action") {
       assert.equal(JSON.parse(options.body).method, "start");
       running = true;
@@ -645,7 +645,7 @@ test("saved OAuth accounts read quota on mount without selecting an account, sta
     press(view.root, "Làm mới"); await flush();
     assert.equal(calls.filter(route => route === "usage").length, 1,
       "Làm mới refreshes account metadata but does not read usage again");
-    accountAction(view.root, "persisted-account", "Kết nối"); await flush();
+    accountAction(view.root, "persisted-account", "Chọn tài khoản"); await flush();
     assert.equal(calls.filter(route => route === "select").length, 1);
     assert.equal(calls.filter(route => route === "usage").length, 1,
       "Connecting an account does not implicitly read quota");
@@ -660,7 +660,7 @@ test("Codex UI displays the backend refusal for an externally managed gateway", 
   const view = await mount(async (url, options) => {
     const route = url.pathname.split("/").at(-1);
     if (route === "accounts") return { accounts: [], running: true, verified: true,
-      ownedByPanel: false, activeAccountId: null };
+      ownedByPanel: false, selectedAccountId: null };
     if (route === "action") {
       const method = JSON.parse(options.body).method; calls.push(method);
       return Response.json({ value: null, error: {
@@ -686,8 +686,8 @@ test("quota failure keeps stale snapshot and full error details/copy/dismiss sur
   let broken = false, copied = "";
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "test-account", selected: true, connected: true },
-    ], activeAccountId: a, running: true, verified: true, ownedByPanel: true };
+      { id: a, label: "test-account", selected: true, hasCredentials: true },
+    ], selectedAccountId: a, running: true, verified: true, ownedByPanel: true };
     if (broken) return Response.json({ value: null, error: nestedError }, { status: 409 });
     return usage(a);
   }, async raw => { copied = raw; });
@@ -740,8 +740,8 @@ test("non-JSON HTTP errors and unavailable clipboard are visible, not flattened 
 test("a fast initial quota read gives each new percentage one accelerated pass; lost finish events have a bounded cleanup", async () => {
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "Fast quota", selected: true, connected: true },
-    ], activeAccountId: a, running: true, verified: true };
+      { id: a, label: "Fast quota", selected: true, hasCredentials: true },
+    ], selectedAccountId: a, running: true, verified: true };
     if (url.pathname.endsWith("usage")) return usage(a);
     throw Error("Unexpected route");
   }, undefined, undefined, { animations: true });
@@ -765,8 +765,8 @@ test("refresh during accelerated completion keeps its phase, and an old completi
   const pending = new Promise(done => { finish = done; });
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "Restart quota", selected: true, connected: true },
-    ], activeAccountId: a, running: true, verified: true };
+      { id: a, label: "Restart quota", selected: true, hasCredentials: true },
+    ], selectedAccountId: a, running: true, verified: true };
     if (url.pathname.endsWith("usage")) return ++reads === 1 ? usage(a) : pending;
     throw Error("Unexpected route");
   }, undefined, undefined, { animations: true });
@@ -805,8 +805,8 @@ test("failed quota reads keep stale values but still accelerate the outstanding 
     data: [{ status: 429 }], causes: [] };
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "Failed quota", selected: true, connected: true },
-    ], activeAccountId: a, running: true, verified: true };
+      { id: a, label: "Failed quota", selected: true, hasCredentials: true },
+    ], selectedAccountId: a, running: true, verified: true };
     if (url.pathname.endsWith("usage")) return ++reads === 1 ? usage(a)
       : Response.json({ value: null, error: failure }, { status: 429 });
     throw Error("Unexpected route");
@@ -827,8 +827,8 @@ test("gateway preparation failure also completes pending sweeps instead of leavi
   let lists = 0, reads = 0;
   const view = await mount(async (url, options) => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "Stopped gateway", selected: true, connected: true },
-    ], activeAccountId: a, running: ++lists === 1, verified: lists === 1 };
+      { id: a, label: "Stopped gateway", selected: true, hasCredentials: true },
+    ], selectedAccountId: a, running: ++lists === 1, verified: lists === 1 };
     if (url.pathname.endsWith("usage")) { reads++; return usage(a); }
     if (url.pathname.endsWith("action")) return Response.json({ value: null, error: {
       source: "gateway", operation: "start", type: "state_error", message: "Cannot start gateway", data: [], causes: [],
@@ -850,8 +850,8 @@ test("reduced motion skips percentage animation and does not delay quota updates
   let reads = 0;
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return { accounts: [
-      { id: a, label: "Reduced motion", selected: true, connected: true },
-    ], activeAccountId: a, running: true, verified: true };
+      { id: a, label: "Reduced motion", selected: true, hasCredentials: true },
+    ], selectedAccountId: a, running: true, verified: true };
     if (url.pathname.endsWith("usage")) { reads++; return usage(a); }
     throw Error("Unexpected route");
   }, undefined, undefined, { animations: true, reducedMotion: true });
@@ -869,7 +869,7 @@ for (const failConsume of [false, true]) test("banked reset requires explicit se
   let consumes = 0, usageReads = 0;
   const view = await mount(async (url, options) => {
     const route = url.pathname.split("/").at(-1);
-    if (route === "accounts") return { accounts: [{ id: a, label: "Reset account", selected: false }], activeAccountId: null, running: true, verified: true };
+    if (route === "accounts") return { accounts: [{ id: a, label: "Reset account", selected: false }], selectedAccountId: null, running: true, verified: true };
     if (route === "usage") { usageReads++; return usage(a); }
     if (route === "resets") return { availableCount: 1, requestId: "12345678-1234-4234-8234-123456789012", credits: [{ id: "reset-1", title: "Full reset", expiresAt: null }] };
     if (route === "consume_reset") {
@@ -905,7 +905,7 @@ test("opening panel and refreshing quota read the banked reset summary in the sa
   let count = 3, reads = 0;
   const view = await mount(async url => {
     const route = url.pathname.split("/").at(-1);
-    if (route === "accounts") return { accounts: [{ id: a, label: "Reset summary", selected: false }], activeAccountId: null, running: true, verified: true };
+    if (route === "accounts") return { accounts: [{ id: a, label: "Reset summary", selected: false }], selectedAccountId: null, running: true, verified: true };
     if (route === "usage") { reads++; return { ...usage(a), resetAvailableCount: count }; }
     throw Error("Unexpected separate request: " + route);
   });
@@ -920,19 +920,19 @@ test("opening panel and refreshing quota read the banked reset summary in the sa
   } finally { view.dispose(); await view.cleanup(); }
 });
 
-test("active Codex account quota refreshes once a minute and stops after disconnect", async () => {
-  let connected = true; const reads = [];
+test("active Codex account quota refreshes once a minute and stops after clearing selection", async () => {
+  let hasSelection = true; const reads = [];
   const view = await mount(async url => {
     if (url.pathname.endsWith("accounts")) return {accounts: [
-      {id:a,label:"Active",selected:connected,connected:true},
-      {id:b,label:"Stored",selected:false,connected:true},
-    ],activeAccountId:connected?a:null,running:true,verified:true};
+      {id:a,label:"Active",selected:hasSelection,hasCredentials:true},
+      {id:b,label:"Stored",selected:false,hasCredentials:true},
+    ],selectedAccountId:hasSelection?a:null,running:true,verified:true};
 
     if (url.pathname.endsWith("usage")) {
       reads.push(url.searchParams.get("accountId")); return usage(a);
     }
-    if (url.pathname.endsWith("disconnect")) {
-      connected=false; return {activeAccountId:null};
+    if (url.pathname.endsWith("clear-selection")) {
+      hasSelection=false; return {selectedAccountId:null};
     }
     throw Error("Unexpected request");
   });
@@ -942,7 +942,7 @@ test("active Codex account quota refreshes once a minute and stops after disconn
     const before=reads.length; poll.fn(); await flush();
     assert.deepEqual(reads.slice(before), [a]);
 
-    accountAction(view.root,"Active","Ngắt kết nối"); await flush();
+    accountAction(view.root,"Active","Bỏ chọn"); await flush();
     const stopped=reads.length; poll.fn(); await flush();
     assert.equal(reads.length,stopped);
   } finally {

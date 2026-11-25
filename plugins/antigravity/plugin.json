@@ -428,7 +428,7 @@
     }
   ],
   "data": {
-    "endpoint": "http://127.0.0.1:20129/v1/responses",
+    "endpoint": "http://127.0.0.1:20128/v1/antigravity/responses",
     "credential": "ANTIGRAVITY_GATEWAY_API_KEY"
   }
 }

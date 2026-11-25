@@ -11,7 +11,7 @@ const run = promisify(execFile);
 const index = process.argv.indexOf("--name");
 const name = index < 0 ? "win-x64-portable" : process.argv[index + 1];
 if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error("Invalid staged release name");
-const stage = resolve(sourceRoot, "release-dist", name);
+const stage = resolve(sourceRoot, "build/release-dist", name);
 const manifest = JSON.parse(await readFile(join(stage, "distribution-manifest.json"), "utf8"));
 if (manifest.distribution !== "portable-preview" || manifest.platform !== "win32-x64")
   throw new Error("Installer requires a known Windows x64 portable stage");
@@ -63,7 +63,7 @@ const version = manifest.appVersion;
 if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version))
   throw new Error("Unsupported installer version");
 // Every release has an explicit version and never overwrites earlier Setup files.
-const output = resolve(sourceRoot, "release-dist", `Homegrowh-Harness-Setup-${version}-win-x64.exe`);
+const output = resolve(sourceRoot, "build/release-dist", `Homegrowh-Harness-Setup-${version}-win-x64.exe`);
 if (existsSync(output)) throw new Error(`Installer already exists: ${output}`);
 const script = fileURLToPath(new URL("./installer.nsi", import.meta.url));
 const numericVersion = version.split("-")[0].split(".").map(Number);

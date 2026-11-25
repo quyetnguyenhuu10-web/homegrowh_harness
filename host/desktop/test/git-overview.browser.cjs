@@ -11,9 +11,10 @@ async function run() {
   const result = await build({ stdin: { contents: `
     import React from 'react';import {createRoot} from 'react-dom/client';import{flushSync}from'react-dom';window.flushSync=flushSync;
     import {GitPanel} from './plugins/github/src/panel/panel_view.public.tsx';
+    import {GitHubChanges} from './plugins/github/src/review.public.tsx';
     import {createActiveRepositoryBuffer} from './host/desktop/src/active_repository_buffer.owner.ts';
     window.mountGit=()=>{const root=createRoot(document.getElementById('react'));
-      flushSync(()=>root.render(React.createElement(GitPanel,{setLayoutMode(){},publishOverview:value=>window.summaries.push(value)})));
+      flushSync(()=>root.render(React.createElement(GitPanel,{setLayoutMode(){},loadChanges:async()=>GitHubChanges,publishOverview:value=>window.summaries.push(value)})));
       return ()=>root.unmount()};
     window.createBuffer=createActiveRepositoryBuffer;`, resolveDir: root, sourcefile: 'git-overview-fixture.tsx', loader:'tsx' },
     bundle:true, write:false, format:'iife', platform:'browser',
@@ -52,10 +53,10 @@ async function run() {
       if(operation==='changes')return new Promise(resolve=>pending.push({args,repository,generation,resolve}))
       throw Error('Unexpected '+operation)
     }
-    buffer.publish({conversationId:'chat-a',repositoryPath:'a'})
     const dispose=window.mountGit()
     assert.equal(listeners,1,'Git must register during first React commit before mount returns')
     hostOwnsView=false
+    buffer.replaceCatalog([{id:'chat-a',repositoryPath:'a'},{id:'chat-b',repositoryPath:'b'}]);buffer.select('chat-a')
     const until=async(fn,label)=>{for(let n=0;n<500;n++){if(fn())return;await new Promise(done=>setTimeout(done,10))}throw Error(label+'\n'+JSON.stringify({pending:pending.map(p=>({args:p.args,repo:p.repository})),summaries:window.summaries}))}
     const summary=()=>window.summaries.at(-1)
     const resolveChange=(request,add,del=1)=>request.resolve(response({branch:'feature-'+request.repository,base:request.args.base??null,scope:request.args.scope,files:[],additions:add,deletions:del,countsReady:true}))
@@ -64,7 +65,8 @@ async function run() {
     const clickText=text=>{const b=[...window.document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);assert.ok(b,'missing '+text);window.flushSync(()=>b.click())}
     const scopeMenu=()=>window.flushSync(()=>window.document.querySelector('.github-review-toolbar .github-review-pill').click())
     scopeMenu();clickText('Staged');const staged=await next()
-    assert.equal(summary().state,'loading');assert.equal(staged.args.scope,'staged')
+    // The current review deliberately retains the last confirmed Overview while refreshing.
+    assert.equal(summary().state,'ready');assert.equal(summary().additions,10);assert.equal(staged.args.scope,'staged')
     scopeMenu();clickText('Unstaged');const unstaged=await next();assert.equal(unstaged.args.scope,'unstaged')
     resolveChange(unstaged,7,2);await until(()=>summary()?.additions===7,'new scope')
     resolveChange(staged,999);await new Promise(done=>setTimeout(done,30));assert.equal(summary().additions,7,'late selected scope overwrote current')
@@ -80,7 +82,7 @@ async function run() {
     scopeMenu();clickText('Branch');resolveChange(await next(),24,6);await until(()=>summary()?.additions===24,'back to branch')
     rev++;const watched=await next();resolveChange(watched,25,7);await until(()=>summary()?.additions===25,'watcher refresh')
     scopeMenu();clickText('Staged');const staleRepo=await next()
-    buffer.publish({conversationId:'chat-b',repositoryPath:'b'});assert.equal(summary().state,'loading','repository did not synchronously clear')
+    buffer.select('chat-b');assert.equal(summary().state,'loading','repository did not synchronously clear')
     resolveChange(await next(),50,8);await until(()=>summary()?.additions===50,'second Git repo')
     resolveChange(staleRepo,888);await new Promise(done=>setTimeout(done,50));assert.equal(summary().additions,50,'late repo diff overwrote new repo')
     const before=requests.filter(r=>r.operation==='set_repository').length
@@ -96,6 +98,10 @@ async function run() {
     buffer.publish({conversationId:'rapid-n',repositoryPath:'non-git'})
     buffer.publish({conversationId:'rapid-a',repositoryPath:'a'})
     resolveChange(await next(),61,10);await until(()=>summary()?.additions===61,'rapid repository fence')
+    buffer.clear();await until(()=>summary()?.state==='unavailable','cleared selection')
+    assert.equal(summary().additions,undefined)
+    buffer.selectDraft('a');await until(()=>summary()?.state==='loading','draft repository selection')
+    resolveChange(await next(),61,10);await until(()=>summary()?.additions===61,'draft repository recovery')
     fail=true;await until(()=>summary()?.state==='error','disconnect did not invalidate summary')
     assert.equal(summary().additions,undefined)
     fail=false;rev++;resolveChange(await next(),62,11);await until(()=>summary()?.additions===62,'explicit refresh recovery')

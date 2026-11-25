@@ -21,8 +21,8 @@ export const requiredArtifacts = Object.freeze([
   "executable/node/node.exe", "executable/tool_runtime_tools/src/_runtime/tool_host_operation.public.js",
   ".local/runtimev2.toml", ".local/runtime-root.toml", ".local/runtime-chat.toml",
   ".local/settings.toml", ".local/providers.toml",
-  "session-backend/target/release/hh-root-transport-g4.exe",
-  "workspace-backend/target/release/hh-chat-backend.exe",
+  "session-backend/build/release/hh-root-transport-g4.exe",
+  "workspace-backend/build/release/hh-chat-backend.exe",
   "plugins/chat-workspace/dist/desktop/index.html", "host/desktop/dist/main.cjs",
   "host/desktop/node_modules/electron/dist/electron.exe",
   "plugins/native-mcp/dist/plugin.mjs", "plugins/terminal/dist/plugin.mjs",
@@ -50,8 +50,8 @@ export function instanceEnvironment(root, base = process.env) {
     HH_CHAT_RENDERER_ASSETS: base.HH_CHAT_RENDERER_ASSETS ?? join(root, "plugins/chat-workspace/dist/desktop"),
     // Checkout development uses explicitly built binaries and deployment
     // runtime configs. Neither backend searches the repository for source.
-    HH_ROOT_EXECUTABLE: base.HH_ROOT_EXECUTABLE ?? join(root, "session-backend/target/release/hh-root-transport-g4.exe"),
-    HH_CHAT_EXECUTABLE: base.HH_CHAT_EXECUTABLE ?? join(root, "workspace-backend/target/release/hh-chat-backend.exe"),
+    HH_ROOT_EXECUTABLE: base.HH_ROOT_EXECUTABLE ?? join(root, "session-backend/build/release/hh-root-transport-g4.exe"),
+    HH_CHAT_EXECUTABLE: base.HH_CHAT_EXECUTABLE ?? join(root, "workspace-backend/build/release/hh-chat-backend.exe"),
     // Root and Chat retain independent ownership; data live outside the
     // checkout and cannot collide with another clone or disappear on re-clone.
     HH_ROOT_DATABASE: base.HH_ROOT_DATABASE ?? join(userData, "conversations"),
@@ -133,8 +133,8 @@ async function run(executable, args, cwd, env) {
 const setupSteps = (root, env) => [
   [process.execPath, [join(root, "scripts/bootstrap-dependencies.mjs")]],
   [process.execPath, [join(root, "scripts/native-bootstrap.mjs")]],
-  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "session-backend/Cargo.toml")]],
-  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "workspace-backend/Cargo.toml")]],
+  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "session-backend/Cargo.toml"), "--target-dir", join(root, "session-backend/build")]],
+  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "workspace-backend/Cargo.toml"), "--target-dir", join(root, "workspace-backend/build")]],
   [process.execPath, [npmCli(root, env), "--version"]],
   [process.execPath, [npmCli(root, env), "run", "build:js", "--prefix", join(root, "host/desktop")]],
   [process.execPath, [npmCli(root, env), "run", "build", "--prefix", join(root, "plugins/native-mcp")]],

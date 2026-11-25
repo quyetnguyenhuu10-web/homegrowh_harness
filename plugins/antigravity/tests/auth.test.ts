@@ -161,7 +161,7 @@ test("PKCE callback stores encrypted OAuth multi-account vault without auto-sele
   assert.ok(oauthProjectCalls.every(call =>
     new Headers(call.options.headers).get("x-request-source") === "local"));
   assert.deepEqual(Object.keys(initial.accounts[0]).sort(),
-    ["accountId", "email", "expiresAt", "id", "label", "projectId", "projectReady", "selected"].sort());
+    ["accountId", "email", "expiresAt", "hasCredentials", "id", "label", "projectId", "projectReady", "selected"].sort());
   assert.equal(JSON.stringify(initial).includes("access-initial"), false);
 
   const files = await readdir(directory);
@@ -177,7 +177,8 @@ test("PKCE callback stores encrypted OAuth multi-account vault without auto-sele
   await manager.select(id);
   assert.equal(manager.status().connected, true);
   assert.deepEqual(await manager.access(), {
-    token: "access-initial", projectId: "google-project-123", accountId: id
+    token: "access-initial", projectId: "google-project-123", accountId: id,
+    expiresAt: initial.accounts[0].expiresAt
   });
   assert.equal(manager.current()?.id, id);
   google.setEmail("second@example.com");

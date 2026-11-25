@@ -8,7 +8,7 @@ import { sourceRoot } from "./audit.mjs";
 
 const exec = promisify(execFile);
 const overlaySource = resolve(sourceRoot, "tests/cursor_preview_win/ripple_overlay");
-const releaseBase = resolve(sourceRoot, "release-dist");
+const releaseBase = resolve(sourceRoot, "build/release-dist");
 function within(root, path) {
   const rel = relative(root, path);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);

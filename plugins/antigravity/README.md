@@ -10,15 +10,16 @@ giao thức và endpoint; không cần cài, chạy hay kết nối tới 9Route
 | `configs/extension.toml` | Host khai báo extension với `models.register` |
 | `plugin.json` | API/manifest cho plugin loader hiện có |
 | `src/auth.ts` | Google OAuth, account vault AES-GCM + Windows DPAPI |
-| `src/plugin.public.ts` | Plugin lifecycle, HTTP loopback 127.0.0.1:20129, request owner/cancel, SSE và translation |
+| `src/plugin.public.ts` | Dịch vụ tài khoản, quota, đồng bộ authorization với Rust Vendor; adapter TypeScript inference chỉ dành cho mock tests |
 | `src/schema.ts` | Primitive làm sạch JSON Schema cho Antigravity |
 | `src/ui/embedded.public.ts` | Panel quản lý tài khoản và điều phối UI hội thoại |
 | `src/ui/embedded.navigation.support_public.ts` | Giao diện danh sách hội thoại do Chat Workspace quản lý |
 | `dist/` | JavaScript được build từ TypeScript, không chỉnh sửa trực tiếp |
 
 Session V2, tool execution, persistence và Chat Workspace tiếp tục do Harness
-sở hữu như với extension Codex. Extension tự sở hữu OAuth/gateway, không tạo
-session runtime hoặc tunnel riêng.
+sở hữu như với extension Codex. Extension giữ OAuth, vault, lựa chọn tài khoản
+và quota. Rust Vendor dùng chung cổng 20128 với Codex, endpoint inference
+`/v1/antigravity/responses`. Extension không mở listener inference.
 
 ## Dùng trong app
 
@@ -26,16 +27,28 @@ session runtime hoặc tunnel riêng.
 2. Mở Homegrowh Harness → Extensions → Google Antigravity → Cài đặt.
 3. Mở panel → **+ Thêm tài khoản** để mở Google OAuth; nếu trình duyệt không
    tự mở, dùng URL được hiển thị trong panel.
-4. OAuth xong, nhấn **Làm mới** và chọn **Kết nối** ở tài khoản muốn dùng.
+4. OAuth xong, nhấn **Làm mới** và **Chọn tài khoản** muốn dùng. **Bỏ chọn**
+   giữ nguyên đăng nhập đã lưu; **Chọn lại tài khoản** đồng bộ lại Vendor.
 5. Chọn model có prefix `antigravity/` trong Chat Workspace.
 
-Host tự cấp secret cho gateway từ native Credential Manager theo
+Host tự cấp secret inference cho Native từ Credential Manager theo
 `runtimev2.toml` và key cục bộ được bảo vệ bằng DPAPI CurrentUser. Không
 cần 9Router, Google API key hoặc sửa `configs/settings.toml` thủ công.
 
-Tài khoản được đăng nhập **không tự động trở thành tài khoản active**. Khi một
-request đang chạy, gateway giữ nguyên account đã chọn, không tự đổi account
-khi gặp 403/429, không retry ngầm hay phát lại một lượt đã stream.
+Tài khoản đăng nhập **không tự động được chọn**. Launcher khởi chạy Rust Vendor
+trước extension. Khi đăng ký model, extension khôi phục lựa chọn đã lưu và
+đồng bộ thông tin xác thực. Cấu hình `HH_VENDOR_URL` dùng chung với Codex
+(mặc định `http://127.0.0.1:20128`, HTTPS khi chạy từ xa) và
+`HH_VENDOR_CONTROL_GRANT` riêng, khác khóa Native. Extension gửi
+`PUT /v1/antigravity/native-auth` với SHA-256 của khóa Native, sau đó gửi
+`PUT /v1/antigravity/authorization` với access token, account ID, expiry và
+project ID (hoặc null); khi bỏ chọn gửi DELETE. Refresh token và vault giữ
+cục bộ. Refresh OAuth theo hạn token bằng timer một lần; quota UI vẫn đọc
+tài khoản đã chọn mỗi 60 giây. Nếu Vendor được khởi động lại riêng, chọn lại
+tài khoản để đăng ký lại verifier và authorization.
+
+Khi một request đang chạy, Vendor giữ nguyên authorization đã nhận cho request
+đó. Không tự đổi tài khoản khi gặp lỗi quota.
 
 ## Build và kiểm thử
 

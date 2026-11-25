@@ -70,6 +70,7 @@ struct Mock {
     navigation: Mutex<VecDeque<Gate>>,
     states: Mutex<W>,
     local: Mutex<Vec<W>>,
+    file_sends: Mutex<Vec<Vec<String>>>,
     calls: mpsc::UnboundedSender<String>,
     ranges: Mutex<Vec<Range>>,
     notifications: mpsc::UnboundedSender<W>,
@@ -143,8 +144,9 @@ impl ConversationViewPorts for Ports {
         }
         .boxed()
     }
-    fn file_change_rows(&self, _: WireText, _: Vec<String>) -> BoxFuture<'_, ViewResult<Vec<W>>> {
+    fn file_change_rows(&self, _: WireText, sends: Vec<String>) -> BoxFuture<'_, ViewResult<Vec<W>>> {
         self.call("files");
+        self.0.file_sends.lock().unwrap().push(sends);
         let rows = self.0.local.lock().unwrap().clone();
         async move { Ok(rows) }.boxed()
     }
@@ -189,6 +191,7 @@ fn setup() -> (
         navigation: Mutex::new(VecDeque::new()),
         states: Mutex::new(w(json!({"s":{"sealed":false,"feedback":null}}))),
         local: Mutex::new(vec![]),
+        file_sends: Mutex::new(vec![]),
         calls,
         ranges: Mutex::new(vec![]),
         notifications,
@@ -272,13 +275,14 @@ async fn duplicate_open_and_release_fence_survive_reuse() {
 async fn merged_overlay_secondary_and_paging_are_bounded() {
     let (owner, ports, _calls, mut notifications) = setup();
     let rows: Vec<_> = (0..360)
-        .map(|i| w(json!({"id":format!("r{i}"),"value":i})))
+        .map(|i| if i == 358 { w(json!({"id":"r358","type":"file_changes","conversationId":"c","sendId":"s","value":i})) }
+            else { w(json!({"id":format!("r{i}"),"value":i})) })
         .collect();
     owner.on_event(
         "presentation.render",
         row_event(w(json!({"id":"r359","value":"live"})), false),
     );
-    *ports.0.local.lock().unwrap() = vec![w(json!({"id":"r358","value":"file"}))];
+    *ports.0.local.lock().unwrap() = vec![w(json!({"id":"r358","type":"file_changes","conversationId":"c","sendId":"s","value":"file"}))];
     ports.history_gate().send(Ok(range_snapshot(rows[240..].to_vec(),241,360,true,false))).unwrap();
     owner.request(request("open","v","c")).await.unwrap();
     let init = notifications.recv().await.unwrap();
@@ -347,6 +351,52 @@ async fn merged_overlay_secondary_and_paging_are_bounded() {
 }
 
 #[tokio::test]
+async fn local_file_row_uses_duration_anchor_and_root_only_cursors() {
+    let (owner, ports, _calls, mut notifications) = setup();
+    let rows: Vec<_> = (0..360).map(|i| if i == 240 { dur() }
+        else { w(json!({"id":format!("r{i}"),"sendId":"unanchored"})) }).collect();
+    let file = w(json!({"id":"file-changes:c:s","type":"file_changes","conversationId":"c","sendId":"s","value":"local"}));
+    *ports.0.local.lock().unwrap() = vec![file.clone(), file.clone(),
+        w(json!({"id":"file-changes:c:unanchored","type":"file_changes","conversationId":"c","sendId":"unanchored"})),
+        w(json!({"id":"foreign","type":"file_changes","conversationId":"other","sendId":"s"}))];
+    ports.history_gate().send(Ok(range_snapshot(rows[240..].to_vec(),241,360,true,false))).unwrap();
+    owner.request(request("open","v","c")).await.unwrap();
+    let init = notifications.recv().await.unwrap();
+    let visible = items(field(&items(field(change(&init),"mutations"))[1],"items"));
+    // The 120-row cut would split a local card from its duration; recover
+    // both on the next older request using the first real Root row.
+    assert_eq!(visible.len(),119);
+    assert_eq!(field(&visible[0],"id"),"r241");
+    ports.history_gate().send(Ok(range_snapshot(rows[121..241].to_vec(),122,360,true,true))).unwrap();
+    let older = owner.request(page("v","older",1)).await.unwrap();
+    let prepended = items(field(&items(field(&older,"mutations"))[0],"items"));
+    assert_eq!(prepended.len(),121);
+    assert_eq!(&prepended[119], &file);
+    assert_eq!(field(&prepended[120],"id"),"duration");
+    assert_eq!(items(field(&owner.request(request("resync","v","c")).await.unwrap(),"rows")).len(),240);
+    assert_eq!(ports.0.ranges.lock().unwrap()[1].start.as_deref(),Some("r241"));
+    assert_eq!(*ports.0.file_sends.lock().unwrap(),vec![vec!["s".to_string()],vec!["s".to_string()]]);
+}
+
+#[tokio::test]
+async fn existing_root_file_row_on_adjacent_page_replaces_local_card_once() {
+    let (owner, ports, _calls, mut notifications) = setup();
+    let id = "file-changes:c:s";
+    let file = w(json!({"id":id,"type":"file_changes","conversationId":"c","sendId":"s","value":"local"}));
+    *ports.0.local.lock().unwrap() = vec![file.clone()];
+    ports.history_gate().send(Ok(range_snapshot(vec![dur()],2,2,true,false))).unwrap();
+    owner.request(request("open","v","c")).await.unwrap();
+    let init = notifications.recv().await.unwrap();
+    let visible = items(field(&items(field(change(&init),"mutations"))[1],"items"));
+    assert_eq!(visible, &[file.clone(),dur()]);
+    ports.history_gate().send(Ok(range_snapshot(vec![w(json!({"id":id,"type":"file_changes","conversationId":"c","sendId":"s","value":"old"}))],1,2,false,true))).unwrap();
+    owner.request(page("v","older",1)).await.unwrap();
+    assert_eq!(ports.0.ranges.lock().unwrap()[1].start.as_deref(),Some("duration"));
+    let result = owner.request(request("resync","v","c")).await.unwrap();
+    assert_eq!(items(field(&result,"rows")), &[file,dur()]);
+}
+
+#[tokio::test]
 async fn empty_normalized_range_keeps_authoritative_edges() {
     let (owner, ports, _calls, mut notifications)=setup();
     ports.history_gate().send(Ok(range_snapshot(vec![],1,90,false,false))).unwrap();
@@ -386,6 +436,36 @@ async fn sealed_overflow_reacquires_latest_and_older_boundary() {
     assert_eq!(*field(field(&older,"response"),"hasOlder"),true);
     assert_eq!(ports.0.ranges.lock().unwrap().last().unwrap(),
         &Range{selector:"before",start:Some("r280".into()),snapshot:None,revision:None,count:120});
+}
+
+#[tokio::test]
+async fn tail_refresh_replaces_live_file_card_with_one_local_durable_copy() {
+    let (owner, ports, _calls, mut notifications) = setup();
+    initial_open(&owner,&ports,vec![]).await;
+    notifications.recv().await.unwrap();
+    let rows:Vec<_>=(0..241).map(|i|w(json!({"id":format!("r{i}"),"sendId":"s"}))).collect();
+    for row in &rows {
+        owner.on_event("presentation.render",row_event(row.clone(),true));
+        notifications.recv().await.unwrap();
+    }
+    let file = w(json!({"id":"file-changes:c:s","type":"file_changes","conversationId":"c","sendId":"s","value":"saved"}));
+    owner.on_event("presentation.render",row_event(file.clone(),true));
+    notifications.recv().await.unwrap();
+    *ports.0.local.lock().unwrap()=vec![file.clone()];
+    let mut tail=rows[122..].to_vec();
+    tail.push(dur());
+    ports.history_gate().send(Ok(range_snapshot(tail,123,242,true,false))).unwrap();
+    owner.on_event("send_persisted",receipt("s","242"));
+    assert_eq!(field(&notifications.recv().await.unwrap(),"type"),"send_persisted");
+    let refreshed=notifications.recv().await.unwrap();
+    let rendered=items(field(&items(field(change(&refreshed),"mutations"))[1],"items"));
+    assert_eq!(rendered.len(),121);
+    assert_eq!(rendered[119],file);
+    assert_eq!(field(&rendered[120],"id"),"duration");
+    assert_eq!(field(&rendered[120],"finalized"),&W::Bool(true));
+    let snapshot=owner.request(request("resync","v","c")).await.unwrap();
+    assert_eq!(items(field(&snapshot,"rows")),rendered);
+    assert_eq!(ports.0.file_sends.lock().unwrap().last().unwrap(),&vec!["s".to_string()]);
 }
 
 #[tokio::test]
@@ -447,6 +527,58 @@ async fn seal_requires_positive_root_cursor_and_recovery_is_single_flight() {
         "send_persisted"
     );
     assert!(calls.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn scoped_error_notices_resync_latest_eight_without_cross_conversation_leak() {
+    let (owner, ports, _calls, mut notifications)=setup();
+    initial_open(&owner,&ports,vec![]).await;
+    notifications.recv().await.unwrap();
+    for i in 0..10 {
+        owner.on_event("error",w(json!({"type":"error","conversationId":"c","noticeId":format!("notice-{i}"),"error":{"message":format!("error-{i}")}})));
+        assert_eq!(field(&notifications.recv().await.unwrap(),"noticeId").as_str(),Some(format!("notice-{i}").as_str()));
+    }
+    owner.on_event("error",w(json!({"type":"error","conversationId":"other","noticeId":"other","error":{"message":"other"}})));
+    notifications.recv().await.unwrap();
+    let snapshot=owner.request(request("resync","v","c")).await.unwrap();
+    let notices=items(field(&snapshot,"errorNotices"));
+    assert_eq!(notices.len(),8);
+    assert_eq!(field(&notices[0],"id"),"notice-2");
+    assert_eq!(field(&notices[7],"id"),"notice-9");
+    owner.request(request("release_view","v","c")).await.unwrap();
+    initial_open(&owner,&ports,vec![]).await;
+    notifications.recv().await.unwrap();
+    assert_eq!(field(&owner.request(request("resync","v","c")).await.unwrap(),"errorNotices"),field(&snapshot,"errorNotices"));
+    owner.request(w(json!({"method":"delete_conversation","conversationId":"c"}))).await.unwrap();
+    initial_open(&owner,&ports,vec![]).await;
+    notifications.recv().await.unwrap();
+    assert!(items(field(&owner.request(request("resync","v","c")).await.unwrap(),"errorNotices")).is_empty());
+}
+
+#[tokio::test]
+async fn context_usage_survives_reopen_and_resync_without_cross_conversation_leakage() {
+    let (owner, ports, _calls, mut notifications) = setup();
+    initial_open(&owner, &ports, vec![]).await;
+    notifications.recv().await.unwrap();
+    let first = w(json!({"used":49029,"limit":64000}));
+    let latest = w(json!({"used":53000,"limit":64000}));
+    for (conversation, usage) in [("c", first), ("other", w(json!({"used":2,"limit":100}))), ("c", latest.clone())] {
+        owner.on_event("context_usage", w(json!({"conversationId":conversation,"usage":usage})));
+        let event = notifications.recv().await.unwrap();
+        assert_eq!(field(&event, "type"), "context_usage");
+        assert_eq!(field(&event, "conversationId"), conversation);
+        assert_eq!(field(&event, "usage"), &usage);
+    }
+    let snapshot = owner.request(request("resync", "v", "c")).await.unwrap();
+    assert_eq!(field(&snapshot, "usage"), &latest);
+    owner.request(request("release_view", "v", "c")).await.unwrap();
+    initial_open(&owner, &ports, vec![]).await;
+    notifications.recv().await.unwrap();
+    assert_eq!(field(&owner.request(request("resync","v","c")).await.unwrap(),"usage"), &latest);
+    owner.request(w(json!({"method":"delete_conversation","conversationId":"c"}))).await.unwrap();
+    initial_open(&owner, &ports, vec![]).await;
+    notifications.recv().await.unwrap();
+    assert!(owner.request(request("resync","v","c")).await.unwrap().get("usage").is_none());
 }
 
 #[tokio::test]

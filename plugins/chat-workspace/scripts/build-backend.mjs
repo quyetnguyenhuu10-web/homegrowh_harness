@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
 import { createRequire } from "node:module"
 
-/** Independent Workspace service packager. Root Backend has its own canonical
- * backend/dist artifacts and the Workspace plugin must never ship copies. */
+/** Workspace compatibility service packager. Session Backend is Rust and
+ * neither its source nor binaries belong to this plugin. */
 const repository = fileURLToPath(new URL("../../..", import.meta.url))
 const target = resolve(repository, "plugins/chat-workspace/dist/backend")
 await mkdir(target, { recursive: true })
@@ -37,7 +37,6 @@ await build({
   },
   nodePaths: [
     resolve(repository, "host/desktop/node_modules"),
-    resolve(repository, "backend/node_modules"),
     resolve(repository, "package/chat-workspace/node_modules"),
   ],
 })

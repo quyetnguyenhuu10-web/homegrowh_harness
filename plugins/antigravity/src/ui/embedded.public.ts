@@ -5,17 +5,18 @@ import type { VendorTabValue, VendorChatTab, MountedVendorTabs } from "@hh/vendo
 import { createVendorConversationTabTitle } from "@hh/desktop-protocol/vendor-title"
 type HHError = { source: string; operation: string; type: string; message: string;
   data: unknown[]; causes: HHError[] }
-type Account = { id: string; label: string; email?: string; selected?: boolean }
+type Account = { id: string; label: string; email?: string; selected?: boolean; hasCredentials?: boolean }
 type QuotaEntry = { key: string; name: string; category: "weekly" | "session" | "model";
   remainingPercent: number; resetAt: string | null }
 type Quota = { plan: string | null; entries: QuotaEntry[]; warnings: HHError[] }
-type State = { accounts?: Account[]; activeAccountId?: string | null;
-  connected?: boolean; login_pending?: boolean; pendingLogin?: boolean;
+type State = { accounts?: Account[]; selectedAccountId?: string | null;
+  hasCredentials?: boolean; login_pending?: boolean; pendingLogin?: boolean;
+  authorizationSynced?: boolean; authorizationError?: HHError | null;
   running?: boolean; verified?: boolean; lastLoginError?: HHError | null;
   externallyManaged?: boolean }
 type Reply<T> = { value: T | null; error: HHError | null }
 type PanelContext = { runtimeId: string; assetBase: string; conversations?: VendorConversationAPI }
-type Action = "login" | "select" | "disconnect" | "remove"
+type Action = "login" | "select" | "clear-selection" | "remove"
 type AccountPanelDispose = (() => void) & { dismissTransient(): void }
 type Icon = "more" | "refresh" | "login" | "logout" | "trash" | "quotaRefresh" | "copy" |
   "check" | "close" | "alert" | "chevron"
@@ -129,6 +130,7 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
   let oauthUrl: string | null = null
   let oauthLaunchFailed = false, oauthBefore: Set<string> | null = null
   let lastLoginError = ""
+  let lastAuthorizationError = ""
   let nextErrorId = 0
   const errors: { id: number; error: HHError; context: string }[] = []
   const quotas = new Map<string, Quota>()
@@ -217,6 +219,13 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
         report(next.lastLoginError, "oauth_callback", "Đăng nhập Google")
       }
     } else lastLoginError = ""
+    if (next.authorizationError) {
+      const serial = JSON.stringify(next.authorizationError)
+      if (serial !== lastAuthorizationError) {
+        lastAuthorizationError = serial
+        report(next.authorizationError, "sync_authorization", "Đồng bộ Vendor")
+      }
+    } else lastAuthorizationError = ""
     if (oauthBefore && !next.login_pending && !next.pendingLogin) {
       oauthBefore = null
       oauthUrl = null
@@ -310,7 +319,10 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
       if (!disposed) void readAllQuotas()
       if (method === "remove") pendingRemoval = null
     } catch (cause) {
-      if (!abort.signal.aborted) report(cause, method, "Thao tác tài khoản")
+      if (!abort.signal.aborted) {
+        report(cause, method, "Thao tác tài khoản")
+        try { acceptState(await request<State>("state")) } catch { /* retain original error */ }
+      }
     } finally {
       busy = false
       if (!disposed) paint()
@@ -364,7 +376,7 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
     const box = element("section", "ag-oauth-link")
     box.append(element("p", "ag-oauth-heading", "Liên kết đăng nhập Google"),
       element("p", "ag-hint",
-        "Hoàn tất OAuth trên trình duyệt. Tài khoản sẽ được lưu riêng trong plugin và cần chọn Kết nối để sử dụng."))
+        "Hoàn tất OAuth trên trình duyệt. Tài khoản sẽ được lưu riêng trong plugin và cần được chọn để sử dụng."))
     const field = element("input", "ag-oauth-url")
     field.type = "text"
     field.readOnly = true
@@ -399,7 +411,7 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
     const info = element("div", "ag-account-info")
     const row = element("div", "ag-account-name-row")
     row.append(element("h4", "", account.label || account.email || account.id.slice(0, 8)))
-    const selected = account.id === state.activeAccountId && Boolean(state.connected)
+    const selected = account.id === state.selectedAccountId && Boolean(account.hasCredentials)
     if (selected) {
       const check = element("span", "ag-account-tick", "✓")
       check.setAttribute("aria-label", "Tài khoản đang sử dụng")
@@ -407,8 +419,8 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
     }
     info.append(row)
     head.append(info, menu(account.id, "Tùy chọn tài khoản", [
-      { label: "Ngắt kết nối", disabled: busy || !selected,
-        run: () => { void action("disconnect") } },
+      { label: "Bỏ chọn", disabled: busy || !selected,
+        run: () => { void action("clear-selection") } },
     ]))
     card.append(head)
     const quota = quotas.get(account.id)
@@ -448,10 +460,10 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
       "Không đọc được quota tài khoản này; dữ liệu lần trước (nếu có) có thể đã cũ: " +
       quotaError.message))
     const controls = element("div", "ag-quota-actions")
-    const connect = iconButton("login", "Kết nối", () => {
+    const connect = iconButton("login", selected ? "Chọn lại tài khoản" : "Chọn tài khoản", () => {
       void action("select", account.id)
     }, "ag-quota-refresh ag-account-connect")
-    connect.disabled = busy || refreshing || selected
+    connect.disabled = busy || refreshing || !account.hasCredentials
     controls.append(connect)
     const reload = iconButton("quotaRefresh", "Đọc lại quota", () => {
       void readQuota(account.id, true, true)
@@ -470,7 +482,7 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
   const publishIndicator = () => {
     if (!onIndicator || !known || disposed) return;
     const active = (state.accounts || []).find(account =>
-      account.id === state.activeAccountId && state.connected);
+      account.id === state.selectedAccountId && account.hasCredentials);
     if (!active) { onIndicator(null); return; }
     const usage = quotas.get(active.id);
     // Identity can be ready before quota; keep twelve dots until the
@@ -503,9 +515,9 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
     const header = element("header", "ag-header")
     const identity = element("div", "ag-identity")
     const active = (state.accounts || []).find(account =>
-      account.id === state.activeAccountId && state.connected)
+      account.id === state.selectedAccountId && account.hasCredentials)
     if (known) identity.append(element("h2", "ag-brand-name",
-      active?.label || "Chưa kết nối tài khoản"))
+      active?.label || "Chưa chọn tài khoản"))
     else identity.append(element("span", "ag-skeleton ag-skeleton--heading"))
     header.append(identity, menu("header", "Tùy chọn Antigravity", [
       { label: "Thêm tài khoản", disabled: busy || refreshing,
@@ -591,7 +603,7 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
   const quotaPoll = setInterval(() => {
     if (disposed || busy || refreshing || readingAll || state.login_pending || state.pendingLogin) return
     const active = (state.accounts || []).find(account =>
-      account.id === state.activeAccountId && state.connected)
+      account.id === state.selectedAccountId && account.hasCredentials)
     if (!active || readingQuotas.has(active.id)) return
     void readQuota(active.id, true, false)
   }, 60_000)

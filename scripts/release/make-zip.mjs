@@ -9,7 +9,7 @@ import { sourceRoot } from "./audit.mjs";
 const flag = process.argv.indexOf("--name");
 const name = flag < 0 ? "win-x64-portable" : process.argv[flag + 1];
 if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error("Invalid release stage name");
-const parent = resolve(sourceRoot, "release-dist");
+const parent = resolve(sourceRoot, "build/release-dist");
 const directory = join(parent, name);
 const manifest = JSON.parse(await readFile(join(directory, "distribution-manifest.json"), "utf8"));
 if (manifest.distribution !== "portable-preview" || manifest.platform !== "win32-x64")

@@ -14,8 +14,8 @@ test("Desktop connects to independent Chat HTTP and Root remains a capability pr
   const launcher = read("host/desktop/src/desktop_host.workspace_runtime.support_public.ts")
   const host = read("host/desktop/src/desktop_host.public.ts")
   const descriptor = read("plugins/chat-workspace/src/plugin.public.ts")
-  const rootHttp = read("session-backend/src/http.rs")
-  const chatHttp = read("workspace-backend/src/backend/renderer_http.rs")
+  const rootHttp = read("session-backend/src/transport/http.rs")
+  const chatHttp = read("workspace-backend/src/transport/renderer_http.rs")
   assert.doesNotMatch(launcher, /spawn\(|node:child_process|--parent-pid/)
   assert.match(launcher, /request\.method\.startsWith\("models_"\) \? chatUrl/)
   assert.match(launcher, /new URL\("\/v1\/chat\/requests", chatUrl\)/)
@@ -34,4 +34,11 @@ test("Desktop connects to independent Chat HTTP and Root remains a capability pr
   assert.match(rootHttp, /\("POST", "\/v1\/session\/send"\) => Route::Send/)
   assert.doesNotMatch(rootHttp, /openChatWorkspaceServer|createDesktopHost/)
   assert.doesNotMatch(launcher, /"backend\/dist\/main\.mjs"/)
+})
+
+test("Desktop JS build never invokes retired Root npm package", () => {
+  const script = read("host/desktop/scripts/build.mjs")
+  const packager = read("plugins/chat-workspace/scripts/build-backend.mjs")
+  assert.doesNotMatch(script, /npmBuild\([^\n]*["']\.\.\/\.\.\/backend["']/)
+  assert.doesNotMatch(packager, /["']backend\/node_modules["']/)
 })

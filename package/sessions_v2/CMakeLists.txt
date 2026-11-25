@@ -457,6 +457,16 @@ if(SESSIONS_V2_BUILD_TESTS)
     set_tests_properties(sessions_v2_terminal_stream_buffer PROPERTIES
         TIMEOUT 20 LABELS "native;terminal;message_hub")
 
+    add_executable(sessions_v2_terminal_delta_backpressure_integration
+        tests/terminal_delta_backpressure_integration.cpp
+        executable/terminal_runtime/delta_forwarder.cpp)
+    target_link_libraries(sessions_v2_terminal_delta_backpressure_integration PRIVATE
+        sessions_v2 message_hub::message_hub)
+    add_test(NAME sessions_v2_terminal_delta_backpressure
+        COMMAND "$<TARGET_FILE:sessions_v2_terminal_delta_backpressure_integration>")
+    set_tests_properties(sessions_v2_terminal_delta_backpressure PROPERTIES
+        TIMEOUT 45 LABELS "native;terminal;message_hub;backpressure")
+
     # The retired native_integration.cpp fixture exercised the removed direct
     # NativeToolExecutor and in-Session grant API. Keep it out of CMake instead
     # of compiling an invalid security owner. Its live replacement is

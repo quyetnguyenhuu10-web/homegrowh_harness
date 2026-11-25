@@ -5,11 +5,11 @@ import { openCodexSetupPanel, closeCodexSetupPanel } from "../dist/backend/plugi
 const a = "a".repeat(64), b = "b".repeat(64);
 test("Codex panel local routes are owned by plugin, scoped to panel origin and exact account IDs", async t => {
   const rendererOrigin = "http://127.0.0.1:54321";
-  let activeAccountId = a, sideEffects = 0;
+  let selectedAccountId = a, sideEffects = 0;
   const opened = await openCodexSetupPanel("control-api-test", rendererOrigin, {
     getAccounts: async () => ({ accounts: [{ id: a, label: "One" }, { id: b, label: "Two" }],
-      activeAccountId, running: true, verified: true, ownedByPanel: true }),
-    selectAccount: async id => { activeAccountId = id; sideEffects++; return { activeAccountId }; },
+      selectedAccountId, running: true, verified: true, ownedByPanel: true }),
+    selectAccount: async id => { selectedAccountId = id; sideEffects++; return { selectedAccountId }; },
     setupAction: async method => { sideEffects++; return { method }; },
   });
   const url = path => new URL(path, opened.url).href;
@@ -33,7 +33,7 @@ test("Codex panel local routes are owned by plugin, scoped to panel origin and e
     assert.equal(list.status, 200);
     const before = (await list.json()).value;
     assert.equal(before.accounts.length, 2);
-    assert.equal(before.activeAccountId, a);
+    assert.equal(before.selectedAccountId, a);
     assert.equal(sideEffects, 0, "status only reads");
     const malformed = await request("select", {
       method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: "bad",
@@ -44,7 +44,7 @@ test("Codex panel local routes are owned by plugin, scoped to panel origin and e
       method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: b,
     });
     assert.equal(select.status, 200);
-    assert.equal((await select.json()).value.selected, b);
+    assert.equal((await select.json()).value.selectedAccountId, b);
     const setup = await request("action", { method: "POST",
       headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify({ method: "start" }),
     });

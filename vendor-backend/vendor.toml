@@ -1,0 +1,18 @@
+[server]
+listen = "127.0.0.1:20128"
+# For remote clients set a non-loopback listener and both TLS paths.
+# tls_cert = "cert.pem"
+# tls_key = "key.pem"
+
+[storage]
+# Relative paths resolve against THIS configuration, not the caller's cwd.
+database_path = "data/vendor.sqlite"
+cache_key_path = "data/cache.key"
+
+[codex]
+# HTTP/SSE is the existing default. WebSocket is not implemented in this port.
+transport = "http_sse"
+# prompt_cache_ttl = "30m"
+
+[antigravity]
+enabled = true

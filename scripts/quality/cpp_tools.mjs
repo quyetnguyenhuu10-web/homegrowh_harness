@@ -56,7 +56,7 @@ function fileList(all, includeHeaders) {
 }
 function candidateTools(name) {
   const rootName = process.platform === "win32" ? name + ".exe" : name;
-  const venv = path.join(root, "build-lint", ".venv",
+  const venv = path.join(root, "build", "lint", ".venv",
     process.platform === "win32" ? "Scripts" : "bin", rootName);
   const selected = process.env[name === "clang-tidy" ? "HH_CLANG_TIDY" : "HH_CLANG_FORMAT"];
   if (process.platform !== "win32") return [selected, venv, name].filter(Boolean);
@@ -133,9 +133,9 @@ function format(all) {
 
 function tidy(all) {
   const executable = findTool("clang-tidy");
-  const database = path.join(root, "build-lint", "compile_commands.json");
+  const database = path.join(root, "build", "lint", "compile_commands.json");
   if (!fs.existsSync(database)) {
-    throw new Error("Missing build-lint/compile_commands.json; run npm run lint:cpp:configure first");
+    throw new Error("Missing build/lint/compile_commands.json; run npm run lint:cpp:configure first");
   }
   const compileEntries = JSON.parse(fs.readFileSync(database, "utf8"));
   const compiled = new Set(compileEntries.map((entry) =>
@@ -146,7 +146,7 @@ function tidy(all) {
     compiled.has(path.normalize(path.resolve(root, file)).toLowerCase()));
   let failed = 0;
   for (const file of files) {
-    const run = command(executable, ["-p", "build-lint", "--quiet", "--warnings-as-errors=*", file],
+    const run = command(executable, ["-p", "build/lint", "--quiet", "--warnings-as-errors=*", file],
       root, { timeout: 120_000 });
     if (run.status !== 0) {
       failed++;

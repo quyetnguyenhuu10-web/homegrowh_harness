@@ -5,7 +5,7 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 type Json = Record<string, any>
-type AccountAction = "start" | "login" | "select" | "disconnect" | "remove"
+type AccountAction = "start" | "login" | "select" | "clear-selection" | "disconnect" | "remove"
 const panels = new Map<string, { server: ReturnType<typeof createServer> }>()
 // esbuild emits this entire backend bundle at dist/index.js.
 const dist = fileURLToPath(new URL("./", import.meta.url))
@@ -83,7 +83,7 @@ export async function openPanel(instanceId: string, rendererOrigin: string,
             req.headers["content-type"]?.startsWith("text/plain")) {
           const input = JSON.parse(await bodyOf(req))
           if (!input || typeof input !== "object" ||
-            !["start", "login", "select", "disconnect", "remove"].includes(input.method))
+            !["start", "login", "select", "clear-selection", "disconnect", "remove"].includes(input.method))
             throw err("action", "Unknown Antigravity panel command")
           if (["select", "remove"].includes(input.method) &&
             (typeof input.id !== "string" || !/^[a-f0-9]{64}$/.test(input.id)))

@@ -141,6 +141,9 @@ export function createGateway({
   dataDir = process.env.CODEX_GATEWAY_DATA_DIR || DEFAULT_DATA_DIR,
   fetchImpl = fetch,
   credentialManager = null,
+  accountOnly = false,
+  vendorUrl = process.env.HH_VENDOR_URL,
+  vendorControlGrant = process.env.HH_VENDOR_CONTROL_GRANT,
   // Injected credential fixtures are memory-only unless a database root is supplied.
   // Real gateway startup always uses the same configs/conversation.toml as the Host.
   cacheDatabaseRoot,
@@ -173,6 +176,9 @@ export function createGateway({
       && promptCacheTtl !== "30m" && promptCacheTtl !== "12h") {
     throw new TypeError("CODEX_GATEWAY_PROMPT_CACHE_TTL must be 30m or 12h");
   }
+  // Reject production inference before resolving any legacy storage path.
+  if (!accountOnly && port !== 0)
+    throw Error("Legacy TypeScript inference is test-fixture only; start the Rust Vendor backend");
   if (!protocol) throw new TypeError("Codex request protocol operations are required");
   const { applyPromptCacheTtl, cachePrefixFingerprint, identifyLitePrefix,
     isResponsesLiteModel, serializeCodexWire, toCodexRequest, createCodexWebSocketTransport,
@@ -185,7 +191,7 @@ export function createGateway({
   }
   // Resolve the Host database only after validating caller-supplied options.
   // A malformed TTL must report the TTL error even without runtimev2.toml.
-  const selectedCacheRoot = cacheDatabaseRoot === undefined
+  const selectedCacheRoot = accountOnly ? null : cacheDatabaseRoot === undefined
     ? (credentialManager ? null : codexCacheDatabaseRoot()) : cacheDatabaseRoot;
   const persistentIds = new Set();
   const diskState = selectedCacheRoot === null ? null
@@ -195,9 +201,9 @@ export function createGateway({
     save(owner, id, patch) { if (persistentIds.has(id)) return diskState.save(owner, id, patch); },
   } : null;
 
-  const turnRouting = createCodexTurnRouting({ cacheState });
+  const turnRouting = accountOnly ? null : createCodexTurnRouting({ cacheState });
   const busyConversations = new Set();
-  const websocket = websocketMode === "auto"
+  const websocket = !accountOnly && websocketMode === "auto"
     ? createCodexWebSocketTransport({ endpoint: websocketEndpoint, WebSocketClass, cacheState, turnRouting,
       onDiagnostic: onWebSocketDiagnostic,
       idlePingIntervalMs: websocketIdlePingIntervalMs,
@@ -206,6 +212,126 @@ export function createGateway({
   const unsupportedWebSocketOwners = new Set();
   let server = null;
   let login = null, loginError = null;
+  let serviceActive = false, refreshTimer = null, published = null, authorizationError = null;
+  let nativeVerifierRegistered = false;
+  let accountQueue = Promise.resolve();
+  const serializeAccount = task => {
+    const result = accountQueue.then(task);
+    accountQueue = result.then(() => undefined, () => undefined);
+    return result;
+  };
+  function vendorControlEndpoint(path) {
+    let url;
+    try { url = new URL(vendorUrl); } catch { throw Error("HH_VENDOR_URL must be an absolute vendor URL"); }
+    if (url.username || url.password || url.search || url.hash ||
+        !(url.protocol === "https:" || (url.protocol === "http:" &&
+          ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))))
+      throw Error("Vendor authorization requires HTTPS or loopback HTTP");
+    if (typeof vendorControlGrant !== "string" || !vendorControlGrant.trim() || vendorControlGrant === apiKey)
+      throw Error("HH_VENDOR_CONTROL_GRANT must be a separate control grant");
+    return new URL(path, url);
+  }
+  async function vendorControlRequest(path, operation, method, value) {
+    const endpoint = vendorControlEndpoint(path);
+    let reply;
+    try {
+      reply = await fetchImpl(endpoint.href, {
+        method, redirect: "error",
+        headers: { Authorization: "Bearer " + vendorControlGrant,
+          ...(value ? { "Content-Type": "application/json" } : {}) },
+        ...(value ? { body: JSON.stringify(value) } : {}),
+        signal: AbortSignal.timeout(20000),
+      });
+    } catch (cause) {
+      throw { source: "codex_gateway", operation, type: "network_error",
+        message: "Vendor control request failed", data: [{ code: cause?.cause?.code ?? cause?.code ?? null }], causes: [] };
+    }
+    if (!reply.ok) throw { source: "codex_gateway", operation, type: "http_error",
+      message: "Vendor control request rejected", data: [{ status_code: reply.status }], causes: [] };
+    let receipt;
+    try { receipt = await reply.json(); }
+    catch { throw { source: "codex_gateway", operation, type: "protocol_error",
+      message: "Vendor control response is not a valid receipt", data: [], causes: [] }; }
+    if (receipt?.error !== null || receipt?.value?.accepted !== true)
+      throw { source: "codex_gateway", operation, type: "protocol_error",
+        message: "Vendor control request was not acknowledged", data: [], causes: [] };
+  }
+  async function registerNativeVerifier() {
+    if (nativeVerifierRegistered) return;
+    await vendorControlRequest("/v1/native-auth", "register_native_verifier", "PUT", {
+      key_sha256: createHash("sha256").update(apiKey, "utf8").digest("hex"),
+    });
+    nativeVerifierRegistered = true;
+  }
+  async function publishAuthorization(value) {
+    await registerNativeVerifier();
+    await vendorControlRequest("/v1/authorization", "publish_authorization", value ? "PUT" : "DELETE", value);
+    published = value;
+    authorizationError = null;
+  }
+  function clearRefreshTimer() {
+    if (refreshTimer !== null) clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+  async function syncAuthorization(force = false) {
+    clearRefreshTimer();
+    if (!serviceActive) return;
+    const selected = credentials.status().activeAccountId;
+    try {
+      await registerNativeVerifier();
+      if (!selected) {
+        if (force || published !== null || authorizationError) await publishAuthorization(null);
+        return;
+      }
+      const access = await credentials.access(selected);
+      const expires = credentials.status().expires_at;
+      if (!Number.isSafeInteger(expires) || expires <= Date.now())
+        throw Error("Selected Codex authorization has invalid expiry");
+      const value = { access_token: access.token, account_id: access.accountId, expires_at_ms: expires };
+      if (force || authorizationError || published?.access_token !== value.access_token ||
+          published?.account_id !== value.account_id || published?.expires_at_ms !== expires)
+        await publishAuthorization(value);
+      // A single deadline replaces periodic polling. Avoid immediate loops
+      // when a provider issues credentials shorter than the normal lead time.
+      const remaining = expires - Date.now();
+      const delay = remaining > REFRESH_LEAD_MS ? remaining - REFRESH_LEAD_MS : remaining;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void serializeAccount(() => syncAuthorization()).catch(onError);
+      }, Math.max(1, Math.min(delay, 2147483647)));
+      refreshTimer.unref();
+    } catch (cause) {
+      authorizationError = normalize_error(cause, { source: "codex_gateway", operation: "sync_authorization" });
+      throw authorizationError;
+    }
+  }
+  async function accountMutation(task, { revoke = false, requireSync = true } = {}) {
+    return serializeAccount(async () => {
+      if (!serviceActive) throw Error("Start the Codex account service first");
+      if (revoke) {
+        try { await publishAuthorization(null); }
+        catch (cause) {
+          authorizationError = normalize_error(cause, { source: "codex_gateway", operation: "clear_selection" });
+          throw authorizationError;
+        }
+      }
+      let result;
+      try { result = await task(); }
+      catch (cause) {
+        // The quota operation may have refreshed the selected account before
+        // the quota request itself failed. Do not discard that refresh.
+        try { await syncAuthorization(revoke); }
+        catch (syncCause) { onError(syncCause); }
+        throw cause;
+      }
+      try { await syncAuthorization(); }
+      catch (cause) {
+        if (requireSync) throw cause;
+        onError(cause);
+      }
+      return result;
+    });
+  }
 
   async function forward(req, res) {
     const abort = new AbortController();
@@ -441,6 +567,15 @@ export function createGateway({
   }
 
   async function start() {
+    if (accountOnly) {
+      if (serviceActive) throw Error("Codex account service is already running");
+      await credentials.load();
+      nativeVerifierRegistered = false;
+      serviceActive = true;
+      try { await serializeAccount(() => syncAuthorization(true)); }
+      catch (cause) { onError(cause); }
+      return { endpoint: "http://127.0.0.1:" + DEFAULT_PORT + "/v1/responses", ...credentials.status() };
+    }
     if (server) throw new Error("Codex gateway is already running");
     await credentials.load();
     const next = createServer((req, res) => {
@@ -485,7 +620,7 @@ export function createGateway({
   }
 
   async function beginLogin() {
-    if (!server) throw new Error("Start the gateway before OAuth login");
+    if (!server && !serviceActive) throw new Error("Start the account service before OAuth login");
     if (login) return { authorize_url: login.url, callback: CODEX.callback };
     loginError = null;
     const verifier = randomBytes(48).toString("base64url");
@@ -542,9 +677,10 @@ export function createGateway({
             message: "OAuth exchange returned invalid token JSON", data: [{ api: "JSON.parse",
               status_code: response.status, redacted_fields: ["body", "parse_message", "stack"] }], causes: [] };
         }
-        await credentials.saveTokens(tokens);
+        if (accountOnly) await accountMutation(() => credentials.saveTokens(tokens), { requireSync: false });
+        else await credentials.saveTokens(tokens);
         res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
-        res.end("Codex connected. You can return to the terminal.");
+        res.end("Codex account saved. You can return to the application.");
       } catch (cause) {
         loginError = normalize_error(cause, { source: "codex_gateway", operation: "exchange_oauth" });
         onError(loginError);
@@ -578,6 +714,14 @@ export function createGateway({
   }
 
   async function stop() {
+    if (accountOnly) {
+      await serializeAccount(async () => {
+        serviceActive = false;
+        clearRefreshTimer();
+        published = null;
+        nativeVerifierRegistered = false;
+      });
+    }
     if (login) {
       clearTimeout(login.timer);
       login.server.close();
@@ -586,7 +730,7 @@ export function createGateway({
     for (const request of activeRequests) request.abort();
     websocket?.stop();
 
-    turnRouting.clear();
+    turnRouting?.clear();
     unsupportedWebSocketOwners.clear();
     if (!server) return;
     const existing = server;
@@ -608,23 +752,33 @@ export function createGateway({
       catch (cause) { throw normalize_error(cause, { source: "codex_gateway", operation: "stop" }); }
     },
     selectAccount: async id => {
-      try { return await credentials.selectAccount(id); }
+      try {
+        if (accountOnly && !credentials.status().accounts.some(item => item.id === id && (item.hasCredentials ?? item.connected)))
+          throw Error("Unknown Codex account or missing OAuth credentials");
+        return accountOnly ? await accountMutation(() => credentials.selectAccount(id), { revoke: true }) : await credentials.selectAccount(id);
+      }
       catch (cause) { throw normalize_error(cause, { source: "codex_gateway", operation: "select_account" }); }
     },
     disconnectAccount: async () => {
-      try { return await credentials.disconnectAccount(); }
+      try { return accountOnly ? await accountMutation(() => credentials.disconnectAccount(), { revoke: true }) : await credentials.disconnectAccount(); }
       catch (cause) { throw normalize_error(cause, { source: "codex_gateway", operation: "disconnect_account" }); }
     },
     removeAccount: async id => {
-      try { return await credentials.removeAccount(id); }
+      try { return accountOnly ? await accountMutation(() => credentials.removeAccount(id),
+        { revoke: credentials.status().activeAccountId === id }) : await credentials.removeAccount(id); }
       catch (cause) { throw normalize_error(cause, { source: "codex_gateway", operation: "remove_account" }); }
     },
     renameAccount: async (id, label) => {
-      try { return await credentials.renameAccount(id, label); }
+      try { return accountOnly ? await accountMutation(() => credentials.renameAccount(id, label), { requireSync: false }) : await credentials.renameAccount(id, label); }
       catch (cause) { throw normalize_error(cause, { source: "codex_gateway", operation: "rename_account" }); }
     },
+    readUsage: (accountId, signal) => accountMutation(() => readOwnedCodexUsage({
+      credentialManager: credentials, accountId, fetchImpl, signal }, normalize_error), { requireSync: false }),
+    resetUsage: (input, signal) => accountMutation(() => ownedCodexReset({
+      credentialManager: credentials, ...input, fetchImpl, signal }, normalize_error, is_hh_error), { requireSync: false }),
     status: () => ({
-      running: !!server, login_pending: login !== null, errors: loginError ? [loginError] : [],
+      running: !!server || serviceActive, authorizationSynced: accountOnly ? serviceActive && !authorizationError : undefined,
+      login_pending: login !== null, errors: [loginError, authorizationError].filter(Boolean),
       endpoint: server ? "http://127.0.0.1:" + server.address().port + "/v1/responses" : null,
       ...credentials.status(),
     }),
@@ -856,11 +1010,11 @@ export function createCredentialManager({ localApiKey, dataDir, fetchImpl = fetc
   }
   function status() {
     const data = accounts.get(active);
-    return { connected: !!data?.accessToken, account_id: data?.accountId || null,
+    return { connected: !!data?.accessToken, hasCredentials: !!data?.accessToken, selectedAccountId: active, account_id: data?.accountId || null,
       expires_at: data?.expiresAt || null, activeAccountId: active,
       accounts: [...accounts].map(([id, item]) => ({
         id, label: item.label || "Codex " + id.slice(0, 8), selected: active === id,
-        connected: !!item.accessToken, expiresAt: item.expiresAt || null,
+        connected: !!item.accessToken, hasCredentials: !!item.accessToken, expiresAt: item.expiresAt || null,
       })) };
   }
   async function selectAccount(id) {

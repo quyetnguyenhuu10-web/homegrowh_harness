@@ -26,6 +26,7 @@
   "ui.extra.010": "Nội dung diff của file",
   "ui.extra.011": "Thống kê thay đổi",
   "overview.repoLoading": "Đang đọc dữ liệu Git…",
+  "overview.noRepository": "Chưa chọn repository.",
   "overview.notGit": "Repository hiện tại không được quản lý bằng Git.",
   "overview.repoError": "Không thể tải dữ liệu Git.",
   "overview.uiError": "Không thể tải giao diện Git.",

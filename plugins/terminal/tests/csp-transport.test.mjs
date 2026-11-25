@@ -122,6 +122,10 @@ test("actual renderer uses CSP-allowed HTTP fetch and ACKs only after xterm cons
     hostCommand(2, "close");
     assert.equal(terminals[1].disposed, true);
     assert.notEqual(terminals[0].disposed, true);
+    publishRepository(null);
+    outlet.children[0].querySelector(".hh-terminal-add").onclick();
+    assert.equal(terminals.length, 2, "missing selection must not spawn a shell in stale repo");
+    assert.notEqual(terminals[0].disposed, true, "clearing selection must preserve existing shell");
     publishRepository({ conversationId: "conversation-three", repositoryPath: "D:\\third" });
     outlet.children[0].querySelector(".hh-terminal-add").onclick();
     for (let i = 0; i < 60 && posted().filter(frame => frame.type === "create").length < 3; i++) await Promise.resolve();

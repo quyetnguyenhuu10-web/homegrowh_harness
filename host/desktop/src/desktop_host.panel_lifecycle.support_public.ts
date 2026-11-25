@@ -112,8 +112,28 @@ export function createDesktopPanelLifecycle<Handle>({
       assetUrl: current.assetUrl, script: current.script, style: current.style }
   }
 
+  async function repositoryContext(conversationId: string, draftRepositoryPath?: string): Promise<string> {
+    if (conversationId) {
+      const result = await sendChat({ method: "panel_context", conversationId })
+      if (result.error !== null) throw result.error
+      if (!object(result.value) || typeof result.value.repositoryPath !== "string" || !result.value.repositoryPath)
+        throw error("extension_context", "Chat Workspace returned invalid extension repository")
+      return result.value.repositoryPath
+    }
+    // A draft has no conversation link yet. Verify membership against the
+    // existing Workspace catalog rather than creating an artificial chat.
+    if (!draftRepositoryPath) throw error("extension_context", "Missing repository selection")
+    const result = await sendChat({ method: "bootstrap" })
+    if (result.error !== null) throw result.error
+    if (!object(result.value) || !Array.isArray(result.value.repositoryPaths))
+      throw error("extension_context", "Invalid Workspace repository catalog")
+    const path = result.value.repositoryPaths.find(value => value === draftRepositoryPath)
+    if (typeof path !== "string") throw error("extension_context", "Draft repository is not registered")
+    return path
+  }
+
   async function openExtension(extensionId: string, conversationId: string,
-    revision: number): Promise<DesktopPanelMount> {
+    revision: number, draftRepositoryPath?: string): Promise<DesktopPanelMount> {
     const generation = panelGeneration
     const assertCurrent = () => {
       if (generation !== panelGeneration || revision !== panelSwitchRevision)
@@ -138,11 +158,7 @@ export function createDesktopPanelLifecycle<Handle>({
       return reusedMount(current)
     if (current && canReuseExtensionPanel(current, spec))
       return reusedMount(current)
-    const context = await sendChat({ method: "panel_context", conversationId })
-    if (context.error !== null) throw context.error
-    if (!object(context.value) || typeof context.value.repositoryPath !== "string")
-      throw error("extension_open", "Chat Workspace returned invalid extension repository")
-    const repositoryPath = context.value.repositoryPath
+    const repositoryPath = await repositoryContext(conversationId, draftRepositoryPath)
     assertCurrent()
     // clear and open race while Chat Workspace resolves the repository.
     if (!panel && retainedPanels.has(extensionId)) {
@@ -165,7 +181,7 @@ export function createDesktopPanelLifecycle<Handle>({
       throw error("extension_open", "Extension supplied incompatible descriptor")
     const id = randomUUID()
     const opened = await invoke(handle, "open", {
-      instanceId: id, repositoryPath: context.value.repositoryPath,
+      instanceId: id, repositoryPath,
       rendererOrigin: new URL(getChatUrl()).origin,
     })
     try {
@@ -195,17 +211,13 @@ export function createDesktopPanelLifecycle<Handle>({
     }
   }
 
-  async function reuse(extensionId: string, conversationId: string): Promise<boolean> {
+  async function reuse(extensionId: string, conversationId: string, draftRepositoryPath?: string): Promise<boolean> {
     const spec = await (await extensionCatalog).requireInstalled(extensionId)
     if (spec.view !== "right.panel" || panel?.extensionId !== spec.id)
       return false
     if (canReuseExtensionPanel(panel, spec))
       return true
-    const context = await sendChat({ method: "panel_context", conversationId })
-    if (context.error) throw context.error
-    if (!object(context.value) || typeof context.value.repositoryPath !== "string")
-      throw error("extension_reuse", "Chat Workspace returned invalid repository context")
-    return canReuseExtensionPanel(panel, spec, context.value.repositoryPath)
+    return canReuseExtensionPanel(panel, spec, await repositoryContext(conversationId, draftRepositoryPath))
   }
 
   async function activateRetained(extensionId: string, revision: unknown):

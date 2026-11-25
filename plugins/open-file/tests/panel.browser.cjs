@@ -360,6 +360,11 @@ async function run() {
       'a deleted/renamed listed folder surfaced a spurious error banner')
     assert.ok(requests.some(item => item.operation === 'release' && item.args.path === 'folder' &&
       item.args.tabKey === 12), 'removed folder did not release its tab-specific watcher')
+    window.flushSync(() => receive(null))
+    await until(() => visiblePage()?.querySelector('.of-hint')?.textContent === 'Chưa chọn repository', 'cleared repository still shows stale files')
+    assert.equal(visiblePage().querySelector('[role=treeitem]'), null)
+    window.flushSync(() => receive({repositoryPath:'B'}))
+    await until(() => visiblePage()?.querySelector('[role=treeitem]'), 'repository did not recover after clear')
     const before = polling
     window.flushSync(dispose)
     assert.equal(unregisters, 1)

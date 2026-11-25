@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { once } from "node:events"
-import { createAuthManager, ANTIGRAVITY_IDE_USER_AGENT } from "./auth.js"
+import { createAuthManager, ANTIGRAVITY_IDE_USER_AGENT, REFRESH_LEAD_MS } from "./auth.js"
 import { DATA_DIR, ensureLocalCredential, hasLocalKey, readLocalKey } from "./local-key.js"
 import { readAntigravityQuota, type QuotaResult } from "./quota.js"
 import { extensionModels } from "./models.js"
@@ -432,22 +432,137 @@ async function bridgeStream(upstream: Response, res: ServerResponse, signal: Abo
   return terminal
 }
 
+function vendorEndpoint(path: string, base = process.env.HH_VENDOR_URL) {
+  let url: URL
+  try { url = new URL(base ?? "http://127.0.0.1:20128") }
+  catch { throw failure("vendor_configuration", "HH_VENDOR_URL must be an absolute URL", "validation_error") }
+  if (url.username || url.password || url.search || url.hash ||
+      !(url.protocol === "https:" || (url.protocol === "http:" &&
+        ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))))
+    throw failure("vendor_configuration", "Vendor requires HTTPS or loopback HTTP", "validation_error")
+  return new URL(path, url).href
+}
+
 export function createGateway({ port = DEFAULT_PORT,
   apiKey = process.env.ANTIGRAVITY_GATEWAY_API_KEY,
   auth = createAuthManager({ dataDir: DATA_DIR }),
+  accountOnly = false,
+  vendorUrl = process.env.HH_VENDOR_URL,
+  vendorControlGrant = process.env.HH_VENDOR_CONTROL_GRANT,
   fetchImpl = fetch, onError = (_error: Json) => {} } = {}) {
   if (typeof apiKey !== "string" || apiKey.length < 32)
     throw failure("create_gateway", "A local gateway key (32+ characters) is required", "validation_error")
+  if (!accountOnly && (fetchImpl === fetch || port === DEFAULT_PORT || port === 20128))
+    throw failure("create_gateway", "Legacy TypeScript inference is mock-fixture only", "validation_error")
   const inflight = new Set<AbortController>(), busy = new Set<string>()
   const quotaCache = new Map<string, { expiresAt: number; value: QuotaResult }>()
   const quotaInflight = new Map<string, Promise<QuotaResult>>()
   let server: ReturnType<typeof createServer> | null = null
-  const status = () => ({ running: server !== null, ...auth.status() })
+  let serviceActive = false, verifierRegistered = false
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null
+  let unsubscribeLogin: (() => void) | undefined
+  let published: { access_token: string; account_id: string; expires_at_ms: number; project_id: string | null } | null = null
+  let authorizationError: Json | null = null
+  let queue: Promise<unknown> = Promise.resolve()
+  const status = () => ({ running: server !== null || serviceActive, ...auth.status(),
+    ...(accountOnly ? { authorizationSynced: serviceActive && !authorizationError, authorizationError } : {}) })
   const catchError = (cause: any, operation: string) => {
     const error = cause?.source && Array.isArray(cause?.causes) && Array.isArray(cause?.data)
       ? cause : failure(operation, cause?.message || String(cause), "dependency_error")
     onError(error)
     return error
+  }
+  function serial<T>(task: () => Promise<T>): Promise<T> {
+    const result = queue.then(task)
+    queue = result.then(() => undefined, () => undefined)
+    return result
+  }
+  async function control(path: string, method: "PUT" | "DELETE", value?: Json) {
+    if (typeof vendorControlGrant !== "string" || !vendorControlGrant.trim() || vendorControlGrant === apiKey)
+      throw failure("vendor_control", "HH_VENDOR_CONTROL_GRANT must be separate from the Native key", "validation_error")
+    const url = vendorEndpoint("/v1/antigravity/" + path, vendorUrl)
+    let reply: Response
+    try {
+      reply = await fetchImpl(url, { method, redirect: "error",
+        headers: { Authorization: "Bearer " + vendorControlGrant,
+          ...(value ? { "Content-Type": "application/json" } : {}) },
+        ...(value ? { body: JSON.stringify(value) } : {}), signal: AbortSignal.timeout(20000) })
+    } catch (cause: any) {
+      throw failure("vendor_control", "Vendor control request failed", "network_error", [{ code: cause?.cause?.code ?? cause?.code ?? null }])
+    }
+    if (!reply.ok) throw failure("vendor_control", "Vendor control request rejected", "http_error", [{ status_code: reply.status }])
+    let receipt: Json
+    try { receipt = await reply.json() }
+    catch { throw failure("vendor_control", "Invalid Vendor control receipt") }
+    if (receipt?.error !== null || receipt?.value?.accepted !== true)
+      throw failure("vendor_control", "Vendor did not acknowledge control request")
+  }
+  async function registerVerifier(force = false) {
+    if (!force && verifierRegistered) return
+    verifierRegistered = false
+    await control("native-auth", "PUT", { key_sha256: createHash("sha256").update(apiKey!, "utf8").digest("hex") })
+    verifierRegistered = true
+  }
+  function clearRefresh() {
+    if (refreshTimer) clearTimeout(refreshTimer)
+    refreshTimer = null
+  }
+  async function syncAuthorization(force = false) {
+    clearRefresh()
+    if (!serviceActive) return
+    try {
+      await registerVerifier()
+      const selected = auth.status().selectedAccountId
+      if (!selected) {
+        if (force || published || authorizationError) await control("authorization", "DELETE")
+        published = null; authorizationError = null
+        return
+      }
+      const access = await auth.access(selected)
+      const expires = access.expiresAt
+      if (!Number.isSafeInteger(expires) || expires <= Date.now())
+        throw failure("sync_authorization", "Selected Google authorization has invalid expiry", "validation_error")
+      const value = { access_token: access.token, account_id: access.accountId,
+        expires_at_ms: expires, project_id: access.projectId }
+      if (force || authorizationError || JSON.stringify(value) !== JSON.stringify(published))
+        await control("authorization", "PUT", value)
+      published = value; authorizationError = null
+      const remaining = expires - Date.now()
+      const delay = remaining > REFRESH_LEAD_MS ? remaining - REFRESH_LEAD_MS : remaining
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null
+        void serial(() => syncAuthorization()).catch(() => {})
+      }, Math.max(1, Math.min(delay, 2147483647)))
+      refreshTimer.unref()
+    } catch (cause) {
+      authorizationError = catchError(cause, "sync_authorization")
+      throw authorizationError
+    }
+  }
+  async function mutate<T>(task: () => Promise<T>, shouldRevoke: boolean | (() => boolean)) {
+    return serial(async () => {
+      if (!serviceActive) throw failure("account_mutation", "Start account service first", "state_error")
+      const revoke = typeof shouldRevoke === "function" ? shouldRevoke() : shouldRevoke
+      if (revoke) {
+        try {
+          await registerVerifier(true)
+          await control("authorization", "DELETE")
+          published = null
+          authorizationError = null
+        } catch (cause) {
+          authorizationError = catchError(cause, "clear_selection")
+          throw authorizationError
+        }
+      }
+      let result: T
+      try { result = await task() }
+      catch (cause) {
+        try { await syncAuthorization(revoke) } catch { /* reported by sync */ }
+        throw cause
+      }
+      await syncAuthorization()
+      return result
+    })
   }
   async function getAccountUsage(id: string, force = false): Promise<QuotaResult> {
     if (!/^[a-f0-9]{64}$/.test(id))
@@ -460,14 +575,18 @@ export function createGateway({ port = DEFAULT_PORT,
     if (!force && cached && cached.expiresAt > Date.now()) return cached.value
     const pending = quotaInflight.get(id)
     if (pending) return pending
-    const job = (async () => {
+    const read = async () => {
       const { token, projectId } = await auth.access(id)
       const value = await readAntigravityQuota({
         token, projectId, userAgent: ANTIGRAVITY_IDE_USER_AGENT, fetchImpl,
       })
       quotaCache.set(id, { expiresAt: Date.now() + 180_000, value })
       return value
-    })()
+    }
+    const job = accountOnly ? serial(async () => {
+      try { return await read() }
+      finally { try { await syncAuthorization() } catch { /* quota outcome stays authoritative */ } }
+    }) : read()
     quotaInflight.set(id, job)
     try { return await job }
     finally { quotaInflight.delete(id) }
@@ -607,8 +726,19 @@ export function createGateway({ port = DEFAULT_PORT,
     status,
     getAccountUsage,
     async start() {
-      if (server) throw failure("start", "Antigravity gateway is already running", "state_error")
+      if (server || serviceActive) throw failure("start", "Antigravity account service already running", "state_error")
       await auth.load()
+      if (accountOnly) {
+        serviceActive = true
+        verifierRegistered = false
+        unsubscribeLogin = auth.onLoginSaved(id => {
+          quotaCache.delete(id)
+          if (auth.status().selectedAccountId === id)
+            void serial(() => syncAuthorization(true)).catch(() => {})
+        })
+        try { await serial(() => syncAuthorization(true)) } catch { /* error recorded; explicit selection can recover */ }
+        return { running: true, port: 20128 }
+      }
       const next = createServer((req, res) => { void route(req, res) })
       try {
         await new Promise<void>((resolve, reject) => {
@@ -623,14 +753,27 @@ export function createGateway({ port = DEFAULT_PORT,
       return { running: true, port }
     },
     async beginLogin() { return await auth.beginLogin() },
-    async selectAccount(id: string) { return await auth.select(id) },
-    async disconnectAccount() { return await auth.disconnect() },
+    async selectAccount(id: string) {
+      if (accountOnly && !auth.status().accounts.some(item => item.id === id))
+        throw failure("select_account", "Unknown Antigravity account", "validation_error")
+      return accountOnly ? mutate(() => auth.select(id), true) : auth.select(id)
+    },
+    async disconnectAccount() { return accountOnly ? mutate(() => auth.disconnect(), true) : auth.disconnect() },
     async removeAccount(id: string) {
-      const value = await auth.remove(id)
+      const value = accountOnly ? await mutate(() => auth.remove(id), () => auth.status().selectedAccountId === id) : await auth.remove(id)
       quotaCache.delete(id)
       return value
     },
     async stop() {
+      if (accountOnly) {
+        if (!serviceActive) return { stopped: false }
+        await serial(async () => {
+          serviceActive = false; clearRefresh(); unsubscribeLogin?.(); unsubscribeLogin = undefined
+          published = null; verifierRegistered = false; quotaCache.clear()
+          await auth.close()
+        })
+        return { stopped: true }
+      }
       if (!server) return { stopped: false }
       for (const task of inflight) task.abort()
       quotaCache.clear()
@@ -643,9 +786,11 @@ export function createGateway({ port = DEFAULT_PORT,
   }
 }
 
+export function createAccountService(options: Parameters<typeof createGateway>[0] = {}) {
+  return createGateway({ ...options, accountOnly: true })
+}
 
 type Gateway = ReturnType<typeof createGateway>
-const endpoint = `http://127.0.0.1:${DEFAULT_PORT}`
 
 function hhError(cause: any, operation: string): Json {
   if (cause?.source && typeof cause?.operation === "string" &&
@@ -656,55 +801,33 @@ function hhError(cause: any, operation: string): Json {
 }
 
 export function createAntigravityPlugin({
-  gatewayFactory = createGateway,
+  gatewayFactory = createAccountService,
   authFactory = createAuthManager,
   ensureCredential = ensureLocalCredential,
   readKey = readLocalKey,
   fetchImpl = fetch,
 } = {}) {
   const errors: Json[] = []
+  const accountOnly = gatewayFactory === createAccountService
   let gateway: Gateway | null = null
   let auth: ReturnType<typeof createAuthManager> | null = null
+  let loadingManager: Promise<ReturnType<typeof createAuthManager>> | null = null
   let starting: Promise<Json> | null = null
-  let lastExternal = false
   const record = (error: Json) => { errors.push(error); if (errors.length > 64) errors.shift() }
   async function manager() {
-    if (!auth) {
-      const candidate = authFactory({ dataDir: DATA_DIR })
+    if (auth) return auth
+    if (!loadingManager) loadingManager = (async () => {
+      const candidate = authFactory({ dataDir: DATA_DIR, fetchImpl })
       // Retain the owner only after a valid, fully loaded credential vault.
       // A corrupt or undecryptable vault must keep failing closed.
       await candidate.load()
       auth = candidate
-    }
-    return auth
-  }
-  async function external(method: string, body?: Json) {
-    const key = readKey()
-    if (!key) throw Error("Antigravity local gateway key is unavailable")
-    const response = await fetchImpl(endpoint + method, { method: method === "/health" ||
-      method === "/v1/accounts" ? "GET" : "POST", redirect: "error",
-      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15000),
-    })
-    let reply: Json
-    try { reply = await response.json() }
-    catch { throw Error("Antigravity local gateway returned invalid JSON") }
-    if (!response.ok || reply.error) throw reply.error || Error("Gateway HTTP " + response.status)
-    return reply.value
+      return candidate
+    })().finally(() => { loadingManager = null })
+    return loadingManager
   }
   async function readStatus(): Promise<Json> {
     if (gateway) return { ...gateway.status(), verified: true, externallyManaged: false }
-    if (hasLocalKey()) {
-      try {
-        const remote = await external("/health")
-        return { ...remote, verified: true, externallyManaged: true }
-      } catch (cause: any) {
-        // Connection-refused is not a gateway auth failure. Do not hide a
-        // running incompatible service behind a healthy status.
-        if (cause?.status || cause?.source) throw cause
-      }
-    }
     return { ...(await manager()).status(), running: false, verified: false, externallyManaged: false }
   }
   async function boot(): Promise<Json> {
@@ -712,52 +835,44 @@ export function createAntigravityPlugin({
     if (starting) return starting
     starting = (async () => {
       await ensureCredential()
-      const state = await readStatus()
-      if (state.running && state.externallyManaged) {
-        lastExternal = true
-        return { ...state, started: false, externallyManaged: true }
-      }
-      const next = gatewayFactory({ apiKey: readKey() || undefined, auth: await manager(), onError: record })
-      try {
-        await next.start()
-      } catch (cause: any) {
-        // Race: another instance might have started after our initial probe.
-        if (cause?.code === "EADDRINUSE" ||
-            cause?.data?.some((entry: Json) => entry.code === "EADDRINUSE")) {
-          const current = await external("/health")
-          lastExternal = true
-          return { ...current, verified: true, started: false, externallyManaged: true }
-        }
-        throw cause
-      }
+      const key = readKey()
+      if (!key) throw Error("Antigravity Native credential is unavailable")
+      const next = gatewayFactory({ apiKey: key, auth: await manager(), onError: record, fetchImpl })
+      await next.start()
       gateway = next
-      lastExternal = false
       return { ...gateway.status(), verified: true, started: true, externallyManaged: false }
     })().finally(() => { starting = null })
     return starting
   }
-  async function action(method: "start" | "login" | "select" | "disconnect" | "remove", id?: string) {
+  async function action(method: "start" | "login" | "select" | "clear-selection" | "disconnect" | "remove", id?: string): Promise<Json> {
     if (method === "start") return boot()
     const state = await boot()
     if (!state.verified) throw Error("Antigravity gateway is unavailable")
-    const path = method === "login" ? "login" : method
     if (gateway) {
       switch (method) {
         case "login": return gateway.beginLogin()
         case "select": return gateway.selectAccount(id!)
+        case "clear-selection":
         case "disconnect": return gateway.disconnectAccount()
         case "remove": return gateway.removeAccount(id!)
       }
     }
-    return external("/v1/accounts/" + path, id ? { id } : undefined)
+    throw Error("Antigravity account service unavailable")
   }
   async function quota(id: string, force = false) {
     if (!/^[a-f0-9]{64}$/.test(id))
       throw { source: "antigravity", operation: "read_quota", type: "validation_error",
         message: "Invalid account ID", data: [], causes: [] }
     await boot()
-    return gateway ? gateway.getAccountUsage(id, force)
-      : external("/v1/accounts/usage", { id, force })
+    if (!gateway) throw Error("Antigravity account service unavailable")
+    return gateway.getAccountUsage(id, force)
+  }
+  async function stop() {
+    if (starting) await starting.catch(() => undefined)
+    if (loadingManager) await loadingManager.catch(() => undefined)
+    if (gateway) await gateway.stop()
+    else if (auth) await auth.close()
+    gateway = null; auth = null
   }
   return {
     async invoke(request: { api: number; input?: Json }) {
@@ -769,7 +884,12 @@ export function createAntigravityPlugin({
       } as Record<number, string>)[request?.api] || "invoke"
       try {
         switch (request?.api) {
-          case 13: return { value: extensionModels(DEFAULT_PORT), error: null }
+          case 13:
+            if (accountOnly) {
+              try { if (readKey()) await boot() }
+              catch (cause) { record(hhError(cause, "activate_account_service")) }
+            }
+            return { value: extensionModels(accountOnly ? vendorEndpoint("/v1/antigravity/responses") : DEFAULT_PORT), error: null }
           case 14: return { pluginId: "antigravity", entry: "panel.html" }
           case 15: return await openPanel(request.input!.instanceId, request.input!.rendererOrigin, {
             status: readStatus,
@@ -780,7 +900,7 @@ export function createAntigravityPlugin({
           case 16: return await closePanel(request.input!.instanceId)
           case 17: {
             const status = await readStatus()
-            return { ...status, hasKey: hasLocalKey(), authenticated: !!status.connected,
+            return { ...status, hasKey: hasLocalKey(), authenticated: !!status.hasCredentials,
               authKnown: true, ownedByPanel: gateway !== null }
           }
           case 19: return boot()
@@ -790,15 +910,15 @@ export function createAntigravityPlugin({
           }
           case 23: {
             await closeAllPanels()
-            if (gateway) { await gateway.stop(); gateway = null; auth = null }
+            await stop()
             return { uninstalled: true, message: "Đã gỡ extension Antigravity" }
           }
           case 1: return { value: await boot(), error: null }
           case 2: return { value: await action("login"), error: null }
           case 3: return { value: await readStatus(), error: null }
           case 4:
-            if (gateway) { await gateway.stop(); gateway = null; auth = null }
-            return { value: { stopped: true, externallyManaged: lastExternal }, error: null }
+            await stop()
+            return { value: { stopped: true, externallyManaged: false }, error: null }
           default: throw Error("Unknown Antigravity plugin API")
         }
       } catch (cause) {

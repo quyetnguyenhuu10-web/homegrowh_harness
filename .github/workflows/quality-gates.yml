@@ -136,8 +136,8 @@ jobs:
         with:
           node-version: '24'
       - name: Configure tests
-        run: cmake -S . -B build-ci -DHH_BUILD_TESTS=ON -DHH_PACKAGE_RUNTIME_TOOLS=OFF
+        run: cmake -S . -B build/ci -DHH_BUILD_TESTS=ON -DHH_PACKAGE_RUNTIME_TOOLS=OFF
       - name: Compile native targets
-        run: cmake --build build-ci --config Release --parallel 2
+        run: cmake --build build/ci --config Release --parallel 2
       - name: Run native unit and contract tests
-        run: ctest --test-dir build-ci -C Release --output-on-failure --timeout 120 -E "(bench|stress|interference_rejection_rate|nowatcher)"
+        run: ctest --test-dir build/ci -C Release --output-on-failure --timeout 120 -E "(bench|stress|interference_rejection_rate|nowatcher)"

@@ -137,7 +137,7 @@ for (const [directory, extensionId, prefix] of [["codex_gateway", "codex-gateway
       clearInterval(id: number) { timers.delete(id) },
       async fetch(url: URL | string) {
         requests.push(String(url))
-        return Response.json({ value: { accounts: [], activeAccountId: null, running: true, verified: true }, error: null })
+        return Response.json({ value: { accounts: [], selectedAccountId: null, running: true, verified: true }, error: null })
       },
     })
     const dispose = contribution!.mount({ runtimeId: outlet.id, assetBase: "http://localhost/panel/", conversations: api })

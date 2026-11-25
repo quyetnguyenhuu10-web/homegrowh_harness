@@ -20,7 +20,7 @@ await build({
   },
   outdir: output, bundle: true, platform: "node", format: "esm", outExtension: { ".js": ".mjs" },
   target: "node24", logLevel: "silent",
-  nodePaths: [join(root, "package/chat-workspace/node_modules"), join(root, "backend/node_modules")],
+  nodePaths: [join(root, "package/chat-workspace/node_modules"), join(root, "host/desktop/node_modules")],
   alias: { "@hh/error-contract": join(root, "package/error_contract/error.mjs"),
     "@hh/desktop-protocol": join(root, "package/desktop_protocol/src/protocol.public.ts") },
 })

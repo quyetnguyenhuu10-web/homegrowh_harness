@@ -72,10 +72,10 @@ if(WIN32)
 endif()
 
 # Every standalone C++ executable (including test fixtures and builds of a
-# single target) belongs in the repository-root Debug/ directory. Never let
+# single target) belongs in the repository build/Debug/ directory. Never let
 # a legacy target overwrite or populate the installed production bin directory.
 # Multi-config generators must not append Debug/Release to this directory.
-set(HH_STANDALONE_DEBUG_DIR "${HH_REPOSITORY_ROOT}/Debug")
+set(HH_STANDALONE_DEBUG_DIR "${HH_REPOSITORY_ROOT}/build/Debug")
 if(WIN32)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${HH_STANDALONE_DEBUG_DIR}")
     foreach(HH_CONFIGURATION IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
@@ -259,7 +259,7 @@ if(WIN32)
 endif()
 
 # Multi-call executable. All native runtime roles share one production image
-# inside the installed bin/. Diagnostic standalone binaries stay in Debug/.
+# inside the installed bin/. Diagnostic standalone binaries stay in build/Debug/.
 if(WIN32)
     # Compile each existing executable entrypoint a second time, renaming
     # only its main() symbol in this opt-in aggregate. This preserves the

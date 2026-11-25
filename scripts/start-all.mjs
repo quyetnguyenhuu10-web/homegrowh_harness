@@ -1,4 +1,4 @@
-/** Start the three independent local owners as one supervised Desktop stack.
+/** Start independent local owners as one supervised Desktop stack.
  * Run from any directory: node D:/homegrowh_harness/scripts/start-all.mjs
  *
  * Root:    fixed loopback :8080, canonical SQLite and Native Session owner.
@@ -13,8 +13,9 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createInterface } from "node:readline"
 import { setTimeout as sleep } from "node:timers/promises"
-import { installedExecutable } from "./runtime-install.mjs"
-import { backendLaunchConfig, backendExecutablePaths } from "./backend-launch-config.mjs"
+import { installedExecutable, installedBinDirectory } from "./runtime-install.mjs"
+import { prepareManualLaunchRuntime, prepareDesktopConversationConfig } from "./native-bootstrap.mjs"
+import { backendLaunchConfig, backendExecutablePaths, prepareManualLaunchStorage } from "./backend-launch-config.mjs"
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const rootPort = Number(process.env.HH_ROOT_API_PORT ?? 8080)
@@ -23,11 +24,14 @@ if (!Number.isSafeInteger(rootPort) || rootPort < 1 || rootPort > 65535)
 const rootOrigin = `http://127.0.0.1:${rootPort}`
 const { rootEntry, chatEntry } = backendExecutablePaths(root, process.env)
 const desktopEntry = resolve(root, "host/desktop/scripts/start.mjs")
+const vendorEntry = resolve(root, process.env.HH_VENDOR_EXECUTABLE ??
+  `vendor-backend/target/release/hh-vendor-backend${process.platform === "win32" ? ".exe" : ""}`)
+const vendorConfig = resolve(root, process.env.HH_VENDOR_CONFIG ?? "vendor-backend/vendor.toml")
 
 function validateBuild(checkBackends = false) {
   const required = [
-    ["Rust Root", rootEntry, "cargo build --locked --release --manifest-path session-backend/Cargo.toml"],
-    ["Rust Chat", chatEntry, "cargo build --locked --release --manifest-path workspace-backend/Cargo.toml"],
+    ["Rust Root", rootEntry, "cargo build --locked --release --manifest-path session-backend/Cargo.toml --target-dir session-backend/build"],
+    ["Rust Chat", chatEntry, "cargo build --locked --release --manifest-path workspace-backend/Cargo.toml --target-dir workspace-backend/build"],
     ...(!checkBackends ? [["Chat renderer", "plugins/chat-workspace/dist/desktop/index.html",
       "npm --prefix host/desktop run build:js"]] : []),
     ...(!checkBackends ? [["Desktop", "host/desktop/dist/main.cjs", "npm --prefix host/desktop run build:js"]] : []),
@@ -159,7 +163,7 @@ async function main() {
   const checkDesktop = process.argv.length === 3 && process.argv[2] === "--check-desktop"
   if (process.argv.length > 2) {
     if (process.argv.length === 3 && ["--help", "-h"].includes(process.argv[2])) {
-      console.log("node scripts/start-all.mjs\nTu dong khoi dong Root -> Chat -> Desktop; Ctrl+C de dung ca ba.\n--check-backends: kiem tra bootstrap thuc voi HH_ROOT_DATABASE, HH_CHAT_WORKSPACE_ROOT va HH_CHAT_INITIAL_REPOSITORY rieng; khong mo Desktop.\n--check-desktop: them HH_DESKTOP_PROFILE rieng, kiem tra renderer Electron an va tu dong dong.")
+      console.log("node scripts/start-all.mjs\nTu dong khoi dong Vendor -> Root -> Chat -> Desktop; Ctrl+C de dung stack.\n--check-backends: kiem tra bootstrap thuc voi HH_ROOT_DATABASE, HH_CHAT_WORKSPACE_ROOT va HH_CHAT_INITIAL_REPOSITORY rieng; khong mo Desktop/Vendor.\n--check-desktop: them HH_DESKTOP_PROFILE rieng, kiem tra renderer Electron an va tu dong dong; khong khoi dong Vendor.")
       return
     }
     if (!checkBackends && !checkDesktop) throw Error("Su dung: node scripts/start-all.mjs [--check-backends|--check-desktop]")
@@ -178,16 +182,23 @@ async function main() {
     "HH_ROOT_PROVIDER_ORIGINS", "HH_CHAT_HOST_GRANT", "HH_CHAT_EXTENSION_HOST_TOKEN",
     "HH_CHAT_EXTENSION_HOST_URL", "ELECTRON_RUN_AS_NODE"]) delete env[name]
 
+  if (!checkBackends && !checkDesktop) {
+    prepareManualLaunchStorage(root, env)
+    await prepareManualLaunchRuntime(root, env, installedBinDirectory())
+  }
+
   // Configuration belongs to each owner. Separate copies of compatible
   // runtime/protocol definitions must not be required to have identical paths.
   const { rootInstallation, chatInstallation, rootRuntime, chatRuntime,
     rootRegistry, chatRegistry, rootCwd, chatCwd, desktopRuntime } = backendLaunchConfig(root, env)
   env.HH_RUNTIME_CONFIG_PATH = desktopRuntime
+  if (!checkBackends && !checkDesktop)
+    await prepareDesktopConversationConfig(root, desktopRuntime, env.HH_ROOT_DATABASE)
   const token = randomBytes(32).toString("hex")
   if (!checkBackends) env.HH_CHAT_EXTENSION_HOST_TOKEN = randomBytes(32).toString("hex")
   // Avoid providing the peer's filesystem locators to either business process.
   const inherited = Object.fromEntries(Object.entries(env).filter(([key]) =>
-    !key.startsWith("HH_ROOT_") && !key.startsWith("HH_CHAT_") && key !== "HH_RUNTIME_CONFIG_PATH"))
+    !key.startsWith("HH_ROOT_") && !key.startsWith("HH_CHAT_") && !key.startsWith("HH_VENDOR_") && key !== "HH_RUNTIME_CONFIG_PATH"))
   const rootEnv = { ...inherited, HH_ROOT_API_TOKEN: token }
   const chatEnv = { ...inherited, ...Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("HH_CHAT_"))),
     HH_ROOT_API_TOKEN: token, HH_CHAT_APP_ROOT: chatInstallation,
@@ -198,16 +209,43 @@ async function main() {
     "--host", "127.0.0.1", "--port", String(rootPort), "--supervised", "true",
     "--runtime-config", rootRuntime, "--protocol-registry", rootRegistry]
   if (env.HH_ROOT_DATABASE) rootArgs.push("--database-root", resolve(root, env.HH_ROOT_DATABASE))
+  if (env.HH_ROOT_CATALOG_DB) rootArgs.push("--catalog-db", resolve(root, env.HH_ROOT_CATALOG_DB))
   if (env.HH_ROOT_MAX_REQUEST_RETRIES !== undefined)
     rootArgs.push("--max-request-retries", env.HH_ROOT_MAX_REQUEST_RETRIES)
 
-  let rootProcess, chatProcess, desktopProcess
+  let rootProcess, chatProcess, vendorProcess, desktopProcess
   let interrupted
   const cancelled = new Promise(resolveCancel => { interrupted = resolveCancel })
   const cancel = () => interrupted({ name: "signal" })
   process.once("SIGINT", cancel)
   process.once("SIGTERM", cancel)
   try {
+    // Keep isolated Root/Chat verification independent of Vendor and its data.
+    if (!checkBackends && !checkDesktop) {
+      if (env.HH_VENDOR_URL) {
+        const url = new URL(env.HH_VENDOR_URL)
+        if (url.username || url.password || url.search || url.hash || url.pathname !== "/" ||
+            !(url.protocol === "https:" || url.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(url.hostname)) ||
+            typeof env.HH_VENDOR_CONTROL_GRANT !== "string" || env.HH_VENDOR_CONTROL_GRANT.length < 32)
+          throw Error("Explicit Vendor requires HTTPS (or loopback HTTP) origin and control grant")
+      } else {
+        if (!existsSync(vendorEntry)) throw Error("Rust Vendor chua build. Chay: cargo build --locked --release --manifest-path vendor-backend/Cargo.toml")
+        const controlGrant = randomBytes(32).toString("hex")
+        console.log("[Vendor] Khoi dong Rust Vendor Backend...")
+        vendorProcess = start("Vendor", vendorEntry, ["--config", vendorConfig, "--supervised"], inherited, true, resolve(root, "vendor-backend"))
+        const ready = waitForReady(vendorProcess, "vendor_control_ready", url => {
+          try { const u = new URL(url); return ["http:", "https:"].includes(u.protocol) && ["127.0.0.1", "[::1]"].includes(u.hostname) && u.pathname === "/" && !u.username && !u.password && !u.search && !u.hash }
+          catch { return false }
+        }, 30000)
+        vendorProcess.child.stdin.write(JSON.stringify({ control_grant: controlGrant }) + "\n")
+        env.HH_VENDOR_URL = await Promise.race([ready, cancelled.then(() => { throw Error("Da huy khoi dong") })])
+        env.HH_VENDOR_CONTROL_GRANT = controlGrant
+        console.log("[Vendor] San sang: " + env.HH_VENDOR_URL)
+      }
+    } else {
+      delete env.HH_VENDOR_URL
+      delete env.HH_VENDOR_CONTROL_GRANT
+    }
     console.log("[Root] Khoi dong tai " + rootOrigin)
     rootProcess = start("Root", rootEntry, rootArgs, rootEnv, true, rootCwd)
     await Promise.race([waitForReady(rootProcess, "root_control_ready", url => url === rootOrigin, 30000), cancelled.then(() => { throw Error("Da huy khoi dong") })])
@@ -253,11 +291,12 @@ async function main() {
       cancelled.then(() => { throw Error("Da huy khoi dong") }),
       rootProcess.exited.then(() => { throw Error(`Root thoat truoc khi Desktop san sang: ${describe(rootProcess)}`) }),
       chatProcess.exited.then(() => { throw Error(`Chat thoat truoc khi Desktop san sang: ${describe(chatProcess)}`) })])
-    console.log(checkDesktop ? "[Desktop] Actual Electron renderer bootstrap PASS" : "[Desktop] Da khoi dong. Dong Desktop hoac Ctrl+C de dung ca ba tien trinh.")
+    console.log(checkDesktop ? "[Desktop] Actual Electron renderer bootstrap PASS" : "[Desktop] Da khoi dong. Dong Desktop hoac Ctrl+C de dung stack.")
     const ended = await Promise.race([
       desktopProcess.exited.then(result => ({ name: "Desktop", result })),
       rootProcess.exited.then(result => ({ name: "Root", result })),
       chatProcess.exited.then(result => ({ name: "Chat", result })),
+      ...(vendorProcess ? [vendorProcess.exited.then(result => ({ name: "Vendor", result }))] : []),
       cancelled,
     ])
     if (ended.name === "signal") return
@@ -272,6 +311,7 @@ async function main() {
     await stopOwned(desktopProcess)
     await stopOwned(chatProcess)
     await stopOwned(rootProcess)
+    await stopOwned(vendorProcess)
     if ((checkBackends || checkDesktop) && [chatProcess, rootProcess].some(state => state && state.result?.code !== 0))
       throw Error("Backend check did not shut down cleanly")
     console.log("[Stack] Da dung cac tien trinh do script tao.")

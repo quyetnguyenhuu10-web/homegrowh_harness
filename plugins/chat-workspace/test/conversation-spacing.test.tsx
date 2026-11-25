@@ -89,7 +89,7 @@ test("Tool and user/AI bubble gaps are independently configurable", () => {
   expect(bubble).toContain("--bubble-user-to-ai-gap: 8px")
   expect(bubble).toContain("--bubble-ai-to-user-gap: 36px")
   expect(bubble).toContain("--bubble-user-to-user-gap: 24px")
-  expect(tool).toContain("--tool-group-item-gap: 0px")
+  expect(tool).toContain("--tool-group-item-gap: 3px")
   expect(tool).toContain("--tool-group-boundary-gap: 12px")
   expect(tool).toContain(".transcript-row--tool:has(+ .transcript-row--tool)")
   expect(tool).toContain(".transcript-row--user:has(+ .transcript-row--tool)")

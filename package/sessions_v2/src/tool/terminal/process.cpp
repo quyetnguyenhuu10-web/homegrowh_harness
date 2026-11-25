@@ -184,17 +184,38 @@ void TerminalProcess::append_output_locked(std::string_view chunk, bool is_stder
         }
     }
     if (live_output_)
-        live_output_(id_, chunk, false);
+        live_output_(id_, chunk, false, {});
 }
 void TerminalProcess::run(std::stop_token stop) noexcept
 {
+    CompletionTimes completion_times;
+    bool completion_published = false;
     try
     {
         request_.stop_token = stop;
         auto result = unrestricted_ ? unsandboxed_runner_(request_)
                                     : sandboxed_runner_(request_);
+        // Capture the runner's actual return before log finalization or RAM
+        // backpressure can delay publishing its completion.
+        const auto finished = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        const bool command_exited =
+            result.started && result.error && result.error->source == "account_sandbox" &&
+            result.error->operation == "process" && result.error->type == "process_exit" &&
+            result.error->message == "Child exited nonzero";
         {
             std::lock_guard lock(mutex_);
+            // Some runner failures explicitly leave the process state
+            // uncertain. Only an observed exit or acknowledged termination
+            // establishes a finished timestamp.
+            if (result.started && started_at_ms_ &&
+                (!result.error || command_exited || result.terminated_by_request))
+            {
+                finished_at_ms_ = finished;
+                constexpr std::int64_t max_safe_ms = 9007199254740991LL;
+                if (*started_at_ms_ > 0 && *started_at_ms_ <= finished && finished <= max_safe_ms)
+                    completion_times = std::pair{*started_at_ms_, static_cast<std::int64_t>(finished)};
+            }
             publish_utf8_locked({}, true);
             if (!pty_)
                 publish_utf8_locked({}, true, true);
@@ -211,10 +232,6 @@ void TerminalProcess::run(std::stop_token stop) noexcept
             // with exit 1/2/etc must still deliver stdout, stderr, log and
             // exitCode to the model. Only actual launch/sandbox/control
             // failures belong in the error envelope.
-            const bool command_exited =
-                result.started && result.error && result.error->source == "account_sandbox" &&
-                result.error->operation == "process" && result.error->type == "process_exit" &&
-                result.error->message == "Child exited nonzero";
             if (result.error && !command_exited && !(stopped_by_user_ && result.error->type == "cancelled"))
             {
                 result.error->data.push_back({{"stderr", std::move(result.stderr_text)}});
@@ -230,14 +247,15 @@ void TerminalProcess::run(std::stop_token stop) noexcept
                                  {"stderr", std::move(result.stderr_text)}}},
                                {}};
             done_ = true;
-            finished_at_ms_ = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                  std::chrono::system_clock::now().time_since_epoch()).count();
         }
         wake_.notify_all();
         // Emit native completion only AFTER publishing done_ and the final
         // exit/error state. A listener can now read an authoritative status.
         if (live_output_)
-            live_output_(id_, {}, true);
+        {
+            live_output_(id_, {}, true, completion_times);
+            completion_published = true;
+        }
         checked_port(port_,
             event_port::Emit{"sessions_v2", event_port::Level::info, "terminal_exited", {}, status()});
     }
@@ -257,14 +275,12 @@ void TerminalProcess::run(std::stop_token stop) noexcept
                 error.causes.push_back(std::move(*error_));
             error_ = std::move(error);
             done_ = true;
-            finished_at_ms_ = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                  std::chrono::system_clock::now().time_since_epoch()).count();
         }
         wake_.notify_all();
         try
         {
-            if (live_output_)
-                live_output_(id_, {}, true);
+            if (live_output_ && !completion_published)
+                live_output_(id_, {}, true, completion_times);
         }
         catch (...)
         {
@@ -564,8 +580,9 @@ nlohmann::json TerminalProcess::locked_status() const
                                                                       : nlohmann::json(nullptr)}};
     if (started_at_ms_)
         result["startedAtMs"] = *started_at_ms_;
-    if (finished_at_ms_)
-        result["finishedAtMs"] = (std::max)(*finished_at_ms_, started_at_ms_.value_or(*finished_at_ms_));
+    if (finished_at_ms_ && started_at_ms_ && *started_at_ms_ > 0 &&
+        *started_at_ms_ <= *finished_at_ms_ && *finished_at_ms_ <= 9007199254740991LL)
+        result["finishedAtMs"] = *finished_at_ms_;
     if (!pty_)
     {
         if (stopped_by_user_ && user_message_)

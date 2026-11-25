@@ -10,14 +10,14 @@ import { sourceRoot } from "./audit.mjs";
 const flag = process.argv.indexOf("--name");
 const folder = process.argv.indexOf("--directory");
 const name = flag < 0 ? "win-x64-portable" : process.argv[flag + 1];
-const stage = folder < 0 ? resolve(sourceRoot, "release-dist", name)
+const stage = folder < 0 ? resolve(sourceRoot, "build/release-dist", name)
   : resolve(process.argv[folder + 1] ?? "");
-const within = relative(resolve(sourceRoot, "release-dist"), stage);
+const within = relative(resolve(sourceRoot, "build/release-dist"), stage);
 if (!within || within === ".." || within.startsWith(".." + sep) || isAbsolute(within))
-  throw Error("Shortcut smoke must run inside release-dist");
+  throw Error("Shortcut smoke must run inside build/release-dist");
 const exe = join(stage, "Homegrowh Harness.exe");
 if (!existsSync(exe)) throw Error("Missing staged Desktop executable");
-const isolated = await mkdtemp(join(sourceRoot, "release-dist/.shortcut-smoke-"));
+const isolated = await mkdtemp(join(sourceRoot, "build/release-dist/.shortcut-smoke-"));
 const env = { ...process.env, LOCALAPPDATA: isolated };
 delete env.HH_CLI_JOB_BOUND;
 delete env.HH_EXECUTABLE_DIR;

@@ -73,7 +73,7 @@ async fn normalized_rows_restore_original_id_order_and_incremental_checkpoints()
     // A prior owner cache with no Root projector provenance must not be served.
     db.execute("INSERT INTO display_cache_rows(ordinal,row_id,row_json) VALUES(1,'stale','{\"id\":\"stale\",\"type\":\"user\",\"content\":\"stale\"}')",[]).unwrap();
     insert(&db,2,"host_desktop","user_message","send-a","one",json!({"input_id":"send-a","content":"hello","send_started_at_ms":10}),20);
-    insert(&db,4,"sessions_v2","tool_snapshot","send-a","one",json!({"ready":true,"turn_id":9,"tool_index":0,"tool_call":{"id":"call-a","function":{"name":"Shell","arguments":"{\"command\":\"echo ok\",\"description\":\"fixture\"}"}}}),30);
+    insert(&db,4,"sessions_v2","tool_snapshot","send-a","one",json!({"ready":true,"turn_id":{"$hh_type":"bigint","value":"9"},"tool_index":{"$hh_type":"bigint","value":"0"},"tool_call":{"id":"call-a","function":{"name":"Shell","arguments":"{\"command\":\"echo ok\",\"description\":\"fixture\"}"}}}),30);
     // Cross at least one committed checkpoint, with gapped durable row IDs.
     for i in 0..65 {insert(&db,10+i*2,"fixture","irrelevant","send-a","one",json!({}),100-i);}
     insert(&db,150,"sessions_v2","tool_result","send-a","one",json!({"call_id":"call-a","result":{"tool_call_id":"call-a","content":"{\"ok\":true,\"value\":{\"output\":\"ok\"}}"}}),40);
@@ -134,5 +134,31 @@ async fn normalized_rows_restore_original_id_order_and_incremental_checkpoints()
     assert_eq!(rebuilt["snapshotPosition"],"190");assert_ne!(rebuilt["snapshotRevision"],fresh["snapshotRevision"]);
     assert_eq!(new_rows[2]["row"]["content"],"changed again");assert_eq!(new_rows[2]["rowId"],rows[2]["rowId"]);
     assert_eq!(request(addr,query(&owner.id,"start",2,Some("missing"),Some(&rebuilt))).await.status().as_u16(),409);
+    // Materialize the command row while it is still running, then complete
+    // only one command through the real terminal persistence owner. The
+    // terminal revision (not the raw event position) must refresh this row.
+    insert(&db,200,"sessions_v2","tool_snapshot","send-c","three",json!({"ready":true,"turn_id":{"$hh_type":"bigint","value":"9"},"tool_index":{"$hh_type":"bigint","value":"0"},"tool_call":{"id":"terminal-call","function":{"name":"TerminalRun","arguments":"{}"}}}),70);
+    let result=json!({"ok":true,"value":{"batch":true,"commands":[{"terminalId":"term-timed","commandId":1,"status":"running"},{"terminalId":"term-legacy","commandId":2,"status":"running"}]}});
+    insert(&db,201,"sessions_v2","tool_result","send-c","three",json!({"call_id":"terminal-call","result":{"tool_call_id":"terminal-call","content":result.to_string()}}),71);
+    let (running,_,_,_)=read(addr,query(&owner.id,"latest",20,None,None)).await;
+    for (cursor,id,command,timing) in [(1,"term-timed",1,Some((100,119))),(2,"term-legacy",2,None)] {
+        store.append_terminal_delta(&hh_root_backend::event_store::TerminalFrame{stream_id:"time-fixture".into(),cursor,terminal_id:id.into(),command_id:command,bytes_base64:"".into(),completed:true,timing}).unwrap();
+    }
+    let (settled,settled_rows,_,_)=read(addr,query(&owner.id,"latest",20,None,None)).await;
+    assert_eq!(settled["snapshotPosition"],running["snapshotPosition"]);
+    assert_ne!(settled["snapshotRevision"],running["snapshotRevision"]);
+    assert_eq!(request(addr,query(&owner.id,"latest",20,None,Some(&running))).await.status().as_u16(),409);
+    let terminal_row=settled_rows.iter().find(|row|row["row"]["payload"]["result"]["batch"]==true).unwrap();
+    let commands=&terminal_row["row"]["payload"]["result"]["commands"];
+    assert_eq!(commands[0]["startedAtMs"],100);
+    assert_eq!(commands[0]["finishedAtMs"],119);
+    assert!(commands[1].get("startedAtMs").is_none());
+    assert!(commands[1].get("finishedAtMs").is_none());
+    // Force cold reconstruction and verify that timing comes from SQLite,
+    // rather than retaining the already materialized command row.
+    db.execute("UPDATE root_display_cache_owner SET projector_version=0 WHERE id=1",[]).unwrap();
+    let (_,cold_rows,_,_)=read(addr,query(&owner.id,"latest",20,None,None)).await;
+    let cold=cold_rows.iter().find(|row|row["row"]["payload"]["result"]["batch"]==true).unwrap();
+    assert_eq!(cold["row"]["payload"]["result"]["commands"],*commands);
     server.close().await.unwrap();
 }

@@ -35,7 +35,8 @@ test("Lucide Goal interrupts the rail 8px beyond the painted stroke, not the SVG
     "The rail stops 8px above the painted top at viewBox y=1")
   assert.match(css, /height: calc\(var\(--goal-size\) \* 0\.9166666667 \+ 16px\)/,
     "The rail resumes 8px below the painted bottom at viewBox y=23")
-  assert.match(css, /\.reason-demo__reasons::before \{[^}]*inset: 45\.4875px auto 8px 8px;/,
+  assert.match(css, /--reason-rail-top: 45\.4875px;\s*--reason-rail-bottom: 8px;/)
+  assert.match(css, /\.reason-demo__reasons::before \{[^}]*top: var\(--reason-rail-top\);\s*left: 8px;/,
     "The main rail starts below the first Goal and ends at the last child tool")
   assert.match(css, /\.reason-demo__reasons:empty::before \{ display: none; \}/,
     "No rail is shown before the first streamed tool")
@@ -58,7 +59,7 @@ test("Goal fabric motion keeps an exact mast attachment, travelling folds and mo
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8")
   const demo = readFileSync(new URL("./main.tsx", import.meta.url), "utf8")
   assert.match(icon, /className="goal-flag__pole" d="M12 13V2"/,
-    "The pole must stay fixed while only the cloth changes shape")
+    "The pole retains its exact geometry while the cloth changes shape")
   assert.match(icon, /className="goal-flag__fabric"/)
   assert.match(icon, /className="goal-flag__shadow"/)
   assert.match(icon, /className="goal-flag__highlight"/)
@@ -66,7 +67,7 @@ test("Goal fabric motion keeps an exact mast attachment, travelling folds and mo
   assert.match(icon, /sampleFlagMotion\(seconds, strength, phaseOffset\)/)
   assert.match(icon, /M12 13V2l8 4-8 4/, "The official static Lucide Goal stays available")
   assert.match(icon, /M20\.561 10\.222a9 9 0 1 1-12\.55-5\.29/,
-    "Target rings must never rotate or deform")
+    "Target rings retain their exact settled paths")
   assert.match(icon, /window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)/)
   assert.match(icon, /new IntersectionObserver/)
   assert.match(icon, /document\.hidden/)
@@ -80,6 +81,51 @@ test("Goal fabric motion keeps an exact mast attachment, travelling folds and mo
   assert.match(demo, /windStrength=\{windStrength\} phaseOffset=\{index \* 1\.27\}/)
   assert.doesNotMatch(css, /\.execute-reason-marker/,
     "A demo must not change the production Goal presentation CSS")
+})
+
+test("Goal enters once: target draws inside out and the whole flag fades down", () => {
+  const icon = readFileSync(new URL("./goal-icon.tsx", import.meta.url), "utf8")
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8")
+  const demo = readFileSync(new URL("./main.tsx", import.meta.url), "utf8")
+  assert.match(icon, /<g className="goal-flag__arrival">[\s\S]*?goal-flag__pole[\s\S]*?goal-flag__fabric[\s\S]*?<\/g>/)
+  assert.match(icon, /goal-flag__ring--outer" pathLength=\{1\}/)
+  assert.match(icon, /goal-flag__ring--inner" pathLength=\{1\}/)
+  assert.match(css, /transform-origin: 50% 54\.1666667%/)
+  assert.match(css, /goal-flag__ring--outer \{ animation-delay: 170ms; \}/)
+  assert.match(css, /from \{ stroke-dashoffset: 1; opacity: 0; transform: scale\(\.18\); \}/)
+  assert.match(css, /to \{ stroke-dashoffset: 0; opacity: 1; transform: scale\(1\); \}/)
+  assert.match(css, /from \{ opacity: 0; transform: translateY\(-12px\); \}/)
+  assert.match(css, /to \{ opacity: 1; transform: translateY\(0\); \}/)
+  assert.match(css, /goal-flag__arrival \{ animation: none; stroke-dasharray: none; \}/)
+  assert.match(demo, /<GoalIcon key=\{stream.playbackId\}/)
+})
+
+test("Stream rail follows measured content height with an eased, interruptible extension", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8")
+  const demo = readFileSync(new URL("./main.tsx", import.meta.url), "utf8")
+  assert.match(demo, /new ResizeObserver\(resize\)/)
+  assert.match(demo, /Math\.max\(0, reasons\.getBoundingClientRect\(\)\.height - top - bottom\)/)
+  assert.match(demo, /observer\.disconnect\(\)/)
+  assert.match(css, /--reason-rail-height: 0px/)
+  assert.match(css, /height: var\(--reason-rail-height\)/)
+  assert.match(css, /transition: height 380ms cubic-bezier\(\.42,0,\.34,1\)/)
+  assert.match(css, /\.reason-demo__reasons\[data-motion="off"\]::before \{ transition: none; \}/)
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.reason-demo__reasons::before \{ transition: none; \}/)
+})
+
+test("Phase-arc preview rotates independent rings without overriding their entrance", () => {
+  const icon = readFileSync(new URL("./goal-icon.tsx", import.meta.url), "utf8")
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8")
+  const demo = readFileSync(new URL("./main.tsx", import.meta.url), "utf8")
+  assert.match(icon, /variant\?: "flag" \| "phase-arcs"/)
+  assert.match(icon, /goal-flag__orbit--outer">\s*<path className="goal-flag__ring goal-flag__ring--outer"/)
+  assert.match(icon, /goal-flag__orbit--inner">\s*<path className="goal-flag__ring goal-flag__ring--inner"/)
+  assert.match(css, /goal-flag__orbit--inner \{\s*animation: goal-arc-orbit-a 3\.6s linear infinite;/)
+  assert.match(css, /goal-flag__orbit--outer \{\s*animation: goal-arc-orbit-b 4\.2s linear -0\.9s infinite;/)
+  assert.match(css, /@keyframes goal-arc-orbit-a \{\s*from \{ transform: rotate\(0deg\); \}\s*to \{ transform: rotate\(360deg\); \}/)
+  assert.match(css, /@keyframes goal-arc-orbit-b \{\s*from \{ transform: rotate\(0deg\); \}\s*to \{ transform: rotate\(-360deg\); \}/)
+  assert.match(css, /\.goal-flag--phase-arcs \.goal-flag__orbit \{ animation: none; \}/)
+  assert.match(demo, /data-preview="phase-arcs">[\s\S]*?variant="phase-arcs"/)
 })
 
 test("wind wave is continuous, tip flutters, anchored endpoints and 18px box remain fixed", () => {

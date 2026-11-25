@@ -10,7 +10,7 @@
       "name": "lint-analysis",
       "displayName": "Clang-Tidy compile database (isolated Ninja tree)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build-lint",
+      "binaryDir": "${sourceDir}/build/lint",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
@@ -30,7 +30,7 @@
     {
       "name": "checkout",
       "displayName": "Configure native runtime inside this checkout",
-      "binaryDir": "${sourceDir}/build-checkout",
+      "binaryDir": "${sourceDir}/build/checkout",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "HH_BUILD_TESTS": "OFF",

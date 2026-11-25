@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const bin = join(root, "build-lint", ".venv");
+const bin = join(root, "build", "lint", ".venv");
 const python = join(bin, process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-mkdirSync(join(root, "build-lint"), { recursive: true });
+mkdirSync(join(root, "build", "lint"), { recursive: true });
 function run(executable, args) {
   const result = spawnSync(executable, args, { cwd: root, stdio: "inherit", windowsHide: true });
   if (result.error || result.status !== 0) {

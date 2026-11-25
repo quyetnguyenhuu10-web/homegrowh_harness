@@ -11,7 +11,7 @@ import { CODEX, DEFAULT_DATA_DIR, DEFAULT_PORT, USAGE_URL,
 import { randomBytes } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { Worker, MessageChannel, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { existsSync } from "node:fs";
 import { readFile, rename, mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -36,6 +36,21 @@ const protocol = Object.freeze({ applyPromptCacheTtl, cachePrefixFingerprint, id
   WebSocketHandshakeError, requestTurn, createCodexTurnRouting });
 export function createGateway(options = {}) {
   return createGatewayRuntime({ ...options, protocol, normalizeError: normalize_error, isHHError: is_hh_error });
+}
+export function createAccountService(options = {}) {
+  return createGateway({ ...options, accountOnly: true });
+}
+function vendorModelEndpoint() {
+  const configured = process.env.HH_VENDOR_URL;
+  if (!configured) return "http://127.0.0.1:" + DEFAULT_PORT + "/v1/responses";
+  let url;
+  try { url = new URL(configured); }
+  catch { throw invalid("extension_models", "HH_VENDOR_URL must be an absolute vendor URL"); }
+  if (url.username || url.password || url.search || url.hash ||
+      !(url.protocol === "https:" || (url.protocol === "http:" &&
+        ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))))
+    throw invalid("extension_models", "Vendor URL requires HTTPS or loopback HTTP");
+  return new URL("/v1/responses", url).href;
 }
 export function probeCodexGatewayLive(options = {}) {
   return probeGateway({ ...options, normalizeError: normalize_error, isHHError: is_hh_error });
@@ -79,10 +94,11 @@ function readBody(req, max = 256) {
   });
 }
 export async function openCodexSetupPanel(instanceId, rendererOrigin, {
-  getAccounts = async () => ({ accounts: [], activeAccountId: null, ownedByPanel: false }),
+  getAccounts = async () => ({ accounts: [], selectedAccountId: null, ownedByPanel: false }),
   selectAccount = async () => { throw Error("Codex account selection unavailable"); },
   removeAccount = async () => { throw Error("Codex account removal unavailable"); },
   disconnectAccount = async () => { throw Error("Codex account disconnect unavailable"); },
+  readUsage = null, resetUsage = null,
   renameAccount = async () => { throw Error("Codex account rename unavailable"); },
   setupAction = async () => { throw Error("Codex setup action unavailable"); },
   onError = () => {},
@@ -100,9 +116,9 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
   let closed = false;
   const quota = id => {
     if (tasks.has(id)) return tasks.get(id);
-    const task = runWorker(spawnCodexWorker, {
+    const task = (readUsage ? Promise.resolve().then(() => readUsage(id, abort.signal)) : runWorker(spawnCodexWorker, {
       operation: "read_usage", workerData: { kind: "quota", task: "read_usage", accountId: id }, signal: abort.signal,
-    }).then(value => ({ value, error: null }),
+    })).then(value => ({ value, error: null }),
       cause => ({ value: null, error: report("read_usage", cause) }))
       .finally(() => tasks.delete(id));
     tasks.set(id, task);
@@ -118,7 +134,7 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
       res.end(JSON.stringify(value));
     };
-    if (["accounts", "usage", "resets", "consume_reset", "select", "disconnect", "remove", "rename", "action"].includes(route)) {
+    if (["accounts", "usage", "resets", "consume_reset", "select", "clear-selection", "disconnect", "remove", "rename", "action"].includes(route)) {
       if (closed || req.headers.origin !== rendererOrigin ||
         req.headers.host !== "127.0.0.1:" + server.address()?.port) {
         res.writeHead(403); res.end(); return;
@@ -129,7 +145,10 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
       if (route === "accounts" && req.method === "GET" && !url.search) {
         run(async () => {
           const current = await getAccounts();
-          return { accounts: current.accounts || [], activeAccountId: current.activeAccountId ?? null,
+          return { accounts: (current.accounts || []).map(({ connected, ...item }) =>
+              ({ ...item, hasCredentials: item.hasCredentials ?? connected === true })),
+            selectedAccountId: current.selectedAccountId ?? current.activeAccountId ?? null,
+            authorizationSynced: current.authorizationSynced,
             running: current.running === true, verified: current.verified === true,
             ownedByPanel: current.ownedByPanel === true, reason: current.reason || null,
             errors: current.errors || [] };
@@ -150,7 +169,8 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
           validateResetRequest(accountId, consume, body.requestId, body.creditId);
           const key = "reset:" + accountId;
           if (tasks.has(key)) throw invalid("banked_reset", "Reset request already in progress");
-          const task = runWorker(spawnCodexWorker, {
+          const input = { accountId, consume, requestId: body.requestId, creditId: body.creditId };
+          const task = resetUsage ? Promise.resolve().then(() => resetUsage(input, abort.signal)) : runWorker(spawnCodexWorker, {
             operation: "banked_reset", workerData: { kind: "quota", task: "banked_reset", accountId, consume, requestId: body.requestId, creditId: body.creditId }, signal: abort.signal,
           });
           tasks.set(key, task);
@@ -162,22 +182,22 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
           const id = await readBody(req);
           if (!ID.test(id)) throw TypeError("Invalid account ID");
           const result = await selectAccount(id);
-          return { selected: result.activeAccountId };
+          return { selectedAccountId: result.selectedAccountId ?? result.activeAccountId ?? null };
         }, "select_account");
-      } else if (route === "disconnect" && req.method === "POST" && !url.search &&
+      } else if (["clear-selection", "disconnect"].includes(route) && req.method === "POST" && !url.search &&
         req.headers["content-type"]?.startsWith("text/plain")) {
         run(async () => {
-          if (await readBody(req)) throw TypeError("Disconnect does not accept an account ID");
+          if (await readBody(req)) throw TypeError("Clear selection does not accept an account ID");
           const result = await disconnectAccount();
-          return { activeAccountId: result.activeAccountId };
-        }, "disconnect_account");
+          return { selectedAccountId: result.selectedAccountId ?? result.activeAccountId ?? null };
+        }, "clear_selection");
       } else if (route === "remove" && req.method === "POST" && !url.search &&
         req.headers["content-type"]?.startsWith("text/plain")) {
         run(async () => {
           const id = await readBody(req);
           if (!ID.test(id)) throw TypeError("Invalid account ID");
           const result = await removeAccount(id);
-          return { activeAccountId: result.activeAccountId, removed: id };
+          return { selectedAccountId: result.selectedAccountId ?? result.activeAccountId ?? null, removed: id };
         }, "remove_account");
       } else if (route === "rename" && req.method === "POST" && !url.search &&
         req.headers["content-type"]?.startsWith("text/plain")) {
@@ -241,11 +261,12 @@ function setupStatus() {
 }
 
 /** Host-scoped owner. UI sends intent; this boundary owns setup policy and resources. */
-export function createCodexPlugin({ createGatewayImpl = createGateway, runAction = runCodexSetupAction,
+export function createCodexPlugin({ createGatewayImpl = createAccountService, runAction = runCodexSetupAction,
   readStatus = setupStatus, probe = probeCodexGatewayLive,
   openPanel = openCodexSetupPanel, closePanel = closeCodexSetupPanel, fetchImpl = fetch } = {}) {
   const errors = [];
   let gateway = null, mutation = Promise.resolve();
+  const accountOnly = createGatewayImpl === createAccountService;
   const record = error => { errors.push(error); };
   const fail = (operation, message, causes = []) => ({ source: "codex_gateway", operation,
     type: causes.length ? "dependency_error" : "state_error", message, data: [], causes });
@@ -254,18 +275,37 @@ export function createCodexPlugin({ createGatewayImpl = createGateway, runAction
     mutation = result.then(() => undefined, () => undefined); // queue state only; caller retains the rejection
     return result;
   };
-  async function startPanelGateway() {
+  async function startPanelGateway(suppliedKey = undefined) {
     if (gateway) return { running: true, verified: true, started: false, externallyManaged: false };
-    const apiKey = await runAction("local-key");
+    const apiKey = suppliedKey ?? await runAction("local-key");
     if (!apiKey) throw fail("setup_start", "Create the Codex local credential first");
-    const status = await probe({ key: apiKey });
-    if (status.running) return { ...status, started: false, externallyManaged: true };
-    const next = createGatewayImpl({ apiKey, onError: record });
+    if (!accountOnly) {
+      const status = await probe({ key: apiKey });
+      if (status.running) return { ...status, started: false, externallyManaged: true };
+    }
+    const next = createGatewayImpl({ apiKey, onError: record, fetchImpl });
     const value = await next.start();
     gateway = next;
-    return { running: true, verified: true, started: true, externallyManaged: false, connected: value.connected };
+    return { running: true, verified: true, started: true, externallyManaged: false,
+      ...(accountOnly ? { selectedAccountId: value.selectedAccountId, hasCredentials: value.hasCredentials } :
+        { connected: value.connected }) };
+  }
+  async function activateAccountService() {
+    if (!accountOnly) return;
+    await serial(async () => {
+      if (gateway) return;
+      const key = await runAction("local-key");
+      if (key) await startPanelGateway(key);
+    });
+  }
+  async function panelStatus() {
+    if (!accountOnly || !gateway) return { ...await readStatus(), ownedByPanel: gateway !== null };
+    const state = gateway.status();
+    return { ...state, hasKey: true, authenticated: state.hasCredentials === true,
+      authKnown: true, verified: true, ownedByPanel: true };
   }
   async function commandOnLiveGateway(operation, body) {
+    if (accountOnly) throw fail(operation, "Codex account service is not started");
     const key = await runAction("local-key");
     if (!key) throw fail(operation, "Codex local credential is missing");
     const response = await fetchImpl(`http://127.0.0.1:${DEFAULT_PORT}/v1/accounts/${operation}`, {
@@ -288,7 +328,7 @@ export function createCodexPlugin({ createGatewayImpl = createGateway, runAction
     switch (method) {
       case "ensure_key": return runAction("ensure-key");
       case "start": return startPanelGateway();
-      case "status": return { ...await readStatus(), ownedByPanel: gateway !== null };
+      case "status": return panelStatus();
       case "add_account": {
         await runAction("ensure-key");
         const state = await startPanelGateway();
@@ -320,9 +360,17 @@ export function createCodexPlugin({ createGatewayImpl = createGateway, runAction
         23: "uninstall" })[request?.api] || "invoke";
       try {
         switch (request?.api) {
-          case 13: return { value: extensionModels(), error: null };
+          case 13:
+            // Model registration is the Host lifecycle entry. Importing this
+            // module to provision the Native key has no activation side effect.
+            try { await activateAccountService(); }
+            catch (cause) { record(normalize_error(cause, { source: "codex_gateway", operation: "activate_account_service" })); }
+            return { value: extensionModels(accountOnly ? vendorModelEndpoint() : undefined), error: null };
           case 14: return { pluginId: "codex-gateway", entry: "panel.html" };
-          case 15: return await openPanel(request.input.instanceId, request.input.rendererOrigin, {
+          case 15: {
+            try { await activateAccountService(); }
+            catch (cause) { record(normalize_error(cause, { source: "codex_gateway", operation: "activate_account_service" })); }
+            return await openPanel(request.input.instanceId, request.input.rendererOrigin, {
             onError: record,
             getAccounts: async () => {
               if (gateway) return { ...gateway.status(), verified: true, ownedByPanel: true };
@@ -331,6 +379,14 @@ export function createCodexPlugin({ createGatewayImpl = createGateway, runAction
                 throw fail("list_accounts", state.reason || "Không đọc được tài khoản Codex.", state.errors || []);
               return { ...state, ownedByPanel: false };
             },
+            ...(accountOnly ? {
+              readUsage: (id, signal) => serial(async () => {
+                await startPanelGateway(); return gateway.readUsage(id, signal);
+              }),
+              resetUsage: (input, signal) => serial(async () => {
+                await startPanelGateway(); return gateway.resetUsage(input, signal);
+              }),
+            } : {}),
             selectAccount: accountId => serial(async () => {
               await runAction("ensure-key");
               const state = await startPanelGateway();
@@ -355,12 +411,14 @@ export function createCodexPlugin({ createGatewayImpl = createGateway, runAction
             }),
             setupAction: method => serial(() => panelAction(method)),
           });
+          }
           case 16: return await closePanel(request.input.instanceId);
-          case 17: return { ...await readStatus(), ownedByPanel: gateway !== null,
+          case 17: return { ...await panelStatus(),
             oauthPending: gateway?.status().login_pending === true };
           case 18: return await runAction("ensure-key");
           case 19: return await serial(startPanelGateway);
           case 20:
+            if (accountOnly) await serial(startPanelGateway);
             return gateway ? await gateway.beginLogin() : await commandOnLiveGateway("login");
           case 21:
             if (!gateway) return { stopped: false, externallyManaged: true };
@@ -372,7 +430,8 @@ export function createCodexPlugin({ createGatewayImpl = createGateway, runAction
             return { uninstalled: true, message: "Đã gỡ Codex Gateway" };
           case 1: {
             if (gateway) throw fail(operation, "Codex gateway already started");
-            const next = createGatewayImpl({ port: request.input?.port, onError: record });
+            const apiKey = accountOnly ? (await runAction("local-key")) : undefined;
+            const next = createGatewayImpl({ port: request.input?.port, onError: record, ...(accountOnly ? { apiKey, fetchImpl } : {}) });
             const value = await next.start(); gateway = next;
             return { value, error: null };
           }
@@ -446,21 +505,11 @@ export function runWorker(spawnWorker, { operation, workerData, signal, timeoutM
   });
 }
 
-/** Direct Node entrypoint: same canonical Plugin instance and startup lifecycle. */
+/** Direct Node entrypoint: account service only, never a legacy inference server. */
 async function runCodexCli() {
 if (process.argv.includes("--generate-key")) {
   console.log(randomBytes(32).toString("base64url"));
   process.exit(0);
-}
-
-// A user-scoped, DPAPI-protected key takes precedence over a stale shell
-// environment variable. The same key is stored in HH's Credential Manager.
-try {
-  const savedKey = readLocalApiKey();
-  if (savedKey !== null) process.env.CODEX_GATEWAY_API_KEY = savedKey;
-} catch (error) {
-  console.error(JSON.stringify(normalize_error(error, { source: "codex_gateway", operation: "read_local_key" }), null, 2));
-  process.exit(1);
 }
 
 const start = await plugin.invoke({ api: 1, input: {} });
@@ -468,25 +517,31 @@ if (start.error) {
   console.error(JSON.stringify(start.error, null, 2));
   process.exitCode = 1;
 } else {
-  console.log("Codex gateway running:", start.value.endpoint);
+  // No inference listener keeps this process alive. A referenced MessagePort
+  // holds the CLI lifecycle without periodic wakeups.
+  const lifetime = new MessageChannel();
+  lifetime.port1.on("message", () => {});
+  lifetime.port1.ref();
+  console.log("Codex account service running; inference is owned by Vendor:", vendorModelEndpoint());
   console.log("HH credential ID: codex-gateway/local");
-  console.log("HH credential value: CODEX_GATEWAY_API_KEY (Bearer prefix optional)");
-  if (!start.value.connected || process.argv.includes("--login")) {
+  if (process.argv.includes("--login")) {
     const login = await plugin.invoke({ api: 2, input: {} });
     if (login.error) {
       console.error(JSON.stringify(login.error, null, 2));
     } else {
-      console.log("Open this URL in a browser to connect Codex:");
+      console.log("Open this URL in a browser to add a Codex account:");
       console.log(login.value.authorize_url);
     }
   } else {
-    console.log("Codex OAuth account connected:", start.value.account_id);
+    console.log(start.value.selectedAccountId ? "Saved account selection restored." : "No account selected; use the extension panel to select one.");
   }
   let exiting = false;
   const close = async () => {
     if (exiting) return;
     exiting = true;
     const result = await plugin.invoke({ api: 4, input: {} });
+    lifetime.port1.close();
+    lifetime.port2.close();
     if (result.error) console.error(JSON.stringify(result.error, null, 2));
     process.exit(result.error ? 1 : 0);
   };
@@ -779,7 +834,7 @@ export async function testCodexResponse({ fetchImpl = fetch, key } = {}) {
   try {
     const credential = key === undefined ? readLocalApiKey() : key;
     if (!credential) throw fail("authentication_error", "Chưa có khóa gateway cục bộ.");
-    const reply = await fetchImpl("http://127.0.0.1:" + DEFAULT_PORT + "/v1/responses", {
+    const reply = await fetchImpl(vendorModelEndpoint(), {
       method: "POST", redirect: "error",
       headers: { Authorization: "Bearer " + credential, "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify({ model: "codex/gpt-5.6-sol", input: "Trả lời ngắn gọn: Codex OK.",
@@ -851,6 +906,7 @@ export async function readCodexAuthState({ key: suppliedKey } = {}) {
     const info = manager.status();
     return { hasKey: true, authenticated: info.connected === true,
       authKnown: true, expiresAt: Number.isFinite(info.expires_at) ? info.expires_at : null,
+      selectedAccountId: info.selectedAccountId, hasCredentials: info.hasCredentials,
       activeAccountId: info.activeAccountId, accounts: info.accounts, errors: [] };
   } catch (cause) {
     return { hasKey: true, authenticated: false, authKnown: false,
@@ -870,8 +926,10 @@ export async function collectCodexSetupStatus() {
     return { hasKey: false, authenticated: false, authKnown: false,
       running: false, verified: false, reason: error.message, errors: [error] };
   }
-  const [auth, service] = await Promise.all([readCodexAuthState({ key }), probeCodexGateway({ key })]);
-  return { ...auth, ...service, errors: [...auth.errors, ...service.errors] };
+  const auth = await readCodexAuthState({ key });
+  // The inactive account service reports its own status, not a legacy
+  // inference probe using the Native/vault key. Vendor is a separate owner.
+  return { ...auth, running: false, verified: false };
 }
 
 /** The status provider owns failure context; its thread only forwards a

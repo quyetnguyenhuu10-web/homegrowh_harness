@@ -1,7 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { resolve } from "node:path"
-import { backendLaunchConfig, backendExecutablePaths } from "../../backend-launch-config.mjs"
+import { resolve, join } from "node:path"
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { backendLaunchConfig, backendExecutablePaths, prepareManualLaunchStorage } from "../../backend-launch-config.mjs"
 
 const root = resolve("fixture-checkout")
 const path = (...parts) => resolve(root, ...parts)
@@ -18,7 +20,7 @@ test("explicit installations resolve deployed binaries, not checkout targets", (
 test("checkout build defaults and explicit executable overrides stay independent", () => {
   assert.deepEqual(backendExecutablePaths(root, { HH_ROOT_EXECUTABLE: "custom/root.exe" }, ".exe"), {
     rootEntry: path("custom/root.exe"),
-    chatEntry: path("workspace-backend/target/release/hh-chat-backend.exe"),
+    chatEntry: path("workspace-backend/build/release/hh-chat-backend.exe"),
   })
 })
 
@@ -73,4 +75,25 @@ test("explicitly independent runtime and registry locators remain supported", ()
   assert.equal(c.chatRuntime, path("chat/runtime.toml"))
   assert.equal(c.rootRegistry, path("root/protocol.json"))
   assert.equal(c.chatRegistry, path("chat/protocol.json"))
+})
+
+
+test("manual checkout startup uses existing configured storage without altering standalone deployment defaults", async () => {
+  const checkout = await mkdtemp(join(tmpdir(), "hh-manual-launch-"))
+  try {
+    await mkdir(join(checkout, "configs"))
+    await writeFile(join(checkout, "configs/backend.toml"), '[storage]\nconversation_root = "../existing-root"\ncatalog_db = "../existing-root/catalog.sqlite"')
+    await writeFile(join(checkout, "configs/chat-workspace.toml"), '[storage]\nworkspace_db_directory = "../existing-workspace"')
+    await mkdir(join(checkout, "existing-workspace"))
+    await writeFile(join(checkout, "existing-workspace/workspace.sqlite"), "fixture")
+    const env = prepareManualLaunchStorage(checkout, {})
+    assert.equal(env.HH_ROOT_DATABASE, join(checkout, "existing-root"))
+    assert.equal(env.HH_ROOT_CATALOG_DB, join(checkout, "existing-root/catalog.sqlite"))
+    assert.equal(env.HH_CHAT_WORKSPACE_ROOT, join(checkout, "existing-workspace"))
+    assert.equal(env.HH_CHAT_INITIAL_REPOSITORY, undefined)
+    const explicit = { HH_ROOT_DATABASE: "custom-root", HH_CHAT_APP_ROOT: "external-chat" }
+    assert.deepEqual(prepareManualLaunchStorage(checkout, explicit), explicit)
+    await rm(join(checkout, "existing-workspace/workspace.sqlite"))
+    assert.equal(prepareManualLaunchStorage(checkout, {}).HH_CHAT_INITIAL_REPOSITORY, checkout)
+  } finally { await rm(checkout, { recursive: true, force: true }) }
 })

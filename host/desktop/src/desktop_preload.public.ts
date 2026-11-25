@@ -29,6 +29,7 @@ import { createExtensionNotifications } from "./extension_notifications.owner.js
 import { createExtensionTabs, EXTENSION_STORE_ID } from "./extension_tabs.owner.js"
 import { createActiveRepositoryBuffer } from "./active_repository_buffer.owner.js";
 import type { ActiveRepository } from "./active_repository_buffer.owner.contract.js";
+import type { Conversation } from "@hh/desktop-protocol/types"
 import { createHostLanguageOwner } from "./language_owner.js";
 import type { HostLanguage } from "./language_owner.contract.js";
 import { installRightPanelHeaderToggle } from "./right_panel_header.owner.js"
@@ -63,6 +64,15 @@ const vendorConversations = createVendorConversationOwner({ error, uiProtocol: {
     { ...input, method: "vendor_conversation", action, extensionId }),
   publishTabTitle: (extensionId, title) => window.dispatchEvent(new CustomEvent(
     "hh:extension-tab-metadata", { detail: { extensionId, title } })),
+  captureSelection(extensionId, conversation) {
+    // Background retained vendor views must not select a repository.
+    if (extensionUi?.activeExtension() !== extensionId) return undefined
+    const intent = activeRepositories.selectionRevision()
+    return () => {
+      if (extensionUi?.activeExtension() !== extensionId || intent !== activeRepositories.selectionRevision()) return
+      void selectActiveConversation(conversation.id).catch(cause => extensionUi?.report(cause))
+    }
+  },
 })
 window.addEventListener("hh:extension-catalog-changed", () => vendorConversations.refresh())
 const requestedVendorConversations = new Map<string, string>()
@@ -107,7 +117,7 @@ const contributions = createViewContributionOwner({ language: languageOwner,
       }
     } }
   } })
-const activeRepositories = createActiveRepositoryBuffer()
+const activeRepositories = createActiveRepositoryBuffer(cause => extensionUi?.report(cause))
 const workspaceContributions = createViewContributionOwner({ runtimeId: "hh-host-workspace-content",
   protocol: { error, object, normalizeError: normalize_error },
   slotIds: { topbar: "hh-host-workspace-topbar", ...WORKSPACE_FRAME_SLOTS }, language: languageOwner })
@@ -119,6 +129,45 @@ let updateUi: ReturnType<typeof installDesktopUpdateViewOwner> | null = null
 let navigationHandler: ((location: DesktopNavigationLocation) => Promise<void>) | null = null
 let rightPanelOverlay: HostOverlayHandle | null = null
 let dismissHostOverlayFromNativeChild: (() => void) | null = null
+
+// Host owns selection and projects repository membership from the accepted
+// Workspace catalog, never from transcript rows or per-selection HTTP calls.
+const syncExtensionSelection = () => {
+  const current = activeRepositories.current()
+  extensionUi?.setConversation(current?.conversationId ?? "", current?.conversationId === null ? current.repositoryPath : undefined)
+}
+const acceptConversationCatalog = (conversations: Conversation[], paths?: string[], expectedRevision?: number) => {
+  if (!Array.isArray(conversations) || !conversations.every(row => object(row) && typeof row.id === "string"
+    && typeof row.repositoryPath === "string" && typeof row.title === "string")
+    || paths !== undefined && (!Array.isArray(paths) || !paths.every(path => typeof path === "string")))
+    throw error("active_repository", "Workspace returned invalid conversation catalog")
+  if (!activeRepositories.replaceCatalog(conversations, paths, expectedRevision)) return false
+  syncExtensionSelection()
+  vendorConversations.refresh(conversations)
+  return true
+}
+let catalogRecovery: Promise<void> | undefined
+const recoverConversationCatalog = () => {
+  if (catalogRecovery) return catalogRecovery
+  const revision = activeRepositories.catalogRevision()
+  const task = (async () => {
+    const result: Result = await ipcRenderer.invoke("desktop:chat-request", { method: "bootstrap" })
+    if (result.error) throw result.error
+    if (!object(result.value) || !Array.isArray(result.value.conversations))
+      throw error("active_repository", "Workspace returned invalid catalog snapshot")
+    acceptConversationCatalog(result.value.conversations as Conversation[], result.value.repositoryPaths as string[] | undefined, revision)
+  })().finally(() => { if (catalogRecovery === task) catalogRecovery = undefined })
+  catalogRecovery = task
+  return task
+}
+const selectActiveConversation = async (conversationId: string): Promise<boolean> => {
+  const known = activeRepositories.select(conversationId)
+  const intent = activeRepositories.selectionRevision()
+  syncExtensionSelection()
+  // One-shot recovery only for a missing link (e.g. promotion before SSE).
+  if (!known) await recoverConversationCatalog()
+  return intent === activeRepositories.selectionRevision() && activeRepositories.current()?.conversationId === conversationId
+}
 
 const chatSurfaceResult = async <T>(channel: string, ...args: unknown[]): Promise<T> => {
   const response: Result<T> = await ipcRenderer.invoke(channel, ...args)
@@ -202,7 +251,7 @@ ipcRenderer.on("desktop:chat-surface-ui-action", (_event, value: unknown) => {
     if (object(value.event.intent) && value.event.intent.action === "select") {
       void (async () => {
         if (!extensionUi) return
-        extensionUi.setConversation(sidebar.conversationId)
+        if (!await selectActiveConversation(sidebar.conversationId)) return
         await extensionUi.openInstalled(id)
         if (contributions.current() === id) dispatch()
       })().catch(cause => extensionUi?.report(cause))
@@ -561,9 +610,10 @@ contextBridge.exposeInMainWorld("desktopNative", {
     open: async (conversation: import("@hh/desktop-protocol/types").Conversation) => {
       const id = conversation.chat_vendor?.extension_id
       if (id && extensionUi) {
-        extensionUi.setConversation(conversation.id)
-        activeRepositories.publish({ conversationId: conversation.id, repositoryPath: conversation.repositoryPath })
+        if (!await selectActiveConversation(conversation.id)) return
+        const intent = activeRepositories.selectionRevision()
         const result: Result = await ipcRenderer.invoke("desktop:extension-command", { method: "list" })
+        if (intent !== activeRepositories.selectionRevision()) return
         if (result.error) throw result.error
         const entries = result.value as { id: string; installed: boolean }[]
         if (entries.some(entry => entry.id === id && entry.installed)) {
@@ -571,6 +621,7 @@ contextBridge.exposeInMainWorld("desktopNative", {
           try { await extensionUi.openInstalled(id) }
           finally { if (requestedVendorConversations.get(id) === conversation.id) requestedVendorConversations.delete(id) }
         }
+        if (activeRepositories.current()?.conversationId !== conversation.id) return
       }
       await vendorConversations.open(conversation)
     },
@@ -588,10 +639,11 @@ contextBridge.exposeInMainWorld("desktopNative", {
       const authorized: Result = await ipcRenderer.invoke("desktop:extension-command", {
         method: "vendor_conversation", action: "authorize", extensionId, conversationId })
       if (authorized.error) throw authorized.error
-      await vendorConversations.open(authorized.value as import("@hh/desktop-protocol/types").Conversation)
+      const createdConversation = authorized.value as Conversation
+      await vendorConversations.open(createdConversation)
     },
     subscribe: (listener: () => void) => vendorConversations.subscribe(listener),
-    refresh: (conversations: import("@hh/desktop-protocol/types").Conversation[]) => vendorConversations.refresh(conversations),
+    refresh: (conversations: Conversation[]) => acceptConversationCatalog(conversations),
     async mountIcon(id: string, slotId: string) {
       const result: Result = await ipcRenderer.invoke("desktop:extension-command", { method: "list" })
       if (result.error) throw result.error
@@ -616,8 +668,16 @@ contextBridge.exposeInMainWorld("desktopNative", {
       extensionUi.updatePage(ownerId, page)
     },
   },
-  extensionConversation: (conversationId: string) => extensionUi?.setConversation(conversationId),
-  activeRepository: (value: ActiveRepository) => activeRepositories.publish(value),
+  extensionConversation: (conversationId: string) => selectActiveConversation(conversationId),
+  conversationCatalog: (conversations: Conversation[], paths?: string[]) => acceptConversationCatalog(conversations, paths),
+  rememberRepository: (repositoryPath: string) => activeRepositories.rememberRepository(repositoryPath),
+  selectDraftRepository: (repositoryPath: string) => {
+    const accepted = activeRepositories.selectDraft(repositoryPath)
+    syncExtensionSelection()
+    return accepted
+  },
+  clearRepositorySelection: () => { activeRepositories.clear(); syncExtensionSelection() },
+  activeRepository: (value: ActiveRepository) => value.conversationId ? selectActiveConversation(value.conversationId) : Promise.resolve(false),
   chooseRepository: (): Promise<string | null> => ipcRenderer.invoke("desktop:choose-repository"),
   openRepository: (path: string): Promise<Result<true>> => ipcRenderer.invoke("desktop:open-repository", path),
   copyText: (value: string): Promise<Result<true>> =>
@@ -643,7 +703,7 @@ contextBridge.exposeInMainWorld("hostViewRegistry", {
       extensionId: view.extensionId, switchLifecycle: view.switchLifecycle ?? "dispose",
     })
   },
-  registerBuffer(extensionId: string, listener: (value: ActiveRepository) => void) {
+  registerBuffer(extensionId: string, listener: (value: ActiveRepository | null) => void) {
     // Mount registration can synchronously subscribe before the disposer has
     // been committed. Authority comes from the same validated view owner.
     if (!contributions.ownsView(extensionId))

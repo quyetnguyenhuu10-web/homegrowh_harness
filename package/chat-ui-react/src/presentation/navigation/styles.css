@@ -90,6 +90,7 @@
  * left-panel__scroll-region's overflow clip, making the bar invisible.
  * Collapsed repository lists keep their existing hover-only scrollbars. */
 .hh-ui .left-panel__nav {
+  position: relative;
   margin-right: 0;
   padding-right: 10px;
   overscroll-behavior: contain;
@@ -253,6 +254,30 @@
   .hh-ui.hh-chat-layout > .left-panel-host { width: 220px; }
 }
 .hh-ui .left-panel__conversation-row { position: relative; min-width: 0; flex: none; }
+/* The actual selected row sticks inside the bounded repository preview.
+ * The outer edge slot handles clipping by the repository fold or outer nav. */
+.hh-ui .left-panel__nav[data-selected-sticky="true"]
+  .left-panel__project-conversation-viewport.is-collapsed .left-panel__project-conversation-list
+  > .left-panel__conversation-row:has(> .left-panel__conversation.is-active) {
+  position: sticky;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  background: var(--left-panel-bg);
+  border-radius: var(--left-panel-radius-control);
+}
+.hh-ui .left-panel__nav > .left-panel__sticky-conversation {
+  position: absolute;
+  top: var(--selected-sticky-top);
+  left: var(--selected-sticky-left);
+  width: var(--selected-sticky-width);
+  z-index: 5;
+  background: var(--left-panel-bg);
+  border-radius: var(--left-panel-radius-control);
+}
+.hh-ui .left-panel__nav .left-panel__conversation-row[inert]:not(.left-panel__sticky-conversation) {
+  visibility: hidden;
+}
 .hh-ui .left-panel__conversation-row > .left-panel__conversation {
   width: 100%;
   /* Hidden three-dot actions must not reserve title width. */

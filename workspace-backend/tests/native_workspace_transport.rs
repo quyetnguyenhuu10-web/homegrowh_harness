@@ -284,12 +284,16 @@ async fn physical_inbox(endpoint: &str) {
             terminal_id: "term-fixture".into(),
             kind: DeltaKind::Output,
             bytes_base64: "AP+AQUJD".into(),
+            started_at_ms: None,
+            finished_at_ms: None,
         },
         TerminalDeltaFrame {
             conversation_id: conversation.into(),
             terminal_id: "term-fixture".into(),
             kind: DeltaKind::Completed,
             bytes_base64: String::new(),
+            started_at_ms: Some(1000),
+            finished_at_ms: Some(2000),
         },
     ];
     for (index, frame) in frames.iter().enumerate() {

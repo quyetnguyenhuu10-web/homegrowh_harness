@@ -5,7 +5,7 @@ declare global {
     hostViewRegistry: {
       register(value: { extensionId: string; viewIds: string[]; switchLifecycle: "dispose"; tabMode?: "independent";
         language: OpenFilePanelLanguage["language"]; mount(context: OpenFileMountContext): () => void }): void
-      registerBuffer(id: string, receive: (value: { repositoryPath: string }) => void): () => void
+      registerBuffer(id: string, receive: (value: { repositoryPath: string } | null) => void): () => void
       activateTabs?(extensionId: string): void
     }
     hhOpenFileRuntime?: { mount(element: HTMLElement, base: string): () => void }

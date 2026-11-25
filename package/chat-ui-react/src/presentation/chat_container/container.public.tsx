@@ -355,16 +355,16 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
 
 /** Execute parent metadata is a presentation header, never a child tool row.
  * The tool renderer/scroll owner stays attached to the children only. */
-function ExecuteReasonSection({ group, rowId, animated, children }: {
+function ExecuteReasonSection({ group, rowId, animated, enterOnMount, children }: {
   group: ReasonSegment; rowId: (item: ChatRenderItem) => string
-  animated: boolean; children: ReactNode
+  animated: boolean; enterOnMount: boolean; children: ReactNode
 }) {
   const [expanded, setExpanded] = useState(true)
   const contentId = useId()
   return <section className="execute-reason-branch" data-row-id={rowId(group.parent)}
     data-execute-status-message={group.statusMessage} data-execute-parent-count={group.parentRows.length}>
     <span className="execute-reason-marker" aria-hidden="true">
-      <GoalFlagIcon animated={animated}/>
+      <GoalFlagIcon animated={animated} enterOnMount={enterOnMount}/>
     </span>
     <button type="button" className="execute-reason-label" aria-expanded={expanded}
       aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
@@ -376,17 +376,52 @@ function ExecuteReasonSection({ group, rowId, animated, children }: {
   </section>
 }
 
+/** Animate only the painted rail, never the transcript's measured layout.
+ * Existing and staged history retain the normal inset-based geometry. */
+function ExecuteReasonRun({ live, children }: { live: boolean; children: ReactNode }) {
+  const element = useRef<HTMLDivElement>(null)
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    const run = element.current
+    const alreadyMounted = mounted.current
+    mounted.current = true
+    if (!run || !live) return
+    const rail = () => getComputedStyle(run, "::before")
+    const resize = () => {
+      const style = rail()
+      const top = parseFloat(style.getPropertyValue("--execute-rail-top"))
+      const bottom = parseFloat(style.getPropertyValue("--execute-rail-bottom"))
+      const height = Math.max(0, run.getBoundingClientRect().height - top - bottom)
+      run.style.setProperty("--execute-rail-height", `${height}px`)
+    }
+    const baseline = alreadyMounted ? parseFloat(rail().height) || 0 : 0
+    run.style.setProperty("--execute-rail-height", `${baseline}px`)
+    run.dataset.railMotion = "on"
+    // Resolve the starting height before admitting the next measured target.
+    void rail().height
+    const observer = new ResizeObserver(resize)
+    observer.observe(run)
+    return () => {
+      observer.disconnect()
+      delete run.dataset.railMotion
+      run.style.removeProperty("--execute-rail-height")
+    }
+  }, [live])
+  return <div className="execute-reason-run" ref={element}>{children}</div>
+}
+
 /** An unchanged historical run must not remeasure its nested scroller whenever
  * an unrelated live row or composer status updates. Rows in the render buffer
  * are immutable; only a run containing a replaced row needs another render. */
 const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActive,
   renderRowId, captureHeight, streamAnimation, terminalRequestBuffer, copyText,
-  activeExecuteCallId,
+  activeExecuteCallId, liveRun,
   imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession, sendUserStarts,
 }: {
   items: readonly ChatRenderItem[]
   sweepActive: boolean
   activeExecuteCallId: string | null
+  liveRun: boolean
   renderRowId: (item: ChatRenderItem) => string
   captureHeight: CaptureTokenHeight
   streamAnimation?: ChatContainerOptions["streamAnimation"]
@@ -432,7 +467,9 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
     return <div className="transcript-row transcript-row--tool transcript-row--ai-bubble-group execute-status-tool-run"
       data-row-id={rowId}>
       {sections.map(section => section.kind === "reasons"
-      ? <div className="execute-reason-run" key={renderRowId(section.groups[0].kind === "reason" ? section.groups[0].parent : section.groups[0].row)}>
+      ? <ExecuteReasonRun key={renderRowId(section.groups[0].kind === "reason" ? section.groups[0].parent : section.groups[0].row)}
+          live={liveRun && (section === sections.at(-1) || section.groups.some(group => group.kind === "reason"
+            && group.parentRows.some(row => row.callId === activeExecuteCallId)))}>
           {section.groups.map(group => group.kind === "error"
             ? <SendErrorRow key={renderRowId(group.row)} rowId={renderRowId(group.row)} item={group.row}
                 copyText={copyText} onCopyError={onCopyError}/>
@@ -442,10 +479,13 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
                   ? cancelTool(group.row.payload, renderRowId(group.row))
                   : group.row.name === "retry" && isRetryPayload(group.row.payload)
                     ? retryTool(group.row.payload, renderRowId(group.row))
+                    : group.row.name === "summary" && isSummaryPayload(group.row.payload)
+                      ? summaryTool(group.row.payload, renderRowId(group.row), group.row.lifecycle)
                     : <section className="execute-reason-branch session-control-branch" data-row-id={renderRowId(group.row)}><span className="execute-reason-label">Invalid {group.row.name} payload</span></section>}
               </Fragment>
             : <ExecuteReasonSection key={renderRowId(group.parent)}
             group={group} rowId={renderRowId}
+            enterOnMount={liveRun}
             animated={activeExecuteCallId !== null
               && group.parentRows.some(row => row.callId === activeExecuteCallId)}>
             {group.children.length > 0 && <ToolGroupScroll
@@ -454,7 +494,7 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
               {renderItems(group.children)}
             </ToolGroupScroll>}
           </ExecuteReasonSection>)}
-        </div>
+        </ExecuteReasonRun>
       : <ToolGroupScroll rowId={renderRowId(section.children[0])}
           key={renderRowId(section.children[0])} items={section.children}
           sweepActive={sweepActive}>
@@ -494,8 +534,13 @@ export function ChatContainer(options: ChatContainerOptions) {
   const activeRowIndex = options.activeSession ? transcript.rows.findIndex(row =>
     row.type === "user" && (row.inputId === options.activeSession?.sendId
       || row.id === options.activeSession?.sendId)) : -1
-  const activeTodoTasks = activeRowIndex < 0 ? undefined
-    : latestTodoTasks(transcript.rows.slice(activeRowIndex + 1))
+  // A bounded history window may have evicted the active Send's user row.
+  // Correlated tool rows still identify the current Send unambiguously.
+  const activeTodoTasks = !options.activeSession ? undefined
+    : latestTodoTasks(transcript.rows.filter((row, index) =>
+        row.sendId !== undefined ? row.sendId === options.activeSession?.sendId
+          : row.activeSessionId !== undefined ? row.activeSessionId === options.activeSession?.sendId
+          : activeRowIndex >= 0 && index > activeRowIndex))
   const inputBuffer = useMemo(() => ({ push(input: Parameters<typeof options.inputBuffer.push>[0], onPrepared?: () => void) {
     const id = options.conversationId
     if (!id) {
@@ -639,6 +684,9 @@ export function ChatContainer(options: ChatContainerOptions) {
     // Thinking/Reply (and a new User) terminate that tool run immediately.
     // Hidden staged pages never run an independent animation loop.
     const activeExecuteCallId = active ? latestAnimatedExecuteCallId(items) : null
+    // The same presentation owner that admits the moving Goal also admits
+    // its entrance and connector. Session metadata can arrive after the
+    // tool rows; requiring it here silently skips the initial animation.
     return (
     <div key={pane} className={active ? "chat-transcript" : "chat-transcript chat-transcript--staged"}
       ref={active ? transcript.scroll : transcript.stagingScroll}
@@ -680,6 +728,10 @@ export function ChatContainer(options: ChatContainerOptions) {
         </div>)}
         {groups.map((group, groupIndex) => <Fragment key={renderRowId(group[0]!)}>
           <ChatTranscriptGroup items={group} sweepActive={sweeps[groupIndex] ?? false}
+            liveRun={active && ((activeExecuteCallId !== null && group.some(item => item.type === "tool"
+                  && item.name === "execute_reason" && item.callId === activeExecuteCallId))
+              || (!!options.activeSession && !transcript.hasNewer && !transcript.stagedPage
+                && !options.transcriptLoading && groupIndex === groups.length - 1))}
             activeExecuteCallId={activeExecuteCallId !== null && group.some(item =>
               item.type === "tool" && item.name === "execute_reason"
                 && item.callId === activeExecuteCallId) ? activeExecuteCallId : null}

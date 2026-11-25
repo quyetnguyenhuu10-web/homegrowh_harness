@@ -1,8 +1,8 @@
 # Standalone Rust Chat backend
 
 The Rust crate has its own manifest, lockfile, Rust source, and compile-time
-assets. Copy the crate (excluding target) to a clean repository and build
-`cargo build --locked --release --manifest-path Cargo.toml --target-dir target`.
+assets. Copy the crate (excluding build) to a clean repository and build
+`cargo build --locked --release --manifest-path Cargo.toml --target-dir build`.
 No Root, Desktop or TypeScript source is required.
 
 For a separate installation, copy the contents of this standalone directory to

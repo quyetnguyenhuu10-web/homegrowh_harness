@@ -365,11 +365,12 @@ int main(int argc, char** argv)
                 desktop_address = delta_address;
                 registry.emplace(
                     port, workspace, runtime, timeout,
-                    [hub, desktop_deltas](const std::string& id, std::string_view bytes, bool completed)
+                    [hub, desktop_deltas](const std::string& id, std::string_view bytes, bool completed,
+                                          TerminalRegistry::CompletionTimes completion_times)
                     {
                         hub->publish(id, bytes, completed);
                         if (desktop_deltas)
-                            desktop_deltas->publish(id, bytes, completed);
+                            desktop_deltas->publish(id, bytes, completed, completion_times);
                     },
                     conversation_db_path);
                 owner = claimed_owner;
@@ -430,10 +431,16 @@ int main(int argc, char** argv)
             }
             else
             {
+                // A permanently failed delta owner cannot silently accept a new
+                // terminal. Management/kill still remain available for cleanup.
+                if (desktop_deltas && operation == "terminal_run")
+                    desktop_deltas->check();
                 result = {{"ok", true},
                           {"value", registry->execute(plan, {}, network, host_loopback, command_grants,
                                                       trusted_unsandboxed)},
                           {"error", nullptr}};
+                if (desktop_deltas && operation == "terminal_run")
+                    desktop_deltas->check();
             }
         }
         catch (...)

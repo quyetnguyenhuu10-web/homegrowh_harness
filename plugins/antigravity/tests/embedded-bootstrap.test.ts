@@ -127,8 +127,8 @@ test("Antigravity restores selected account and quota while Navigation is displa
     const route = url.pathname.split("/").at(-1)!;
     calls.push(route);
     if (route === "state") return {
-      accounts: [{ id, label: "Saved Google", selected: true }],
-      activeAccountId: id, connected: true,
+      accounts: [{ id, label: "Saved Google", selected: true, hasCredentials: true }],
+      selectedAccountId: id, hasCredentials: true,
     };
     if (route === "quota") {
       assert.equal(JSON.parse(options.body as string).id, id);
@@ -161,7 +161,7 @@ test("Antigravity with no saved account remains in Navigation without OAuth", as
     const route = url.pathname.split("/").at(-1)!;
     calls.push(route);
     assert.equal(route, "state");
-    return { accounts: [], activeAccountId: null, connected: false };
+    return { accounts: [], selectedAccountId: null, hasCredentials: false };
   });
   try {
     assert.deepEqual(calls, ["state"]);
@@ -176,8 +176,8 @@ test("Antigravity delete confirmation and menus never escape a hidden Accounts o
     const route = url.pathname.split("/").at(-1)!;
     calls.push(route);
     if (route === "state") return {
-      accounts: [{ id, label: "Saved Google", selected: true }],
-      activeAccountId: id, connected: true,
+      accounts: [{ id, label: "Saved Google", selected: true, hasCredentials: true }],
+      selectedAccountId: id, hasCredentials: true,
     };
     if (route === "quota") return { plan: "pro", entries: [
       { key: "session", category: "session", name: "5h",

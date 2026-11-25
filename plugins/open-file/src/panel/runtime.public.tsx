@@ -36,9 +36,10 @@ class ViewBoundary extends Component<{ children: ReactNode; onError(cause: unkno
 }
 function Panel({ client, base, tabKey, registerRepository }: {
   client: Client; base: string; tabKey: number;
-  registerRepository(receive: (value: { repositoryPath: string }) => void): () => void
+  registerRepository(receive: (value: { repositoryPath: string } | null) => void): () => void
 }) {
   const [status, setStatus] = useState<Status | null>(null)
+  const [noRepository, setNoRepository] = useState(false)
   const [changes, setChanges] = useState<Changes | null>(null)
   const [selection, setSelection] = useState<string | null>(null)
   const onMissingPath = useCallback((path: string) => {
@@ -81,6 +82,8 @@ function Panel({ client, base, tabKey, registerRepository }: {
       const current = ++generation.current
       repositoryRef.current = key ?? null
       setStatus(null); setSelection(null); setChanges(null); setFilter(""); setSource(false)
+      setNoRepository(!repositoryPath)
+      if (!repositoryPath) return
       void (async () => {
         if (repositoryPath) await client.invoke("set_repository", { repositoryPath, force })
         if (current !== generation.current || !live.current) return
@@ -89,7 +92,7 @@ function Panel({ client, base, tabKey, registerRepository }: {
         setStatus(next); setLoadKey(value => value + 1)
       })().catch(cause => { if (live.current && current === generation.current) { repositoryRef.current = null; onError(cause) } })
     }
-    const unregister = registerRepository(value => load(value.repositoryPath))
+    const unregister = registerRepository(value => load(value?.repositoryPath))
     return () => { live.current = false; ++generation.current; unregister?.() }
   }, [client, refresh, onError, registerRepository])
   useEffect(() => {
@@ -133,7 +136,7 @@ function Panel({ client, base, tabKey, registerRepository }: {
       </button>
     </header>
     {BannerStack}
-    {!status ? <p className="of-hint" role="status">{hasError ? "Không thể hoàn thành thao tác" : "Đang tải…"}</p> :
+    {!status ? <p className="of-hint" role="status">{noRepository ? "Chưa chọn repository" : hasError ? "Không thể hoàn thành thao tác" : "Đang tải…"}</p> :
       <div className="of-body" data-tree-visible={treeVisible} ref={body} style={{ "--of-tree-width": `${width}px` } as React.CSSProperties}>
         <ViewBoundary key={`view-${loadKey}-${selection ?? ""}`} onError={onError}>
           {selection ? <FileView key={`${loadKey}-${selection}`} client={client} epoch={status.epoch} path={selection} tabKey={tabKey} repositoryPath={status.path}
@@ -165,15 +168,15 @@ function PanelTabs({ base }: { base: string }) {
   const owned = ownerRef.current
   const [pageKeys, setPageKeys] = useState<number[]>([0])
   const [activeKey, setActiveKey] = useState(0)
-  const repositoryRef = useRef<{ repositoryPath: string } | null>(null)
-  const listeners = useRef(new Set<(value: { repositoryPath: string }) => void>())
-  const registerRepository = useCallback((receive: (value: { repositoryPath: string }) => void) => {
+  const repositoryRef = useRef<{ repositoryPath: string } | null | undefined>(undefined)
+  const listeners = useRef(new Set<(value: { repositoryPath: string } | null) => void>())
+  const registerRepository = useCallback((receive: (value: { repositoryPath: string } | null) => void) => {
     listeners.current.add(receive)
-    if (repositoryRef.current) receive(repositoryRef.current)
+    if (repositoryRef.current !== undefined) receive(repositoryRef.current)
     return () => { listeners.current.delete(receive) }
   }, [])
   useLayoutEffect(() => {
-    const received = (value: { repositoryPath: string }) => {
+    const received = (value: { repositoryPath: string } | null) => {
       repositoryRef.current = value
       for (const listener of listeners.current) listener(value)
     }

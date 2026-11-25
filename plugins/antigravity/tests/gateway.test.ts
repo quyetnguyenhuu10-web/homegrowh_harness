@@ -4,7 +4,8 @@ import { createServer } from "node:http"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 const generated = fileURLToPath(new URL("../dist/index.js", import.meta.url))
-const { createGateway, toAntigravityRequest, plugin } = await import(pathToFileURL(generated).href)
+const { createGateway, toAntigravityRequest, createAntigravityPlugin } = await import(pathToFileURL(generated).href)
+const plugin = createAntigravityPlugin({ readKey: () => null })
 const LOCAL_KEY = "gateway-testing-local-key-1234567890abcdef"
 
 async function unusedPort(): Promise<number> {
@@ -50,6 +51,7 @@ test("Every registered model has an Antigravity wire mapping within the Host mod
   assert.equal(new Set(ids).size, ids.length)
   for (const model of result.value) {
     assert.match(model.model_id, /^antigravity\//)
+    assert.equal(model.active_endpoint, "http://127.0.0.1:20128/v1/antigravity/responses")
     const wire = toAntigravityRequest({ ...request, reasoning: model.reasoning_efforts.length
       ? { effort: model.reasoning_effort } : undefined, model: model.model_id }, {
       projectId: "test-project", model: model.model_id, sessionId: "model-validation",

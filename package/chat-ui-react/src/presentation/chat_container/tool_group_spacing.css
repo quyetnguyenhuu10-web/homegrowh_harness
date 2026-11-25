@@ -1,7 +1,7 @@
 /* Consecutive tool runs share one bounded viewport. */
 .hh-chat-container {
   /* Space between two tools belonging to the same consecutive run. */
-  --tool-group-item-gap: 0px;
+  --tool-group-item-gap: 3px;
 
   /* A tool header itself was 32–34px high, adding visible space even at gap 0. */
   --tool-group-header-min-height: 25px;
@@ -274,7 +274,7 @@
   border: 0;
   color: var(--request-ink);
   background: transparent;
-  font: 500 var(--chat-font-size)/1.5 var(--hh-interface-font);
+  font: var(--tool-header-font-weight) var(--chat-font-size)/1.5 var(--hh-interface-font);
   text-align: left;
   cursor: pointer;
 }
@@ -331,7 +331,7 @@
 }
 .hh-chat-container .workspace-access-inline__title {
   display: block;
-  font: 500 var(--chat-font-size)/1.5 var(--hh-interface-font);
+  font: var(--tool-header-font-weight) var(--chat-font-size)/1.5 var(--hh-interface-font);
   color: var(--request-ink);
   background: none;
   -webkit-text-fill-color: currentColor;
@@ -541,6 +541,8 @@
 .hh-chat-container .execute-reason-run {
   --execute-rail-center: 8px;
   --execute-rail-width: 1px;
+  --execute-rail-top: 45.4875px;
+  --execute-rail-bottom: 8px;
   --execute-marker-size: 18px;
   --execute-content-inset: 22px;
   position: relative;
@@ -563,14 +565,20 @@
   top: 2.2375px;
 }
 .hh-chat-container .execute-status-tool-run > .execute-reason-run:first-child::before {
-  top: 27.4875px;
+  --execute-rail-top: 27.4875px;
 }
 .hh-chat-container .execute-reason-run::before {
   content: "";
   position: absolute;
-  inset: 45.4875px auto 8px calc(var(--execute-rail-center) - var(--execute-rail-width) / 2);
+  inset: var(--execute-rail-top) auto var(--execute-rail-bottom) calc(var(--execute-rail-center) - var(--execute-rail-width) / 2);
   width: var(--execute-rail-width);
   background: #393939;
+  pointer-events: none;
+}
+.hh-chat-container .execute-reason-run[data-rail-motion="on"]::before {
+  height: var(--execute-rail-height, 0px);
+  bottom: auto;
+  transition: height 380ms cubic-bezier(.42,0,.34,1);
 }
 .hh-chat-container .execute-reason-run:not(:has(.execute-reason-children:not([hidden]) .tool-group))::before {
   display: none;
@@ -591,7 +599,7 @@
    * The default palette remains unchanged when no override is selected. */
   color: var(--chat-tool-color, #a3a3a3);
   text-align: left;
-  font: 500 14.5px/1.55 var(--chat-tool-font, var(--hh-interface-font));
+  font: var(--tool-header-font-weight) 14.5px/1.55 var(--chat-tool-font, var(--hh-interface-font));
   cursor: pointer;
 }
 .hh-chat-container .execute-reason-label:hover,
@@ -627,9 +635,52 @@
   width: 100%;
   height: 100%;
 }
+/* Goal 2: the entrance only plays on a newly mounted live status. The
+ * parent orbit groups remain still while the child paths draw. */
+.hh-chat-container .goal-flag--animated { overflow: visible; }
+.hh-chat-container .goal-flag--animated :is(.goal-flag__ring, .goal-flag__orbit) {
+  transform-box: view-box;
+  transform-origin: 50% 54.1666667%;
+}
+.hh-chat-container .goal-flag[data-goal-stage="entrance"] .goal-flag__ring {
+  stroke-dasharray: 1 1;
+  animation: hh-goal-target-draw 480ms cubic-bezier(.22,.72,.24,1) both;
+}
+.hh-chat-container .goal-flag[data-goal-stage="entrance"] .goal-flag__ring--outer { animation-delay: 170ms; }
+.hh-chat-container .goal-flag[data-goal-stage="entrance"] .goal-flag__arrival {
+  animation: hh-goal-flag-arrival 560ms cubic-bezier(.16,.76,.24,1) 110ms both;
+}
+@keyframes hh-goal-target-draw {
+  from { stroke-dashoffset: 1; opacity: 0; transform: scale(.18); }
+  14% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 1; transform: scale(1); }
+}
+@keyframes hh-goal-flag-arrival {
+  from { opacity: 0; transform: translateY(-12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* Goal 3: continuous rotation begins at the settled entrance angle.
+ * Opposite directions and distinct periods create a changing phase without
+ * snapping the outer arc to a negative-delay angle during the handoff. */
+.hh-chat-container .goal-flag[data-goal-stage="orbit"] .goal-flag__orbit--inner {
+  animation: hh-goal-orbit-inner 3.6s linear infinite;
+}
+.hh-chat-container .goal-flag[data-goal-stage="orbit"] .goal-flag__orbit--outer {
+  animation: hh-goal-orbit-outer 4.2s linear infinite;
+}
+@keyframes hh-goal-orbit-inner {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes hh-goal-orbit-outer {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-360deg); }
+}
+.hh-chat-container .goal-flag[data-goal-paused="true"] :is(.goal-flag__ring, .goal-flag__arrival, .goal-flag__orbit) {
+  animation-play-state: paused;
+}
 .hh-chat-container .execute-reason-children .tool-group {
   --tool-header-text-size: 14.5px;
-  --tool-header-font-weight: 500;
   margin: 0;
 }
 .hh-chat-container .execute-reason-children .tool-row {
@@ -647,7 +698,8 @@
  * Preserve the original Goal-only run geometry and tool typography. */
 .hh-chat-container .execute-reason-run:has(> :is(.send-error-branch, .session-control-branch)):has(> .execute-reason-branch + .execute-reason-branch)::before {
   display: block;
-  inset: 15px auto 18px calc(var(--execute-rail-center) - var(--execute-rail-width) / 2);
+  --execute-rail-top: 15px;
+  --execute-rail-bottom: 18px;
 }
 .hh-chat-container .execute-reason-run:has(> :is(.send-error-branch, .session-control-branch)) .execute-reason-marker::before {
   left: calc(50% - 1px); top: -8px; height: 34px;
@@ -664,4 +716,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hh-chat-container .send-error-chevron { transition: none; }
+  .hh-chat-container .execute-reason-run[data-rail-motion="on"]::before { transition: none; }
+  .hh-chat-container .goal-flag[data-goal-stage] :is(.goal-flag__ring, .goal-flag__arrival, .goal-flag__orbit) {
+    animation: none;
+    stroke-dasharray: none;
+  }
 }

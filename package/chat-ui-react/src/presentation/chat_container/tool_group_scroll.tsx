@@ -17,7 +17,7 @@ export function groupToolRuns(rows: readonly ChatRenderItem[],
   const groups: ChatRenderItem[][] = []
   for (const row of rows) {
     const last = groups.at(-1)
-    // Cancel and retry are peer status branches inside the execution run,
+    // Cancel, retry and summary are peer status branches inside the execution run,
     // never children of a collapsible ToolGroupScroll.
     // A newly prepended/extended page must not merge across the boundaries
     // of an existing mounted tool group. The old DOM group's identity and

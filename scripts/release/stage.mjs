@@ -106,8 +106,8 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     throw new Error("Invalid release version");
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name))
     throw new Error("Stage name must be a simple lowercase directory name");
-  const destination = resolve(sourceRoot, "release-dist", name);
-  const scratch = resolve(sourceRoot, "release-dist", `.${name}-building`);
+  const destination = resolve(sourceRoot, "build/release-dist", name);
+  const scratch = resolve(sourceRoot, "build/release-dist", `.${name}-building`);
   const copied = { files: 0, bytes: 0, byGroup: {} };
   async function copyAllowed(relativeSource, relativeTarget = relativeSource, group = "app") {
     const original = resolve(sourceRoot, relativeSource);
@@ -146,12 +146,12 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     await copyTree(validation.nativeBin, join(runtime, "bin"),
       await realpath(validation.nativeBin), "runtime", copied);
     await verifyNativeSessionRuntime(join(runtime, "bin", "homegrowth_harness.exe"));
-    // Production builds are compiled into Debug/ to avoid linking over a live
+    // Production builds are compiled into build/Debug/ to avoid linking over a live
     // runtime. Package the newly verified Job Owner instead of an older
     // installed executable.
-    const verifiedOwner = resolve(sourceRoot, "Debug/job_owner.exe");
+    const verifiedOwner = resolve(sourceRoot, "build/Debug/job_owner.exe");
     if (!(await lstat(verifiedOwner).catch(() => null))?.isFile())
-      throw new Error("Build Debug/job_owner.exe before staging; refusing stale Job Owner");
+      throw new Error("Build build/Debug/job_owner.exe before staging; refusing stale Job Owner");
     await copyFile(verifiedOwner, join(runtime, "bin", "job_owner.exe"));
     await copyFile(verifiedOwner, join(runtime, "bin", "job_owner_host.exe"));
     const overlay = await publishOverlay(scratch);
@@ -171,8 +171,8 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     await writeFile(join(app, "configs", "extension.toml"), releaseExtensionConfig);
     await writeFile(join(app, "configs", "chat-workspace.toml"),
       '[storage]\nworkspace_db_directory = "../data/chat-workspace"\n');
-    await copyAllowed("session-backend/target/release/hh-root-transport-g4.exe", "session-backend/bin/hh-root-transport-g4.exe");
-    await copyAllowed("workspace-backend/target/release/hh-chat-backend.exe", "bin/hh-chat-backend.exe");
+    await copyAllowed("session-backend/build/release/hh-root-transport-g4.exe", "session-backend/bin/hh-root-transport-g4.exe");
+    await copyAllowed("workspace-backend/build/release/hh-chat-backend.exe", "bin/hh-chat-backend.exe");
     for (const name of ["backend.toml", "model_protocol.json", "protocol", "tool_results.json"])
       await copyAllowed("session-backend/configs/" + name);
     for (const name of ["model_protocol.json", "tool_results.json"])

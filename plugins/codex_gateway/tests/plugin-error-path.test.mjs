@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { is_hh_error } from "../../../package/error_contract/error.mjs";
-import { plugin } from "../dist/index.mjs";
 import { createCodexPlugin } from "../dist/backend/plugin.public.mjs";
 
 test("plugin Result and get_error preserve a dependency error instead of rebuilding it", async () => {
+  const plugin = createCodexPlugin({ runAction: async () => null });
   await plugin.invoke({ api: 5, input: {} });
   let bad;
   await assert.rejects(plugin.invoke({ api: 15, input: { instanceId: "bad-origin", rendererOrigin: "https://invalid" } }),

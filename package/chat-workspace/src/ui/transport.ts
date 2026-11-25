@@ -36,8 +36,12 @@ type NativeBridge = {
   setLayoutState(state: DesktopPanelState): void
   setWorkspaceFrame?(state: { view: "home" | "mcp" | "personalization"; navigationOpen: boolean }): void
   mountOverviewAction?(slotId: string): () => void
-  extensionConversation(conversationId: string): void
-  activeRepository(value: { conversationId: string; repositoryPath: string }): void
+  extensionConversation(conversationId: string): Promise<boolean>
+  conversationCatalog?(conversations: import("@hh/desktop-protocol/types").Conversation[], repositoryPaths?: string[]): boolean
+  rememberRepository?(repositoryPath: string): void
+  selectDraftRepository?(repositoryPath: string): boolean
+  clearRepositorySelection?(): void
+  activeRepository(value: { conversationId: string | null; repositoryPath: string }): Promise<boolean>
   navigationVisit(location: DesktopNavigationLocation): void
   navigationForgetConversation(conversationId: string): void
   setNavigationHandler(handler: (location: DesktopNavigationLocation) => Promise<void>): () => void

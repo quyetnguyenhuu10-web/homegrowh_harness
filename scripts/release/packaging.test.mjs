@@ -33,8 +33,8 @@ test("release excludes development diagnostics and private screenshots while ret
 });
 
 test("release chunk pruning retains static, dynamic and transitive imports, but not stale hashes", async () => {
-  await mkdir(join(sourceRoot, "release-dist"), { recursive: true });
-  const root = await mkdtemp(join(sourceRoot, "release-dist/.chunk-test-"));
+  await mkdir(join(sourceRoot, "build/release-dist"), { recursive: true });
+  const root = await mkdtemp(join(sourceRoot, "build/release-dist/.chunk-test-"));
   try {
     await mkdir(join(root, "chunks"));
     await writeFile(join(root, "runtime.js"), 'import "./chunks/a.js"; export const lazy = import("./chunks/b.js");');
@@ -46,7 +46,7 @@ test("release chunk pruning retains static, dynamic and transitive imports, but 
     assert.equal(result.removedFiles, 1);
     for (const name of ["a.js", "b.js", "c.js"]) assert.ok(await readFile(join(root, "chunks", name), "utf8"));
     await assert.rejects(readFile(join(root, "chunks/stale.js")), { code: "ENOENT" });
-    await assert.rejects(pruneBrowserChunks(sourceRoot), /restricted to release-dist/);
+    await assert.rejects(pruneBrowserChunks(sourceRoot), /restricted to build\/release-dist/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

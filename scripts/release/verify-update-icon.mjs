@@ -17,12 +17,12 @@ const glyphSize = Number(process.argv.includes("--glyph-size")
   ? process.argv[process.argv.indexOf("--glyph-size") + 1] : 20);
 if (![buttonSize, glyphSize].every(size => Number.isSafeInteger(size) && size > 0 && size <= 64))
   throw new Error("Invalid update icon dimensions");
-const stage = resolve(sourceRoot, "release-dist", name);
+const stage = resolve(sourceRoot, "build/release-dist", name);
 const configRoot = join(stage, "resources", "app", "configs");
 const previousConfigs = ["conversation.toml", "settings.toml", "runtimev2.toml", "COMPACTION.md"]
   .map(filename => { const path = join(configRoot, filename);
     return [path, existsSync(path) ? readFileSync(path) : null]; });
-const isolatedLocal = await mkdtemp(join(sourceRoot, "release-dist", ".icon-size-"));
+const isolatedLocal = await mkdtemp(join(sourceRoot, "build/release-dist", ".icon-size-"));
 const probe = createServer();
 await new Promise((yes, no) => probe.once("error", no).listen(0, "127.0.0.1", yes));
 const port = probe.address().port;

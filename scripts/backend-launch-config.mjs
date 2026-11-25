@@ -1,4 +1,6 @@
-import { resolve } from "node:path"
+import { resolve, dirname } from "node:path"
+import { readFileSync, existsSync } from "node:fs"
+import { createRequire } from "node:module"
 
 // Explicit deployments resolve executable defaults inside their own installation.
 // A missing deployed binary must fail, never fall back to a checkout target.
@@ -7,10 +9,10 @@ export function backendExecutablePaths(root, env, exe = process.platform === "wi
   return {
     rootEntry: resolve(root, env.HH_ROOT_EXECUTABLE ?? (env.HH_ROOT_INSTALLATION !== undefined
       ? resolve(rootInstallation, "bin", "hh-root-transport-g4" + exe)
-      : "session-backend/target/release/hh-root-transport-g4" + exe)),
+      : "session-backend/build/release/hh-root-transport-g4" + exe)),
     chatEntry: resolve(root, env.HH_CHAT_EXECUTABLE ?? (env.HH_CHAT_APP_ROOT !== undefined
       ? resolve(chatInstallation, "bin", "hh-chat-backend" + exe)
-      : "workspace-backend/target/release/hh-chat-backend" + exe)),
+      : "workspace-backend/build/release/hh-chat-backend" + exe)),
   }
 }
 
@@ -47,4 +49,29 @@ export function backendLaunchConfig(root, env) {
     rootCwd: normalize(env.HH_ROOT_CWD ?? rootInstallation),
     chatCwd: normalize(env.HH_CHAT_CWD ?? chatInstallation),
     desktopRuntime: normalize(env.HH_RUNTIME_CONFIG_PATH ?? chatRuntime) }
+}
+
+// The monorepo launcher is a deployment composition root. Preserve the
+// checkout's configured data locations; standalone owners never look here.
+export function prepareManualLaunchStorage(root, env) {
+  const rootDefault = env.HH_ROOT_INSTALLATION === undefined && env.HH_ROOT_DATABASE === undefined
+  const chatDefault = env.HH_CHAT_APP_ROOT === undefined && env.HH_CHAT_WORKSPACE_ROOT === undefined
+  if (!rootDefault && !chatDefault) return env
+  const { parse } = createRequire(new URL("../host/desktop/package.json", import.meta.url))("smol-toml")
+  const locate = (file, field) => {
+    const path = resolve(root, "configs", file)
+    const value = parse(readFileSync(path, "utf8")).storage?.[field]
+    if (typeof value !== "string" || !value.trim()) throw Error(`Missing storage.${field}: ${path}`)
+    return resolve(dirname(path), value)
+  }
+  if (rootDefault) {
+    env.HH_ROOT_DATABASE = locate("backend.toml", "conversation_root")
+    env.HH_ROOT_CATALOG_DB ??= locate("backend.toml", "catalog_db")
+  }
+  if (chatDefault) {
+    env.HH_CHAT_WORKSPACE_ROOT = locate("chat-workspace.toml", "workspace_db_directory")
+    if (!existsSync(resolve(env.HH_CHAT_WORKSPACE_ROOT, "workspace.sqlite")))
+      env.HH_CHAT_INITIAL_REPOSITORY ??= root
+  }
+  return env
 }

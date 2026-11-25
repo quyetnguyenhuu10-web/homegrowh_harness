@@ -180,8 +180,7 @@
   white-space: nowrap;
   color: var(--tool-heading-color);
   font-size: inherit;
-  /* Match the containing tool header (400 for legacy, 500 in Execute
-   * status groups) rather than forcing line metadata to remain regular. */
+  /* Keep line metadata at the same weight as the containing tool header. */
   font-weight: var(--tool-header-font-weight, inherit);
 }
 /* A read row does not turn its whole heading white: only the filename
@@ -201,7 +200,7 @@
   gap: 9px;
   min-width: 0;
 }
-.hh-chat-container .tool-title { flex: none; color: var(--tool-heading-color); font-size: inherit; font-weight: 600; }
+.hh-chat-container .tool-title { flex: none; color: var(--tool-heading-color); font-size: inherit; font-weight: var(--tool-header-font-weight, 400); }
 .hh-chat-container .tool-subject {
   display: block;
   min-width: 0;

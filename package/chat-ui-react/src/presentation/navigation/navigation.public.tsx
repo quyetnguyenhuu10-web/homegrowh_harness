@@ -10,7 +10,7 @@ import { Icon, PersonalizationIcon } from "../icons.shared_leaf.js"
 import { useLocale } from "../../i18n/locale.shared_leaf.js"
 
 
-import { revealSelectedConversation } from "./visibility.js"
+import { revealSelectedConversation, installSelectedConversationSticky } from "./visibility.js"
 import { useTextAppearance } from "../personalization/appearance.shared_leaf.js"
 import { ConversationTitle } from "./conversation_title.js"
 // oxlint-disable-next-line import/no-unassigned-import -- navigation stylesheet is bundled for its CSS side effect
@@ -159,6 +159,7 @@ export function ConversationNavigation({
   const [collapsedRepositories, setCollapsedRepositories] = useState<ReadonlySet<string>>(
     () => new Set(initiallyCollapsedRepositories.map(key)))
   const navigationRef = useRef<HTMLDivElement>(null)
+  const [stickyEdge, setStickyEdge] = useState<"top" | "bottom" | null>(null)
   const plainConversations = items.filter((item): item is NavigationConversation => item.kind === "conversation")
   const repositories = items.filter((item): item is NavigationRepository => item.kind === "repository")
   const menuConversations = items.flatMap(item => item.kind === "conversation"
@@ -167,12 +168,31 @@ export function ConversationNavigation({
   const results = menuConversations.filter(({ conversation }) =>
     conversation.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   const selectedPresent = menuConversations.some(({ conversation }) => conversation.id === activeConversationId)
+  const selectedEntry = menuConversations.find(({ conversation }) => conversation.id === activeConversationId && !conversation.opensOutsidePrimary)
 
   // Selection can arrive before the acknowledged catalog item. Reveal once
   // it exists; title/activity updates must preserve a user's manual scroll.
   useLayoutEffect(() => {
     if (navigationRef.current) revealSelectedConversation(navigationRef.current)
   }, [activeConversationId, activeRepositoryPath, selectedPresent, projectsOpen, expanded])
+  useLayoutEffect(() => {
+    const root = navigationRef.current
+    if (!root) return
+    return installSelectedConversationSticky(root, setStickyEdge)
+  }, [activeConversationId, activeRepositoryPath, selectedPresent, projectsOpen, expanded, collapsedRepositories])
+  // The edge slot replaces only the visible controls. Keep an already-open
+  // action menu anchored to the currently visible row, including on unpin.
+  useLayoutEffect(() => {
+    if (conversationActionsOpen !== activeConversationId) return
+    if (conversationActionsAnchor.current?.closest(".left-panel__conversation-menu")) return
+    const anchor = navigationRef.current?.querySelector<HTMLButtonElement>(stickyEdge
+      ? ".left-panel__sticky-conversation .left-panel__conversation-actions-button"
+      : ".left-panel__nav .left-panel__conversation-row:has(> .left-panel__conversation.is-active) .left-panel__conversation-actions-button")
+    if (anchor) {
+      conversationActionsAnchor.current = anchor
+      setConversationActionsPosition(actionMenuPosition(anchor))
+    }
+  }, [stickyEdge, activeConversationId, conversationActionsOpen])
 
   // Repository membership does not imply a conversation. Empty repositories
   // remain navigable and only an explicit first Send may materialize one.
@@ -253,7 +273,7 @@ export function ConversationNavigation({
         message: errorMessage(cause, t("nav.copyDatabasePathFailed")) })
     } finally { setCopyingPathId(null) }
   }
-  const conversationActions = (conversation: NavigationConversation) => {
+  const conversationActions = (conversation: NavigationConversation, ownsMenu = true) => {
     const menu = <div className="left-panel__conversation-actions-menu" role="menu"
       style={{ top: conversationActionsPosition.top, left: conversationActionsPosition.left,
         width: conversationActionsPosition.width }}>
@@ -298,9 +318,28 @@ export function ConversationNavigation({
         onClick={event => toggleConversationActions(conversation, event.currentTarget)}>
         <Icon name="dots" size={16}/>
       </button>
-      {conversationActionsOpen === conversation.id && typeof document !== "undefined"
+      {ownsMenu && conversationActionsOpen === conversation.id && typeof document !== "undefined"
         ? createPortal(menu, document.body) : null}
     </span>
+  }
+  const renderConversationRow = (conversation: NavigationConversation, repositoryPath: string | null, pinned = false) => {
+    const active = !conversation.opensOutsidePrimary && activeConversationId === conversation.id
+    return <div key={conversation.id} className={`left-panel__conversation-row${pinned ? " left-panel__sticky-conversation" : ""}`}
+      data-sticky-edge={pinned ? stickyEdge : undefined}
+      inert={!pinned && active && stickyEdge !== null ? true : undefined}>
+      <button type="button" className={`left-panel__conversation left-panel__project-conversation ${active ? "is-active" : ""}`}
+        title={conversation.title} onClick={() => selectConversation(conversation.id, repositoryPath)}>
+        {repositoryPath !== null ? <span className="left-panel__project-conversation-title-viewport">
+          <span className="left-panel__conversation-name">
+            {conversation.icon}<ConversationTitle title={conversation.title}/>
+            {running(conversation) && <ConversationActivityIcon/>}
+          </span>
+        </span> : <span className="left-panel__conversation-name">
+          {conversation.icon}<ConversationTitle title={conversation.title}/>
+          {running(conversation) && <ConversationActivityIcon/>}
+        </span>}
+      </button>{conversationActions(conversation, pinned || !active || stickyEdge === null)}
+    </div>
   }
   const confirmRename = async () => {
     if (!renameTarget || renameBusy) return
@@ -376,14 +415,7 @@ export function ConversationNavigation({
               <span className="left-panel__section-label">{t("nav.chat")}</span>
             </div>
             <div className="left-panel__project-list">
-              {plainConversations.map((conversation) => <div key={conversation.id} className="left-panel__conversation-row"><button type="button"
-                className={`left-panel__conversation left-panel__project-conversation ${!conversation.opensOutsidePrimary && activeConversationId === conversation.id ? "is-active" : ""}`}
-                title={conversation.title} onClick={() => selectConversation(conversation.id, null)}>
-                <span className="left-panel__conversation-name">
-                  {conversation.icon}<ConversationTitle title={conversation.title}/>
-                  {running(conversation) && <ConversationActivityIcon/>}
-                </span>
-              </button>{conversationActions(conversation)}</div>)}
+              {plainConversations.map(conversation => renderConversationRow(conversation, null))}
             </div>
           </section>}
           <section className="left-panel__projects-section" aria-label={t("nav.projects")}>
@@ -431,16 +463,7 @@ export function ConversationNavigation({
                   <div id={conversationListId} className="left-panel__project-conversations" hidden={collapsed}>
                     <div className={`left-panel__project-conversation-viewport ${showAll ? "is-expanded" : "is-collapsed"}`}>
                       <div className="left-panel__project-conversation-list">
-                        {repository.conversations.map((conversation) => <div key={conversation.id} className="left-panel__conversation-row"><button type="button"
-                          className={`left-panel__conversation left-panel__project-conversation ${!conversation.opensOutsidePrimary && activeConversationId === conversation.id ? "is-active" : ""}`}
-                          title={conversation.title} onClick={() => selectConversation(conversation.id, repository.path)}>
-                          <span className="left-panel__project-conversation-title-viewport">
-                            <span className="left-panel__conversation-name">
-                              {conversation.icon}<ConversationTitle title={conversation.title}/>
-                              {running(conversation) && <ConversationActivityIcon/>}
-                            </span>
-                          </span>
-                        </button>{conversationActions(conversation)}</div>)}
+                        {repository.conversations.map(conversation => renderConversationRow(conversation, repository.path))}
                       </div>
                     </div>
                     {repository.conversations.length > PREVIEW_LIMIT && <button type="button"
@@ -456,6 +479,7 @@ export function ConversationNavigation({
               })}
             </div>
           </section>
+          {stickyEdge && selectedEntry && renderConversationRow(selectedEntry.conversation, selectedEntry.repositoryPath, true)}
         </nav>
       </div>
 

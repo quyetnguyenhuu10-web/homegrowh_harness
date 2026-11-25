@@ -21,10 +21,10 @@ export function registerDesktopExtensionCommands(deps: {
   uninstallExtension: (spec: ExtensionSpec) => Promise<unknown>
   panelLifecycle: {
     close(id: string): Promise<void>
-    reuse(extensionId: string, conversationId: string): Promise<boolean>
+    reuse(extensionId: string, conversationId: string, draftRepositoryPath?: string): Promise<boolean>
     activateRetained(extensionId: string, revision: unknown): Promise<false | { reused: true; assetUrl: string }>
     clear(revision: unknown): Promise<true>
-    openExtension(extensionId: string, conversationId: string, revision: number): Promise<{
+    openExtension(extensionId: string, conversationId: string, revision: number, draftRepositoryPath?: string): Promise<{
       instanceId: string; extensionId: string; reused: boolean; assetUrl: string; script: string; style: string
     }>
   }
@@ -106,9 +106,12 @@ export function registerDesktopExtensionCommands(deps: {
         if (result.error) throw result.error
         return result
       }
-      if (request.method === "reuse" && typeof request.conversationId === "string" &&
-        request.conversationId)
-        return { value: await panelLifecycle.reuse(request.extensionId, request.conversationId), error: null }
+      const draft = typeof request.draftRepositoryPath === "string" && isAbsolute(request.draftRepositoryPath)
+        ? request.draftRepositoryPath : undefined
+      const validContext = typeof request.conversationId === "string" && (request.conversationId
+        ? request.draftRepositoryPath === undefined : draft !== undefined)
+      if (request.method === "reuse" && validContext)
+        return { value: await panelLifecycle.reuse(request.extensionId, request.conversationId as string, draft), error: null }
       if (request.method === "activate_retained")
         return { value: await panelLifecycle.activateRetained(request.extensionId, request.revision), error: null }
       if (request.method === "close") {
@@ -117,11 +120,10 @@ export function registerDesktopExtensionCommands(deps: {
       }
       if (request.method === "clear")
         return { value: await panelLifecycle.clear(request.revision), error: null }
-      if (request.method === "open" && typeof request.conversationId === "string" &&
-        request.conversationId && typeof request.revision === "number" &&
+      if (request.method === "open" && validContext && typeof request.revision === "number" &&
         Number.isSafeInteger(request.revision) && request.revision > 0)
         return { value: await panelLifecycle.openExtension(
-          request.extensionId, request.conversationId, request.revision), error: null }
+          request.extensionId, request.conversationId as string, request.revision, draft), error: null }
       throw error("extension_command", "Unsupported extension command")
     } catch (cause) { return resultError(cause, "extension_command") }
   })

@@ -406,13 +406,22 @@ async fn next_frame(sse: &mut Http, pending: &mut Vec<u8>) -> Vec<u8> {
     }
 }
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "actual standalone Rust Chat + Rust Root catalog + Native; set HH_ROOT_EXECUTABLE and HH_NATIVE_EXECUTABLE"]
+#[ignore = "actual standalone Rust Chat + composed Rust Root + Native; set HH_ROOT_EXECUTABLE, HH_NATIVE_EXECUTABLE, distinct HH_CHAT_SEND_PROTOCOL_FIXTURE and HH_ROOT_SEND_PROTOCOL_FIXTURE"]
 async fn installed_chat_endpoint_smoke() {
     let root_binary = Pin::env("HH_ROOT_EXECUTABLE");
     let native = Pin::env("HH_NATIVE_EXECUTABLE");
     let chat_binary = Pin::chat_binary();
     let fixture = Fixture::new(&native.path);
-    let (mut root, root_origin, token) = start_root(&fixture, &root_binary.path, false);
+    let registry = Pin::env("HH_CHAT_SEND_PROTOCOL_FIXTURE");
+    let root_registry = Pin::env("HH_ROOT_SEND_PROTOCOL_FIXTURE");
+    assert_ne!(registry.path, root_registry.path, "each owner supplies its registry");
+    // Opening a view now uses the actual normalized history stream. The
+    // catalog-only Root intentionally does not own that endpoint. Install
+    // the same isolated protocol/runtimes as the Send fixtures, with an
+    // unused loopback endpoint and no credential creation or provider call.
+    prepare_send_config(&fixture, &native.path, "http://127.0.0.1:1",
+        "unused-fixture-reference", &registry.path, &root_registry.path, false);
+    let (mut root, root_origin, token) = start_root(&fixture, &root_binary.path, true);
     let token = token.as_str();
     let root_client = RootEndpointClient::new(&root_origin, Some(token)).unwrap();
     let cancel = CancellationToken::new();
@@ -580,6 +589,8 @@ async fn installed_chat_endpoint_smoke() {
     root_binary.verify();
     native.verify();
     chat_binary.verify();
+    registry.verify();
+    root_registry.verify();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -936,7 +947,7 @@ async fn run_installed_chat_endpoint_send(tool_mode: bool) {
     let token = token.as_str();
     let root_client = RootEndpointClient::new(&root_origin, Some(token)).unwrap();
     let cancel = CancellationToken::new();
-    let chat_command = || {
+    let chat_command = |initial_id: &str| {
         let mut chat_cmd = fixture.command(&chat_binary.path);
         chat_cmd
         .args(["--root-url", &root_origin])
@@ -944,12 +955,12 @@ async fn run_installed_chat_endpoint_send(tool_mode: bool) {
         .env("HH_CHAT_APP_ROOT", fixture.0.join("app"))
         .env("HH_CHAT_WORKSPACE_ROOT", fixture.0.join("metadata"))
         .env("HH_CHAT_INITIAL_REPOSITORY", fixture.0.join("repo"))
-        .env("HH_CHAT_INITIAL_CONVERSATION_ID", CID)
+        .env("HH_CHAT_INITIAL_CONVERSATION_ID", initial_id)
         .env("HH_CHAT_NATIVE_EXECUTABLE", &native.path)
         .env("HH_CHAT_HTTP_PORT", "0");
         chat_cmd
     };
-    let (mut chat, ready) = Process::start(chat_command(), "Rust Chat", "chat_control_ready");
+    let (mut chat, ready) = Process::start(chat_command(CID), "Rust Chat", "chat_control_ready");
     let origin = Url::parse(ready["url"].as_str().unwrap()).unwrap();
     assert_eq!(origin.host_str(), Some("127.0.0.1"));
     tokio::time::timeout(Duration::from_secs(75),async{
@@ -991,12 +1002,22 @@ async fn run_installed_chat_endpoint_send(tool_mode: bool) {
         assert!(accepted,"Root did not emit actual Native acceptance");
         assert!(finished["throughPosition"].as_str().is_some_and(|s|s.parse::<u64>().is_ok_and(|v|v>0)),"{finished}");
         eprintln!("Root Native EOF and durable Send seal observed; tool_finish request={tool_finish}");
+        let mut usage = None;
         loop{
             let frame=next_event(&mut sse,&mut chat_pending).await;
+            if frame["type"]=="context_usage"&&frame["conversationId"]==cid {
+                let current = frame["usage"].clone();
+                assert_eq!(current["limit"],20000,"Native context limit must reach Chat");
+                assert!(current["used"].as_u64().is_some(),"Native usage must be a safe unsigned count");
+                usage = Some(current);
+            }
             if frame["type"]=="send_persisted"&&frame["conversationId"]==cid&&frame["sendId"]==SEND_ID{
                 assert_eq!(frame["throughPosition"],finished["throughPosition"]);break;
             }
         }
+        let usage=usage.expect("actual Native context usage must reach Chat SSE");
+        let snapshot=rpc(&origin,json!({"method":"resync","conversationId":cid,"viewId":VIEW})).await;
+        assert_eq!(snapshot["usage"],usage,"resync must retain the last Native context usage");
         let requests=fs::read_to_string(&trace).expect("actual local provider received request");
         let entries=requests.lines().map(|line|serde_json::from_str::<Value>(line).unwrap()).collect::<Vec<_>>();
         assert_eq!(entries.len(),if tool_mode{2}else{1},"unexpected provider request count");
@@ -1033,7 +1054,9 @@ async fn run_installed_chat_endpoint_send(tool_mode: bool) {
         let after=root_client.read_history(json!({"conversationId":cid}),&cancel).await.unwrap();
         assert_eq!(history,after,"durable history changed across Chat shutdown");
         if tool_mode {
-            let (mut reopened, ready)=Process::start(chat_command(),"Reopened Rust Chat","chat_control_ready");
+            // The actual created ID is random. A stale explicit fixture ID
+            // is not a request to restore recent selection; auto is.
+            let (mut reopened, ready)=Process::start(chat_command("auto"),"Reopened Rust Chat","chat_control_ready");
             let origin=Url::parse(ready["url"].as_str().unwrap()).unwrap();
             let bootstrap=rpc(&origin,json!({"method":"bootstrap"})).await;
             assert_eq!(bootstrap["selectedId"],cid);

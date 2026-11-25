@@ -5,8 +5,8 @@ import type { WorkspaceCatalogEntry, WorkspaceContributionViews, WorkspaceCompos
 type Command = { method: "list" } | { method: "install" | "uninstall" | "close"; extensionId: string } |
   { method: "clear"; extensionId: string; revision: number } |
   { method: "activate_retained"; extensionId: string; revision: number } |
-  { method: "open"; extensionId: string; conversationId: string; revision: number } |
-  { method: "reuse"; extensionId: string; conversationId: string } |
+  { method: "open"; extensionId: string; conversationId: string; draftRepositoryPath?: string; revision: number } |
+  { method: "reuse"; extensionId: string; conversationId: string; draftRepositoryPath?: string } |
   { method: "refresh_models"; extensionId: string }
 type Response = { value: unknown; error: null } | { value: null; error: { message: string } }
 type Opened = { extensionId: string; reused: boolean; assetUrl?: string; script?: string; style?: string }
@@ -125,6 +125,9 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
   rail.append(catalogButton, divider, actions)
   let entries: WorkspaceCatalogEntry<Overview>[] = []
   let conversationId: string | null = null
+  let draftRepositoryPath: string | undefined
+  const hasContext = () => !!conversationId || !!draftRepositoryPath
+  const context = () => ({ conversationId: conversationId ?? "", ...(draftRepositoryPath ? { draftRepositoryPath } : {}) })
   let active: string | null = null
   let desired: string | null = null
   let catalogChosen = false
@@ -318,20 +321,21 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
   const warmRetained = () => {
     // Only the mounted, successfully initialized desktop workspace can start
     // retained extensions. Building or running npm scripts never calls this.
-    if (!startupReady || !conversationId || warming || desired || active ||
+    if (!startupReady || !hasContext() || warming || desired || active ||
       coveringPanel || contributions.current()) return
     const candidates = entries.filter(entry => entry.installed && entry.startup === "retain"
       && !warmed.has(entry.id) && !contributions.isRetained(entry.id))
     if (!candidates.length) return
     const selectedConversation = conversationId
+    const selectedDraft = draftRepositoryPath
     const task = (async () => {
       for (const entry of candidates) {
         if (desired || active || coveringPanel || contributions.current() ||
-          conversationId !== selectedConversation) return
+          conversationId !== selectedConversation || draftRepositoryPath !== selectedDraft) return
         const revision = ++switchRevision
         await request({ method: "clear", extensionId: entry.id, revision })
         const opened = await request({ method: "open", extensionId: entry.id,
-          conversationId: selectedConversation, revision }) as Opened
+          conversationId: selectedConversation ?? "", ...(selectedDraft ? { draftRepositoryPath: selectedDraft } : {}), revision }) as Opened
         if (!opened.assetUrl || !opened.script || !opened.style)
           throw Error("Retained extension startup is missing its view assets")
         document.body.dataset.extensionApiBase = new URL("./", opened.assetUrl).href
@@ -480,13 +484,14 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
                 select(entry.id)
                 view.inert = false
                 window.dispatchEvent(new Event("hh:extension-open-panel"))
-              } else if (conversationId) {
+              } else if (hasContext()) {
                 const requestedConversation = conversationId
+                const requestedDraft = draftRepositoryPath
                 const revision = ++switchRevision
-                void request({ method: "reuse", extensionId: entry.id, conversationId })
+                void request({ method: "reuse", extensionId: entry.id, ...context() })
                   .then(reused => {
                     if (revision !== switchRevision || desired !== entry.id ||
-                      conversationId !== requestedConversation) return
+                      conversationId !== requestedConversation || draftRepositoryPath !== requestedDraft) return
                     if (reused === true) {
                       select(entry.id)
                       view.inert = false
@@ -577,8 +582,8 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
     // backend initialization overlap. The opaque covering panel waits only
     // for the close acknowledgement, NEVER for the open result.
     const clearing = request({ method: "clear", extensionId: id, revision })
-    const opening = conversationId
-      ? request({ method: "open", extensionId: id, conversationId, revision })
+    const opening = hasContext()
+      ? request({ method: "open", extensionId: id, ...context(), revision })
         .then(value => ({ value: value as Opened, error: null }),
           cause => ({ value: null, error: cause }))
       : Promise.resolve({ value: null, error: Error("Chưa có hội thoại đang mở") })
@@ -624,9 +629,10 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
     })
     return task
   }
-  const setConversation = (id: string) => {
-    if (conversationId === id) return
+  const setConversation = (id: string, draft?: string) => {
+    if (conversationId === id && draftRepositoryPath === draft) return
     conversationId = id
+    draftRepositoryPath = id ? undefined : draft
     // Conversation navigation never disposes, remounts, or replaces a
     // still-open tab's extension. Extension-owned context updates continue.
     warmRetained()
@@ -654,7 +660,7 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
     if (warming) await warming
     if (expectedConversationId !== undefined && expectedConversationId !== conversationId)
       throw Error("Extension request targets a conversation different from the active view")
-    if (!conversationId) throw Error("No active conversation for extension activation")
+    if (!hasContext()) throw Error("No active repository for extension activation")
     const entry = entries.find(item => item.id === id)
     if (!entry?.installed || entry.view !== "right.panel")
       throw Error("Extension is not installed in the right panel")
@@ -694,7 +700,7 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
       if (contributions.current() === id) contributions.clear()
       return
     }
-    if (!conversationId) throw Error("No active conversation to reload extension")
+    if (!hasContext()) throw Error("No active repository to reload extension")
     desired = id
     await activate(id, true, true)
     if (active !== id || desired !== id)
@@ -721,7 +727,7 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
     showCatalog(false, true)
   })
   void refreshCatalog()
-  return { setConversation, showCatalog, toggleCatalog, refreshCatalog, openInstalled, toggleInstalled, reloadInstalled,
+  return { setConversation, activeExtension: () => active, showCatalog, toggleCatalog, refreshCatalog, openInstalled, toggleInstalled, reloadInstalled,
     openFromOverview(id: string): Promise<void> {
       // Every independent extension owns a keyed page; selecting it from
       // Overview must not toggle off or overwrite the existing active page.

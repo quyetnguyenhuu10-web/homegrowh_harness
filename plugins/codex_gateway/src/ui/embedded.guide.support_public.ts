@@ -203,7 +203,7 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
     if (!disposed) banner.show(error, context)
     return error
   }
-  let accounts: Accounts = { accounts: [], activeAccountId: null,
+  let accounts: Accounts = { accounts: [], selectedAccountId: null,
     running: false, verified: false, ownedByPanel: false }
   let known = false
   const quotas = new Map<string, Usage>()
@@ -383,28 +383,28 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
       if (!disposed) { notice = ""; report(cause, "add_account") }
     } finally { busy = false; if (!disposed) paint() }
   }
-  const connectAccount = async (accountId: string) => {
+  const selectAccount = async (accountId: string) => {
     if (busy || disposed) return
-    busy = true; notice = "Đang kết nối tài khoản đã chọn…"; paint()
+    busy = true; notice = "Đang chọn tài khoản…"; paint()
     try {
-      await request<{ selected: string }>("select", { method: "POST",
+      await request<{ selectedAccountId: string }>("select", { method: "POST",
         headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: accountId })
       if (disposed) return
-      notice = "Đã kết nối tài khoản Codex. Chọn model Codex trong Chat Workspace để sử dụng."
+      notice = "Đã chọn tài khoản Codex. Chọn model Codex trong Chat Workspace để sử dụng."
       await reload()
     } catch (cause) {
-      if (!disposed) { notice = ""; report(cause, "select_account") }
+      if (!disposed) { notice = ""; report(cause, "select_account"); await reload() }
     } finally { busy = false; if (!disposed) paint() }
   }
-  const disconnectAccount = async () => {
+  const clearSelection = async () => {
     if (busy || disposed) return
     busy = true; paint()
     try {
-      await request("disconnect", { method: "POST",
+      await request("clear-selection", { method: "POST",
         headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: "" })
-      notice = "Đã ngắt kết nối. Phiên đăng nhập vẫn được lưu, có thể Kết nối lại mà không đăng nhập OAuth."
+      notice = "Đã bỏ chọn tài khoản. Thông tin đăng nhập vẫn được lưu để chọn lại."
       await reload()
-    } catch (cause) { if (!disposed) report(cause, "disconnect_account") }
+    } catch (cause) { if (!disposed) { report(cause, "clear_selection"); await reload() } }
     finally { busy = false; if (!disposed) paint() }
   }
   const renameAccount = async (accountId: string) => {
@@ -502,9 +502,9 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
   const publishIndicator = () => {
     if (!onIndicator || !known || disposed) return;
     const active = accounts.accounts.find(account =>
-      account.id === accounts.activeAccountId && account.selected);
+      account.id === accounts.selectedAccountId && account.selected);
     if (!active) { onIndicator(null); return; }
-    if (!active.connected) {
+    if (!active.hasCredentials) {
       if (refreshing || pendingQuotas.has(active.id) || readingQuotas.has(active.id)) return;
       onIndicator(null); return;
     }
@@ -541,16 +541,16 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
     shell.replaceChildren()
     const header = e("header", "cw-header")
     const identity = e("div", "cw-identity")
-    const connected = !!accounts.activeAccountId
-    const activeAccount = connected
-      ? accounts.accounts.find(account => account.id === accounts.activeAccountId) : null
+    const hasSelection = !!accounts.selectedAccountId
+    const activeAccount = hasSelection
+      ? accounts.accounts.find(account => account.id === accounts.selectedAccountId) : null
     if (!known && !accountsStale) {
       const placeholder = e("span", "cw-skeleton cw-skeleton--heading")
       placeholder.setAttribute("aria-hidden", "true")
       identity.append(placeholder)
     } else {
       const heading = e("h2", "cw-brand-name")
-      heading.textContent = activeAccount?.label ?? "Chưa kết nối tài khoản"
+      heading.textContent = activeAccount?.label ?? "Chưa chọn tài khoản"
       identity.append(heading)
     }
     header.append(identity, menu("header", "Tùy chọn Codex", [
@@ -621,11 +621,11 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
       }
       info.append(labelRow)
       if (account.expiresAt && account.expiresAt <= Date.now())
-        info.append(text("Access token đã hết hạn; gateway sẽ làm mới bằng refresh token khi cần.", "cw-hint"))
+        info.append(text("Access token đã hết hạn; extension sẽ làm mới thông tin xác thực khi cần.", "cw-hint"))
       row.append(info, menu(account.id, "Tùy chọn tài khoản", [
 
-        { label: "Ngắt kết nối", disabled: busy || refreshing || !(account.selected && connected),
-          run: () => { void disconnectAccount() } },
+        { label: "Bỏ chọn", disabled: busy || refreshing || !(account.selected && hasSelection),
+          run: () => { void clearSelection() } },
         { label: "Đổi tên", disabled: busy || refreshing,
           run: () => {
             editingId = account.id; renameDraft = account.label
@@ -680,10 +680,11 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
       refreshQuota.setAttribute("aria-busy", String(refreshingValue))
       refreshQuota.disabled = busy || refreshing || refreshingValue || !!oauthUrl
       refreshQuota.append(icon("quotaRefresh", 18))
-      const connect = button("", () => { void connectAccount(account.id) }, "cw-quota-refresh cw-account-connect")
-      connect.title = "Kết nối"
-      connect.setAttribute("aria-label", "Kết nối")
-      connect.disabled = busy || refreshing || (account.selected && connected)
+      const connect = button("", () => { void selectAccount(account.id) }, "cw-quota-refresh cw-account-connect")
+      connect.title = "Chọn tài khoản"
+      connect.setAttribute("aria-label", "Chọn tài khoản")
+      connect.disabled = busy || refreshing || !account.hasCredentials ||
+        (account.selected && hasSelection && accounts.authorizationSynced !== false)
       connect.append(icon("logIn", 18))
       const removeIcon = button("", () => {
         pendingRemoval = account.id; resetPanel = null; openMenu = null; editingId = null; paint()
@@ -791,10 +792,11 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
   }
   paint()
   void reload(true, false)
+  // Refresh usage display only; no model inference or token-refresh polling.
   const quotaPoll = setInterval(() => {
     if (disposed || refreshing || busy || !!oauthUrl) return
     const active = accounts.accounts.find(account =>
-      account.id === accounts.activeAccountId && account.selected && account.connected)
+      account.id === accounts.selectedAccountId && account.selected && account.hasCredentials)
     if (!active || readingQuotas.has(active.id) || pendingQuotas.has(active.id)) return
     void refreshAccountQuota(active.id, false)
   }, 60_000)

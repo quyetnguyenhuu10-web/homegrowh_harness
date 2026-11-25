@@ -29,11 +29,11 @@ export const CODEX_MODEL_SELECTION = Object.freeze([
 ]);
 
 /** Pure catalog projection; the extension owns the active runtime and OAuth. */
-export function extensionModels() {
+export function extensionModels(endpoint = "http://127.0.0.1:20128/v1/responses") {
   return CODEX_MODEL_SELECTION.map(model => ({
     ...model,
     reasoning_efforts: [...model.reasoning_efforts],
-    active_endpoint: "http://127.0.0.1:20128/v1/responses",
+    active_endpoint: endpoint,
     credential_id: "codex-gateway/local",
     provider_id: "codex-gateway",
     protocol_id: "mock_responses",

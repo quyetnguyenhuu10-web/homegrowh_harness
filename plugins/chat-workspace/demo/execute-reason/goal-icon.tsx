@@ -9,11 +9,13 @@ import { sampleFlagMotion } from "./goal-flag-motion.js"
  * are y=1 (flag top at y=2 minus stroke radius 1) and y=23
  * (outer target arc bottom at y=22 plus stroke radius 1).
  */
-/** Demo only. The ring and mast remain Lucide-exact; a small parametric cloth
- * surface ripples towards its free tip. Pauses when offscreen, page is hidden,
+/** Demo only. The entrance draws the target from its center outward, then
+ * lowers the mast and cloth together. Their settled geometry stays fixed;
+ * the cloth ripples towards its free tip. Pauses when offscreen, page is hidden,
  * or reduced motion is requested. React does NOT rerender on every frame. */
-export function GoalIcon({ animated = false, size = 18, strength = 1, phaseOffset = 0 }: {
+export function GoalIcon({ animated = false, size = 18, strength = 1, phaseOffset = 0, variant = "flag" }: {
   animated?: boolean; size?: number; strength?: number; phaseOffset?: number
+  variant?: "flag" | "phase-arcs"
 } = {}) {
   const clothRef = useRef<SVGPathElement>(null)
   const borderRef = useRef<SVGPathElement>(null)
@@ -75,10 +77,10 @@ export function GoalIcon({ animated = false, size = 18, strength = 1, phaseOffse
     ref={svgRef}
     width={size} height={size} viewBox="0 0 24 24"
     data-goal-motion={animated ? "fabric" : "static"}
-    className={animated ? "goal-flag goal-flag--animated" : "goal-flag"}
+    className={animated ? `goal-flag goal-flag--animated${variant === "phase-arcs" ? " goal-flag--phase-arcs" : ""}` : "goal-flag"}
     fill="none" stroke="currentColor" strokeWidth={2}
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {animated ? <>
+    {animated ? <g className="goal-flag__arrival">
       <path className="goal-flag__pole" d="M12 13V2"/>
       <path ref={clothRef} className="goal-flag__cloth" d={initial.outline}
         fill="currentColor" fillOpacity={size > 24 ? 0.36 : 0.20} stroke="none"/>
@@ -88,8 +90,12 @@ export function GoalIcon({ animated = false, size = 18, strength = 1, phaseOffse
         fill="currentColor" stroke="none" opacity={initial.highlightOpacity}/>
       <path ref={borderRef} className="goal-flag__fabric" d={initial.outline}
         strokeWidth={1.55} strokeLinejoin="round" fill="none"/>
-    </> : <path d="M12 13V2l8 4-8 4"/>}
-    <path d="M20.561 10.222a9 9 0 1 1-12.55-5.29"/>
-    <path d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/>
+    </g> : <path d="M12 13V2l8 4-8 4"/>}
+    <g className="goal-flag__orbit goal-flag__orbit--outer">
+      <path className="goal-flag__ring goal-flag__ring--outer" pathLength={1} d="M20.561 10.222a9 9 0 1 1-12.55-5.29"/>
+    </g>
+    <g className="goal-flag__orbit goal-flag__orbit--inner">
+      <path className="goal-flag__ring goal-flag__ring--inner" pathLength={1} d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/>
+    </g>
   </svg>
 }

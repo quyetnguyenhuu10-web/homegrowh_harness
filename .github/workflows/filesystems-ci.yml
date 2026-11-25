@@ -43,7 +43,7 @@ jobs:
 
       - name: Configure
         run: >-
-          cmake -S . -B build-ci
+          cmake -S . -B build/ci
           -DHH_BUILD_TESTS=ON
           -DHH_PACKAGE_RUNTIME_TOOLS=OFF
           -DFILESYSTEMS_READER_BLOCK_SIZE=4096
@@ -51,11 +51,11 @@ jobs:
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
 
       - name: Build
-        run: cmake --build build-ci --config ${{ matrix.build_type }} --target watch_file file_edit chunk_matcher_stress --parallel 2
+        run: cmake --build build/ci --config ${{ matrix.build_type }} --target watch_file file_edit chunk_matcher_stress --parallel 2
 
       - name: Run watcher integration test
         run: >-
-          ctest --test-dir build-ci
+          ctest --test-dir build/ci
           -C ${{ matrix.build_type }}
           --output-on-failure
           --timeout 20
@@ -63,7 +63,7 @@ jobs:
 
       - name: Run edit integration tests
         run: >-
-          ctest --test-dir build-ci
+          ctest --test-dir build/ci
           -C ${{ matrix.build_type }}
           --output-on-failure
           --timeout 20
@@ -71,7 +71,7 @@ jobs:
 
       - name: Run shared chunk matcher stress test
         run: >-
-          ctest --test-dir build-ci
+          ctest --test-dir build/ci
           -C ${{ matrix.build_type }}
           --output-on-failure
           --timeout 120
@@ -82,7 +82,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: watcher-${{ matrix.os }}
-          path: build-ci/lib/filesystems/**/watch_file*
+          path: build/ci/lib/filesystems/**/watch_file*
           if-no-files-found: error
 
       - name: Upload edit binary
@@ -90,5 +90,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: file-edit-${{ matrix.os }}
-          path: build-ci/lib/filesystems/**/file_edit*
+          path: build/ci/lib/filesystems/**/file_edit*
           if-no-files-found: error

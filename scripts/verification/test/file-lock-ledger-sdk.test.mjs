@@ -19,7 +19,7 @@ test('File Lock and Ledger packages own standard lifecycles and build before pac
  }
 })
 test('Chat owns repository native file lock; Root remains a flat conversation catalog',()=>{
- const flatCatalog=read('session-backend/src/catalog.rs')
+ const flatCatalog=read('session-backend/src/storage/catalog.rs')
  const rootRuntime=read('session-backend/src/lib.rs')
  for(const rootSource of [rootRuntime,flatCatalog,read('session-backend/Cargo.toml')]){
   assert.doesNotMatch(rootSource,/native[-_]file[-_]lock|createNativeFileLockClient|isFileLockContention|localLeases|readLockedFile/)

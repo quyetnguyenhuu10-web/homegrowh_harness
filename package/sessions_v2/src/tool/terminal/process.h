@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 namespace sessions_v2::detail
 {
 // TerminalProcess owns the incremental log projection for its first command.
@@ -57,7 +58,8 @@ class TerminalProcess final
     // A leaf can execute only the immutable functions explicitly injected.
     using NativeRunner = account_sandbox::result (*)(const account_sandbox::native_request&);
     // Native stream belongs to an individual command, not a PTY screen.
-    using OutputSink = std::function<void(const std::string&, std::string_view, bool)>;
+    using CompletionTimes = std::optional<std::pair<std::int64_t, std::int64_t>>;
+    using OutputSink = std::function<void(const std::string&, std::string_view, bool, CompletionTimes)>;
     struct Control
     {
         account_sandbox::terminal_control instruction;

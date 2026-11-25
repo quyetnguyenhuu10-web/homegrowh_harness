@@ -110,8 +110,8 @@ test("Codex mounts saved account and quota in Navigation, and stops polling on d
     const route = url.pathname.split("/").at(-1);
     calls.push(route);
     if (route === "accounts") return {
-      accounts: [{ id, label: "Saved Codex", selected: true, connected: true }],
-      activeAccountId: id, running, verified: running,
+      accounts: [{ id, label: "Saved Codex", selected: true, hasCredentials: true }],
+      selectedAccountId: id, running, verified: running,
     };
     if (route === "action") {
       assert.equal(JSON.parse(options.body).method, "start");
@@ -143,8 +143,8 @@ test("Codex confirmation stays inside Accounts while eager controller runs under
   const view = await mounted(async url => {
     const route = url.pathname.split("/").at(-1);
     if (route === "accounts") return { accounts: [
-      { id, label: "Saved Codex", selected: true, connected: true },
-    ], activeAccountId: id, running: true, verified: true };
+      { id, label: "Saved Codex", selected: true, hasCredentials: true },
+    ], selectedAccountId: id, running: true, verified: true };
     if (route === "usage") return { fiveHour: { remainingPercent: 64 },
       weekly: { remainingPercent: 31 }, windows: [] };
     throw Error("Unexpected route " + route);
@@ -208,8 +208,8 @@ test("a late Codex reset response cannot reopen a confirmation after Accounts wa
   const view = await mounted(async url => {
     const route = url.pathname.split("/").at(-1);
     if (route === "accounts") return { accounts: [
-      { id, label: "Saved Codex", selected: true, connected: true },
-    ], activeAccountId: id, running: true, verified: true };
+      { id, label: "Saved Codex", selected: true, hasCredentials: true },
+    ], selectedAccountId: id, running: true, verified: true };
     if (route === "usage") return { fiveHour: { remainingPercent: 64 },
       weekly: { remainingPercent: 31 }, windows: [] };
     if (route === "resets") { resetReads++; return pendingResets; }
@@ -240,7 +240,7 @@ test("Codex without saved credentials stays in Navigation and never starts OAuth
     const route = url.pathname.split("/").at(-1);
     calls.push(route);
     assert.equal(route, "accounts");
-    return { accounts: [], activeAccountId: null, running: false, verified: false };
+    return { accounts: [], selectedAccountId: null, running: false, verified: false };
   });
   try {
     assert.deepEqual(calls, ["accounts"]);

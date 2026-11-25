@@ -23,12 +23,12 @@ const choices = [
   { id: "gpt-oss-120b-medium", name: "GPT-OSS 120B", levels: [], default: undefined, contextLimit: 131_072, compactThreshold: 104_857 },
 ] as const
 
-export function extensionModels(port: number) {
+export function extensionModels(endpoint: string | number = "http://127.0.0.1:20128/v1/antigravity/responses") {
   return choices.map(model => ({
     model_id: "antigravity/" + model.id, name: model.name,
     reasoning_efforts: [...model.levels],
     ...(model.default === undefined ? {} : { reasoning_effort: model.default }),
-    active_endpoint: `http://127.0.0.1:${port}/v1/responses`,
+    active_endpoint: typeof endpoint === "number" ? `http://127.0.0.1:${endpoint}/v1/responses` : endpoint,
     credential_id: "antigravity/local",
     provider_id: "antigravity",
     protocol_id: "antigravity_responses",

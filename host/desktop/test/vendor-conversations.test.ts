@@ -8,6 +8,22 @@ const failure = (operation: string, message: string) => ({ source: "desktop", op
 const grant = (id: string) => () => ({ extensionId: id, surfaceId: `surface-${id}`, slotId: `slot-${id}` })
 const conversation = { id: "c", title: "Chat", repositoryPath: "D:/repo", chat_vendor: { extension_id: "one" } }
 
+test("A superseded vendor open never commits the older Host selection", async () => {
+  const pending = new Map<string, () => void>()
+  const selected: string[] = []
+  const owner = createVendorConversationOwner({ uiProtocol: { isChatUIProps, isChatUIAction }, error: failure,
+    async request() { return {value:conversation,error:null} },
+    captureSelection(_extension, row) { return () => { selected.push(row.id) } },
+  })
+  owner.register({ open: row => new Promise<void>(resolve => { pending.set(row.id, resolve) }), close() {} })
+  owner.scope("one", undefined, grant("one"))
+  const old = owner.open(conversation)
+  const next = owner.open({...conversation,id:"new"})
+  pending.get("new")!(); await next
+  pending.get("c")!(); await old
+  expect(selected).toEqual(["new"])
+})
+
 test("scoped vendor capability never trusts a caller-supplied identity; close releases presentation only", async () => {
   const requests: unknown[] = [], pages: unknown[] = []
   const owner = createVendorConversationOwner({ uiProtocol: { isChatUIProps, isChatUIAction }, error: failure, async request(id, action, input) {

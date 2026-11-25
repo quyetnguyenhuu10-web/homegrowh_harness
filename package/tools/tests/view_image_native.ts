@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 const root = resolve(process.cwd(), "../..");
 const standalone = process.argv.includes("--standalone");
 const executable = standalone
-  ? join(root, "Debug", "tool_runtime.exe")
+  ? join(root, "build", "Debug", "tool_runtime.exe")
   : join(root, "executable", "homegrowth_harness.exe");
 const settings = join(root, "configs", "runtimev2.toml");
 const definitions = JSON.parse(await readFile(join(root, "package", "tools", "src", "tool_groups", "standard.json"), "utf8"));

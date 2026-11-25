@@ -45,7 +45,7 @@ NativeToolExecutor::NativeToolExecutor(EventPortCapabilities port, const std::fi
                                                       if (!registry)
                                                           registry = std::make_shared<TerminalRegistry>(
                                                               port, workspace, runtime, timeout,
-                                                              std::function<void(const std::string&, std::string_view, bool)>{}, db);
+                                                              TerminalRegistry::OutputSink{}, db);
                                                       return registry->execute(plan, stopped, network, loopback,
                                                                                grants, unsandboxed);
                                                   }))

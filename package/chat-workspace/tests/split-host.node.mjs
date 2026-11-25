@@ -11,10 +11,10 @@ const source = path => readFileSync(resolve(root, path), "utf8")
  * Root/Chat process split. Chat repository behavior is exercised by
  * repository-split.node.mjs; this guards their live composition boundary. */
 test("Root flat conversation catalog and Chat repository retain distinct owners", () => {
-  const rootCatalog = source("session-backend/src/catalog.rs")
-  const rootApi = source("session-backend/src/http.rs")
-  const rustChat = source("workspace-backend/src/backend/workspace_service.rs")
-  const rustRootClient = source("workspace-backend/src/backend/root_endpoint_client.rs")
+  const rootCatalog = source("session-backend/src/storage/catalog.rs")
+  const rootApi = source("session-backend/src/transport/http.rs")
+  const rustChat = source("workspace-backend/src/workspace_service.rs")
+  const rustRootClient = source("workspace-backend/src/transport/root_endpoint_client.rs")
   const chatRepository = source("package/chat-workspace/src/backend/repository.public.ts")
   const chatTransaction = source("package/chat-workspace/src/backend/link_transaction.public.ts")
   const chatService = source("plugins/chat-workspace/scripts/workspace-backend-service.mjs")

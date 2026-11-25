@@ -14,7 +14,7 @@ import { createTuiHubRuntime } from "../../tui/src/chat_container/container.publ
 
 const repo = resolve(import.meta.dir, "../../../../..")
 const executable = join(repo, "executable", "homegrowth_harness.exe")
-const probe = join(repo, "Debug", "sessions_v2_terminal_resident_probe.exe")
+const probe = join(repo, "build", "Debug", "sessions_v2_terminal_resident_probe.exe")
 const runtimePath = join(repo, "configs", "runtimev2.toml")
 
 test.skipIf(process.platform !== "win32" || !existsSync(executable) || !existsSync(probe)

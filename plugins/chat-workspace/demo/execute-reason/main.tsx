@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { ChatRenderItem } from "@hh/chat-ui-react/types"
 import { RenderToolRow, groupExecuteReasonRows } from "@hh/chat-ui-react/container"
 import "@hh/chat-ui-react/chat.css"
@@ -52,6 +52,7 @@ function useToolStreamDemo() {
 
   return {
     visibleBatches,
+    playbackId,
     replay: () => setPlaybackId(id => id + 1),
   }
 }
@@ -90,6 +91,21 @@ function Demo() {
   const stream = useToolStreamDemo()
   const [flagMotion, setFlagMotion] = useState(true)
   const [windStrength, setWindStrength] = useState(1)
+  const reasonsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const reasons = reasonsRef.current
+    if (!reasons) return
+    const resize = () => {
+      const style = getComputedStyle(reasons)
+      const top = parseFloat(style.getPropertyValue("--reason-rail-top"))
+      const bottom = parseFloat(style.getPropertyValue("--reason-rail-bottom"))
+      const height = Math.max(0, reasons.getBoundingClientRect().height - top - bottom)
+      reasons.style.setProperty("--reason-rail-height", `${height}px`)
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(reasons)
+    return () => observer.disconnect()
+  }, [])
   const rows: ChatRenderItem[] = stream.visibleBatches.flatMap(batch => [batch.parent, ...batch.children])
   const reasonGroups = (groupExecuteReasonRows(rows) ?? []).filter(
     (segment): segment is ReasonGroup => segment.kind === "reason")
@@ -103,8 +119,8 @@ function Demo() {
       <section className="reason-demo__motion-lab" aria-labelledby="flag-lab-title">
         <div className="reason-demo__lab-heading">
           <div>
-            <h1 id="flag-lab-title">Lá cờ chịu gió tự nhiên</h1>
-            <p>Sóng chạy từ cột tới mép vải, thay đổi theo những cơn gió nhẹ. Nếp gấp và phản sáng dịch chuyển cùng mặt cờ; cột và vòng mục tiêu đứng yên.</p>
+            <h1 id="flag-lab-title">Goal · Vẽ vòng và hạ cờ</h1>
+            <p>Vòng mục tiêu được vẽ từ trong ra ngoài. Lá cờ xuất hiện từ phía trên, hạ xuống tâm vòng rồi tiếp tục bay nhẹ trong gió.</p>
           </div>
           <label className="reason-demo__motion-switch">
             <input type="checkbox" checked={flagMotion} onChange={event => setFlagMotion(event.target.checked)}/>
@@ -124,8 +140,13 @@ function Demo() {
             <span>Nguyên bản · tĩnh</span>
           </div>
           <div className="reason-demo__icon-example" data-preview="wind">
-            <GoalIcon size={72} animated={flagMotion} strength={windStrength}/>
-            <span>{flagMotion ? "Sóng lan + nếp gấp + ánh sáng" : "Đã tạm dừng"}</span>
+            <GoalIcon key={stream.playbackId} size={72} animated={flagMotion} strength={windStrength}/>
+            <span>{flagMotion ? "Vẽ vòng · Hạ cờ · Gió nhẹ" : "Đã tạm dừng"}</span>
+          </div>
+          <div className="reason-demo__icon-example" data-preview="phase-arcs">
+            <GoalIcon key={`phase-${stream.playbackId}`} size={72} animated={flagMotion}
+              strength={windStrength} variant="phase-arcs"/>
+            <span>{flagMotion ? "Hai vòng cung lệch pha" : "Đã tạm dừng"}</span>
           </div>
         </div>
       </section>
@@ -135,7 +156,7 @@ function Demo() {
       </div>
       <section className="hh-chat-container reason-demo__sdk-scope">
         <div className="tool-group reason-demo__group" data-demo="execute-reason-tree">
-          <div className="reason-demo__reasons">
+          <div ref={reasonsRef} className="reason-demo__reasons" data-motion={flagMotion ? "on" : "off"}>
             {reasonGroups.map((group, index) =>
               <ReasonBranch key={group.parent.callId} group={group} animated={flagMotion}
                 windStrength={windStrength} phaseOffset={index * 1.27}/>)}

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path"
 import { createServer } from "node:net"
 import { fileURLToPath } from "node:url"
 import { artifactHealth, availableRootPort, instanceEnvironment, needsSetup, requiredArtifacts } from "../../app.mjs"
-import { buildLocalNative, generateLocalRuntime, portableModelSettings, portableRuntimeConfig } from "../../native-bootstrap.mjs"
+import { buildLocalNative, generateLocalRuntime, portableModelSettings, portableRuntimeConfig, prepareManualLaunchRuntime, prepareDesktopConversationConfig } from "../../native-bootstrap.mjs"
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url))
 
@@ -26,8 +26,8 @@ test("each checkout runs its own native executable, runtime config and data prof
   assert.equal(one.HH_ROOT_INSTALLATION, join(root, "session-backend"))
   assert.equal(one.HH_CHAT_APP_ROOT, join(root, "workspace-backend", "standalone"))
   assert.equal(one.HH_CHAT_RENDERER_ASSETS, join(root, "plugins/chat-workspace/dist/desktop"))
-  assert.equal(one.HH_ROOT_EXECUTABLE, join(root, "session-backend/target/release/hh-root-transport-g4.exe"))
-  assert.equal(one.HH_CHAT_EXECUTABLE, join(root, "workspace-backend/target/release/hh-chat-backend.exe"))
+  assert.equal(one.HH_ROOT_EXECUTABLE, join(root, "session-backend/build/release/hh-root-transport-g4.exe"))
+  assert.equal(one.HH_CHAT_EXECUTABLE, join(root, "workspace-backend/build/release/hh-chat-backend.exe"))
   for (const field of ["HH_ROOT_DATABASE", "HH_CHAT_WORKSPACE_ROOT", "HH_DESKTOP_PROFILE"]) {
     assert.ok(one[field].startsWith(base.LOCALAPPDATA), `${field}: under instance-local data root`)
     assert.notEqual(one[field], other[field], `${field}: two checkouts must not share state`)
@@ -124,15 +124,15 @@ test("Native bootstrap targets a dedicated checkout CMake tree and never an inst
         'runtime = "C:/Users/Someone/AppData/Local/Programs/Homegrowh Harness/bin/homegrowth_harness.exe"')
       const bin = join(root, "executable")
       await mkdir(join(bin, "node"), { recursive: true })
-      await mkdir(join(root, "Debug"), { recursive: true })
+      await mkdir(join(root, "build", "Debug"), { recursive: true })
       for (const filename of ["homegrowth_harness.exe", "node/node.exe"])
         await writeFile(join(bin, filename), "fixture")
-      await writeFile(join(root, "Debug", "job_owner.exe"), "fixture")
+      await writeFile(join(root, "build", "Debug", "job_owner.exe"), "fixture")
       const commands = []
       await buildLocalNative({ root, execute: async args => { commands.push(args) } })
       assert.equal(commands.length, 2)
-      assert.deepEqual(commands[0].slice(0, 4), ["-S", root, "-B", join(root, "build-checkout")])
-      assert.deepEqual(commands[1].slice(0, 2), ["--build", join(root, "build-checkout")])
+      assert.deepEqual(commands[0].slice(0, 4), ["-S", root, "-B", join(root, "build", "checkout")])
+      assert.deepEqual(commands[1].slice(0, 2), ["--build", join(root, "build", "checkout")])
       assert.equal(await readFile(join(bin, "job_owner_host.exe"), "utf8"), "fixture")
     } finally {
       await rm(root, { recursive: true, force: true })
@@ -163,4 +163,47 @@ test("setup marker is valid only while every checkout-owned artifact remains ava
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+
+test("manual startup supplies explicit separate Native runtime configs without altering app bootstrap or existing selections", async () => {
+  const root = await mkdtemp(resolve(repository, ".app-bootstrap-test-"))
+  try {
+    const bin = join(root, "native-bin")
+    await mkdir(bin, { recursive: true })
+    await mkdir(join(root, "configs"), { recursive: true })
+    await mkdir(join(root, ".local"), { recursive: true })
+    await writeFile(join(bin, "homegrowth_harness.exe"), "fixture")
+    await writeFile(join(root, "configs/runtimev2.toml"), 'runtime = "C:/Users/Someone/AppData/Local/Programs/Homegrowh Harness/bin/homegrowth_harness.exe"\ntool = "../package/tools/src/tool_definitions.json"')
+    await writeFile(join(root, "configs/settings.toml"), "original")
+    await writeFile(join(root, ".local/settings.toml"), "user choice")
+    await writeFile(join(root, ".local/runtimev2.toml"), "app runtime")
+    const env = await prepareManualLaunchRuntime(root, {}, bin)
+    assert.notEqual(env.HH_ROOT_NATIVE_CONFIG, env.HH_CHAT_RUNTIME_PATH)
+    for (const key of ["HH_ROOT_NATIVE_CONFIG", "HH_CHAT_RUNTIME_PATH"])
+      assert.ok((await readFile(env[key], "utf8")).includes(join(bin, "homegrowth_harness.exe").replaceAll("\\", "/")))
+    assert.match(await readFile(env.HH_CHAT_RUNTIME_PATH, "utf8"), /workspace-backend\/standalone\/assets\/tools/)
+    assert.equal(await readFile(join(root, ".local/settings.toml"), "utf8"), "user choice")
+    assert.equal(await readFile(join(root, ".local/runtimev2.toml"), "utf8"), "app runtime")
+    const explicit = { HH_ROOT_INSTALLATION: "external-root", HH_CHAT_RUNTIME_PATH: "external-chat.toml" }
+    assert.deepEqual(await prepareManualLaunchRuntime(root, explicit, join(root, "missing")), explicit)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+
+test("Desktop extension config follows the selected Session database beside generated runtime only", async () => {
+  const root = await mkdtemp(resolve(repository, ".app-bootstrap-test-"))
+  try {
+    const runtime = join(root, ".local/runtime-start-workspace.toml")
+    const database = join(root, "selected-conversations")
+    const file = await prepareDesktopConversationConfig(root, runtime, database)
+    assert.equal(file, join(root, ".local/conversation.toml"))
+    assert.equal(await readFile(file, "utf8"), `[storage]\nconversation_db_directory = ${JSON.stringify(database.replaceAll("\\", "/"))}\n`)
+    const before = await readFile(file, "utf8")
+    assert.equal(await prepareDesktopConversationConfig(root, join(root, "external/runtime.toml"), "other"), undefined)
+    assert.equal(await readFile(file, "utf8"), before)
+    const other = join(root, "other-conversations")
+    await prepareDesktopConversationConfig(root, join(root, ".local/runtimev2.toml"), other)
+    assert.ok((await readFile(file, "utf8")).includes(other.replaceAll("\\", "/")))
+  } finally { await rm(root, { recursive: true, force: true }) }
 })

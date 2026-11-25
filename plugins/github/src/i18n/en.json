@@ -26,6 +26,7 @@
   "ui.extra.010": "File diff content",
   "ui.extra.011": "Change statistics",
   "overview.repoLoading": "Reading Git data…",
+  "overview.noRepository": "No repository selected.",
   "overview.notGit": "The current repository is not managed by Git.",
   "overview.repoError": "Could not load Git data.",
   "overview.uiError": "Could not load the Git interface.",

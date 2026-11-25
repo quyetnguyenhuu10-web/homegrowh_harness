@@ -129,3 +129,30 @@ test("production icon keeps the original Lucide Goal footprint and Personalizati
   assert.match(icon, /document\.hidden/)
   assert.match(icon, /IntersectionObserver/)
 })
+
+test("Goal entrance hands off to continuous orbit; static history does not enter", () => {
+  const code = [
+    'import { createElement } from "react"',
+    'import { renderToStaticMarkup } from "react-dom/server"',
+    'import { GoalFlagIcon } from "./dist/presentation/chat_container/goal_flag_icon.js"',
+    'const stage=props=>renderToStaticMarkup(createElement(GoalFlagIcon,props)).match(/data-goal-stage="([^"]+)"/)[1]',
+    'console.log(JSON.stringify([stage({animated:true,enterOnMount:true}),stage({animated:true}),stage({enterOnMount:true}),stage({})]))',
+    'process.exit(0)',
+  ].join("\n")
+  const result = spawnSync("bun", ["-e", code], { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8", timeout: 15000, windowsHide: true })
+  assert.equal(result.status, 0, result.stderr || String(result.error))
+  assert.deepEqual(JSON.parse(result.stdout.trim()), ["entrance", "orbit", "static", "static"])
+  const icon = readFileSync(new URL("../src/presentation/chat_container/goal_flag_icon.tsx", import.meta.url), "utf8")
+  const css = readFileSync(new URL("../src/presentation/chat_container/tool_group_spacing.css", import.meta.url), "utf8")
+  const container = readFileSync(new URL("../src/presentation/chat_container/container.public.tsx", import.meta.url), "utf8")
+  assert.match(icon, /useState\(\(\) => animated && enterOnMount\)/)
+  assert.match(icon, /event\.animationName === "hh-goal-flag-arrival"\) setEntrance\(false\)/)
+  assert.match(css, /translateY\(-12px\)/)
+  assert.match(css, /hh-goal-orbit-inner 3\.6s linear infinite/)
+  assert.match(css, /hh-goal-orbit-outer 4\.2s linear infinite/)
+  assert.match(css, /rotate\(360deg\)/)
+  assert.match(css, /rotate\(-360deg\)/)
+  assert.match(css, /transition: height 380ms cubic-bezier\(\.42,0,\.34,1\)/)
+  assert.match(container, /new ResizeObserver\(resize\)/)
+  assert.match(container, /liveRun=\{active && \(\(activeExecuteCallId !== null/)
+})

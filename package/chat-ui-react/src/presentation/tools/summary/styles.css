@@ -14,6 +14,14 @@
   white-space: nowrap;
 }
 
+/* The status branch uses the same label box as Cancel and Retry. A block
+ * avoids the inline-block overflow baseline adding extra descent space. */
+.hh-chat-container .session-control-branch.compaction-tool .compaction-tool__title {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+
 .hh-chat-container .compaction-tool__title::after {
   content: attr(data-text);
   position: absolute;
@@ -46,7 +54,8 @@
   -webkit-text-fill-color: transparent;
 }
 
-.hh-chat-container .tool-sweep[data-tool-sweep="active"] .compaction-tool__title::after {
+.hh-chat-container .tool-sweep[data-tool-sweep="active"] .compaction-tool__title::after,
+.hh-chat-container .session-control-branch.compaction-tool[data-status="running"] .compaction-tool__title::after {
   opacity: 1;
   animation: compaction-title-scan var(--compaction-scan-duration) linear infinite;
 }
@@ -57,7 +66,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hh-chat-container .tool-sweep[data-tool-sweep="active"] .compaction-tool__title::after {
+  .hh-chat-container .tool-sweep[data-tool-sweep="active"] .compaction-tool__title::after,
+  .hh-chat-container .session-control-branch.compaction-tool[data-status="running"] .compaction-tool__title::after {
     opacity: 0;
     animation: none;
   }

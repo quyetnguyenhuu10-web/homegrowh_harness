@@ -17,9 +17,9 @@ if (!process.argv.includes("--allow-user-profile-write"))
   throw new Error("Installer smoke modifies the current Windows profile. Explicit --allow-user-profile-write is required.");
 const exec = promisify(execFile);
 const setup = resolve(process.argv[2] || "");
-if (process.platform !== "win32" || !existsSync(setup) || !setup.startsWith(resolve(sourceRoot, "release-dist") + "\\"))
-  throw new Error("Pass the Setup.exe inside release-dist on Windows");
-const fixture = join(sourceRoot, "release-dist", `.installer-smoke-${randomUUID().slice(0, 8)}`);
+if (process.platform !== "win32" || !existsSync(setup) || !setup.startsWith(resolve(sourceRoot, "build/release-dist") + "\\"))
+  throw new Error("Pass the Setup.exe inside build/release-dist on Windows");
+const fixture = join(sourceRoot, "build/release-dist", `.installer-smoke-${randomUUID().slice(0, 8)}`);
 const install = join(fixture, "Selected Folder");
 const key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\HomegrowhHarnessPreview";
 const registryBackup = join(fixture, "previous-uninstall.reg");
@@ -111,10 +111,10 @@ try {
   checked("installed Electron boots with all shipped extensions preinstalled and empty MCP config");
   const gitModule = join(install, "app", "resources/app/plugins/github/node_modules/dugite");
   const nodeRuntime = join(install, "app", "resources/runtime/bin/node/node.exe");
-  await exec(nodeRuntime, ["-e", "require(process.argv[1])", gitModule], {
+  await exec(nodeRuntime, ["-e", `const {resolveGitBinary}=require(process.argv[1]); const path=require('node:path'); const cp=require('node:child_process'); const binary=resolveGitBinary(path.join(process.argv[1],'git')); const result=cp.spawnSync(binary,['--version'],{encoding:'utf8',windowsHide:true}); if(result.error||result.status!==0||!result.stdout.startsWith('git version ')) throw Error('Packaged Dugite native Git is missing or broken: '+binary);`, gitModule], {
     timeout: 25000, windowsHide: true,
   });
-  checked("installed Git extension resolves dugite's compiled CommonJS runtime");
+  checked("installed Git extension resolves dugite's compiled CommonJS runtime and runs bundled native Git");
   const codex = await exec(process.execPath,
     [join(sourceRoot, "scripts/release/codex-gateway-smoke.mjs"),
       "--directory", join(install, "app")],

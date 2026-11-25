@@ -1,8 +1,29 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, resolve } from "node:path"
+import { existsSync } from "node:fs"
+import { createRequire } from "node:module"
+import { spawnSync } from "node:child_process"
 import { build } from "esbuild"
+import { resolveGitBinary } from "dugite"
 
 const root = resolve(import.meta.dirname, "..")
+// npm may block dependency postinstall scripts. A successful UI bundle is
+// insufficient: Git View requires Dugite's own checksum-verified native Git.
+// Provision only this pinned dependency, never enable all install scripts or
+// fall back to system Git. Warm/offline builds do not download anything.
+const require = createRequire(import.meta.url)
+const dugite = resolve(require.resolve("dugite/package.json"), "..")
+const gitBinary = resolveGitBinary(resolve(dugite, "git"))
+if (!existsSync(gitBinary)) {
+  const download = spawnSync(process.execPath, [resolve(dugite, "script/download-git.js")], {
+    cwd: dugite, stdio: "inherit", windowsHide: true, timeout: 180_000,
+  })
+  if (download.error || download.status !== 0 || !existsSync(gitBinary))
+    throw Error(`Cannot provision Dugite bundled Git: ${gitBinary}`, { cause: download.error })
+}
+const gitProbe = spawnSync(gitBinary, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 15_000 })
+if (gitProbe.error || gitProbe.status !== 0 || !gitProbe.stdout?.startsWith("git version "))
+  throw Error(`Dugite bundled Git is not executable: ${gitBinary}`, { cause: gitProbe.error })
 const outdir = resolve(root, "dist")
 await mkdir(outdir, { recursive: true })
 const packageJson: { main: string } = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"))

@@ -12,6 +12,8 @@ export function createVendorConversationOwner(deps: {
   }
   publishUI?(extensionId: string, snapshots: ChatUISnapshot[]): void
   publishTabTitle?(extensionId: string, title: string): void
+  /** Host captures the visible selection intent before an asynchronous open. */
+  captureSelection?(extensionId: string, conversation: Conversation): (() => void) | undefined
 }) {
   const { isChatUIProps, isChatUIAction } = deps.uiProtocol
   let nextUIInstance = 0
@@ -111,12 +113,14 @@ export function createVendorConversationOwner(deps: {
         surface ??= allocate()
         if (surface.extensionId !== id) throw deps.error("vendor_conversation", "Invalid Host inline outlet grant")
         const intent = ++revision
+        const commitSelection = deps.captureSelection?.(id, conversation)
         await requireWorkspace().open(conversation, surface)
         if (live && revision === intent) {
           current = conversation.id
           ++titleRevision
           deps.publishTabTitle?.(id, conversation.title)
           scope.refreshTitle()
+          commitSelection?.()
         }
       }, refreshTitle() {
         if (!live || scopes.get(id) !== scope || !current) return

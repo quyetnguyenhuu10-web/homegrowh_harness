@@ -10,6 +10,8 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <condition_variable>
+#include <chrono>
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 int main()
@@ -30,16 +32,19 @@ int main()
         fs::create_directories(dir / "db");
         auto requirements = sessions_v2::detail::load_runtime_requirements(HH_BATCH_RUNTIME_CONFIG);
         requirements.terminal_launcher_executable = HH_BATCH_LAUNCHER_EXE;
-        std::map<std::string, bool> completions;
+        using Times = sessions_v2::detail::TerminalRegistry::CompletionTimes;
+        std::map<std::string, Times> completions;
         std::mutex mutex;
+        std::condition_variable completed;
         sessions_v2::detail::TerminalRegistry registry(test_event_port(),
             dir, requirements, 15000,
-            [&](const std::string& terminal, std::string_view, bool done)
+            [&](const std::string& terminal, std::string_view, bool done, Times times)
             {
                 if (done)
                 {
                     std::lock_guard guard(mutex);
-                    completions[terminal] = true;
+                    completions[terminal] = times;
+                    completed.notify_all();
                 }
             },
             dir / "db");
@@ -83,6 +88,19 @@ int main()
                 || finished.at("finishedAtMs").get<std::int64_t>()
                     < finished.at("startedAtMs").get<std::int64_t>())
                 throw std::runtime_error("Completed command lost its independent native duration");
+        auto assert_completion_times = [&](const json& status)
+        {
+            const auto id = status.at("terminalId").get<std::string>();
+            std::unique_lock guard(mutex);
+            if (!completed.wait_for(guard, std::chrono::seconds(5), [&] { return completions.contains(id); }))
+                throw std::runtime_error("Missing correlated completion callback");
+            const auto& times = completions.at(id);
+            if (!times || times->first != status.at("startedAtMs").get<std::int64_t>() ||
+                times->second != status.at("finishedAtMs").get<std::int64_t>())
+                throw std::runtime_error("Completion callback changed authoritative terminal timestamps");
+        };
+        assert_completion_times(first);
+        assert_completion_times(third);
         if (first.at("exitCode") != 0 || third.at("exitCode") != 0 ||
             first.at("stdout").get<std::string>().find("FIRST_COMMAND") == std::string::npos ||
             third.at("stdout").get<std::string>().find("THIRD_COMMAND") == std::string::npos)
@@ -203,12 +221,8 @@ int main()
         const auto first_finished = await(first_pty);
         if (first_finished.value("running", true) || first_finished.at("exitCode") != 0)
             throw std::runtime_error("First PTY did not complete after its own input");
-        {
-            std::lock_guard guard(mutex);
-            if (!completions[second_pty.at("terminalId").get<std::string>()] ||
-                !completions[first_pty.at("terminalId").get<std::string>()])
-                throw std::runtime_error("PTY completion callbacks lost terminal correlation");
-        }
+        assert_completion_times(second_finished);
+        assert_completion_times(first_finished);
         registry.shutdown();
         // The model-facing broker must return a single provider tool result,
         // with two distinct native terminal IDs and one shared wait budget.

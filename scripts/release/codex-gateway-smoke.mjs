@@ -12,11 +12,11 @@ const name = nameIndex < 0 ? "win-x64-portable" : process.argv[nameIndex + 1];
 if (directoryIndex < 0 && !/^[a-z0-9][a-z0-9-]{0,79}$/.test(name))
   throw new Error("Invalid release name");
 const stage = directoryIndex < 0
-  ? resolve(sourceRoot, "release-dist", name)
+  ? resolve(sourceRoot, "build/release-dist", name)
   : resolve(process.argv[directoryIndex + 1] ?? "");
-const within = relative(resolve(sourceRoot, "release-dist"), stage);
+const within = relative(resolve(sourceRoot, "build/release-dist"), stage);
 if (!within || within === ".." || within.startsWith(".." + sep) || isAbsolute(within))
-  throw new Error("Codex smoke must run within the release-dist test area");
+  throw new Error("Codex smoke must run within the build/release-dist test area");
 
 const app = join(stage, "resources/app");
 const native = join(stage, "resources/runtime/bin/homegrowth_harness.exe");
@@ -155,7 +155,7 @@ console.log("codex-packaged-runtime-ok");
 `;
 // The generated file under config/ is not copied from a user account. Use a
 // production runtimev2.toml template solely to verify config resolution.
-const fixture = await mkdtemp(resolve(sourceRoot, "release-dist/.codex-smoke-"));
+const fixture = await mkdtemp(resolve(sourceRoot, "build/release-dist/.codex-smoke-"));
 try {
   const stateRoot = join(fixture, "isolated-user-state");
   const databaseRoot = join(fixture, "chosen conversation database");

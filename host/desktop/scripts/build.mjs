@@ -1,6 +1,6 @@
 import { build } from "esbuild"
 import { existsSync } from "node:fs"
-import { cp, copyFile, mkdir, readFile } from "node:fs/promises"
+import { cp, copyFile, mkdir, readFile, realpath } from "node:fs/promises"
 import { spawn, spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
@@ -14,6 +14,8 @@ const npmCli = process.env.npm_execpath
   || resolve(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js")
 if (!existsSync(npmCli)) throw Error("Node npm-cli.js is required for desktop build")
 const npmBuild = cwd => new Promise((done, fail) => {
+  if (!existsSync(resolve(cwd, "package.json")))
+    return fail(Error(`Missing build package: ${cwd}`))
   const child = spawn(process.execPath, [npmCli, "run", "build"], {
     cwd, stdio: "inherit", windowsHide: true,
   })
@@ -26,6 +28,14 @@ const npmBuild = cwd => new Promise((done, fail) => {
 // The managed worker imports @hh/plugin/dist; rebuild its loader and manifest
 // schema before launching any extension (including standalone process mode).
 await npmBuild(`${root}/../../package/error_contract`)
+// npm file: dependencies can be copied, rather than symlinked, on Windows.
+// Keep the Host's public protocol artifact synchronized before bundling its
+// main/preload pair (especially the draft-surface/selection contract).
+const protocolPackage = resolve(root, "../../package/desktop_protocol")
+await npmBuild(protocolPackage)
+const installedProtocol = resolve(root, "node_modules/@hh/desktop-protocol")
+if (existsSync(installedProtocol) && await realpath(installedProtocol) !== await realpath(protocolPackage))
+  await cp(resolve(protocolPackage, "dist"), resolve(installedProtocol, "dist"), { recursive: true, force: true })
 await npmBuild(`${root}/../../package/plugin`)
 await npmBuild(`${root}/../../lib/session-runtime-v2`)
 await npmBuild(`${root}/../../lib/conversation-store`)
@@ -87,9 +97,8 @@ const renderer = spawnSync(process.execPath, ["scripts/build-desktop.mjs"], {
 })
 if (renderer.error) throw renderer.error
 if (renderer.status !== 0) process.exit(renderer.status ?? 1)
-// Build the Electron-owned Node backend too; compiling only renderer assets
-// must never leave an old TypeScript runtime entry in the descriptor.
-await npmBuild(resolve(root, "../../backend"))
+// The Session Backend is built separately with Cargo. Retain the Workspace
+// compatibility artifact for existing SDK/descriptor consumers only.
 const backend = spawnSync(process.execPath, ["scripts/build-backend.mjs"], {
   cwd: `${root}/../../plugins/chat-workspace`, stdio: "inherit", windowsHide: true,
 })

@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { extensionModels } from "../dist/backend/websocket.mjs";
 import { probeCodexGateway, testCodexResponse } from "../dist/setup-local-key.mjs";
-import { plugin } from "../dist/index.mjs";
+import { createCodexPlugin } from "../dist/backend/plugin.public.mjs";
 
 test("Codex extension owns eight in-memory models including the compaction test alias", async () => {
+  const plugin = createCodexPlugin({ runAction: async () => null });
   const first = await plugin.invoke({ api: 13, input: {} });
   assert.equal(first.error, null);
   assert.deepEqual(first.value, extensionModels());

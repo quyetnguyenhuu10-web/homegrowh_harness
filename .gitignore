@@ -134,3 +134,7 @@ Thumbs.db
 desktop.ini
 *.swp
 *.swo
+
+# Standalone backend local runtime data (never commit generated storage).
+/session-backend/data/
+/workspace-backend/standalone/data/

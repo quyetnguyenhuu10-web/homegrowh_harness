@@ -31,19 +31,22 @@ function fixture() {
       return { ok: true }
     },
     sendChat: async request => ({
-      value: { repositoryPath: request.method === "panel_context"
-        ? paths.get(request.conversationId) ?? "D:\\repo-a" : "D:\\repo-a" },
+      value: request.method === "bootstrap" ? { repositoryPaths: [...paths.values(), "D:\\draft-only"] }
+        : { repositoryPath: request.method === "panel_context"
+          ? paths.get(request.conversationId) ?? "D:\\repo-a" : "D:\\repo-a" },
       error: null,
     }),
     getChatUrl: () => "http://127.0.0.1:3000/index.html",
     canReuseExtensionPanel: (panel, spec, repositoryPath) =>
       panel?.extensionId === spec.id && (!repositoryPath || panel.repositoryPath === repositoryPath),
+    protocol: { error: (_operation, message) => Error(message) },
+    normalizeError: cause => cause,
   })
   let currentExtension = "alpha"
   const paths = new Map<string, string>([["chat-a", "D:\\repo-a"], ["chat-b", "D:\\repo-b"]])
-  const mount = async (id: string, revision: number, conversation = "chat-a") => {
+  const mount = async (id: string, revision: number, conversation = "chat-a", draft?: string) => {
     currentExtension = id
-    return lifecycle.openExtension(id, conversation, revision)
+    return lifecycle.openExtension(id, conversation, revision, draft)
   }
   return { lifecycle, operations, paths, mount }
 }
@@ -127,4 +130,15 @@ test("Dispose policy keeps the instance alive on tab switches and releases only 
   expect(operations.filter(item => item.operation === "close")).toHaveLength(1)
   await lifecycle.closeAll()
   expect(operations.filter(item => item.operation === "close")).toHaveLength(2)
+})
+
+test("Draft repository can open a panel without creating or selecting a fake conversation", async () => {
+  const { lifecycle, mount, operations } = fixture()
+  await lifecycle.clear(1)
+  await expect(mount("github", 1, "", "D:\\unregistered")).rejects.toThrow("Draft repository is not registered")
+  expect(operations).toHaveLength(0)
+  const opened = await mount("github", 1, "", "D:\\draft-only")
+  expect(opened.reused).toBe(false)
+  expect(operations.find(item => item.operation === "open")?.path).toBe("D:\\draft-only")
+  await lifecycle.closeAll()
 })

@@ -16,7 +16,7 @@ const version = index >= 0 ? process.argv[index + 1] : undefined;
 if (!version || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version))
   throw Error("Usage: node scripts/release/publish-update.mjs --version 1.0.0 [--dry-run]");
 const filename = `Homegrowh-Harness-Setup-${version}-win-x64.exe`;
-const setup = resolve(root, "release-dist", filename);
+const setup = resolve(root, "build/release-dist", filename);
 const checksum = `${setup}.sha256`;
 await stat(setup);
 const text = (await readFile(checksum, "utf8")).trim();

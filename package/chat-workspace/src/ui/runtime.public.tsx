@@ -232,6 +232,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   const usage = ui.contextUsage
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null)
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const catalogRef = useRef<Conversation[]>([])
+  const catalogRevision = useRef(0)
   const [repositoryPaths, setRepositoryPaths] = useState<string[]>([])
   type NewChat = { intentId: string; repositoryPath: string; buffer: ReturnType<typeof createChatRenderBuffer<ChatRenderItem>>; pending: boolean;
     images: Map<string, { file: File; url: string }>; permissions: Record<string, string | boolean> }
@@ -261,16 +263,6 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         ...(receipt.rating === undefined ? {} : { rating: receipt.rating }) })
     }
   }
-  // The visible conversation is the sole source of the active repository.
-  // The Host only publishes this snapshot to extension-owned subscriptions.
-  useLayoutEffect(() => {
-    if (secondary || !view) return
-    const selected = ui.navigation.snapshot()
-    if (selected.conversationId !== view.owner || !selected.repositoryPath) return
-    window.desktopNative?.activeRepository({
-      conversationId: view.owner, repositoryPath: selected.repositoryPath,
-    })
-  }, [view, ui])
   const [openedModel, setOpenedModel] = useState<{ viewId: string; selection: ActiveModelSelection } | null>(null)
   const [openedAccess, setOpenedAccess] = useState<{ viewId: string; id: string } | null>(null)
   const [openedFilesystem, setOpenedFilesystem] = useState<{ viewId: string; mode: FilesystemMode } | null>(null)
@@ -376,6 +368,21 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   const report = (cause: unknown) => {
     const original = normalize_error(cause, { source: "desktop", operation: "ui" })
     banner.show(original.message, JSON.stringify(original, null, 2), "error")
+  }
+  // Deliver accepted backend catalog snapshots synchronously, before selection
+  // or any isolated viewport mounts. Secondary renderers cannot replace Host state.
+  const acceptCatalog = (rows: Conversation[], paths?: string[]) => {
+    ++catalogRevision.current
+    catalogRef.current = rows
+    setConversations(rows)
+    if (paths) setRepositoryPaths(paths)
+    if (!secondary) {
+      try {
+        const host = window.desktopNative
+        if (host?.conversationCatalog) host.conversationCatalog(rows, paths)
+        else host?.vendorConversations?.refresh(rows)
+      } catch (cause) { report(cause) }
+    }
   }
   const nativePrimary = useNativeChatSurface(!secondary && panelSlots && primaryDraft ? {
     surfaceId: `hh-chat-primary:${primaryDraft.intentId}`,
@@ -518,6 +525,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     setNewChat(next)
     setNewChatRecovery(undefined)
     ui.navigation.open(null, repositoryPath)
+    if (!secondary) window.desktopNative?.selectDraftRepository?.(repositoryPath)
     setView(null); setLoading(null); setOpenedModel(null); setOpenedAccess(null)
     setOpenedFilesystem(null); setOpenedHostLoopback(null); setOpenedReadOnlyFolders(null)
     historyReadiness.reset()
@@ -528,6 +536,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     if (!object(remembered) || typeof remembered.repositoryPath !== "string")
       throw error("remember_repository", "Repository membership was not acknowledged")
     if (Array.isArray(remembered.repositoryPaths)) setRepositoryPaths(remembered.repositoryPaths as string[])
+    if (!secondary) window.desktopNative?.rememberRepository?.(remembered.repositoryPath)
     showNewChat(remembered.repositoryPath)
   }
   const open = async (conversation: Conversation, recordHistory = true,
@@ -572,6 +581,9 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     ui.navigation.open(conversation.id, conversation.repositoryPath)
     setView(next)
     setLoading({ viewId: next.viewId, historyReady: false })
+    // Publish the selection independently of transcript/history/model loading.
+    // Host resolves the repository from the Workspace backend before notifying extensions.
+    if (!secondary) void Promise.resolve(window.desktopNative?.extensionConversation(conversation.id)).catch(report)
     try {
       const restored = await call({ method: "open", conversationId: conversation.id, viewId: next.viewId, ...(secondary ? { secondary: true } : {}) })
       if (!isActiveModel(restored)) throw error("open", "Desktop did not restore the conversation model")
@@ -598,7 +610,6 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         throw error("open", "Desktop returned invalid read-only directory list")
       if (ui.current()?.viewId === next.viewId) setOpenedReadOnlyFolders({ viewId: next.viewId, paths: folders })
       if (ui.current()?.viewId === next.viewId) {
-        if (!secondary) window.desktopNative?.extensionConversation(conversation.id)
         if (!secondary && recordHistory) window.desktopNative.navigationVisit({ view: "home", conversationId: conversation.id })
       }
       void refreshDrafts(conversation.id).catch(report)
@@ -731,8 +742,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         })
       }
       if (event.type === "catalog") {
-        setConversations(event.conversations)
-        if (event.repositoryPaths) setRepositoryPaths(event.repositoryPaths)
+        acceptCatalog(event.conversations, event.repositoryPaths)
       }
       if (event.type === "model_catalog" && event.revision > modelRevision.current) {
         modelRevision.current = event.revision
@@ -745,9 +755,11 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     }
     // Resync tracks only the event/viewport fields it needs; retain the
     // complete Desktop protocol types for delivery to this UI adapter.
+    let resyncCatalogRevision = catalogRevision.current
     const resync = createResyncController<HostEvent, DesktopResync>({
       current: () => primaryProjection.offloaded() ? null : ui.current(),
       async request(conversationId, viewId) {
+        resyncCatalogRevision = catalogRevision.current
         try {
           const value = await call({ method: "resync", conversationId, viewId })
           if (value === null) {
@@ -786,11 +798,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         for (const notice of snapshot.errorNotices ?? [])
           showHostError(notice.error, notice.id)
         void refreshDrafts(snapshot.conversationId).catch(report)
-        if (!changes.catalog) setConversations(previous => previous.length === snapshot.conversations.length
-          && previous.every((item, index) => item.id === snapshot.conversations[index]?.id
-            && item.title === snapshot.conversations[index]?.title
-            && item.repositoryPath === snapshot.conversations[index]?.repositoryPath)
-          ? previous : snapshot.conversations)
+        if (!changes.catalog && resyncCatalogRevision === catalogRevision.current)
+          acceptCatalog(snapshot.conversations)
         setPersistenceWarning(ui.persistenceIssue(snapshot.conversationId))
       },
       receive,
@@ -849,6 +858,17 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         approvalTransportFailureReported = disconnected
       }
     }
+    let catalogCatchup: Promise<void> | undefined
+    const catchupCatalog = () => {
+      if (secondary || catalogCatchup) return
+      const revision = catalogRevision.current
+      const task = call({ method: "bootstrap" }).then(value => {
+        if (!live || revision !== catalogRevision.current) return
+        if (!isBootstrap(value)) throw error("catalog", "Invalid Workspace catalog catch-up snapshot")
+        acceptCatalog(value.conversations, value.repositoryPaths)
+      }).catch(report).finally(() => { if (catalogCatchup === task) catalogCatchup = undefined })
+      catalogCatchup = task
+    }
     const stop = desktop.subscribe(event => {
       if (event.type === "terminal_unsandboxed_requested"
         || event.type === "terminal_unsandboxed_resolved") receive(event)
@@ -861,6 +881,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       // approvals merely because one HTTP request temporarily failed.
       if (event.type === "resync_required") {
         void refreshApprovals(); refreshMcp(); recoverPreferences()
+        catchupCatalog()
         if (!secondary) void refreshNavigationActivities().catch(report)
       }
     })
@@ -885,6 +906,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     document.addEventListener("visibilitychange", onVisible)
     refreshMcp()
     const bootstrapAppearanceVersion = appearanceVersion.current
+    const bootstrapCatalogRevision = catalogRevision.current
     void call({ method: "bootstrap" }).then(async value => {
       if (!live) return undefined
       if (!isBootstrap(value)) throw error("bootstrap", "Desktop returned invalid menu data")
@@ -892,8 +914,9 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         && pendingAppearanceWrites.current === 0)
         applyUiPreferencesSnapshot(value.uiPreferences, setMaxRequestRetries)
       modelRevision.current = Math.max(modelRevision.current, value.modelCatalogRevision ?? 0)
-      setBootstrap(value); setConversations(value.conversations)
-      setRepositoryPaths(value.repositoryPaths ?? value.conversations.map(item => item.repositoryPath))
+      setBootstrap(value)
+      if (bootstrapCatalogRevision === catalogRevision.current)
+        acceptCatalog(value.conversations, value.repositoryPaths ?? value.conversations.map(item => item.repositoryPath))
       for (const { conversationId, issue } of value.persistenceIssues ?? []) {
         if (!persistenceEventsSeen.current.has(conversationId)) ui.receive({ type: "persistence", conversationId, issue })
       }
@@ -908,14 +931,14 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         showNewChat(activation.draftRepositoryPath)
         return undefined
       }
-      const selected = value.conversations.find(item => item.id === (secondaryConversationId ?? value.selectedId))
+      const selected = catalogRef.current.find(item => item.id === (secondaryConversationId ?? value.selectedId))
       if (!selected && !secondary && value.newChatRepositoryPath) {
         showNewChat(value.newChatRepositoryPath)
         return undefined
       }
       if (!selected) throw error("bootstrap", "Initial conversation is missing")
       if (!secondary && selected.chat_vendor) {
-        const ordinary = value.conversations.find(item => !item.chat_vendor)
+        const ordinary = catalogRef.current.find(item => !item.chat_vendor)
         if (ordinary) await open(ordinary, false)
       }
       const opening = open(selected, !secondary)
@@ -947,14 +970,6 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       document.removeEventListener("visibilitychange", onVisible)
     }
   }, [])
-  // The sidebar and vendor tabs must observe the same authoritative catalog.
-  // A new title can arrive through bootstrap, a completed Send, rename or
-  // resync—not only through the live catalog SSE event. Reconcile the Host's
-  // currently mounted vendor tab after ANY accepted catalog-state change.
-  useEffect(() => {
-    if (!secondary)
-      window.desktopNative.vendorConversations?.refresh(conversations)
-  }, [conversations, secondary])
   const navigationItems = useMemo<ConversationNavigationItem[]>(() => {
     const groups = new Map<string, Conversation[]>()
     for (const path of repositoryPaths) groups.set(path, [])
@@ -1000,7 +1015,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       if (!object(result) || result.renamedId !== request.conversationId || typeof result.title !== "string"
         || !Array.isArray(result.conversations))
         throw error("rename_conversation", "Desktop did not confirm conversation rename")
-      setConversations(result.conversations as Conversation[])
+      acceptCatalog(result.conversations as Conversation[])
       return
     }
     if (request.type === "copy_conversation_title") {
@@ -1026,8 +1041,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       if (!object(result) || result.deletedId !== request.conversationId || !Array.isArray(result.conversations))
         throw error("delete_conversation", "Desktop did not confirm conversation deletion")
       const remaining = result.conversations as Conversation[]
-      setConversations(remaining)
-      if (Array.isArray(result.repositoryPaths)) setRepositoryPaths(result.repositoryPaths as string[])
+      acceptCatalog(remaining, Array.isArray(result.repositoryPaths) ? result.repositoryPaths as string[] : undefined)
       const wasCurrent = ui.current()?.owner === request.conversationId
       ui.forget(request.conversationId)
       sendOwner.forgetConversation(request.conversationId)
@@ -1039,6 +1053,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       })
       window.desktopNative.navigationForgetConversation(request.conversationId)
       if (wasCurrent) {
+        if (!secondary) window.desktopNative?.clearRepositorySelection?.()
         setView(null); setOpenedModel(null); setOpenedAccess(null); setOpenedHostLoopback(null); setLoading(null)
         historyReadiness.reset()
         setActiveAppView("home"); setRightPanel(null)

@@ -1,9 +1,18 @@
-import { selectionCore } from '../../../package/chat-workspace/src/ui/presentation.js'
+import * as selection from "../../../package/composer-selection-core/src/selection.public.js"
+import * as search from "../../../package/composer-selection-core/src/search.public.js"
+import { createChatRenderBuffer as createBuffer } from "../../../package/chat-presentation-core/src/buffers.public.js"
+import type { ChatRenderItem } from "../../../package/chat-ui-react/src/presentation/chat_container/types.contract.js"
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ChatContainer } from "./support/composed_chat_container.js"
-import { createChatRenderBuffer } from "../../../package/chat-workspace/src/ui/presentation.js"
 import { createCompactionHandle } from "../../../package/chat-ui-react/src/presentation/chat_container/compaction_handle.js"
+
+// Use the same source SDK implementations as the desktop renderer build.
+// Do not load an older copied npm file dependency through the workspace facade.
+const selectionCore = { ...selection, ...search,
+  validateComposerItems: (items: Parameters<typeof selection.validateComposerItems>[0]) =>
+    selection.validateComposerItems(items, { allowEmptyModels: true }) }
+const createChatRenderBuffer = (rows: readonly ChatRenderItem[] = []) => createBuffer<ChatRenderItem>(rows)
 
 test("compaction handle updates one existing UI row without appending a second one", () => {
   const buffer = createChatRenderBuffer([{ id: "user-1", type: "user", content: "start" }])

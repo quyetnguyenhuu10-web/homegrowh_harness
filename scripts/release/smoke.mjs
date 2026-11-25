@@ -15,13 +15,13 @@ const flag = process.argv.indexOf("--name");
 const name = flag < 0 ? "win-x64-portable" : process.argv[flag + 1];
 if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error("Invalid stage name");
 const directoryFlag = process.argv.indexOf("--directory");
-const stage = directoryFlag < 0 ? resolve(sourceRoot, "release-dist", name) : resolve(process.argv[directoryFlag + 1]);
-const offset = relative(resolve(sourceRoot, "release-dist"), stage);
+const stage = directoryFlag < 0 ? resolve(sourceRoot, "build/release-dist", name) : resolve(process.argv[directoryFlag + 1]);
+const offset = relative(resolve(sourceRoot, "build/release-dist"), stage);
 if (!offset || offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute(offset))
-  throw new Error("Smoke target must be an isolated release-dist stage or test installation");
+  throw new Error("Smoke target must be an isolated build/release-dist stage or test installation");
 const app = join(stage, "Homegrowh Harness.exe");
 // Unique run identity: old files/locks cannot be mistaken for this run's data.
-const isolatedLocal = resolve(sourceRoot, `release-dist/.smoke-${randomUUID()}`);
+const isolatedLocal = resolve(sourceRoot, `build/release-dist/.smoke-${randomUUID()}`);
 if (!existsSync(app)) throw new Error(`No staged app: ${app}`);
 // Portable first-run initializes repo-local config. Snapshot those files and
 // restore the pristine staged template after the smoke so the Setup never

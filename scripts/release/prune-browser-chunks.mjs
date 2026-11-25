@@ -6,10 +6,10 @@ import { dirname, join, resolve, relative, isAbsolute, sep } from "node:path";
  * Never run this against source output: the caller must provide a release tree.
  */
 export async function pruneBrowserChunks(root) {
-  const base = resolve(import.meta.dirname, "../../release-dist");
+  const base = resolve(import.meta.dirname, "../../build/release-dist");
   const offset = relative(base, resolve(root));
   if (!offset || offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute(offset))
-    throw new Error("Chunk pruning is restricted to release-dist");
+    throw new Error("Chunk pruning is restricted to build/release-dist");
   const inside = file => { const r = relative(root, file); return r && r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r); };
   const queue = (await readdir(root, { withFileTypes: true })).filter(e => e.isFile()).map(e => join(root, e.name));
   const reached = new Set(queue);

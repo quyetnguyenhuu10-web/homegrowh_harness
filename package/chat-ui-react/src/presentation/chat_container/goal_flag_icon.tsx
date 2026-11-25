@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { sampleFlagMotion } from "./goal_flag_motion.js"
 
 /** Lucide Goal icon (ISC). Source: https://lucide.dev/icons/goal
@@ -9,12 +9,13 @@ import { sampleFlagMotion } from "./goal_flag_motion.js"
  * are y=1 (flag top at y=2 minus stroke radius 1) and y=23
  * (outer target arc bottom at y=22 plus stroke radius 1).
  */
-/** The ring and mast remain Lucide-exact; a small parametric cloth
- * surface ripples towards its free tip. Pauses when offscreen, page is hidden,
- * or reduced motion is requested. React does NOT rerender on every frame. */
-export function GoalFlagIcon({ animated = false, size = 18, strength = 1, phaseOffset = 0 }: {
-  animated?: boolean; size?: number; strength?: number; phaseOffset?: number
+/** A newly streamed Goal enters once, then only the active Goal rotates and
+ * ripples. Reusing a merged status never replays its entrance. */
+export function GoalFlagIcon({ animated = false, enterOnMount = false, size = 18, strength = 1, phaseOffset = 0 }: {
+  animated?: boolean; enterOnMount?: boolean; size?: number; strength?: number; phaseOffset?: number
 } = {}) {
+  const [entrance, setEntrance] = useState(() => animated && enterOnMount)
+  const entering = animated && entrance
   const clothRef = useRef<SVGPathElement>(null)
   const borderRef = useRef<SVGPathElement>(null)
   const shadeRef = useRef<SVGPathElement>(null)
@@ -22,7 +23,7 @@ export function GoalFlagIcon({ animated = false, size = 18, strength = 1, phaseO
   const svgRef = useRef<SVGSVGElement>(null)
 
   useEffect(() => {
-    if (!animated) return
+    if (!animated) { setEntrance(false); return }
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
     let visible = true
     let frame = 0
@@ -48,9 +49,11 @@ export function GoalFlagIcon({ animated = false, size = 18, strength = 1, phaseO
       frame = 0
       if (motion.matches || document.hidden || !visible) {
         // Freeze at a deterministic relaxed form when reduced motion is active.
-        if (motion.matches) render(0)
+        if (motion.matches) { render(0); setEntrance(false) }
+        svgRef.current?.setAttribute("data-goal-paused", "true")
         return
       }
+      svgRef.current?.removeAttribute("data-goal-paused")
       frame = window.requestAnimationFrame(tick)
     }
     const observer = typeof IntersectionObserver === "undefined" ? null
@@ -77,10 +80,13 @@ export function GoalFlagIcon({ animated = false, size = 18, strength = 1, phaseO
     ref={svgRef}
     width={size} height={size} viewBox="0 0 24 24"
     data-goal-motion={animated ? "fabric" : "static"}
+    data-goal-stage={entering ? "entrance" : animated ? "orbit" : "static"}
     className={animated ? "goal-flag goal-flag--animated" : "goal-flag"}
     fill="none" stroke="currentColor" strokeWidth={2}
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {animated ? <>
+    {animated ? <g className="goal-flag__arrival" onAnimationEnd={event => {
+      if (event.target === event.currentTarget && event.animationName === "hh-goal-flag-arrival") setEntrance(false)
+    }}>
       <path className="goal-flag__pole" d="M12 13V2"/>
       <path ref={clothRef} className="goal-flag__cloth" d={initial!.outline}
         fill="currentColor" fillOpacity={size > 24 ? 0.36 : 0.20} stroke="none"/>
@@ -90,8 +96,12 @@ export function GoalFlagIcon({ animated = false, size = 18, strength = 1, phaseO
         fill="currentColor" stroke="none" opacity={initial!.highlightOpacity}/>
       <path ref={borderRef} className="goal-flag__fabric" d={initial!.outline}
         strokeWidth={1.55} strokeLinejoin="round" fill="none"/>
-    </> : <path d="M12 13V2l8 4-8 4"/>}
-    <path d="M20.561 10.222a9 9 0 1 1-12.55-5.29"/>
-    <path d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/>
+    </g> : <path d="M12 13V2l8 4-8 4"/>}
+    <g className="goal-flag__orbit goal-flag__orbit--outer">
+      <path className="goal-flag__ring goal-flag__ring--outer" pathLength={1} d="M20.561 10.222a9 9 0 1 1-12.55-5.29"/>
+    </g>
+    <g className="goal-flag__orbit goal-flag__orbit--inner">
+      <path className="goal-flag__ring goal-flag__ring--inner" pathLength={1} d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/>
+    </g>
   </svg>
 }

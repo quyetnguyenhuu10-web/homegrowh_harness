@@ -8,11 +8,18 @@
 #include <stop_token>
 #include <functional>
 #include <vector>
+#include <cstdint>
+#include <optional>
+#include <utility>
 namespace sessions_v2::detail
 {
 class TerminalProcess;
 class TerminalRegistry final
 {
+  public:
+    using CompletionTimes = std::optional<std::pair<std::int64_t, std::int64_t>>;
+    using OutputSink = std::function<void(const std::string&, std::string_view, bool, CompletionTimes)>;
+  private:
     const EventPortCapabilities port_;
     struct TerminalOwner
     {
@@ -39,7 +46,7 @@ class TerminalRegistry final
     const std::uint32_t timeout_ms_;
     std::stop_source owner_close_;
     std::map<std::string, TerminalOwner> terminals_;
-    std::function<void(const std::string&, std::string_view, bool)> live_output_;
+    OutputSink live_output_;
     nlohmann::json run(const nlohmann::json& plan, account_sandbox::network_access network,
                        bool host_loopback, std::stop_token request_stop,
                        const std::vector<std::filesystem::path>& write_grants, bool trusted_unsandboxed);
@@ -54,7 +61,7 @@ class TerminalRegistry final
 
   public:
     TerminalRegistry(EventPortCapabilities port, const std::filesystem::path&, const RuntimeRequirements&, std::uint32_t,
-                     std::function<void(const std::string&, std::string_view, bool)> live_output = {},
+                     OutputSink live_output = {},
                      const std::filesystem::path& conversation_db_path = {});
     ~TerminalRegistry();
     // Timeout is a per-request execution limit, never a sandbox policy.

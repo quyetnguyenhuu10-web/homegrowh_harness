@@ -74,16 +74,53 @@ test("Chat owner starts with its shipped defaults and reports an unavailable Roo
       })
     })
     console.log(JSON.stringify({ pid: child.pid, origin, rootOrigin, installation, cwd, binarySha256: originalHashes[0] }))
-    const rpc = async method => {
-      const response = await fetch(new URL("/v1/chat/requests", origin), {
+    const rpc = async (method, fields = {}, path = "/v1/chat/requests") => {
+      const response = await fetch(new URL(path, origin), {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request: { method } }), signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ request: { method, ...fields } }), signal: AbortSignal.timeout(10000),
       })
       return response.json()
     }
     const prefs = await rpc("get_ui_preferences")
     assert.equal(prefs.error, null, JSON.stringify(prefs))
     assert.ok(prefs.value && typeof prefs.value === "object")
+    // Model two independent WebContentsViews using the actual Rust SSE route.
+    // Change only the user bubble color in this disposable installation.
+    const abort = new AbortController()
+    try {
+      const streams = await Promise.all([0, 1].map(() => fetch(new URL("/chat/events", origin), {
+        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
+      })))
+      const readers = streams.map(response => {
+        assert.equal(response.status, 200)
+        assert.match(response.headers.get("content-type"), /text\/event-stream/)
+        return response.body.pipeThrough(new TextDecoderStream()).getReader()
+      })
+      const changed = { ...prefs.value, userBubbleColor: prefs.value.userBubbleColor === "#13579B" ? "#2468AC" : "#13579B" }
+      const saved = await rpc("set_ui_preferences", { preferences: changed }, "/chat/api")
+      assert.equal(saved.error, null, JSON.stringify(saved))
+      assert.deepEqual(saved.value, changed)
+      for (const reader of readers) {
+        let pending = ""
+        let event
+        while (!event) {
+          const chunk = await reader.read()
+          assert.equal(chunk.done, false, "SSE closed before preference update")
+          pending += chunk.value
+          let end
+          while ((end = pending.indexOf("\n\n")) !== -1) {
+            const frame = pending.slice(0, end)
+            pending = pending.slice(end + 2)
+            if (!frame.startsWith("data: ")) continue
+            const candidate = JSON.parse(frame.slice(6))
+            if (candidate.type === "ui_preferences_changed") { event = candidate; break }
+          }
+        }
+        assert.equal(event.webKeywordColor, saved.value.webKeywordColor ?? "")
+        assert.deepEqual(event.preferences, saved.value, "Each renderer needs the complete persisted preference snapshot")
+      }
+      assert.deepEqual((await rpc("get_ui_preferences", {}, "/chat/api")).value, saved.value)
+    } finally { abort.abort() }
     const bootstrap = await rpc("bootstrap")
     assert.equal(bootstrap.value, null)
     assert.equal(bootstrap.error.source, "chat")
