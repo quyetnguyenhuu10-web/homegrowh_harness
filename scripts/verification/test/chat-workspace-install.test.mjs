@@ -24,19 +24,20 @@ test("Chat installer plan performs no install and enumerates dependency owners b
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Plan only: no writes/)
   assert.equal(result.stdout.match(/npm (?:ci|install) --prefix/g).length, installOwners.length)
-  assert.ok(installOwners.indexOf("package/chat-ui-react") < installOwners.indexOf("package/chat-workspace"))
+  assert.ok(installOwners.indexOf("package/chat-ui-react") < installOwners.indexOf("workspace-frontend"))
   assert.ok(installOwners.indexOf("lib/mcp-workspace") < installOwners.indexOf("plugins/chat-workspace"))
   assert.ok(installOwners.indexOf("lib/session-runtime-v2") < installOwners.indexOf("plugins/chat-workspace"))
   assert.ok(builtBeforeConsumers.has("lib/session-runtime-v2"))
   assert.match(result.stdout, /npm ci --prefix lib\/session-runtime-v2 /)
   assert.match(result.stdout, /npm run build --prefix lib\/session-runtime-v2/)
-  for (const consumer of ["package/chat-workspace", "plugins/chat-workspace"])
+  for (const consumer of ["workspace-frontend", "plugins/chat-workspace"])
     assert.ok(installOwners.indexOf("lib/parse-token") < installOwners.indexOf(consumer))
   assert.ok(builtBeforeConsumers.has("lib/parse-token"))
   assert.ok(builtBeforeConsumers.has("lib/tool-status"))
-  assert.ok(builtBeforeConsumers.has("package/chat-workspace/internal/tool_presentation"))
-  for (const owner of ["package/chat-workspace/internal/tool_presentation", "package/chat-workspace", "plugins/chat-workspace"])
+  for (const owner of ["workspace-frontend", "plugins/chat-workspace"])
     assert.ok(installOwners.indexOf("lib/tool-status") < installOwners.indexOf(owner))
+  for (const owner of [...installOwners, ...builtBeforeConsumers])
+    assert.ok(owner !== "package/chat-workspace" && !owner.startsWith("package/chat-workspace/"))
   assert.match(result.stdout, /--install-links=true/)
   assert.ok(!result.stdout.includes("--install-links=false"))
   for (const cli of ["plugins/chat-workspace/cli/runtime", "plugins/chat-workspace/cli/tui"]) {
@@ -75,37 +76,36 @@ test("consumer lock matching selects a deliberate install for dependency migrati
   ]) assert.equal(lockMatchesManifest(changed, lock), false)
 })
 
-test("installer builds parser before packing either declared consumer and never installs it as a junction", async () => {
+test("installer keeps parser out of the renderer and plugin dependency graph", async () => {
   const calls = []
   await installChatWorkspace({ root, npmCli: resolve(root, "npm-cli-fixture.js"), detach: async () => false,
     run: (_command, args) => { calls.push(args.slice(1)); return { status: 0 } } })
   const parserBuild = calls.findIndex(args => args[0] === "run" && args[3] === resolve(root, "lib/parse-token"))
   assert.ok(parserBuild >= 0)
-  for (const owner of ["package/chat-workspace", "plugins/chat-workspace"]) {
+  for (const owner of ["workspace-frontend", "plugins/chat-workspace"]) {
     const consumerInstall = calls.findIndex(args => args[1] === "--prefix" && args[2] === resolve(root, owner))
     assert.ok(consumerInstall > parserBuild, owner)
     assert.ok(calls[consumerInstall].includes("--install-links=true"))
     const manifest = JSON.parse(readFileSync(resolve(root, owner, "package.json"), "utf8"))
-    assert.equal(manifest.dependencies["@hh/parse-token"], "file:../../lib/parse-token")
+    assert.equal(manifest.dependencies["@hh/parse-token"], undefined)
+    assert.equal(manifest.dependencies["@hh/desktop-session"], undefined)
   }
 })
 
-test("tool-status is built and installed before dispatcher build and application consumers", async () => {
+test("tool-status is built before its independent application consumers", async () => {
   const calls = []
   await installChatWorkspace({ root, npmCli: resolve(root, "npm-cli-fixture.js"), detach: async () => false,
     run: (_command, args) => { calls.push(args.slice(1)); return { status: 0 } } })
   const built = owner => calls.findIndex(args => args[0] === "run" && args[3] === resolve(root, owner))
   const installed = owner => calls.findIndex(args => args[1] === "--prefix" && args[2] === resolve(root, owner))
-  const dispatcher = "package/chat-workspace/internal/tool_presentation"
-  assert.ok(built("lib/tool-status") < installed(dispatcher))
-  assert.ok(installed(dispatcher) < built(dispatcher))
-  for (const consumer of ["package/chat-workspace", "plugins/chat-workspace"])
-    assert.ok(built(dispatcher) < installed(consumer))
-  for (const owner of [dispatcher, "package/chat-workspace", "plugins/chat-workspace"]) {
+  assert.ok(built("lib/tool-status") >= 0)
+  for (const owner of ["workspace-frontend", "plugins/chat-workspace"]) {
+    assert.ok(built("lib/tool-status") < installed(owner))
     assert.ok(calls[installed(owner)].includes("--install-links=true"))
     const manifest = JSON.parse(readFileSync(resolve(root, owner, "package.json"), "utf8"))
-    assert.equal(manifest.dependencies["@hh/tool-status"], owner === dispatcher
-      ? "file:../../../../lib/tool-status" : "file:../../lib/tool-status")
+    assert.equal(manifest.dependencies["@hh/tool-status"], owner === "workspace-frontend"
+      ? "file:../lib/tool-status" : "file:../../lib/tool-status")
+    assert.equal(manifest.dependencies["@hh/tool-presentation-dispatcher"], undefined)
   }
 })
 
@@ -153,9 +153,9 @@ test("Chat installer packs local SDKs rather than linking source and stops on fi
       calls.push(args[3])
       return { status: calls.length === 2 ? 17 : 0 }
     },
-  }), /file-explorer-icons.*exit 17/)
+  }), /desktop_protocol.*exit 17/)
   assert.deepEqual(calls, installOwners.slice(0, 2).map(owner => resolve(root, owner)))
-  assert.deepEqual(builds, [resolve(root, "package/desktop_protocol")])
+  assert.deepEqual(builds, [resolve(root, "package/error_contract")])
 })
 
 
@@ -163,7 +163,7 @@ test("headless Client SDK builds before its packed composition consumer and has 
   const calls = []
   await installChatWorkspace({ root, npmCli: resolve(root, "npm-cli-fixture.js"), detach: async () => false,
     run: (_command, args) => { calls.push(args.slice(1)); return { status: 0 } } })
-  const sdk = "package/chat-client", consumer = "package/chat-workspace"
+  const sdk = "package/chat-client", consumer = "workspace-frontend"
   assert.ok(installOwners.indexOf(sdk) < installOwners.indexOf(consumer))
   assert.ok(builtBeforeConsumers.has(sdk))
   const build = calls.findIndex(args => args[0] === "run" && args[3] === resolve(root, sdk))
@@ -173,7 +173,7 @@ test("headless Client SDK builds before its packed composition consumer and has 
   assert.deepEqual(manifest.dependencies ?? {}, {})
   assert.deepEqual(manifest.peerDependencies ?? {}, {})
   assert.equal(JSON.parse(readFileSync(resolve(root, consumer, "package.json"), "utf8"))
-    .dependencies["@hh/chat-client"], "file:../chat-client")
+    .dependencies["@hh/chat-client"], "file:../package/chat-client")
   const adapter = readFileSync(resolve(root, consumer, "src/ui/state.ts"), "utf8")
   // UI implementation accepts the injected Client-state constructor; the
   // canonical Public owner supplies the single real SDK implementation.

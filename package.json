@@ -18,6 +18,7 @@
     "verify:full": "node scripts/verify.mjs full",
     "verify:native": "node scripts/verify.mjs native",
     "release:audit": "node scripts/release/audit.mjs",
+    "release:build": "node scripts/release/build-installer.mjs",
     "release:plan": "node scripts/release/stage.mjs --plan",
     "release:stage": "node scripts/release/stage.mjs",
     "release:publish": "node scripts/release/publish-update.mjs",
@@ -45,7 +46,7 @@
     "lint:format:all": "node scripts/quality/cpp_tools.mjs format-all",
     "chat:install": "node scripts/chat-workspace/install.mjs",
     "chat:build": "npm --prefix plugins/chat-workspace run build:desktop",
-    "chat:check": "npm --prefix package/chat-presentation-core test && npm --prefix package/composer-selection-core test && npm --prefix package/native-file-lock test && npm --prefix package/file-change-ledger test && npm --prefix package/conversation-timeline test && npm --prefix package/chat-client test && npm --prefix package/chat-ui-react test && npm --prefix package/chat-workspace run typecheck && npm --prefix plugins/chat-workspace run typecheck && npm --prefix plugins/chat-workspace run typecheck:backend && npm --prefix plugins/chat-workspace run test:ui-sdk && npm --prefix plugins/chat-workspace run test:client-sdk",
+    "chat:check": "npm --prefix package/chat-presentation-core test && npm --prefix package/composer-selection-core test && npm --prefix package/native-file-lock test && npm --prefix package/file-change-ledger test && npm --prefix package/conversation-timeline test && npm --prefix package/chat-client test && npm --prefix package/chat-ui-react test && npm --prefix workspace-frontend run typecheck && npm --prefix plugins/chat-workspace run typecheck && npm --prefix plugins/chat-workspace run test:ui-sdk && npm --prefix plugins/chat-workspace run test:client-sdk",
     "verify:scroll-paging": "node plugins/chat-workspace/scripts/verify-scroll-paging.mjs"
   },
   "repository": {

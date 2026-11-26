@@ -102,7 +102,7 @@ function TerminalManagerView({ payload, copyText }: {
   return <section className="tool-row shell-tool terminal-manager"
     data-expanded={expanded}>
     <button type="button" className="tool-header shell-tool__summary"
-      aria-expanded={expanded} onClick={() => setExpanded(value => !value)} title={label}>
+      aria-expanded={expanded} data-tool-default-collapsed="true" onClick={() => setExpanded(value => !value)} title={label}>
       <span className="tool-indicator" data-tool-icon="scroll-text">
         <Icon name="scroll-text" size={15}/>
       </span>

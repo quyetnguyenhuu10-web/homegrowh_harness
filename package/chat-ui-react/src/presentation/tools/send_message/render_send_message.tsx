@@ -26,7 +26,7 @@ function SendMessage({ payload, status }: {
   return <section className={`tool-row shell-tool send-message-tool tone-${running ? "running" : "neutral"}`}
     data-expanded={expanded}>
     <button type="button" className="tool-header shell-tool__summary"
-      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      aria-expanded={expanded} data-tool-default-collapsed="true" onClick={() => setExpanded(value => !value)}>
       <span className="tool-indicator" data-tool-icon="bots"><Icon name="bots" size={15}/></span>
       <span className="shell-tool__heading send-message__heading">
         <span className="tool-title shell-tool__name">{title}</span>

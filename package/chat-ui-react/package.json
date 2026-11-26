@@ -54,6 +54,14 @@
       "types": "./dist/presentation/personalization/appearance.public.d.ts",
       "import": "./dist/presentation/personalization/appearance.public.js"
     },
+    "./preferences": {
+      "types": "./dist/presentation/personalization/preferences.public.d.ts",
+      "import": "./dist/presentation/personalization/preferences.public.js"
+    },
+    "./uploaded-fonts": {
+      "types": "./dist/presentation/personalization/uploaded_fonts.public.d.ts",
+      "import": "./dist/presentation/personalization/uploaded_fonts.public.js"
+    },
     "./locale": {
       "types": "./dist/i18n/locale.public.d.ts",
       "import": "./dist/i18n/locale.public.js"

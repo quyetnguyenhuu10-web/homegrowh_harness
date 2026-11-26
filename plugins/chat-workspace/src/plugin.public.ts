@@ -1,5 +1,6 @@
-/** Public descriptor only. The plugin-owned agent/DB/Session logic runs in
- * its separate backend process and is never imported into Desktop Host.
+/** Public descriptor only. Workspace logic runs in the independent Rust backend.
+ * runtimeEntry is retained as the descriptor 1.1 identity marker validated by
+ * Host Runtime; the Host does not launch or import that historical JS path.
  */
 export const plugin = {
   invoke(request: { api: number; input?: unknown }) {

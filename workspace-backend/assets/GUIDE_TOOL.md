@@ -17,7 +17,7 @@ All registered native groups are callable immediately. **The `standard` group is
 
 `SessionPermissions` is the read-only native source for the active repository and its Session permissions: network, host loopback (local connectivity), filesystem access (including read-only status), additional writable directories granted beyond the workspace defaults, and filesystem overrides. Call `Execute({"statusMessage":"Checking workspace permissions","calls":[{"id":"repo","tool":"SessionPermissions","data":{}}]})` before relying on workspace-relative paths or access assumptions. Do not infer the active repository from cwd. This keeps per-repository identity out of the system prompt.
 
-`extension`: `ExtensionDeploy` (still requires Host approval), `ExtensionList`, `ExtensionOpen`. No ToolCatalog required. Read `skill/add_plugin/SKILL.md` before editing extensions.
+`extension`: `ExtensionDeploy` (still requires Host approval), `ExtensionList`. No ToolCatalog required. Read `skill/add_plugin/SKILL.md` before editing extensions.
 
 `computer_use`: Register/Cancel, window discovery, screenshots and actions using points or elements. No ToolCatalog required; Register before control and Cancel when finished.
 
@@ -520,4 +520,4 @@ For writing outside the existing allowed paths, use `RequestWorkspaceAccess` via
 - Ưu tiên truy vấn theo group phù hợp ngữ cảnh. Ví dụ lập trình thông thường không dùng computer use thì không truy vấn nhóm đó; không gọi `list_native` để lấy lại `standard`.
 - quyền đọc luôn sẵn sàng, không bị sandbox chặn kể cả ngoài workspace active.
 - Dùng nhiều tool khác nhau song song để tối ưu quy trình.
-- ExtensionDeploy, ExtensionList and ExtensionOpen require an extension-only Execute batch. Call ordinary tools in a separate Execute.
+- ExtensionDeploy and ExtensionList require an extension-only Execute batch. Call ordinary tools in a separate Execute.

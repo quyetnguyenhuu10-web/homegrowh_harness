@@ -20,8 +20,10 @@
     },
     {
       "name": "release",
-      "displayName": "Configure Homegrowh Harness (Release)",
-      "binaryDir": "${sourceDir}/build",
+      "displayName": "Configure Homegrowh Harness (VS 2022 x64 Release)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/vs2022",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "HH_PACKAGE_RUNTIME_TOOLS": "ON"
@@ -29,8 +31,10 @@
     },
     {
       "name": "checkout",
-      "displayName": "Configure native runtime inside this checkout",
-      "binaryDir": "${sourceDir}/build/checkout",
+      "displayName": "Configure native runtime inside this checkout (VS 2022 x64)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/checkout-vs2022",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "HH_BUILD_TESTS": "OFF",

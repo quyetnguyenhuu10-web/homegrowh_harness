@@ -16,10 +16,11 @@ test("Root and Chat are distinct dispatcher dependencies and neither can referen
   assert.match(result.stdout, /Root persistence and Chat presentation are separate/)
   const persistence = readManifest("package/session-persistence/package.json")
   const root = persistence.dependencies
-  const chat = readManifest("package/chat-workspace/package.json").dependencies
+  const chat = readManifest("workspace-frontend/package.json").dependencies
   assert.equal(persistence.name, "@hh/root-session-persistence")
   assert.equal(root["@hh/tool-presentation-dispatcher"], undefined)
-  assert.ok(chat["@hh/tool-presentation-dispatcher"])
+  assert.equal(chat["@hh/tool-presentation-dispatcher"], undefined)
+  assert.equal(chat["@hh/desktop-session"], undefined)
   assert.equal(chat["@hh/root-session-persistence"], undefined)
   for (const deps of [root, chat])
     assert.equal(deps["@hh/desktop-event-dispatcher"], undefined)

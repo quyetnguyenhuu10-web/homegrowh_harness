@@ -12,6 +12,9 @@ const workspacePackages = {
   "@hh/chat-client": "chat-client",
   "@hh/chat-presentation-core": "chat-presentation-core",
   "@hh/desktop-protocol": "desktop_protocol",
+  "@hh/composer-selection-core": "composer-selection-core",
+  "@hh/file-explorer-icons": "file-explorer-icons",
+  "@hh/error-contract": "error_contract",
 } as const
 /** File: dependencies are installed copies, not links on Windows. Consuming
  * the installed SDK silently rebundles the version from the last npm install,
@@ -62,7 +65,7 @@ export const browserReactAliases = {
 export const browserReactPeers = {
   name: "chat-workspace-react-peers",
   setup(build: { onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => { path: string } | undefined) => void }) {
-    build.onResolve({ filter: /^@hh\/(chat-ui-react|chat-client|chat-presentation-core|desktop-protocol)(?:\/.*)?$/ }, args =>
+    build.onResolve({ filter: /^@hh\/(chat-ui-react|chat-client|chat-presentation-core|desktop-protocol|composer-selection-core|file-explorer-icons|error-contract)(?:\/.*)?$/ }, args =>
       ({ path: resolveWorkspaceChatPackage(args.path) }))
     build.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, args => {
       const path = browserReactAliases[args.path as keyof typeof browserReactAliases]

@@ -268,7 +268,7 @@ for (const [directory, extensionId, prefix] of [["codex_gateway", "codex-gateway
 
 
 test("vendor Workspace delegate renders into the granted outlet and never calls the Host tab API", async () => {
-  const source = await readFile(resolve(root, "package/chat-workspace/src/ui/runtime.public.tsx"), "utf8")
+  const source = await readFile(resolve(root, "workspace-frontend/src/ui/runtime.public.tsx"), "utf8")
   const start = source.indexOf("useEffect(() => window.desktopNative.vendorConversations?.register({")
   const end = source.indexOf("}), [])", start)
   expect(start).toBeGreaterThan(0)

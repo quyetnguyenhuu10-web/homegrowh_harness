@@ -135,6 +135,20 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
   let catalogSuppressed = false
   let pending: Promise<void> = Promise.resolve()
   let switchRevision = 0
+  let conversationRevision = 0
+  // Only an explicitly conversation-bound open is cancelled by navigation.
+  // Ordinary rail/tab actions retain their existing independent lifecycle.
+  type ScopedActivation = { id: string; revision: number; mounting: boolean }
+  let scopedActivation: ScopedActivation | undefined
+  const trackScoped = (id: string, revision: number, scope?: number): ScopedActivation | undefined => {
+    if (scope === undefined) return undefined
+    const activation = { id, revision, mounting: false }
+    scopedActivation = activation
+    return activation
+  }
+  const releaseScoped = (activation?: ScopedActivation) => {
+    if (activation && scopedActivation === activation) scopedActivation = undefined
+  }
   let startupReady = false
   const tabCommand = (extensionId: string, tabKey: number,
     action: "open" | "activate" | "close", query?: string) => {
@@ -416,8 +430,9 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
     } else select(null)
     view.inert = true
   }
-  const activateRetained = (id: string, strict = false) => {
+  const activateRetained = (id: string, strict = false, scope?: number) => {
     const revision = ++switchRevision
+    const activation = trackScoped(id, revision, scope)
     // A retained view has already mounted once. Only switch the Host's active
     // authorization/instance pointer; do not clear/open/load its backend or UI.
     // Keep the existing visible frame in place until Host acknowledges.
@@ -429,13 +444,13 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
         if (revision !== switchRevision || desired !== id) return
         const assetUrl = switched && typeof switched === "object" && "assetUrl" in switched
           && typeof switched.assetUrl === "string" ? switched.assetUrl : null
-        if (switched !== true && !assetUrl) return activate(id, strict)
+        if (switched !== true && !assetUrl) return activate(id, strict, false, scope)
         if (!contributions.park()) { contributions.clear(); view.remove() }
         const placeholder = node("section", "host-contributed-view")
         placeholder.id = "hh-extension-view"
         content.append(placeholder)
         const restored = contributions.restore(id, placeholder)
-        if (!restored) { placeholder.remove(); return activate(id, strict) }
+        if (!restored) { placeholder.remove(); return activate(id, strict, false, scope) }
         view = restored
         // Extensions may resolve later actions through the active asset base.
         // Rebinding a parked DOM also restores its own provider URL.
@@ -452,6 +467,7 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
         report(cause)
         if (strict) throw cause
       })
+      .finally(() => releaseScoped(activation))
   }
   const render = () => {
     catalogChanged?.(entries)
@@ -575,9 +591,14 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
     }
     if (!tabs.hasActivePage()) select(active)
   }
-  const activate = (id: string, strict = false, replacing = false) => {
+  const activate = (id: string, strict = false, replacing = false, scope?: number) => {
     const revision = ++switchRevision
+    const activation = trackScoped(id, revision, scope)
     const next = beginLoading(id)
+    if (activation && (revision !== switchRevision || desired !== id)) {
+      releaseScoped(activation)
+      return Promise.reject(Error("Extension activation was superseded before acknowledgement"))
+    }
     // Begin both operations without awaiting either: old teardown and new
     // backend initialization overlap. The opaque covering panel waits only
     // for the close acknowledgement, NEVER for the open result.
@@ -603,6 +624,7 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
         const base = new URL("./", opened.assetUrl).href
         document.body.dataset.extensionApiBase = base
         try {
+          if (activation) activation.mounting = true
           await contributions.mount(id, opened.assetUrl, opened.script, opened.style,
             entries.find(entry => entry.id === id)?.overview)
           if (revision !== switchRevision || desired !== id) return
@@ -626,15 +648,28 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
       showCatalog()
       report(cause)
       if (strict) throw cause
-    })
+    }).finally(() => releaseScoped(activation))
     return task
   }
   const setConversation = (id: string, draft?: string) => {
     if (conversationId === id && draftRepositoryPath === draft) return
     conversationId = id
     draftRepositoryPath = id ? undefined : draft
-    // Conversation navigation never disposes, remounts, or replaces a
-    // still-open tab's extension. Extension-owned context updates continue.
+    ++conversationRevision
+    const activation = scopedActivation
+    if (activation && activation.revision === switchRevision && desired === activation.id) {
+      // Invalidate the same revision that guards clear/open/restore. If asset
+      // loading has already begun, the existing contribution clear aborts it.
+      // Never clear a newer activation or an unrelated retained contribution.
+      scopedActivation = undefined
+      desired = null
+      showCatalog()
+      if (activation.mounting && switchRevision === activation.revision + 1 && desired === null) {
+        try { contributions.clear() } catch (cause) { report(cause) }
+      }
+    }
+    // Ordinary navigation leaves committed tabs mounted. Only the unfinished
+    // conversation-bound activation above is cancelled.
     warmRetained()
   }
   const refreshCatalog = (strict = false) => {
@@ -657,8 +692,9 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
     return pending
   }
   const openInstalled = async (id: string, expectedConversationId?: string) => {
+    const scope = expectedConversationId === undefined ? undefined : conversationRevision
     if (warming) await warming
-    if (expectedConversationId !== undefined && expectedConversationId !== conversationId)
+    if (scope !== undefined && (scope !== conversationRevision || expectedConversationId !== conversationId))
       throw Error("Extension request targets a conversation different from the active view")
     if (!hasContext()) throw Error("No active repository for extension activation")
     const entry = entries.find(item => item.id === id)
@@ -671,8 +707,10 @@ export function createExtensionWorkspace<Overview extends { label: string }>(
       window.dispatchEvent(new Event("hh:extension-open-panel"))
       return
     }
-    if (contributions.isRetained(id)) await activateRetained(id, true)
-    else await activate(id, true)
+    if (contributions.isRetained(id)) await activateRetained(id, true, scope)
+    else await activate(id, true, false, scope)
+    if (scope !== undefined && scope !== conversationRevision)
+      throw Error("Extension request targets a conversation different from the active view")
     if (active !== id || desired !== id)
       throw Error("Extension activation was superseded before acknowledgement")
   }

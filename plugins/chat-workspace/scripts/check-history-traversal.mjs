@@ -9,7 +9,7 @@ const require = createRequire(resolve(root, 'host/desktop/package.json'))
 await mkdir(resolve(root, '.verify-audit'), { recursive: true })
 const audit = await mkdtemp(resolve(root, '.verify-audit/history-traversal-'))
 await require('esbuild').build({
-  entryPoints: [resolve(root, 'plugins/chat-workspace/test/stream_scroll/history_traversal.tsx')],
+  entryPoints: [resolve(root, 'tests/desktop-renderer/test/stream_scroll/history_traversal.tsx')],
   outdir: audit, entryNames: 'fixture', bundle: true, platform: 'browser', format: 'esm', target: 'chrome130',
   plugins: [browserReactPeers], loader: { '.woff': 'file', '.woff2': 'file', '.ttf': 'file', '.svg': 'file', '.png': 'file' },
   define: { 'process.env.NODE_ENV': '"production"' },
@@ -18,7 +18,7 @@ await writeFile(resolve(audit, 'index.html'), '<!doctype html><html><head><meta 
 const env = { ...process.env, HH_SCROLL_HISTORY_AUDIT: audit }
 delete env.ELECTRON_RUN_AS_NODE
 const browser = process.argv.includes('--scrollbar') ? 'history_scrollbar.browser.cjs' : 'history_traversal.browser.cjs'
-const child = spawn(require('electron'), ['--no-sandbox', resolve(root, 'plugins/chat-workspace/test/stream_scroll', browser)], {
+const child = spawn(require('electron'), ['--no-sandbox', resolve(root, 'tests/desktop-renderer/test/stream_scroll', browser)], {
   cwd: root, env, windowsHide: true, stdio: 'inherit',
 })
 const timer = setTimeout(() => { console.error('History traversal timed out'); child.kill() }, 360000)

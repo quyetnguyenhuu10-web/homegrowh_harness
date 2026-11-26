@@ -215,13 +215,9 @@ if(SESSIONS_V2_BUILD_TESTS)
         HH_TOOL_RESULT_RULES="${CMAKE_SOURCE_DIR}/configs/tool_results.json")
     add_test(NAME sessions_v2_conversation_remote_session COMMAND sessions_v2_conversation_remote_session_test)
     set_tests_properties(sessions_v2_conversation_remote_session PROPERTIES TIMEOUT 30 LABELS "native;session;conversation")
-    add_test(NAME sessions_v2_workspace_tool_executor
-        COMMAND "${HH_NODE_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/session-tool-executor.test.mjs"
-            "$<TARGET_FILE:session_tool_executor_v2>"
-            "$<TARGET_FILE:sessions_v2_execute_batch_session_test>")
-    set_tests_properties(sessions_v2_workspace_tool_executor PROPERTIES TIMEOUT 55
-        LABELS "native;session;tool_executor")
+    # Workspace tool-executor composition is now tested by the Rust Workspace
+    # owner (workspace-backend/tests/native_session_tool_executor.rs and
+    # native_chat_endpoint.rs); this native-only build no longer loads TS Chat.
     add_executable(sessions_v2_request_pause_test tests/request_pause_test.cpp)
     target_include_directories(sessions_v2_request_pause_test PRIVATE src)
     target_link_libraries(sessions_v2_request_pause_test PRIVATE sessions_v2 model_protocol)
@@ -470,7 +466,7 @@ if(SESSIONS_V2_BUILD_TESTS)
     # The retired native_integration.cpp fixture exercised the removed direct
     # NativeToolExecutor and in-Session grant API. Keep it out of CMake instead
     # of compiling an invalid security owner. Its live replacement is
-    # sessions_v2_workspace_tool_executor (Chat IPC -> native executor), with
+    # the Rust Workspace physical tool-executor and endpoint tests, with
     # sessions_v2_terminal_unsandboxed checking native grant-opcode rejection.
 endif()
 

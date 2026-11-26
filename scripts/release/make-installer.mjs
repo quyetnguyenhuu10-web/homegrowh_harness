@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -31,6 +31,14 @@ const criticalPaths = {
   native: join(stage, "resources/runtime/bin/homegrowth_harness.exe"),
   node: join(stage, "resources/runtime/bin/node/node.exe"),
   desktop: join(stage, "resources/app/host/desktop/dist/main.cjs"),
+  sessionBackend: join(stage, "resources/app/session-backend/bin/hh-root-transport-g4.exe"),
+  workspaceBackend: join(stage, "resources/app/bin/hh-chat-backend.exe"),
+  vendorBackend: join(stage, "resources/app/bin/hh-vendor-backend.exe"),
+  hostRuntime: join(stage, "resources/app/bin/hh-host-runtime.exe"),
+  executionWorker: join(stage, "resources/app/host/runtime/runtime/execution_worker.mjs"),
+  workspaceFrontend: join(stage, "resources/app/workspace-frontend/dist/index.html"),
+  workspaceFrontendServer: join(stage, "resources/app/workspace-frontend/server.mjs"),
+  workspaceFrontendSurface: join(stage, "resources/app/workspace-frontend/surface-process.mjs"),
   overlay: join(stage, "resources/runtime/bin/computer_use_overlay/RippleOverlay.exe"),
   jobOwner: join(stage, "resources/runtime/bin/job_owner.exe"),
 };
@@ -40,7 +48,8 @@ for (const [key, file] of Object.entries(criticalPaths)) {
 }
 if (manifest.vcRuntime?.deployment !== "app-local")
   throw new Error("Stage must bundle the app-local Visual C++ runtime before packaging");
-for (const target of [stage, join(stage, "resources/runtime/bin"), join(stage, "resources/runtime/bin/node")])
+for (const target of [stage, join(stage, "resources/runtime/bin"), join(stage, "resources/runtime/bin/node"),
+  join(stage, "resources/app/bin"), join(stage, "resources/app/session-backend/bin")])
   for (const dll of manifest.vcRuntime.files) {
     if (!/^[a-z0-9_]+\.dll$/i.test(dll) || !existsSync(join(target, dll)))
       throw new Error(`Missing or unsafe bundled VC runtime: ${dll}`);
@@ -76,12 +85,18 @@ for (const entry of await readdir(stage, { recursive: true, withFileTypes: true 
   maxInstallDir = Math.min(maxInstallDir, (entry.isDirectory() ? 247 : 259) - 5 - length);
 }
 if (maxInstallDir < 60) throw new Error("Payload has paths too long for a normal per-user installation");
-const compilation = await run(makensis, [`/DHH_STAGE=${stage}`, `/DHH_OUTPUT=${output}`,
+// Keep the compiler's original output flowing to the release dashboard
+// while NSIS is compressing, rather than buffering it until completion.
+await new Promise((done, fail) => {
+  const compiler = spawn(makensis, [`/DHH_STAGE=${stage}`, `/DHH_OUTPUT=${output}`,
   `/DHH_VERSION=${version}`, `/DHH_FILE_VERSION=${numericVersion.join(".")}.0`,
   `/DHH_INSTALLED_KB=${Math.ceil(manifest.payloadBytes / 1024)}`,
   `/DHH_MAX_INSTALLDIR=${maxInstallDir}`, script],
-  { windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
-console.log(compilation.stdout);
+  { windowsHide: true, stdio: "inherit" });
+  compiler.once("error", fail);
+  compiler.once("close", (code, signal) => code === 0 ? done() :
+    fail(Error("NSIS failed (exit=" + (code ?? signal) + ")")));
+});
 const digest = await sha(output);
 await writeFile(`${output}.sha256`, `${digest} *${output.split(/[\\/]/).at(-1)}\n`, { flag: "wx" });
 console.log(JSON.stringify({ ok: true, output, sha256: digest, source: stage }, null, 2));

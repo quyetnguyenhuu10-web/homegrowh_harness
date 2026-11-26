@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { javascriptSources } from "../../../package/chat-workspace/scripts/check-source.ts";
+import { javascriptSources } from "../../../workspace-frontend/scripts/check-source.ts";
 
 test("Chat Workspace forbids every JS variant in all source owners, including untracked files", async () => {
   const root = await mkdtemp(join(tmpdir(), "hh-ts-only-"));

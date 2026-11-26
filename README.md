@@ -67,7 +67,8 @@ ghi rõ phạm vi gate, attribution độc lập, test và các blocker còn l�
 
 ## Build chung
 
-Yêu cầu: CMake >= 3.25, compiler C++20 và kết nối Internet cho lần lấy
+Yêu cầu trên Windows: CMake >= 3.25, Visual Studio 2022 hoặc Build Tools 2022
+với MSVC v143 x64 và Windows SDK, và kết nối Internet cho lần lấy
 dependency đầu tiên. Setup tự tải Node.js và npm; không cần cài trên máy.
 
 Từ thư mục gốc:
@@ -82,14 +83,15 @@ nén vào thư mục cài đặt production trước khi cài dependency hoặc 
 Chạy lại setup dùng bản đã cài nếu đúng phiên bản và checksum archive đã ghim.
 
 CMake cấu hình và build tất cả package C++, dependency bên thứ ba, công cụ
-TypeScript và các executable trong một build tree `build/`. Source của dependency
-nằm ở `build/_deps/`; không cần build từng package hoặc chạy bước cài vào
+TypeScript và các executable trong cây build `build/vs2022/`. Cache và
+intermediate cũ của VS2019 được giữ nguyên nhưng không được sử dụng lại.
+Source của dependency nằm trong cây build; không cần build từng package hoặc chạy bước cài vào
 `.deps/install/`.
 
 Sau khi sửa source, build lại bằng:
 
 ```powershell
-cmake --build build --config Release --target harness_all
+cmake --build --preset all-release
 ```
 
 Trên Windows, output production được build thẳng vào thư mục cài đặt per-user

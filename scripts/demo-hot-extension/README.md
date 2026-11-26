@@ -14,7 +14,7 @@ This is not a demonstration of autonomous source-code reasoning.
   and recorder.log.
 - Scenario: actual composer Send → LoadTool → native write (8 new source files)
   → ExtensionList → Host deploy approval popup → ExtensionDeploy install=true
-  → ExtensionOpen → working Agent Spark panel.
+  → Desktop extension button → working Agent Spark panel.
 - Generated plugin source: ../../plugins/agent-demo-spark/
 
 The successful run used an isolated Host profile and SQLite database under the

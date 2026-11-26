@@ -72,24 +72,29 @@
   background:#363636; color:#ededed;
 }
 #hh-host-panel .hh-extension-tab-add { width:31px; height:31px; }
-#hh-host-shell > .hh-right-panel-toggle {
+#hh-host-shell > .hh-right-panel-toggle,
+body > .hh-workspace-right-toggle {
   display:grid; place-items:center; padding:0; border:0;
   width:30px; height:30px; border-radius:7px; flex:none;
   color:#a9a9a9; background:transparent; cursor:pointer;
 }
 /* Closed: outline only. Open: fill the RIGHT segment with the same
  * currentColor as the outline; keep the active button background clear. */
-#hh-host-shell > .hh-right-panel-toggle .hh-right-panel__active-fill {
+#hh-host-shell > .hh-right-panel-toggle .hh-right-panel__active-fill,
+body > .hh-workspace-right-toggle .hh-right-panel__active-fill {
   fill:none;
 }
-#hh-host-shell > .hh-right-panel-toggle[aria-pressed="true"] {
+#hh-host-shell > .hh-right-panel-toggle[aria-pressed="true"],
+body > .hh-workspace-right-toggle[aria-pressed="true"] {
   background:transparent;
 }
-#hh-host-shell > .hh-right-panel-toggle[aria-pressed="true"] .hh-right-panel__active-fill {
+#hh-host-shell > .hh-right-panel-toggle[aria-pressed="true"] .hh-right-panel__active-fill,
+body > .hh-workspace-right-toggle[aria-pressed="true"] .hh-right-panel__active-fill {
   fill:currentColor;
 }
 /* Hover still paints a background for both open and closed states. */
-#hh-host-shell > .hh-right-panel-toggle:is(:hover,:focus-visible) {
+#hh-host-shell > .hh-right-panel-toggle:is(:hover,:focus-visible),
+body > .hh-workspace-right-toggle:is(:hover,:focus-visible) {
   background:#363636; color:#ededed;
 }
 .extension-home {

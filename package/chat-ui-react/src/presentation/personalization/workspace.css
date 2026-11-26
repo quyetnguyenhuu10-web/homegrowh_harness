@@ -6,7 +6,7 @@
 .hh-personalization__nav-active,.hh-personalization__nav-link { display:flex; align-items:center; width:100%; gap:10px; padding:9px 12px; border:0; border-radius:9px; background:transparent; text-align:left; cursor:pointer; }
 .hh-personalization__nav-active { color:#f4f4f4; font-weight:550; }
 .hh-personalization button.hh-personalization__nav-active { background:#303030; }
-.hh-personalization__nav-link { opacity:.72; }
+.hh-personalization__nav-link { color:inherit; opacity:.72; }
 .hh-personalization__nav-link:hover { background:#252525; opacity:1; }
 .hh-personalization button.hh-personalization__nav-active:hover { background:#444; }
 .hh-personalization__nav-active:focus-visible,.hh-personalization__nav-link:focus-visible { outline:2px solid #9fb7d8; outline-offset:2px; }

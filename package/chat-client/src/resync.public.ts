@@ -16,6 +16,11 @@ export function createResyncController<E extends ResyncTrackedEvent, S extends R
   report(cause: unknown): void
 }) {
   let disposed = false, running = false, requested = false
+  // Page RPC and catch-up use the same authoritative viewport. A snapshot
+  // begun before a page cannot replace its rows OR its edge proof. Reads
+  // requested during paging are coalesced until the correlated RPC settles.
+  const pendingPages = new Map<string, number>()
+  const paging = (view: { viewId: string }) => pendingPages.has(view.viewId)
   let reading: { owner: string; viewId: string; changes: {
     rows: Set<string>; structural: boolean; activities: Set<string>;
     status: boolean; persistence: boolean; usage: boolean; catalog: boolean
@@ -45,18 +50,17 @@ export function createResyncController<E extends ResyncTrackedEvent, S extends R
     }
     options.receive(event)
   }
-  const resync = () => {
-    if (disposed || !options.current()) return
-    requested = true
-    if (running) return
+  const drain = () => {
+    const current = options.current()
+    if (disposed || running || !requested || !current || paging(current)) return
     running = true
     void (async () => {
       try {
         while (true) {
           if (!requested || disposed) break
-          requested = false
           const view = options.current()
-          if (!view) break
+          if (!view || paging(view)) break
+          requested = false
           const changes = { rows: new Set<string>(), structural: false, activities: new Set<string>(),
             status: false, persistence: false, usage: false, catalog: false }
           reading = { owner: view.owner, viewId: view.viewId, changes }
@@ -70,9 +74,35 @@ export function createResyncController<E extends ResyncTrackedEvent, S extends R
         }
       } finally {
         running = false
-        if (requested && !disposed) resync()
+        if (requested && !disposed) drain()
       }
     })()
   }
-  return { receive, resync, dispose() { disposed = true; requested = false; reading = null } }
+  const resync = () => {
+    if (disposed || !options.current()) return
+    requested = true
+    drain()
+  }
+  const beginPage = (view: { owner: string; viewId: string }) => {
+    if (disposed) return () => {}
+    pendingPages.set(view.viewId, (pendingPages.get(view.viewId) ?? 0) + 1)
+    if (reading?.owner === view.owner && reading.viewId === view.viewId) {
+      // The existing structural fence still permits lifecycle/status
+      // recovery, while rejecting stale rows and stale hasOlder/hasNewer.
+      reading.changes.structural = true
+      requested = true
+    }
+    let finished = false
+    return () => {
+      if (finished) return
+      finished = true
+      const count = pendingPages.get(view.viewId) ?? 0
+      if (count <= 1) pendingPages.delete(view.viewId)
+      else pendingPages.set(view.viewId, count - 1)
+      drain()
+    }
+  }
+  return { receive, resync, beginPage, dispose() {
+    disposed = true; requested = false; reading = null; pendingPages.clear()
+  } }
 }

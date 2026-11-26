@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("../../..", import.meta.url))
 const audit = resolve(root, ".verify-audit")
 await mkdir(audit, { recursive: true })
 const temporary = await mkdtemp(resolve(audit, "terminal-layout-"))
-const fixture = spawnSync("bun", ["build", resolve(root, "plugins/chat-workspace/test/terminal_layout/fixture.tsx"),
+const fixture = spawnSync("bun", ["build", resolve(root, "tests/desktop-renderer/test/terminal_layout/fixture.tsx"),
   "--target=browser", "--outdir", temporary], { stdio: "inherit", windowsHide: true })
 if (fixture.error) throw fixture.error
 if (fixture.status !== 0) throw Error("Terminal layout fixture build failed")
@@ -16,7 +16,7 @@ await writeFile(resolve(temporary, "index.html"), '<!doctype html><html><head><m
 const require = createRequire(resolve(root, "host/desktop/package.json"))
 const env = { ...process.env, HH_TERMINAL_LAYOUT_AUDIT: temporary }
 delete env.ELECTRON_RUN_AS_NODE
-const child = spawnSync(require("electron"), [resolve(root, "plugins/chat-workspace/test/terminal_layout/browser.cjs")],
+const child = spawnSync(require("electron"), [resolve(root, "tests/desktop-renderer/test/terminal_layout/browser.cjs")],
   { env, windowsHide: true, stdio: "inherit", timeout: 45000 })
 if (child.error) throw child.error
 if (child.status !== 0) throw Error(`Terminal layout browser regression failed: status=${child.status}, signal=${child.signal}, error=${child.error?.message ?? "none"}`)

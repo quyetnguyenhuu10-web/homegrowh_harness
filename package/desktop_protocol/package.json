@@ -6,12 +6,14 @@
   "exports": {
     ".": {
       "types": "./dist/protocol.public.d.ts",
+      "node": "./dist/protocol.public.js",
       "default": "./src/protocol.public.ts"
     },
     "./chat-ui": { "types": "./dist/chat_ui.contract.d.ts" },
     "./types": {
       "types": "./dist/protocol.contract.d.ts"
     },
+    "./renderer-stream": {"types": "./dist/renderer_stream.public.d.ts", "default": "./dist/renderer_stream.public.js"},
     "./vendor-title": {
       "types": "./dist/vendor_title.public.d.ts",
       "default": "./src/vendor_title.public.ts"

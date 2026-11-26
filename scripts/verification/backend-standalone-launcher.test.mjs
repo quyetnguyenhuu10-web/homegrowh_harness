@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 import { createInterface } from "node:readline"
 import { DatabaseSync } from "node:sqlite"
-import { createHostEventFragmentDecoder } from "../../package/chat-workspace/src/ui/event_fragments.ts"
-import { readHistoryPageSse } from "../../package/chat-workspace/src/ui/page_stream.ts"
+import { createHostEventFragmentDecoder } from "../../package/desktop_protocol/src/event_fragments.public.ts"
+import { readHistoryPageSse } from "../../package/desktop_protocol/src/page_stream.public.ts"
 
 const scripts = fileURLToPath(new URL("../", import.meta.url))
 // Public protocol bundle is copied into each installation; never referenced

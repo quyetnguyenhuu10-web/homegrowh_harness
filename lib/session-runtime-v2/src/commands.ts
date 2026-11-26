@@ -238,7 +238,7 @@ export function externalToolResult(id: CommandId, turnId: UInt64, toolIndex: UIn
         // Execute is the provider-facing parent of Extension* child calls.
         // The native Session checks that this exact ready Execute contains
         // extension children before it accepts the staged Host result.
-        || !["ExtensionDeploy", "ExtensionList", "ExtensionOpen", "SendMessage", "ListConversations", "Execute"].includes(name)
+        || !["ExtensionDeploy", "ExtensionList", "SendMessage", "ListConversations", "Execute"].includes(name)
         || !result || typeof result !== "object" || Array.isArray(result)
         || !Object.hasOwn(result, "value") || !Object.hasOwn(result, "error")
         || ((result.value === null) === (result.error === null))) {

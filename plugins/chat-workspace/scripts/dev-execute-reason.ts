@@ -43,7 +43,7 @@ const peers: Record<string, string> = {
 }
 
 const result = await build({
-  entryPoints: [resolve(application, "demo/execute-reason/main.tsx")],
+  entryPoints: [resolve(repo, "tests/desktop-renderer/demo/execute-reason/main.tsx")],
   outdir: resolve(application, "dist/execute-reason-demo"),
   bundle: true, format: "esm", platform: "browser", target: "chrome130",
   splitting: false, minify: false, jsx: "automatic", metafile: true,
@@ -79,7 +79,7 @@ const js = Object.entries(result.metafile.outputs).find(([name, meta]) =>
   name.endsWith("main.js") && meta.entryPoint)
 if (!js) throw Error("Reason tree demo JavaScript bundle is missing")
 const css = Object.keys(result.metafile.outputs).find(name => name.endsWith("main.css"))
-let html = await readFile(resolve(application, "demo/execute-reason/index.html"), "utf8")
+let html = await readFile(resolve(repo, "tests/desktop-renderer/demo/execute-reason/index.html"), "utf8")
 html = html.replace("./main.tsx", `./${basename(js[0])}`)
 if (css) html = html.replace("</head>", `<link rel="stylesheet" href="./${basename(css)}"></head>`)
 await mkdir(output, { recursive: true })

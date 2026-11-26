@@ -54,7 +54,7 @@ test("production Host mounts a generic contribution outlet and Git owns its name
 
 test("Git diff/tree splitters show a line without a grip and match Chat Workspace's idle split color", () => {
   const host = source("../../../host/desktop/src/desktop_shell.css")
-  const navigation = source("../../../package/chat-workspace/src/presentation/navigation/split_layout.css")
+  const navigation = source("../../../package/chat-ui-react/src/presentation/navigation/split_layout.css")
   const hostLine = host.match(/\.hh-right-panel-split-line\s*\{([^}]*)\}/)?.[1] ?? ""
   const navigationLine = navigation.match(/\.hh-navigation-split-line\s*\{([^}]*)\}/)?.[1] ?? ""
   for (const line of [hostLine, navigationLine]) {

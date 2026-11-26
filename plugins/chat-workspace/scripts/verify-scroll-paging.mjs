@@ -14,27 +14,26 @@ const windows = process.platform === 'win32'
 const npmCli = process.env.npm_execpath
   || resolve(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
 const unitTests = [
-  'plugins/chat-workspace/test/indexed-paging.test.ts',
-  'plugins/chat-workspace/test/initial-history-bottom.test.ts',
-  'plugins/chat-workspace/test/instant-wheel-scroll.test.ts',
-  'plugins/chat-workspace/test/page-anchor.test.ts',
-  'plugins/chat-workspace/test/scroll-follow-intent.test.ts',
-  'plugins/chat-workspace/test/scroll-paging.test.ts',
-  'plugins/chat-workspace/test/transcript-commit.test.ts',
-  'plugins/chat-workspace/test/page-transaction.test.ts',
-  'plugins/chat-workspace/test/page-wheel-gate.test.ts',
-  'plugins/chat-workspace/test/paging-rpc-transaction.test.ts',
+  'tests/desktop-renderer/test/indexed-paging.test.ts',
+  'tests/desktop-renderer/test/initial-history-bottom.test.ts',
+  'tests/desktop-renderer/test/instant-wheel-scroll.test.ts',
+  'tests/desktop-renderer/test/page-anchor.test.ts',
+  'tests/desktop-renderer/test/scroll-follow-intent.test.ts',
+  'tests/desktop-renderer/test/scroll-paging.test.ts',
+  'tests/desktop-renderer/test/transcript-commit.test.ts',
+  'tests/desktop-renderer/test/page-transaction.test.ts',
+  'tests/desktop-renderer/test/page-wheel-gate.test.ts',
+  'tests/desktop-renderer/test/paging-rpc-transaction.test.ts',
   'plugins/chat-workspace/cli/runtime/test/database-chat-caller-errors.test.ts',
 ]
 
 const stages = [
   ['TypeScript: Chat UI SDK', 'npm', ['--prefix', 'package/chat-ui-react', 'run', 'typecheck']],
   ['TypeScript: Chat Workspace renderer', 'npm', ['--prefix', 'plugins/chat-workspace', 'run', 'typecheck']],
-  ['TypeScript: Chat Workspace backend', 'npm', ['--prefix', 'plugins/chat-workspace', 'run', 'typecheck:backend']],
   ['TypeScript: CLI database paging', 'npm', ['--prefix', 'plugins/chat-workspace/cli/runtime', 'run', 'typecheck']],
   ['TypeScript: Desktop host', 'npm', ['--prefix', 'host/desktop', 'run', 'typecheck']],
   ['Unit: page contracts, DB errors, anchor, input', 'bun',
-    ['test', '--preload', './plugins/chat-workspace/test/react-peers.ts', ...unitTests]],
+    ['test', '--preload', './tests/desktop-renderer/test/react-peers.ts', ...unitTests]],
   ['Build: Chat UI SDK and renderer', 'npm', ['--prefix', 'plugins/chat-workspace', 'run', 'build']],
   ['Build: Desktop host and backend', 'npm', ['--prefix', 'host/desktop', 'run', 'build:js']],
   ['Electron: startup, edge, nested pane, Send', process.execPath,

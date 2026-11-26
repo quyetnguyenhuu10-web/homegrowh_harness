@@ -25,7 +25,7 @@ async function bundle(label, options) {
 }
 
 await bundle("Chat Workspace production UI", {
-  entrypoints: [resolve(repo, "package/chat-workspace/src/ui/runtime.public.tsx")],
+  entrypoints: [resolve(repo, "workspace-frontend/src/ui/runtime.public.tsx")],
   outdir: ws, target: "browser", format: "esm", splitting: true,
   naming: { entry: "runtime.public.[ext]", chunk: "chunks/[name]-[hash].[ext]", asset: "assets/[name]-[hash].[ext]" },
   define: { "process.env.NODE_ENV": '"production"' },
@@ -52,7 +52,7 @@ await bundle("Production Host panel layout owner (demo only)", {
   target: "browser", format: "esm", naming: { entry: "host-frame.[ext]" },
 });
 
-let html = await readFile(resolve(repo, "package/chat-workspace/src/ui/index.html"), "utf8");
+let html = await readFile(resolve(repo, "workspace-frontend/src/ui/index.html"), "utf8");
 html = html.replace('<link rel="stylesheet" href="./app.css"/>', "")
   // Original workspace disallows nested frames. The demo's Host-owned outlet
   // uses same-origin plugin iframes; loosen only this generated preview copy.

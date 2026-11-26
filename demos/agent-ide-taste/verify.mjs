@@ -8,7 +8,7 @@ const [build, server, html, ui, css, bridge, typography, git] = await Promise.al
   read("build.mjs"), read("server.mjs"), read("index.html"), read("ui.js"), read("shell.css"),
   read("mode-bridge.js"), read("typography.css"), read("github-preview.tsx"),
 ]);
-for (const term of ["package/chat-workspace/src/ui/runtime.public.tsx",
+for (const term of ["workspace-frontend/src/ui/runtime.public.tsx",
   "plugins/chat-workspace/src/production_web/bridge.ts", "plugins/browser/src/panel/embedded.ts",
   "plugins/github/src/index.js", "ide-workspace.css"]) {
   assert(build.includes(term) || git.includes(term), "Missing production-only import: " + term);

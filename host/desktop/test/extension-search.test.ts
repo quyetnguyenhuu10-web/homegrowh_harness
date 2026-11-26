@@ -72,7 +72,7 @@ test("installed Browser receives Host Enter search using shipped extension regis
 })
 
 test("desktop image policy permits website favicons without opening remote scripts or connections", () => {
-  const html = readFileSync(new URL("../../../package/chat-workspace/src/ui/index.html", import.meta.url), "utf8")
+  const html = readFileSync(new URL("../../../workspace-frontend/src/ui/index.html", import.meta.url), "utf8")
   expect(html).toContain("img-src 'self' data: blob: http://127.0.0.1:* https:;")
   expect(html).toContain("script-src 'self' http://127.0.0.1:*;")
   expect(html).toContain("connect-src 'self' http://127.0.0.1:*;")

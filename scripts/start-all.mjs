@@ -24,6 +24,7 @@ if (!Number.isSafeInteger(rootPort) || rootPort < 1 || rootPort > 65535)
 const rootOrigin = `http://127.0.0.1:${rootPort}`
 const { rootEntry, chatEntry } = backendExecutablePaths(root, process.env)
 const desktopEntry = resolve(root, "host/desktop/scripts/start.mjs")
+const hostRuntimeEntry = resolve(root, process.env.HH_HOST_RUNTIME_EXECUTABLE ?? `host/runtime/target/release/hh-host-runtime${process.platform === "win32" ? ".exe" : ""}`)
 const vendorEntry = resolve(root, process.env.HH_VENDOR_EXECUTABLE ??
   `vendor-backend/target/release/hh-vendor-backend${process.platform === "win32" ? ".exe" : ""}`)
 const vendorConfig = resolve(root, process.env.HH_VENDOR_CONFIG ?? "vendor-backend/vendor.toml")
@@ -161,16 +162,21 @@ async function stopOwned(state) {
 async function main() {
   const checkBackends = process.argv.length === 3 && process.argv[2] === "--check-backends"
   const checkDesktop = process.argv.length === 3 && process.argv[2] === "--check-desktop"
-  if (process.argv.length > 2) {
-    if (process.argv.length === 3 && ["--help", "-h"].includes(process.argv[2])) {
-      console.log("node scripts/start-all.mjs\nTu dong khoi dong Vendor -> Root -> Chat -> Desktop; Ctrl+C de dung stack.\n--check-backends: kiem tra bootstrap thuc voi HH_ROOT_DATABASE, HH_CHAT_WORKSPACE_ROOT va HH_CHAT_INITIAL_REPOSITORY rieng; khong mo Desktop/Vendor.\n--check-desktop: them HH_DESKTOP_PROFILE rieng, kiem tra renderer Electron an va tu dong dong; khong khoi dong Vendor.")
-      return
-    }
-    if (!checkBackends && !checkDesktop) throw Error("Su dung: node scripts/start-all.mjs [--check-backends|--check-desktop]")
+  const isolatedCheck = checkBackends || checkDesktop
+  const flags = process.argv.slice(2)
+  const workspaceFrontend = flags.length === 1 && flags[0] === "--workspace-frontend"
+  const backendsOnly = flags.length === 1 && flags[0] === "--backends-only"
+  if (flags.length === 1 && ["--help", "-h"].includes(flags[0])) {
+    console.log("node scripts/start-all.mjs\nVendor -> Session -> Workspace -> Host Runtime (Rust) -> Desktop; Ctrl+C de dung stack.\n--backends-only: khoi dong dich vu, khong mo Desktop.\n--check-backends: kiem tra backend doc lap.\n--check-desktop: kiem tra Electron an voi profile rieng.")
+    return
   }
-  if ((checkBackends || checkDesktop) && !["HH_ROOT_DATABASE", "HH_CHAT_WORKSPACE_ROOT", "HH_CHAT_INITIAL_REPOSITORY", ...(checkDesktop ? ["HH_DESKTOP_PROFILE"] : [])].every(name => process.env[name]))
+  if (flags.length && !checkBackends && !checkDesktop && !backendsOnly && !workspaceFrontend && !(flags.length === 1 && flags[0] === "--rust-host"))
+    throw Error("Su dung: node scripts/start-all.mjs --help")
+  if (isolatedCheck && !["HH_ROOT_DATABASE", "HH_CHAT_WORKSPACE_ROOT", "HH_CHAT_INITIAL_REPOSITORY", ...(!checkBackends ? ["HH_DESKTOP_PROFILE"] : [])].every(name => process.env[name]))
     throw Error("Backend check requires explicitly isolated database, workspace and repository paths")
-  validateBuild(checkBackends)
+  validateBuild(checkBackends || backendsOnly)
+  if (!checkBackends && !existsSync(hostRuntimeEntry))
+    throw Error("Rust Host Runtime chua build. Chay: cargo build --locked --release --manifest-path host/runtime/Cargo.toml")
   if (await rootPortIsBusy())
     throw Error(`Cong ${rootPort} dang duoc su dung (co the Root cu con chay). Hay dong Root/Chat/Desktop cu truoc khi chay script; khong tu kill tien trinh khac.`)
 
@@ -180,9 +186,9 @@ async function main() {
   // remote listener address or TLS configuration from the parent terminal.
   for (const name of ["HH_ROOT_API_TOKEN", "HH_ROOT_TLS_CERT", "HH_ROOT_TLS_KEY",
     "HH_ROOT_PROVIDER_ORIGINS", "HH_CHAT_HOST_GRANT", "HH_CHAT_EXTENSION_HOST_TOKEN",
-    "HH_CHAT_EXTENSION_HOST_URL", "ELECTRON_RUN_AS_NODE"]) delete env[name]
+    "HH_CHAT_EXTENSION_HOST_URL", "HH_HOST_RUNTIME_URL", "HH_HOST_RUNTIME_TOKEN", "HH_HOST_RUNTIME_WEB_TOKEN", "ELECTRON_RUN_AS_NODE"]) delete env[name]
 
-  if (!checkBackends && !checkDesktop) {
+  if (!isolatedCheck) {
     prepareManualLaunchStorage(root, env)
     await prepareManualLaunchRuntime(root, env, installedBinDirectory())
   }
@@ -192,7 +198,7 @@ async function main() {
   const { rootInstallation, chatInstallation, rootRuntime, chatRuntime,
     rootRegistry, chatRegistry, rootCwd, chatCwd, desktopRuntime } = backendLaunchConfig(root, env)
   env.HH_RUNTIME_CONFIG_PATH = desktopRuntime
-  if (!checkBackends && !checkDesktop)
+  if (!isolatedCheck && !backendsOnly)
     await prepareDesktopConversationConfig(root, desktopRuntime, env.HH_ROOT_DATABASE)
   const token = randomBytes(32).toString("hex")
   if (!checkBackends) env.HH_CHAT_EXTENSION_HOST_TOKEN = randomBytes(32).toString("hex")
@@ -213,7 +219,8 @@ async function main() {
   if (env.HH_ROOT_MAX_REQUEST_RETRIES !== undefined)
     rootArgs.push("--max-request-retries", env.HH_ROOT_MAX_REQUEST_RETRIES)
 
-  let rootProcess, chatProcess, vendorProcess, desktopProcess
+  let rootProcess, chatProcess, vendorProcess, desktopProcess, hostProcess
+
   let interrupted
   const cancelled = new Promise(resolveCancel => { interrupted = resolveCancel })
   const cancel = () => interrupted({ name: "signal" })
@@ -221,7 +228,7 @@ async function main() {
   process.once("SIGTERM", cancel)
   try {
     // Keep isolated Root/Chat verification independent of Vendor and its data.
-    if (!checkBackends && !checkDesktop) {
+    if (!isolatedCheck) {
       if (env.HH_VENDOR_URL) {
         const url = new URL(env.HH_VENDOR_URL)
         if (url.username || url.password || url.search || url.hash || url.pathname !== "/" ||
@@ -278,7 +285,43 @@ async function main() {
       return
     }
 
+    {
+      const hostToken = randomBytes(32).toString("hex")
+
+      const hostEnv = { ...env, HH_HOST_RUNTIME_TOKEN: hostToken }
+      const hostArgs = ["--root", root, "--node", process.execPath, "--chat-model-url", chatUrl, "--runtime-config", desktopRuntime]
+      if (env.HH_DESKTOP_PROFILE) hostArgs.push("--profile", env.HH_DESKTOP_PROFILE)
+      console.log("[Host Runtime] Khoi dong Rust doc lap...")
+      hostProcess = start("Host Runtime", hostRuntimeEntry, hostArgs, hostEnv, true)
+      const hostUrl = await Promise.race([waitForReady(hostProcess, "host_runtime_ready", value => {
+        const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/v1\/host\/request$/.exec(value)
+        return !!match && Number(match[1]) <= 65535
+      }, 60000), cancelled.then(() => { throw Error("Da huy khoi dong") }),
+      chatProcess.exited.then(() => { throw Error("Chat thoat truoc khi Host Runtime san sang") }),
+      rootProcess.exited.then(() => { throw Error("Root thoat truoc khi Host Runtime san sang") })])
+      console.log("[Host Runtime] San sang: " + hostUrl)
+      env.HH_HOST_RUNTIME_URL = hostUrl
+      env.HH_HOST_RUNTIME_TOKEN = hostToken
+      // Desktop receives only the private Runtime client grant, never the
+      // Workspace attachment credential or the Vendor controller credential.
+      delete env.HH_CHAT_EXTENSION_HOST_TOKEN
+      delete env.HH_VENDOR_CONTROL_GRANT
+    }
+    if (backendsOnly) {
+      console.log("[Stack] Vendor, Root, Chat va Host Runtime san sang; khong khoi dong Desktop.")
+      const ended = await Promise.race([
+        rootProcess.exited.then(result => ({ name: "Root", result })),
+        chatProcess.exited.then(result => ({ name: "Chat", result })),
+        hostProcess.exited.then(result => ({ name: "Host Runtime", result })),
+        ...(vendorProcess ? [vendorProcess.exited.then(result => ({ name: "Vendor", result }))] : []),
+        cancelled,
+      ])
+      if (ended.name === "signal") return
+      throw Error(`${ended.name} ket thuc bat thuong: ${JSON.stringify(ended.result)}`)
+    }
+
     const desktopArgs = ["--supervised-desktop"]
+    if (workspaceFrontend) desktopArgs.push("--workspace-frontend")
     if (checkDesktop) desktopArgs.push("--hidden", "--startup-check")
     if (env.HH_RUNTIME_CONFIG_PATH)
       desktopArgs.push("--runtime-config", env.HH_RUNTIME_CONFIG_PATH)
@@ -292,12 +335,16 @@ async function main() {
       rootProcess.exited.then(() => { throw Error(`Root thoat truoc khi Desktop san sang: ${describe(rootProcess)}`) }),
       chatProcess.exited.then(() => { throw Error(`Chat thoat truoc khi Desktop san sang: ${describe(chatProcess)}`) })])
     console.log(checkDesktop ? "[Desktop] Actual Electron renderer bootstrap PASS" : "[Desktop] Da khoi dong. Dong Desktop hoac Ctrl+C de dung stack.")
-    const ended = await Promise.race([
-      desktopProcess.exited.then(result => ({ name: "Desktop", result })),
+    const servicesEnded = [
       rootProcess.exited.then(result => ({ name: "Root", result })),
       chatProcess.exited.then(result => ({ name: "Chat", result })),
+      ...(hostProcess ? [hostProcess.exited.then(result => ({ name: "Host Runtime", result }))] : []),
       ...(vendorProcess ? [vendorProcess.exited.then(result => ({ name: "Vendor", result }))] : []),
       cancelled,
+    ]
+    const ended = await Promise.race([
+      desktopProcess.exited.then(result => ({ name: "Desktop", result })),
+      ...servicesEnded,
     ])
     if (ended.name === "signal") return
     if (ended.name === "Desktop" && ended.result.code === 0) return
@@ -309,10 +356,12 @@ async function main() {
     // never any pre-existing process with a matching executable filename.
     if (desktopProcess && !desktopProcess.result) await forceKillTree(desktopProcess)
     await stopOwned(desktopProcess)
+
+    await stopOwned(hostProcess)
     await stopOwned(chatProcess)
     await stopOwned(rootProcess)
     await stopOwned(vendorProcess)
-    if ((checkBackends || checkDesktop) && [chatProcess, rootProcess].some(state => state && state.result?.code !== 0))
+    if (isolatedCheck && [hostProcess, chatProcess, rootProcess].some(state => state && state.result?.code !== 0))
       throw Error("Backend check did not shut down cleanly")
     console.log("[Stack] Da dung cac tien trinh do script tao.")
   }

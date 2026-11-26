@@ -5,23 +5,30 @@
  * Usage: node test/chat-ui-sidebar-production.browser.cjs [--antigravity]
  */
 const assert=require("node:assert/strict")
-const {spawnSync}=require("node:child_process")
+const {spawnSync,spawn}=require("node:child_process")
+const {randomBytes,randomUUID}=require("node:crypto")
 const {createServer}=require("node:http")
 const {mkdirSync,readFileSync,writeFileSync,existsSync}=require("node:fs")
 const {extname,join,resolve}=require("node:path")
 const root=resolve(__dirname,"../../..")
 if(!process.versions.electron){
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE
+  env.HH_TEST_FRONTEND_NODE=process.execPath
   const result=spawnSync(require("electron"),[__filename,...process.argv.slice(2)],{
-    cwd:root,env,windowsHide:true,stdio:"inherit",timeout:65000,
+    cwd:root,env,windowsHide:true,stdio:["ignore","pipe","pipe"],encoding:"utf8",timeout:65000,
   })
+  if(result.stdout)process.stdout.write(result.stdout)
+  if(result.stderr)process.stderr.write(result.stderr)
   if(result.error)console.error(result.error)
+  if(process.argv.includes("--workspace-frontend")&&!result.stdout?.includes("PASS independent Workspace Frontend vendor:"))process.exit(1)
   process.exit(result.status??1)
 }
 const {buildSync}=require("esbuild")
 const {app,BrowserWindow,ipcMain,desktopCapturer}=require("electron")
 app.disableHardwareAcceleration()
+app.on("window-all-closed",()=>{})
 const vendorId=process.argv.includes("--antigravity")?"antigravity":"codex-gateway"
+const independent=process.argv.includes("--workspace-frontend")
 const vendorDir=vendorId==="antigravity"?"antigravity":"codex_gateway"
 const vendorConversation={id:"vendor-source-1",title:"Source vendor conversation",
   repositoryPath:"D:/homegrowh_harness",chat_vendor:{extension_id:vendorId}}
@@ -32,6 +39,10 @@ const ordinaryConversation={id:"sidebar-ordinary-1",title:"Unrelated sidebar",
 const entry={id:vendorId,name:vendorId,description:vendorId,installed:true,
   version:"1.0",location:"Right Panel",icon:"terminal",
   capability:"models.register",view:"right.panel"}
+if(independent){
+  entry.icon=vendorId==="antigravity"?"asset:icon.svg":"codex"
+  if(vendorId==="antigravity")entry.iconUrl="data:image/svg+xml;base64,"+readFileSync(join(root,"plugins/antigravity/icon.svg")).toString("base64")
+}
 const pass=value=>({value,error:null})
 const fail=message=>({value:null,error:{source:"integration_test",
   operation:"native_sidebar",type:"dependency_error",message,data:[],causes:[]}})
@@ -54,14 +65,19 @@ async function run(){
     loader:{".css":"text"},outfile:resolve(temp,dest)})
   bundle("host/desktop/src/desktop_preload.public.ts","preload.cjs")
   bundle("host/desktop/src/chat_surface_preload.public.ts","chat_surface_preload.cjs")
+  bundle("host/desktop/src/workspace_frontend_preload.public.ts","workspace_frontend_preload.cjs")
   bundle("host/desktop/src/chat_surface_native.owner.ts","native.cjs")
+  bundle("host/desktop/src/workspace_frontend_native.owner.ts","workspace-native.cjs")
+  bundle("host/desktop/src/workspace_header_http.owner.ts","workspace-header-http.cjs")
   bundle("package/desktop_protocol/src/protocol.public.ts","protocol.cjs")
   const {registerChatSurfaceNativeOwner}=require(resolve(temp,"native.cjs"))
+  const {createWorkspaceFrontendNativeOwner}=require(resolve(temp,"workspace-native.cjs"))
+  const {startWorkspaceHeaderHttp}=require(resolve(temp,"workspace-header-http.cjs"))
   const {error,object,isChatUIProps,isChatUIAction}=require(resolve(temp,"protocol.cjs"))
   const nativePanelScript=buildSync({stdin:{contents:`
     import {createRoot} from "react-dom/client";
     import {createElement} from "react";
-    import {NativeChatPanel} from ${JSON.stringify(resolve(root,"package/chat-workspace/src/ui/native_surface.tsx"))};
+    import {NativeChatPanel} from ${JSON.stringify(resolve(root,"workspace-frontend/src/ui/native_surface.tsx"))};
     const roots=new Map();
     window.mountProductionNativePanel=(conversation,surface)=>{
       let root=roots.get(surface.surfaceId);
@@ -91,6 +107,7 @@ async function run(){
       }});`,
     "/fake/embedded.css":readFileSync(resolve(root,"plugins/chat-workspace/dist/desktop/runtime.public.css")),
   }
+  const requests=[]
   const server=createServer(async(request,response)=>{
     const name=new URL(request.url,"http://127.0.0.1").pathname
     const json=value=>{response.writeHead(200,{"Content-Type":"application/json"});response.end(JSON.stringify(pass(value)))}
@@ -105,9 +122,10 @@ async function run(){
     if(name==="/chat/api"){
       const chunks=[];for await(const chunk of request)chunks.push(chunk);
       const {request:input}=JSON.parse(Buffer.concat(chunks).toString());
+      requests.push(input)
       const conversations=[vendorConversation,sidebarConversation,ordinaryConversation];
       let value=true;
-      if(input.method==="bootstrap")value={conversations,selectedId:vendorConversation.id,
+      if(input.method==="bootstrap")value={conversations,selectedId:independent?ordinaryConversation.id:vendorConversation.id,
         models:[{model_id:"fixture",name:"Electron fixture",extension_id:vendorId,context_limit:8192,reasoning_efforts:[]}],
         activeModelId:"fixture",accessOptions:[{id:"none",filesystem_access:"read_write",network_access:"none"}],
         activeSends:[],pendingWorkspaceAccess:[],pendingExtensionDeploy:[]};
@@ -141,6 +159,28 @@ async function run(){
   })
   await new Promise(done=>server.listen(0,"127.0.0.1",done))
   const base=`http://127.0.0.1:${server.address().port}`
+  let frontend,frontendEntry
+  const controlToken=randomBytes(32).toString("hex")
+  const headers={Authorization:"Bearer "+controlToken,"Content-Type":"application/json"}
+  if(independent){
+    frontend=spawn(process.env.HH_TEST_FRONTEND_NODE,[
+      resolve(root,"workspace-frontend/server.mjs"),"--workspace-url",base+"/chat/index.html",
+      "--assets",resolve(root,"workspace-frontend/dist"),"--control-token",controlToken,"--supervised"
+    ],{windowsHide:true,stdio:["pipe","pipe","pipe"]})
+    frontendEntry=await new Promise((done,reject)=>{
+      const timer=setTimeout(()=>reject(Error("Frontend fixture startup timed out")),10000)
+      let pending=""
+      frontend.stdout.on("data",chunk=>{
+        pending+=String(chunk)
+        if(!pending.includes("\n"))return
+        clearTimeout(timer)
+        try{done(JSON.parse(pending.split("\n")[0]))}catch(e){reject(e)}
+      })
+      frontend.once("error",reject)
+      frontend.once("exit",code=>{clearTimeout(timer);reject(Error("Frontend fixture exited "+code))})
+      frontend.stderr.pipe(process.stderr)
+    })
+  }
   await app.whenReady()
   const win=new BrowserWindow({show:false,width:1320,height:860,
     webPreferences:{preload:resolve(temp,"preload.cjs"),contextIsolation:true,
@@ -162,9 +202,67 @@ async function run(){
     return answer
   })
   let owner
+  let mainGuest
+  let workspaceNative
+  let navigationNative
+  let stopHeader
   try{
     ipcMain.handle("desktop:workspace-entry",()=>pass({pluginId:"chat-workspace",
-      url:base+"/fake/panel.html",embeddedScript:"embedded.js",embeddedStyle:"embedded.css"}))
+      url:base+"/fake/panel.html",embeddedScript:"embedded.js",embeddedStyle:"embedded.css",
+      ...(independent?{independentFrontend:true}:{})}))
+    if(independent){
+      workspaceNative=createWorkspaceFrontendNativeOwner(win,{
+        url:frontendEntry.url,partition:"fixture-workspace-frontend",
+        preload:resolve(temp,"workspace_frontend_preload.cjs"),
+        failed:cause=>console.error(cause)
+      })
+      mainGuest=workspaceNative.guest
+      navigationNative=createWorkspaceFrontendNativeOwner(win,{
+        url:frontendEntry.navigationUrl,partition:"fixture-workspace-frontend",
+        preload:resolve(temp,"workspace_frontend_preload.cjs"),
+        failed:cause=>console.error(cause)
+      })
+      const navigationGuest=navigationNative.guest
+      ipcMain.handle("desktop:application-layout",(event,rect)=>{
+        assert.equal(event.sender,win.webContents)
+        navigationNative.geometry(rect.navigation)
+        return pass(workspaceNative.geometry(rect.chat))
+      })
+      const pending=new Map()
+      ipcMain.handle("desktop:workspace-frontend-vendor",(event,request)=>{
+        assert.ok(event.sender===mainGuest || (event.sender===navigationGuest && ["chrome-update","icon-catalog"].includes(request.action)))
+        const requestId=randomUUID()
+        return new Promise(done=>{pending.set(requestId,done);win.webContents.send("desktop:workspace-frontend-vendor",{...request,requestId})})
+      })
+      ipcMain.on("desktop:workspace-frontend-vendor-result",(event,id,result)=>{
+        assert.equal(event.sender,win.webContents)
+        const done=pending.get(id);pending.delete(id);done?.(result)
+      })
+      const readyGuests=new Set()
+      ipcMain.on("desktop:workspace-frontend-ready",(event,ready)=>{
+        if(ready)readyGuests.add(event.sender.id)
+        if(!ready || readyGuests.size===2)win.webContents.send("desktop:workspace-frontend-ready",ready)
+        if(ready&&event.sender===mainGuest&&!stopHeader)stopHeader=startWorkspaceHeaderHttp({
+          origin:frontendEntry.origin,token:controlToken,
+          receive:state=>win.webContents.send("desktop:workspace-frontend-header-state",state),
+          failed:cause=>console.error(cause)
+        })
+      })
+      ipcMain.on("desktop:workspace-frontend-chrome",(event,value)=>{
+        assert.equal(event.sender,win.webContents)
+        mainGuest.send("desktop:workspace-frontend-chrome",value)
+        navigationGuest.send("desktop:workspace-frontend-chrome",value)
+      })
+      ipcMain.on("desktop:workspace-frontend-icon-catalog-changed",event=>{
+        assert.equal(event.sender,win.webContents)
+        navigationGuest.send("desktop:workspace-frontend-icon-catalog-changed")
+      })
+      ipcMain.on("desktop:workspace-frontend-overview-present",(event,value)=>{
+        assert.equal(event.sender,win.webContents)
+        mainGuest.send("desktop:workspace-frontend-overview-present",value)
+      })
+      ipcMain.handle("desktop:workspace-frontend-navigation",()=>pass({revision:0,visible:true}))
+    }
     ipcMain.handle("desktop:host-search-history",()=>pass([]))
     ipcMain.handle("desktop:app-update",()=>pass({phase:"idle",version:"0.2.0",progress:0}))
     ipcMain.handle("desktop:copy-text",()=>pass(true))
@@ -194,6 +292,15 @@ async function run(){
     owner=registerChatSurfaceNativeOwner({window:win,protocol:{error,object,
       isChatUIProps,isChatUIAction},
       url:()=>base+"/chat/index.html",resultError,
+      ...(independent?{spawnFrontend:async conversationId=>{
+        const response=await fetch(frontendEntry.origin+"/v1/surfaces",{method:"POST",headers,body:JSON.stringify({conversationId})})
+        assert.equal(response.status,201)
+        const receipt=await response.json()
+        return {url:receipt.url,close:async()=>{
+          const deleted=await fetch(frontendEntry.origin+"/v1/surfaces/"+receipt.surfaceId,{method:"DELETE",headers})
+          assert.equal(deleted.status,204)
+        }}
+      }}:{}),
       assertParentSender(event){
         if(event.sender!==win.webContents||
           event.senderFrame!==win.webContents.mainFrame)throw Error("Unexpected Host IPC")
@@ -202,6 +309,47 @@ async function run(){
       if(event.level==="error" || event.level>1)console.log("HOST",String(event.message).slice(0,350))
     })
     await win.loadURL(base+"/host.html")
+    if(independent){
+      await until(()=>mainGuest?.executeJavaScript('document.documentElement.dataset.desktopReady==="true"'),"independent main guest")
+      assert.equal(await host('document.querySelector("#hh-host-workspace webview, #hh-host-workspace .left-panel, #hh-host-workspace .hh-chat-container")===null'),true)
+      assert.ok(win.contentView.children.includes(workspaceNative.view))
+      assert.ok(win.contentView.children.includes(navigationNative.view))
+      const vendorSelector = '.hh-vendor-navigation-icon[aria-label="' + vendorId + '"]'
+      await until(()=>navigationNative.guest.executeJavaScript(`Array.from(document.querySelectorAll(${JSON.stringify(vendorSelector)})).some(slot=>{
+        const image=slot.querySelector("img.extension-asset-icon"),svg=slot.querySelector("svg.icon");
+        return slot.textContent.trim()!=="◇" && (${JSON.stringify(vendorId)}==="antigravity"
+          ? image?.src===${JSON.stringify(entry.iconUrl ?? "")} && image.complete && image.naturalWidth>0
+          : svg?.getAttribute("viewBox")==="-1 -1 26 26" && !!svg.querySelector("path")?.getAttribute("d"));
+      })`),"original vendor navigation icon")
+      entry.icon = "git"
+      delete entry.iconUrl
+      await host('window.dispatchEvent(new Event("hh:extension-catalog-changed"));true')
+      await until(()=>navigationNative.guest.executeJavaScript(`Array.from(document.querySelectorAll(${JSON.stringify(vendorSelector)})).some(slot=>slot.querySelector("svg")?.getAttribute("viewBox")==="1 1 22 22")`),"vendor icon catalog refresh")
+      await until(()=>host('!!document.querySelector("#hh-host-chat-header h1")?.textContent'),"Host title from frontend endpoint")
+      assert.equal(await mainGuest.executeJavaScript('!!document.querySelector(".chat-header,#hh-host-right-toggle,#hh-overview-toggle")'),false)
+      await until(()=>navigationNative.guest.executeJavaScript('!!document.getElementById("hh-host-update-button")&&!document.getElementById("hh-host-update-button").disabled'),"navigation update icon ready")
+      await host('document.getElementById("hh-host-right-toggle").click();true')
+      await until(()=>host('document.getElementById("hh-host-panel").dataset.shellOpen==="true"'),"Host right icon opens Host panel")
+      await host('document.getElementById("hh-host-right-toggle").click();true')
+      await until(()=>host('document.getElementById("hh-host-panel").dataset.shellOpen==="false"'),"Host right icon closes panel")
+      await mainGuest.executeJavaScript(`window.desktopNative.vendorConversations.open(${JSON.stringify(vendorConversation)})`)
+      const native=await until(()=>Promise.resolve(win.contentView.children.find(v=>v.webContents?.getURL().includes("hh_chat_surface="))),"spawned vendor guest")
+      assert.notEqual(new URL(native.webContents.getURL()).origin,frontendEntry.origin)
+      assert.notEqual(new URL(native.webContents.getURL()).origin,base)
+      const context=await native.webContents.executeJavaScript("window.hhChatSurface.context()")
+      assert.equal(context.conversationId,vendorConversation.id)
+      await until(()=>native.webContents.executeJavaScript('!!document.querySelector(".hh-chat-container") && !!document.querySelector("[data-chat-ui-pill]")'),"vendor ChatContainer and native pill")
+      assert.equal(await native.webContents.executeJavaScript('typeof window.desktopNative.requestChat'),"undefined")
+      assert.ok(requests.some(r=>r.method==="open"&&r.conversationId===vendorConversation.id&&r.secondary===true))
+      const childUrl=native.webContents.getURL()
+      const childContents=native.webContents
+      await host('document.querySelector(".hh-extension-tab[data-active=true] .hh-extension-tab-close")?.click();true')
+      await until(()=>Promise.resolve(childContents.isDestroyed()),"extension tab releases native child")
+      await until(async()=>!await fetch(childUrl).then(()=>true,()=>false),"surface HTTP process exits")
+      assert.ok(requests.some(r=>r.method==="release_view"&&r.conversationId===vendorConversation.id))
+      console.log("PASS independent Workspace Frontend vendor:",vendorId,"spawned native surface, actual pill, release")
+      return
+    }
     await until(()=>host('document.querySelector("#hh-host-workspace-content")?.dataset.fakeWorkspace==="true"'),
       "Host workspace contribution")
     await host('window.desktopNative.setLayoutState({panel:"ready",rail:true});true')
@@ -463,11 +611,17 @@ async function run(){
     console.log("PASS actual Host tab sidebar vendor ChatUI:",vendorId,
       "native button action, select, ordinary-sidebar negative, forged ID rejected, no duplicate Session")
   }finally{
+    stopHeader?.()
+    workspaceNative?.close()
+    navigationNative?.close()
     win.destroy()
     owner?.destroy()
+    if(frontend && frontend.exitCode===null){
+      frontend.stdin.end()
+      await new Promise(done=>{const timer=setTimeout(()=>{frontend.kill();done()},8000);frontend.once("exit",()=>{clearTimeout(timer);done()})})
+    }
     server.closeAllConnections()
     await new Promise(done=>server.close(done))
-    app.quit()
   }
 }
-void run().catch(cause=>{console.error(cause);app.exit(1)})
+void run().then(()=>app.exit(0),cause=>{console.error(cause);app.exit(1)})

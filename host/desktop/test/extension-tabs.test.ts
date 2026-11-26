@@ -450,7 +450,7 @@ test("Host owns one fixed Right Panel action outside its collapsible panel and C
   const chat = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/container.public.tsx", import.meta.url), "utf8")
   expect(chat).not.toContain('className="chat-header__right-panel"')
   expect(chat).toContain("<ChatConversationHeader")
-  const sdkHeader = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/header.public.tsx", import.meta.url), "utf8")
+  const sdkHeader = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/header.tsx", import.meta.url), "utf8")
   expect(sdkHeader).toContain('id="hh-host-overview-anchor"')
 })
 

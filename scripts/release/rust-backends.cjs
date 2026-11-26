@@ -3,21 +3,25 @@ const { spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { createInterface } = require("node:readline");
 const path = require("node:path");
-const { mkdirSync } = require("node:fs");
+const { mkdirSync, writeFileSync } = require("node:fs");
 
-// Distribution supervisor owns exactly these two children. Readiness is a
+// Distribution supervisor owns the backends and optional installed Host Runtime. Readiness is a
 // protocol record from each executable; a port probe is never readiness.
 async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
-  workspaceRoot, repository, extensionToken, environment = process.env }) {
+  workspaceRoot, repository, extensionToken, profile, vendorStateRoot, environment = process.env,
+  spawnProcess = spawn }) {
+  if (profile !== undefined && (!path.isAbsolute(profile) || !/^[0-9a-f]{64}$/.test(extensionToken ?? "")))
+    throw Error("Installed Host Runtime requires an absolute profile and extension grant");
   const inherited = Object.fromEntries(Object.entries(environment).filter(([key]) =>
     !key.startsWith("HH_ROOT_") && !key.startsWith("HH_CHAT_") &&
+    !key.startsWith("HH_HOST_RUNTIME_") && !key.startsWith("HH_VENDOR_") &&
     key !== "HH_RUNTIME_CONFIG_PATH" && key !== "ELECTRON_RUN_AS_NODE"));
   const token = randomBytes(32).toString("hex");
   const runtime = path.join(configRoot, "runtimev2.toml");
   const rootInstallation = path.join(appRoot, "session-backend");
   const children = [];
   function start(executable, args, env, cwd, type, validate) {
-    const child = spawn(executable, args, { cwd, env, windowsHide: true,
+    const child = spawnProcess(executable, args, { cwd, env, windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"] });
     let errors = "";
     let result;
@@ -50,18 +54,37 @@ async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
     });
     return { state, ready };
   }
-  async function close() {
-    for (const state of [...children].reverse()) {
-      if (state.result) continue;
-      state.child.stdin.end();
-      const timer = setTimeout(() => {
-        if (!state.result) state.child.kill();
-      }, 8000);
-      try { await state.exited; } finally { clearTimeout(timer); }
-    }
+  let closing;
+  function close() {
+    return closing ??= (async () => {
+      for (const state of [...children].reverse()) {
+        if (state.result) continue;
+        state.child.stdin.end();
+        const timer = setTimeout(() => {
+          if (!state.result) state.child.kill();
+        }, 8000);
+        try { await state.exited; } finally { clearTimeout(timer); }
+      }
+    })();
   }
   try {
     mkdirSync(databaseRoot, { recursive: true });
+    let vendorUrl, vendorControlGrant;
+    if (vendorStateRoot !== undefined) {
+      if (!path.isAbsolute(vendorStateRoot)) throw Error("Vendor state root must be absolute");
+      mkdirSync(vendorStateRoot, { recursive: true });
+      const vendorConfig = path.join(vendorStateRoot, "vendor.toml");
+      // Root admits the canonical loopback Vendor port; state stays outside the installation.
+      try {
+        writeFileSync(vendorConfig, '[server]\nlisten = "127.0.0.1:20128"\n[storage]\ndatabase_path = "vendor.sqlite"\ncache_key_path = "cache.key"\n[codex]\ntransport = "http_sse"\n[antigravity]\nenabled = true\n', { flag: "wx" });
+      } catch (error) { if (error.code !== "EEXIST") throw error; }
+      vendorControlGrant = randomBytes(32).toString("hex");
+      const vendor = start(path.join(appRoot, "bin/hh-vendor-backend.exe"),
+        ["--config", vendorConfig, "--supervised"], inherited, appRoot,
+        "vendor_control_ready", url => url === "http://127.0.0.1:20128");
+      vendor.state.child.stdin.write(JSON.stringify({ control_grant: vendorControlGrant }) + "\n");
+      vendorUrl = await vendor.ready;
+    }
     const root = start(path.join(rootInstallation, "bin/hh-root-transport-g4.exe"),
       ["--installation", rootInstallation, "--host", "127.0.0.1", "--port", "0",
         "--supervised", "true", "--runtime-config", runtime,
@@ -82,7 +105,26 @@ async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
     const chatModelUrl = await Promise.race([chat.ready, root.state.exited.then(() => {
       throw Error("Session backend exited before workspace backend readiness");
     })]);
-    return { chatModelUrl, close, exited: Promise.race(children.map(state => state.exited)) };
+    let hostRuntimeUrl, hostRuntimeToken;
+    if (profile !== undefined) {
+      hostRuntimeToken = randomBytes(32).toString("hex");
+      const host = start(path.join(appRoot, "bin/hh-host-runtime.exe"),
+        ["--root", appRoot, "--node", path.join(bin, "node/node.exe"),
+          "--worker-script", path.join(appRoot, "host/runtime/runtime/execution_worker.mjs"), "--chat-model-url", chatModelUrl,
+          "--runtime-config", runtime, "--profile", profile],
+        { ...inherited, HH_EXECUTABLE_DIR: bin, HH_HOST_RUNTIME_TOKEN: hostRuntimeToken,
+          HH_CHAT_EXTENSION_HOST_TOKEN: extensionToken,
+          ...(vendorUrl ? { HH_VENDOR_URL: vendorUrl, HH_VENDOR_CONTROL_GRANT: vendorControlGrant } : {}) }, appRoot, "host_runtime_ready",
+        url => {
+          const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/v1\/host\/request$/.exec(url);
+          return !!match && Number(match[1]) <= 65535;
+        });
+      hostRuntimeUrl = await Promise.race([host.ready,
+        root.state.exited.then(() => { throw Error("Session backend exited before Host Runtime readiness"); }),
+        chat.state.exited.then(() => { throw Error("Workspace backend exited before Host Runtime readiness"); })]);
+    }
+    return { chatModelUrl, hostRuntimeUrl, hostRuntimeToken, vendorUrl, close,
+      exited: Promise.race(children.map(state => state.exited)) };
   } catch (cause) {
     await close();
     throw cause;

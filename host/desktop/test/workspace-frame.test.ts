@@ -75,12 +75,12 @@ test("Host allocates persistent Home, chat, MCP and Personalization panel outlet
   }
 })
 
-test("Host owns every outer border and corner, without overlay or double separators", () => {
+test("Legacy Host frame owns its outer border and corner, without overlay or double separators", () => {
   const root = new URL("../src/", import.meta.url)
   const css = readFileSync(new URL("workspace_frame.css", root), "utf8")
   const preload = readFileSync(new URL("desktop_preload.public.ts", root), "utf8")
   const pluginLayout = readFileSync(
-    new URL("../../../package/chat-ui-react/src/presentation/navigation/split_layout.public.tsx", import.meta.url), "utf8")
+    new URL("../../../package/chat-ui-react/src/presentation/navigation/navigation.public.tsx", import.meta.url), "utf8")
   expect(preload).toContain("installWorkspaceFrameOwner")
   expect(preload).toContain("...WORKSPACE_FRAME_SLOTS")
   expect(preload).toContain('runtimeId: "hh-host-workspace-content"')
@@ -89,13 +89,12 @@ test("Host owns every outer border and corner, without overlay or double separat
   expect(pluginLayout).toContain("createPortal(<HomeRail")
   const shellCss = readFileSync(new URL("desktop_shell.css", root), "utf8")
   expect(shellCss).toContain("--hh-frame-border:#3b3b3b")
-  expect(css).toContain("--hh-frame-divider-subtle:rgba(255,255,255,.055)")
   expect(css).toContain("--hh-left-frame-stroke:#292929")
-  expect(css).toContain("#hh-host-shell > .hh-right-panel-slot { border-top-color:var(--hh-frame-divider-subtle); }")
+  expect(css).toMatch(/#hh-host-shell > \.hh-right-panel-slot\s*\{[^}]*border-top-color:var\(--hh-left-frame-stroke\);[^}]*border-right-color:var\(--hh-left-frame-stroke\);/)
   expect(css).toContain("border-top:1px solid var(--hh-left-frame-stroke)")
   expect(css).toContain("border-left:1px solid var(--hh-left-frame-stroke)")
   expect(css).toContain("border-top-left-radius:16px")
-  expect(css).toContain("border-right:1px solid var(--hh-frame-border)")
+  expect(css).toMatch(/#hh-host-shell:has\(> #hh-host-panel\[data-shell-open="false"\]\) #hh-host-workspace-frame > \.hh-chat-pane\s*\{[^}]*border-right:1px solid var\(--hh-left-frame-stroke\)/)
   // Both navigation states share the actual expanded navigation stroke,
   // rather than translucent edges blended against different backgrounds.
   expect(css).toMatch(/#hh-host-workspace-frame > \.left-panel-host\s*\{[^}]*border-top:1px solid var\(--hh-left-frame-stroke\); border-left:1px solid var\(--hh-left-frame-stroke\)/)

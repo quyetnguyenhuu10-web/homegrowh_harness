@@ -43,6 +43,65 @@ body, .hh-workspace-outlet { background:#222222; }
   #hh-host-panel[data-shell-open="false"] { transition:none; }
 }
 .hh-workspace-topbar-outlet { position:absolute; left:68px; top:3px; height:32px; display:flex; align-items:center; -webkit-app-region:no-drag; }
+/* Restore the original frame: rail + navigation extend to the top edge,
+ * header belongs only to the middle chat pane. Reserve the Host splitter. */
+#hh-workspace-navigation-view { position:absolute; left:var(--hh-app-rail-width,52px); top:0; bottom:0;
+  width:var(--hh-navigation-visible-width,280px); pointer-events:none; }
+/* The native navigation rectangle ends before the original divider. */
+#hh-host-workspace-frame[data-navigation-open="true"] > #hh-workspace-navigation-view {
+  width:calc(var(--hh-navigation-visible-width,280px) - 1px);
+}
+/* The Host's continuous original separator must paint above its DOM
+ * header as well as the chat body. Native documents stop short of it. */
+#hh-host-workspace[data-desktop-applications="true"] #hh-host-workspace-navigation-split {
+  z-index:3;
+}
+/* These are the SDK's original Home theme tokens. The split Host no longer
+ * inherits them from the embedded React document. Restore only that scope. */
+#hh-host-workspace[data-desktop-applications="true"] {
+  --md-conversation-bg:#191919;
+  --left-panel-bg:#1d1d1d;
+  --hh-reading-text:#e2e2e2;
+}
+#hh-host-workspace[data-desktop-applications="true"] #hh-host-workspace-frame > .hh-chat-pane {
+  background:var(--md-conversation-bg);
+}
+#hh-workspace-frontend-view { position:absolute; inset:52px 0 0 0; min-width:0; min-height:0; pointer-events:none; }
+#hh-host-workspace-frame[data-navigation-open="true"] > .hh-chat-pane > #hh-workspace-frontend-view { left:6px; }
+#hh-desktop-home-view { position:absolute; top:0; left:0; right:calc(38px + max(12px,calc(54px - var(--hh-right-panel-visible-width,0px)))); height:51px; pointer-events:none; }
+#hh-host-workspace-frame[data-navigation-open="true"] #hh-desktop-home-view { left:6px; }
+#hh-host-workspace[data-desktop-applications="true"] #hh-host-workspace-app-shell,
+#hh-host-workspace[data-desktop-applications="true"] #hh-host-workspace-application-content { display:none; }
+#hh-desktop-application-view { position:absolute; inset:0; pointer-events:none; }
+#hh-host-workspace-frame[data-application-view]:not([data-application-view="home"]) #hh-host-workspace-navigation-split { visibility:hidden; }
+#hh-host-shell:has(#hh-host-workspace-frame[data-application-view]:not([data-application-view="home"])) #hh-host-right-toggle { visibility:hidden; }
+/* Header is direct Host DOM inside the original chat pane. */
+#hh-host-chat-header { position:absolute; z-index:2; top:0; left:0; right:0; height:52px; box-sizing:border-box;
+  display:flex; align-items:center; min-width:0; padding-left:24px;
+  padding-right:calc(38px + max(12px, calc(54px - var(--hh-right-panel-visible-width,0px))));
+  background:var(--md-conversation-bg,#101010); border-bottom:1px solid rgba(255,255,255,.06);
+  font-family:var(--hh-interface-font,"Segoe WPC","Segoe UI",sans-serif); }
+#hh-host-workspace-frame[data-navigation-open="true"] #hh-host-chat-header { padding-left:30px; }
+#hh-host-chat-header[hidden] { display:none!important; }
+#hh-host-chat-header .chat-header__title { flex:0 1 auto; min-width:0; margin:0; overflow:hidden; color:var(--hh-reading-text,#e2e2e2); font:400 14.5px/20px var(--hh-interface-font,"Segoe WPC","Segoe UI",sans-serif); white-space:nowrap; }
+#hh-host-chat-header .chat-header__title-text { display:inline-block; width:max-content; transform:translateX(0); }
+#hh-host-chat-header .chat-header__title.is-overflowing { mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 18px),transparent 100%); }
+#hh-host-chat-header .chat-header__title.is-overflowing:hover { mask-image:none; }
+#hh-host-chat-header .chat-header__title.is-overflowing:hover .chat-header__title-text { animation:hh-host-header-title-reveal var(--chat-header-title-duration,1200ms) linear 1 forwards; }
+@keyframes hh-host-header-title-reveal { from { transform:translateX(0); } to { transform:translateX(var(--chat-header-title-shift,0px)); } }
+#hh-host-chat-header :is(.chat-header__new-chat,.chat-header__right-panel) { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; border:0; border-radius:7px; color:#a9a9a9; background:transparent; cursor:pointer; }
+#hh-host-chat-header .chat-header__new-chat { margin:0 10px 0 -7px; }
+#hh-host-chat-header :is(.chat-header__new-chat,.chat-header__right-panel):hover { color:#d0d0d0; background:#303030; }
+#hh-host-chat-header [hidden] { display:none!important; }
+#hh-host-chat-header .chat-header__layout-actions { position:absolute; top:11px; right:max(12px,calc(54px - var(--hh-right-panel-visible-width,0px))); display:flex; align-items:center; }
+#hh-host-chat-header .chat-header__layout-icon { display:grid; place-items:center; width:20px; height:20px; }
+@media(prefers-reduced-motion:reduce) { #hh-host-chat-header .chat-header__title.is-overflowing:hover .chat-header__title-text { animation:none; transform:translateX(var(--chat-header-title-shift,0px)); } }
+#hh-host-navigation-toggle { display:grid; place-items:center; width:27px; height:26px; padding:0; border:0; border-radius:6px; color:#a9a9a9; background:transparent; cursor:pointer; -webkit-app-region:no-drag; }
+#hh-host-navigation-toggle .hh-nav-toggle-fill { fill:none; }
+#hh-host-navigation-toggle[aria-pressed="true"] .hh-nav-toggle-fill { fill:currentColor; }
+#hh-host-navigation-toggle:hover { background:#303030; color:#bdbdbd; }
+#hh-host-navigation-toggle:focus-visible { outline:1px solid #888; outline-offset:-1px; }
+#hh-host-navigation-toggle:disabled { opacity:.45; cursor:default; }
 /* Only shown after the same Chat Workspace backend opts in to LAN remote
  * access; the bearer URL remains in trusted preload and is copied on click. */
 #hh-host-remote-link {

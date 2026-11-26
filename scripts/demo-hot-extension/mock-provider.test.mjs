@@ -16,8 +16,7 @@ const complete = {
   load: "status: loaded",
   write: "<path>plugins/agent-demo-spark/plugin.json</path>\nWrote file successfully.",
   list: "ExtensionList\nextensions: 3\n",
-  deploy: "ExtensionDeploy\nextensionId: agent-demo-spark\npublished: true\ninstalled: true\n",
-  open: "ExtensionOpen\nextensionId: agent-demo-spark\nopened: true\n"
+  deploy: "ExtensionDeploy\nextensionId: agent-demo-spark\npublished: true\ninstalled: true\n"
 };
 function history(...stages) {
   return stages.map(stage => output(stage, complete[stage]));
@@ -54,8 +53,7 @@ test("script requires real correlated results and does not skip stages", () => {
   assert.equal(chooseStep(history("load"), tools("write", "ExtensionList")).stage, "write");
   assert.equal(chooseStep(history("load", "write"), tools("ExtensionList")).stage, "list");
   assert.equal(chooseStep(history("write", "list"), tools("ExtensionDeploy")).stage, "deploy");
-  assert.equal(chooseStep(history("write", "list", "deploy"), tools("ExtensionOpen")).stage, "open");
-  assert.equal(chooseStep(history("write", "list", "deploy", "open"), []).stage, "done");
+  assert.equal(chooseStep(history("write", "list", "deploy"), []).stage, "done");
   assert.equal(chooseStep(history("load"), tools("LoadTool")).stage, "error");
   assert.equal(chooseStep([output("write", "<error>Access denied</error>")], tools("ExtensionList")).stage, "error");
   assert.equal(completedTools([{ type: "function_call_output", call_id: "foreign", output: "ok" }]).size, 0);
@@ -84,13 +82,11 @@ test("real HTTP Responses SSE delivers valid native tool frames and complete sou
     packet = await sse(server.url, history("write", "list"), tools("ExtensionDeploy"));
     assert.equal(packet.tool.name, "ExtensionDeploy");
     assert.deepEqual(packet.args, { extensionId: EXTENSION_ID, install: true });
-    packet = await sse(server.url, history("write", "list", "deploy"), tools("ExtensionOpen"));
-    assert.equal(packet.tool.name, "ExtensionOpen");
-    packet = await sse(server.url, history("write", "list", "deploy", "open"), []);
+    packet = await sse(server.url, history("write", "list", "deploy"), []);
     assert.equal(packet.tool, null);
     assert.match(packet.result.output[0].content[0].text, /Host xác nhận publish và install/);
-    assert.equal(server.stats().toolCalls, 5);
-    assert.equal(server.stats().requests, 6);
+    assert.equal(server.stats().toolCalls, 4);
+    assert.equal(server.stats().requests, 5);
   } finally {
     await server.close();
   }

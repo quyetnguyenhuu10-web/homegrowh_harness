@@ -135,11 +135,12 @@ export async function buildLocalNative({ root = repository, env = process.env,
   const { bin, runtimePath } = await generateLocalRuntime({ root })
   // Keep checkout CMake state under the root build/ artifact directory,
   // separate from the production tree and its per-user installation.
-  const cwd = join(root, "build", "checkout")
+  // Never reuse a VS 2019 CMake cache after the toolset upgrade.
+  const cwd = join(root, "build", "checkout-vs2022")
   // Explicit configure always runs first. Disable Visual Studio's automatic
   // per-project ZERO_CHECK regeneration: concurrent try_compile invocations
   // from independent projects race for vc143.pdb during a pristine build.
-  await execute(["-S", root, "-B", cwd, "-DHH_USE_REPOSITORY_EXECUTABLE_DIR=ON",
+  await execute(["-S", root, "-B", cwd, "-G", "Visual Studio 17 2022", "-A", "x64", "-DHH_USE_REPOSITORY_EXECUTABLE_DIR=ON",
     "-DHH_PACKAGE_RUNTIME_TOOLS=ON", "-DHH_BUILD_TESTS=OFF",
     "-DCMAKE_SUPPRESS_REGENERATION=ON"], root, env)
   await execute(["--build", cwd, "--config", "Release", "--target", "harness_all",

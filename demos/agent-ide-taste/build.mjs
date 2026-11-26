@@ -24,7 +24,7 @@ async function bundle(label, options) {
 }
 
 await bundle("Chat Workspace production UI", {
-  entrypoints: [resolve(repo, "package/chat-workspace/src/ui/runtime.public.tsx")],
+  entrypoints: [resolve(repo, "workspace-frontend/src/ui/runtime.public.tsx")],
   outdir: ws, target: "browser", format: "esm", splitting: true,
   naming: { entry: "runtime.public.[ext]", chunk: "chunks/[name]-[hash].[ext]", asset: "assets/[name]-[hash].[ext]" },
   define: { "process.env.NODE_ENV": '"production"' },
@@ -47,7 +47,7 @@ await bundle("Real Browser extension", {
   target: "browser", format: "iife", naming: { entry: "embedded.[ext]" },
 });
 
-let html = await readFile(resolve(repo, "package/chat-workspace/src/ui/index.html"), "utf8");
+let html = await readFile(resolve(repo, "workspace-frontend/src/ui/index.html"), "utf8");
 html = html.replace('<link rel="stylesheet" href="./app.css"/>', "")
   .replace('<script type="module" src="./app.js"></script>', "")
   .replace('<div id="desktop-startup" class="desktop-startup" role="status" aria-label="Đang khởi động Homegrowth Harness"><!--desktop-skeleton--></div>', "")

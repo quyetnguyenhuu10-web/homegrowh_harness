@@ -608,7 +608,6 @@ pub(crate) fn ordinary_tool(call: &Value) -> bool {
                     | "RequestWorkspaceAccess"
                     | "ExtensionDeploy"
                     | "ExtensionList"
-                    | "ExtensionOpen"
                     | "LoadTool"
                     | "LoadMcp"
                     | "ListMcp"

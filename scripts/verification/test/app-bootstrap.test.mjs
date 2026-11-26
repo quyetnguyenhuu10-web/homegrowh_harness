@@ -131,8 +131,8 @@ test("Native bootstrap targets a dedicated checkout CMake tree and never an inst
       const commands = []
       await buildLocalNative({ root, execute: async args => { commands.push(args) } })
       assert.equal(commands.length, 2)
-      assert.deepEqual(commands[0].slice(0, 4), ["-S", root, "-B", join(root, "build", "checkout")])
-      assert.deepEqual(commands[1].slice(0, 2), ["--build", join(root, "build", "checkout")])
+      assert.deepEqual(commands[0].slice(0, 8), ["-S", root, "-B", join(root, "build", "checkout-vs2022"), "-G", "Visual Studio 17 2022", "-A", "x64"])
+      assert.deepEqual(commands[1].slice(0, 2), ["--build", join(root, "build", "checkout-vs2022")])
       assert.equal(await readFile(join(bin, "job_owner_host.exe"), "utf8"), "fixture")
     } finally {
       await rm(root, { recursive: true, force: true })

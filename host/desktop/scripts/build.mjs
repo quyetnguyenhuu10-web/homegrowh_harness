@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
 import { parse } from "smol-toml"
 import { installedBinDirectory } from "../../../scripts/runtime-install.mjs"
+import { syncRendererSdkCopies } from "../../../scripts/bootstrap-dependencies.mjs"
 const root = fileURLToPath(new URL("..", import.meta.url))
 // Run npm's JS CLI directly instead of repeatedly launching cmd.exe from a
 // synchronous Node child. Windows cmd.exe can transiently fail with ENOENT
@@ -33,10 +34,16 @@ await npmBuild(`${root}/../../package/error_contract`)
 // main/preload pair (especially the draft-surface/selection contract).
 const protocolPackage = resolve(root, "../../package/desktop_protocol")
 await npmBuild(protocolPackage)
-const installedProtocol = resolve(root, "node_modules/@hh/desktop-protocol")
-if (existsSync(installedProtocol) && await realpath(installedProtocol) !== await realpath(protocolPackage))
-  await cp(resolve(protocolPackage, "dist"), resolve(installedProtocol, "dist"), { recursive: true, force: true })
+for (const owner of [root, resolve(root, "../runtime"), resolve(root, "../../workspace-frontend"),
+  resolve(root, "../../plugins/chat-workspace")]) {
+  const installedProtocol = resolve(owner, "node_modules/@hh/desktop-protocol")
+  if (existsSync(installedProtocol) && await realpath(installedProtocol) !== await realpath(protocolPackage)) {
+    await copyFile(resolve(protocolPackage, "package.json"), resolve(installedProtocol, "package.json"))
+    await cp(resolve(protocolPackage, "dist"), resolve(installedProtocol, "dist"), { recursive: true, force: true })
+  }
+}
 await npmBuild(`${root}/../../package/plugin`)
+await npmBuild(resolve(root, "../runtime"))
 await npmBuild(`${root}/../../lib/session-runtime-v2`)
 await npmBuild(`${root}/../../lib/conversation-store`)
 // The native Tool Runtime launches the deployed worker in the installed bin/, NOT
@@ -73,15 +80,14 @@ for (const item of extensionConfig.extension) {
     && /^[a-z][a-z0-9_-]*$/.test(item.directory) ? item.directory : item.id
   await npmBuild(resolve(root, "../../plugins", packageDirectory))
 }
-for (const owner of ["lib/conversation_list", "internal/session", "internal/tool_presentation"]) {
-  await npmBuild(`${root}/../../package/chat-workspace/${owner}`)
-}
 await mkdir(`${root}/dist`, { recursive: true })
 // Bundle the actual Public owners as Electron's entrypoints. The retired
 // main/preload forwarding shims added source-role dependencies without owning
 // any startup or preload authority. Keep Electron's installed output names.
 await build({ entryPoints: { main: `${root}/src/desktop_host.public.ts`,
   preload: `${root}/src/desktop_preload.public.ts`,
+  workspace_frontend_preload: `${root}/src/workspace_frontend_preload.public.ts`,
+  desktop_application_preload: `${root}/src/desktop_application_preload.public.ts`,
   desktop_update_overlay_preload: `${root}/src/desktop_update_overlay_preload.public.ts`,
   chat_surface_preload: `${root}/src/chat_surface_preload.public.ts` },
   bundle: true, platform: "node", format: "cjs", outdir: `${root}/dist`,
@@ -90,17 +96,16 @@ await build({ entryPoints: { main: `${root}/src/desktop_host.public.ts`,
 // The Chat Workspace browser resolver loads the workspace's built SDK, not
 // its npm file: install. Rebuild from source before bundling the renderer so
 // restored scroll/controller contracts cannot mix with stale generated JS.
-for (const name of ["chat-client", "chat-presentation-core", "chat-ui-react"])
+for (const name of ["file-explorer-icons", "composer-selection-core", "chat-client", "chat-presentation-core", "chat-ui-react"])
   await npmBuild(resolve(root, "../../package", name))
+await syncRendererSdkCopies()
+const applications = spawnSync(process.execPath, [resolve(root, "scripts/build-app-renderers.mjs")], {
+  cwd: root, stdio: "inherit", windowsHide: true,
+})
+if (applications.error) throw applications.error
+if (applications.status !== 0) process.exit(applications.status ?? 1)
 const renderer = spawnSync(process.execPath, ["scripts/build-desktop.mjs"], {
   cwd: `${root}/../../plugins/chat-workspace`, stdio: "inherit", windowsHide: true,
 })
 if (renderer.error) throw renderer.error
 if (renderer.status !== 0) process.exit(renderer.status ?? 1)
-// The Session Backend is built separately with Cargo. Retain the Workspace
-// compatibility artifact for existing SDK/descriptor consumers only.
-const backend = spawnSync(process.execPath, ["scripts/build-backend.mjs"], {
-  cwd: `${root}/../../plugins/chat-workspace`, stdio: "inherit", windowsHide: true,
-})
-if (backend.error) throw backend.error
-if (backend.status !== 0) process.exit(backend.status ?? 1)

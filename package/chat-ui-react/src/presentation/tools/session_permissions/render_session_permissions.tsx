@@ -50,6 +50,7 @@ function SessionPermissionsView({ payload, status, copyText }: {
   return <section className="tool-row shell-tool session-permissions-tool" data-expanded={expanded}>
     <button type="button" className="tool-header shell-tool__summary"
       disabled={!completed} aria-expanded={completed ? expanded : undefined}
+      data-tool-default-collapsed={completed ? "true" : undefined}
       onClick={() => setExpanded(current => !current)}>
       <span className="tool-indicator" data-tool-icon="shield-code"><ShieldCodeIcon/></span>
       <span className="shell-tool__heading">

@@ -75,7 +75,9 @@ endif()
 # single target) belongs in the repository build/Debug/ directory. Never let
 # a legacy target overwrite or populate the installed production bin directory.
 # Multi-config generators must not append Debug/Release to this directory.
-set(HH_STANDALONE_DEBUG_DIR "${HH_REPOSITORY_ROOT}/build/Debug")
+if(NOT DEFINED HH_STANDALONE_DEBUG_DIR)
+    set(HH_STANDALONE_DEBUG_DIR "${HH_REPOSITORY_ROOT}/build/Debug")
+endif()
 if(WIN32)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${HH_STANDALONE_DEBUG_DIR}")
     foreach(HH_CONFIGURATION IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)

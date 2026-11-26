@@ -3,13 +3,15 @@
 /* Four quiet separators: navigation top, chat top, right panel top, and the
  * rail/navigation edge. Keep the existing 1px strokes and all other edges. */
 #hh-host-shell {
-  --hh-frame-divider-subtle:rgba(255,255,255,.055);
   /* Match the expanded Left Panel's rendered 1px stroke (#1d1d1d + 5.5% white).
    * A translucent stroke is darker over the collapsed chat's #101010 base,
    * making the top edge appear missing. Keep this edge opaque in both states. */
   --hh-left-frame-stroke:#292929;
 }
-#hh-host-shell > .hh-right-panel-slot { border-top-color:var(--hh-frame-divider-subtle); }
+#hh-host-shell > .hh-right-panel-slot {
+  border-top-color:var(--hh-left-frame-stroke);
+  border-right-color:var(--hh-left-frame-stroke);
+}
 #hh-host-workspace { background:#222222; }
 #hh-host-workspace-frame {
   /* Same shade as the Host titlebar/native window controls, 0.75 tone darker. */
@@ -78,7 +80,7 @@
 }
 /* When the dock is closed, chat owns the right corners of the same box. */
 #hh-host-shell:has(> #hh-host-panel[data-shell-open="false"]) #hh-host-workspace-frame > .hh-chat-pane {
-  border-right:1px solid var(--hh-frame-border); border-top-right-radius:16px; border-bottom-right-radius:16px; overflow:hidden;
+  border-right:1px solid var(--hh-left-frame-stroke); border-top-right-radius:16px; border-bottom-right-radius:16px; overflow:hidden;
 }
 #hh-host-workspace-frame[data-navigation-open="false"][data-application-view="home"] > .hh-chat-pane {
   border-left:1px solid var(--hh-left-frame-stroke); border-top-left-radius:16px; border-bottom-left-radius:16px; background:#101010;

@@ -383,8 +383,6 @@ impl SendApplication for WorkspaceSendApplication {
             let valid_extension=|s:&str|s.len()<=80 && s.bytes().next().is_some_and(|b|b.is_ascii_lowercase()) && s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-');
             let command=match name.as_str() {
                 "ExtensionList" if args.is_empty()=>obj([("method",st("list"))]),
-                "ExtensionOpen" if args.len()==1 && ext.is_some_and(valid_extension)=>obj([
-                    ("method",st("open")),("extensionId",st(ext.unwrap())),("conversationId",tx(&id.conversation_id))]),
                 "ExtensionDeploy" if args.len()==2 && ext.is_some_and(valid_extension)=>{
                     let install=frame.get("arguments").and_then(|a|a.get("install")).and_then(W::as_bool).ok_or_else(invalid)?;
                     let route=ToolRoute{request_id:field("requestId")?,turn_id:field("turnId")?,tool_index:field("toolIndex")?,tool_call_id:field("toolCallId")?};

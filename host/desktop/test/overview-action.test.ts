@@ -83,3 +83,35 @@ test("Open File uses a summary-free Overview trigger with the same asset icon, t
     await dom.happyDOM.abort()
   }
 })
+
+test("detached Host Overview publishes and accepts only its own available actions", async () => {
+  const dom = new Window()
+  const previousDocument = globalThis.document
+  Object.defineProperty(globalThis, "document", { configurable: true, value: dom.document })
+  try {
+    const language = createHostLanguageOwner("vi")
+    const views = createViewContributionOwner({ protocol: testViewProtocol })
+    const actions: string[] = []
+    const snapshots: { visible: boolean; html: string; title: string }[] = []
+    const panel = createOverviewPanel({ views, language, error,
+      openExtension: async id => { actions.push(id) }, openCatalog: () => { actions.push("catalog") },
+      report: cause => { throw cause }, onPresentationChange: value => { snapshots.push(value) } })
+    expect(panel.getPresentation()).toEqual({ visible: false, html: "", title: "Tổng quan" })
+    expect(() => panel.dispatchAction("catalog")).toThrow()
+    panel.dispatchAction("toggle")
+    expect(panel.getPresentation().visible).toBe(true)
+    expect(panel.getPresentation().html).toContain('data-hh-overview-action="catalog"')
+    expect(dom.document.getElementById("hh-overview-panel")).toBeNull()
+    expect(() => panel.dispatchAction("extension:unknown")).toThrow()
+    panel.dispatchAction("catalog")
+    expect(actions).toEqual(["catalog"])
+    language.set("en")
+    expect(snapshots.at(-1)?.title).toBe("Overview")
+    panel.dispatchAction("dismiss")
+    expect(snapshots.at(-1)).toEqual({ visible: false, html: "", title: "Overview" })
+    panel.dispose()
+  } finally {
+    Object.defineProperty(globalThis, "document", { configurable: true, value: previousDocument })
+    await dom.happyDOM.abort()
+  }
+})

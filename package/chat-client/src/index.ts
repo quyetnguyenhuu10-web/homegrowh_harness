@@ -11,3 +11,7 @@ export { createVerifiedClientEventReplay } from "./event_replay.public.js";
 export type { ClientDeliveryOptions, ClientDeliveryPage, ClientDeliveryRecord } from "./event_replay.public.js";
 export { createClientViewRpc } from "./view_rpc.public.js";
 export type { ClientViewOptions, ClientViewPort, ClientViewPageInput, ClientViewScope } from "./view_rpc.public.js";
+export { createModelCatalogCache } from "./model_catalog.public.js";
+export type { ModelCacheProtocol } from "./model_catalog.public.js";
+export { applyActivitySnapshot, pageRpcChange, deliverHostErrorOnce } from "./receipts.public.js";
+export type { ActivityReceipt, PageReceiptRequest } from "./receipts.public.js";

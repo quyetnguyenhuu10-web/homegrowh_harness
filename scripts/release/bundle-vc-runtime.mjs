@@ -18,7 +18,8 @@ export async function bundleVcRuntime(stage, redist = process.env.HH_RELEASE_VC_
         bytes.readUInt32LE(pe) !== 0x4550 || bytes.readUInt16LE(pe + 4) !== 0x8664)
       throw new Error(`Expected an x64 PE redistributable DLL: ${name}`);
   }
-  for (const target of [stage, join(stage, "resources/runtime/bin"), join(stage, "resources/runtime/bin/node")]) {
+  for (const target of [stage, join(stage, "resources/runtime/bin"), join(stage, "resources/runtime/bin/node"),
+    join(stage, "resources/app/bin"), join(stage, "resources/app/session-backend/bin")]) {
     await mkdir(target, { recursive: true });
     for (const name of files) await copyFile(join(source, name), join(target, name));
   }

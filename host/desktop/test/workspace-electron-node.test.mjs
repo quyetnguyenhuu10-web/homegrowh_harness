@@ -9,9 +9,12 @@ const read = path => readFileSync(resolve(root, path), "utf8")
 
 /** The former single-process Electron Node bootstrap is retired. Real Root
  * and Chat processes are exercised independently by the Root process tests
- * and plugins/chat-workspace/test/workspace-service-process.test.mjs. */
+ * and tests/desktop-renderer/test/workspace-service-process.test.mjs. */
 test("Desktop connects to independent Chat HTTP and Root remains a capability provider", () => {
-  const launcher = read("host/desktop/src/desktop_host.workspace_runtime.support_public.ts")
+  const launcher = read("host/runtime/src/desktop_host.workspace_runtime.support_public.ts")
+  const runtime = read("host/runtime/src/runtime.public.ts")
+  const client = read("host/runtime/src/client.public.ts")
+  const control = read("host/runtime/src/control.public.ts")
   const host = read("host/desktop/src/desktop_host.public.ts")
   const descriptor = read("plugins/chat-workspace/src/plugin.public.ts")
   const rootHttp = read("session-backend/src/transport/http.rs")
@@ -21,7 +24,15 @@ test("Desktop connects to independent Chat HTTP and Root remains a capability pr
   assert.match(launcher, /new URL\("\/v1\/chat\/requests", chatUrl\)/)
   assert.match(launcher, /configuredChat\(\)/)
   assert.match(launcher, /descriptor\.runtimeEntry !== "dist\/backend\/workspace_service\.mjs"/)
-  assert.match(host, /await launchWorkspace\(\)/)
+  assert.match(host, /await runtime\.start\(\)/)
+  assert.match(host, /return createRemoteHostRuntime\(hostRuntimeUrl, hostRuntimeToken,/)
+  assert.match(host, /return createHostRuntime\(\{ root, profile, argument, extensionHostToken,/)
+  assert.match(runtime, /await launchWorkspace\(\)/)
+  assert.match(runtime, /return sendChat\(request as DesktopRequest\)/)
+  assert.match(client, /safe\(\{ method: "chat_request", request: input \}\)/)
+  assert.match(control, /await runtime\.chatRequest\(input\.request\)/)
+  assert.doesNotMatch(runtime, /spawn\(|node:child_process|--parent-pid/)
+  assert.doesNotMatch(client, /spawn\(|node:child_process|--parent-pid/)
   assert.match(host, /process\.env\.HH_CLI_JOB_BOUND !== "1"/)
   assert.match(host, /spawn\(desktopJobOwner\(root\),/)
   assert.match(descriptor, /runtimeEntry: "dist\/backend\/workspace_service\.mjs"/)

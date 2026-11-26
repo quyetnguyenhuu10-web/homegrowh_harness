@@ -18,7 +18,8 @@ export async function buildDesktopRenderer({ build, transform, browserReactPeers
     ".woff": "file", ".woff2": "file", ".ttf": "file" } as const
   const root = resolve(import.meta.dirname, "..")
   const outdir = resolve(root, "dist/desktop")
-  const ui = resolve(root, "../../package/chat-workspace/src/ui")
+  const frontendOutdir = resolve(root, "../../workspace-frontend/dist")
+  const ui = resolve(root, "../../workspace-frontend/src/ui")
   await mkdir(resolve(root, "dist"), { recursive: true })
 
   const stage = await mkdtemp(resolve(root, "dist/.desktop-stage-"))
@@ -65,22 +66,25 @@ export async function buildDesktopRenderer({ build, transform, browserReactPeers
 
     // Publish chunks before atomically replacing public entry files. Existing
     // windows can continue loading their former content-addressed chunks.
-    await mkdir(outdir, { recursive: true })
     const entries = await readdir(stage, { withFileTypes: true })
-    for (const entry of entries)
-      if (entry.isDirectory()) await cp(resolve(stage, entry.name), resolve(outdir, entry.name),
-        { recursive: true, force: true })
-    const publish = async (name: string) => {
-      const temporary = resolve(outdir, `.${name}.${process.pid}.pending`)
-      try {
-        await copyFile(resolve(stage, name), temporary)
-        await rename(temporary, resolve(outdir, name))
-      } finally { await rm(temporary, { force: true }) }
+    for (const destination of [frontendOutdir, outdir]) {
+      await mkdir(destination, { recursive: true })
+      for (const entry of entries)
+        if (entry.isDirectory()) await cp(resolve(stage, entry.name), resolve(destination, entry.name),
+          { recursive: true, force: true })
+      const publish = async (name: string) => {
+        const temporary = resolve(destination, `.${name}.${process.pid}.pending`)
+        try {
+          await copyFile(resolve(stage, name), temporary)
+          await rename(temporary, resolve(destination, name))
+        } finally { await rm(temporary, { force: true }) }
+      }
+      for (const entry of entries)
+        if (entry.isFile() && entry.name !== "index.html") await publish(entry.name)
+      await publish("index.html")
     }
-    for (const entry of entries)
-      if (entry.isFile() && entry.name !== "index.html") await publish(entry.name)
-    await publish("index.html")
-    console.log("Desktop UI runtime:", outdir)
+    console.log("Workspace Frontend runtime:", frontendOutdir)
+    console.log("Legacy Desktop UI publication:", outdir)
   } finally {
     await rm(stage, { recursive: true, force: true })
   }

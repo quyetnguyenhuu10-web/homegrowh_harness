@@ -1,10 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { installOwners, sdkBuildOwners, prepareDependencies } from "../../bootstrap-dependencies.mjs"
+import { installOwners, sdkBuildOwners, prepareDependencies, syncRendererSdkCopies } from "../../bootstrap-dependencies.mjs"
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url))
 const key = path => path.replaceAll("\\", "/")
@@ -54,20 +54,19 @@ test("SDK build sequence follows local file: dependencies and includes transport
   }
 })
 
-test("Chat SDK owns its Session package; the retired Root TS backend is not installed", () => {
-  const chatSession = "package/chat-workspace/internal/session"
-  assert.equal(manifest(chatSession).name, "@hh/desktop-session")
-  assert.ok(installOwners.includes(chatSession))
-  assert.ok(sdkBuildOwners.includes(chatSession))
-  assert.ok(sdkBuildOwners.indexOf("lib/session-runtime-v2") < sdkBuildOwners.indexOf(chatSession))
-  assert.ok(installOwners.includes("package/session-persistence"))
-  assert.ok(sdkBuildOwners.includes("package/session-persistence"))
+test("Desktop renderer consumes public SDKs; neither retired TS backend is installed", () => {
+  const renderer = "workspace-frontend"
+  assert.ok(installOwners.includes(renderer))
+  assert.ok(!sdkBuildOwners.includes(renderer))
   for (const owner of [...installOwners, ...sdkBuildOwners])
-    assert.ok(owner !== "backend" && !owner.startsWith("backend/"))
-  assert.equal(manifest("package/chat-workspace").dependencies["@hh/desktop-session"],
-    "file:./internal/session")
-  assert.equal(Object.hasOwn(manifest("package/chat-workspace").dependencies, "@hh/root-session"), false)
-  assert.ok(installOwners.indexOf(chatSession) < installOwners.indexOf("package/chat-workspace"))
+    assert.ok(owner !== "backend" && !owner.startsWith("backend/")
+      && owner !== "package/chat-workspace" && !owner.startsWith("package/chat-workspace/"))
+  const dependencies = manifest(renderer).dependencies
+  assert.equal(dependencies["@hh/chat-client"], "file:../package/chat-client")
+  assert.equal(dependencies["@hh/desktop-protocol"], "file:../package/desktop_protocol")
+  assert.equal(dependencies["@hh/chat-ui-react"], "file:../package/chat-ui-react")
+  for (const name of ["@hh/desktop-session", "@hh/root-session", "@hh/tool-presentation-dispatcher"])
+    assert.equal(Object.hasOwn(dependencies, name), false, name)
 })
 
 async function fixture(run, manifests = {}) {
@@ -153,23 +152,73 @@ test("freshly built local SDK dist replaces old packaged artifacts in its indepe
   } } })
 })
 
-test("Chat SDK consumer receives its own Session build", async () => {
-  const chatSession = "package/chat-workspace/internal/session"
+test("Desktop renderer receives the freshly built public Client SDK", async () => {
+  const client = "package/chat-client"
   await fixture(async root => {
-    const packaged = resolve(root, "package/chat-workspace/node_modules/@hh/desktop-session/dist/session.public.js")
+    const packaged = resolve(root, "workspace-frontend/node_modules/@hh/chat-client/dist/state.public.js")
     await mkdir(dirname(packaged), { recursive: true })
-    await writeFile(packaged, "stale-session")
+    await writeFile(packaged, "stale-client")
     await prepareDependencies({ root, env: { npm_execpath: process.execPath }, log: () => {},
       execute: async (_command, args) => {
-        if (args[1] !== "run" || args[2] !== "build" || args[4] !== resolve(root, chatSession)) return
-        const output = resolve(root, chatSession, "dist/session.public.js")
+        if (args[1] !== "run" || args[2] !== "build" || args[4] !== resolve(root, client)) return
+        const output = resolve(root, client, "dist/state.public.js")
         await mkdir(dirname(output), { recursive: true })
-        await writeFile(output, "chat-session")
+        await writeFile(output, "fresh-client")
       } })
-    assert.equal(await readFile(packaged, "utf8"), "chat-session")
+    assert.equal(await readFile(packaged, "utf8"), "fresh-client")
   }, {
-    "package/chat-workspace": { dependencies: {
-      "@hh/desktop-session": "file:./internal/session",
+    "workspace-frontend": { dependencies: {
+      "@hh/chat-client": "file:../package/chat-client",
     } },
+  })
+})
+
+test("developer SDK sync refreshes the public export map and dist in both renderer consumers", async () => {
+  const owners = ["workspace-frontend", "plugins/chat-workspace"]
+  const name = "@hh/chat-client"
+  const producer = "package/chat-client"
+  await fixture(async root => {
+    const fresh = { name, version: "0.0.0", exports: { "./receipts": "./dist/receipts.public.js" } }
+    await writeFile(resolve(root, producer, "package.json"), JSON.stringify(fresh))
+    await mkdir(resolve(root, producer, "dist"), { recursive: true })
+    await writeFile(resolve(root, producer, "dist/receipts.public.js"), "fresh receipts")
+    for (const owner of owners) {
+      const installed = resolve(root, owner, "node_modules", name)
+      await mkdir(resolve(installed, "dist"), { recursive: true })
+      await writeFile(resolve(installed, "package.json"), JSON.stringify({ name, version: "0.0.0" }))
+    }
+    await syncRendererSdkCopies({ root })
+    for (const owner of owners) {
+      const installed = resolve(root, owner, "node_modules", name)
+      assert.deepEqual(JSON.parse(await readFile(resolve(installed, "package.json"), "utf8")), fresh)
+      assert.equal(await readFile(resolve(installed, "dist/receipts.public.js"), "utf8"), "fresh receipts")
+    }
+  }, {
+    [owners[0]]: { dependencies: { [name]: "file:../package/chat-client" } },
+    [owners[1]]: { dependencies: { [name]: "file:../../package/chat-client" } },
+  })
+})
+
+test("developer SDK sync leaves source junctions intact and rejects unrelated targets", async () => {
+  const name = "@hh/chat-client"
+  const owner = "workspace-frontend"
+  await fixture(async root => {
+    const producer = resolve(root, "package/chat-client")
+    const installed = resolve(root, owner, "node_modules", name)
+    await mkdir(resolve(producer, "dist"), { recursive: true })
+    await writeFile(resolve(producer, "dist/index.js"), "producer")
+    await mkdir(dirname(installed), { recursive: true })
+    await symlink(producer, installed, process.platform === "win32" ? "junction" : "dir")
+    await syncRendererSdkCopies({ root })
+    assert.equal(await readFile(resolve(installed, "dist/index.js"), "utf8"), "producer")
+    const foreign = resolve(root, "foreign")
+    await mkdir(resolve(foreign, "dist"), { recursive: true })
+    await writeFile(resolve(foreign, "dist/index.js"), "foreign")
+    await rm(installed, { force: true })
+    await symlink(foreign, installed, process.platform === "win32" ? "junction" : "dir")
+    await assert.rejects(syncRendererSdkCopies({ root }), /unexpected SDK link/)
+    assert.equal(await readFile(resolve(foreign, "dist/index.js"), "utf8"), "foreign")
+  }, {
+    [owner]: { dependencies: { [name]: "file:../package/chat-client" } },
   })
 })

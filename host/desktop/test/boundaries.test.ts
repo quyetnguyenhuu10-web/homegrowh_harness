@@ -13,7 +13,7 @@ test("Desktop Host never imports any plugin implementation or type, including UI
   }
 })
 test("Chat Workspace renderer depends on its own presenters and neutral wire, never Host/Session/DB", () => {
-  for (const file of sources(resolve(import.meta.dir, "../../../package/chat-workspace/src/ui"))) {
+  for (const file of sources(resolve(import.meta.dir, "../../../workspace-frontend/src/ui"))) {
     const imports = [...readFileSync(file, "utf8").matchAll(/\b(?:from\s*|import\s*\()\s*["']([^"']+)["']/g)].map(match => match[1])
     // A workspace-owned host_adapter is an allowed bridge. Forbid actual
     // imports across the Host/Session/DB directory boundary, not a basename.
@@ -24,8 +24,8 @@ test("Chat Workspace renderer depends on its own presenters and neutral wire, ne
 test("Desktop titlebar matches Navigation without a top separator, while resize border remains", () => {
   const root = resolve(import.meta.dir, "../../..")
   const main = readFileSync(join(root, "host/desktop/src/desktop_host.public.ts"), "utf8")
-  const html = readFileSync(join(root, "package/chat-workspace/src/ui/index.html"), "utf8")
-  const desktop = readFileSync(join(root, "package/chat-workspace/src/ui/styles.css"), "utf8")
+  const html = readFileSync(join(root, "workspace-frontend/src/ui/index.html"), "utf8")
+  const desktop = readFileSync(join(root, "workspace-frontend/src/ui/styles.css"), "utf8")
   const hostCss = readFileSync(join(root, "host/desktop/src/desktop_shell.css"), "utf8")
   const navigation = readFileSync(join(root, "package/chat-ui-react/src/presentation/navigation/styles.css"), "utf8")
   expect(main).toContain('titleBarStyle: "hidden"')

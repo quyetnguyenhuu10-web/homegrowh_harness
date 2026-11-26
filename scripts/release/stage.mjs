@@ -30,7 +30,6 @@ const safeInside = (dir, entry) => {
 
 const tokenRulesAssets = new Set([
   "lib/parse-token/dist/token.json",
-  "package/chat-workspace/node_modules/@hh/parse-token/dist/token.json",
   "plugins/chat-workspace/node_modules/@hh/parse-token/dist/token.json",
 ]);
 export function include(name, group, fullPath) {
@@ -47,6 +46,15 @@ export function include(name, group, fullPath) {
   if (group === "app" && (name.startsWith(".") || name === "computer-observation.png")) return false;
   if (group === "app" && fullPath) {
     const rel = relative(sourceRoot, fullPath).replaceAll("\\", "/");
+    // Never ship retired backend implementations, including stale build output.
+    if (rel === "host/runtime/dist" || rel.startsWith("host/runtime/dist/") ||
+        rel === "host/runtime/src" || rel.startsWith("host/runtime/src/") ||
+        rel === "host/runtime/runtime/managed_worker.mjs" ||
+        rel === "host/desktop/runtime/managed_worker.mjs" ||
+        rel === "package/chat-workspace" || rel.startsWith("package/chat-workspace/") ||
+        ["src", "lib", "scripts"].some(dir => rel === "workspace-frontend/" + dir || rel.startsWith("workspace-frontend/" + dir + "/")) ||
+        rel === "plugins/chat-workspace/dist/backend" || rel.startsWith("plugins/chat-workspace/dist/backend/"))
+      return false;
     // The installed application uses Electron Node. Legacy standalone TUI and
     // development-only scripts require a separate toolchain and must not be
     // mistaken for production extension-deploy inputs.
@@ -58,7 +66,7 @@ export function include(name, group, fullPath) {
         rel === "plugins/chat-workspace/scripts/dev.ts")
       return false;
     const prefix = "plugins/chat-workspace/dist/";
-    if (rel.startsWith(prefix) && !["backend", "desktop", "plugin.mjs"].includes(rel.slice(prefix.length).split("/")[0]))
+    if (rel.startsWith(prefix) && !["desktop", "plugin.mjs"].includes(rel.slice(prefix.length).split("/")[0]))
       return false;
   }
   // Only the built SDK rules and its two declared packed consumer copies are
@@ -146,13 +154,10 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     await copyTree(validation.nativeBin, join(runtime, "bin"),
       await realpath(validation.nativeBin), "runtime", copied);
     await verifyNativeSessionRuntime(join(runtime, "bin", "homegrowth_harness.exe"));
-    // Production builds are compiled into build/Debug/ to avoid linking over a live
-    // runtime. Package the newly verified Job Owner instead of an older
-    // installed executable.
-    const verifiedOwner = resolve(sourceRoot, "build/Debug/job_owner.exe");
+    // The explicit native input is the verified production payload.
+    const verifiedOwner = resolve(validation.nativeBin, "job_owner.exe");
     if (!(await lstat(verifiedOwner).catch(() => null))?.isFile())
-      throw new Error("Build build/Debug/job_owner.exe before staging; refusing stale Job Owner");
-    await copyFile(verifiedOwner, join(runtime, "bin", "job_owner.exe"));
+      throw new Error("Missing Job Owner in verified native input");
     await copyFile(verifiedOwner, join(runtime, "bin", "job_owner_host.exe"));
     const overlay = await publishOverlay(scratch);
     const vcRuntime = await bundleVcRuntime(scratch);
@@ -173,16 +178,24 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
       '[storage]\nworkspace_db_directory = "../data/chat-workspace"\n');
     await copyAllowed("session-backend/build/release/hh-root-transport-g4.exe", "session-backend/bin/hh-root-transport-g4.exe");
     await copyAllowed("workspace-backend/build/release/hh-chat-backend.exe", "bin/hh-chat-backend.exe");
+    await copyAllowed("vendor-backend/target/release/hh-vendor-backend.exe", "bin/hh-vendor-backend.exe");
+    await copyAllowed("host/runtime/target/release/hh-host-runtime.exe", "bin/hh-host-runtime.exe");
     for (const name of ["backend.toml", "model_protocol.json", "protocol", "tool_results.json"])
       await copyAllowed("session-backend/configs/" + name);
     for (const name of ["model_protocol.json", "tool_results.json"])
       await copyAllowed("workspace-backend/standalone/configs/" + name, "configs/" + name);
     await copyAllowed("workspace-backend/standalone/assets", "assets");
     for (const pkg of appPackages) await copyAllowed(pkg);
+    for (const name of ["server.mjs", "surface-process.mjs", "dist"])
+      await copyAllowed("workspace-frontend/" + name);
+    // Chat Workspace's descriptor and compiled renderer are delivery artifacts,
+    // not a Node backend package. Do not copy stale source or node_modules.
+    await copyAllowed("plugins/chat-workspace/plugin.json");
+    await copyAllowed("plugins/chat-workspace/dist/plugin.mjs");
+    await copyAllowed("plugins/chat-workspace/dist/desktop");
     await copyAllowed("host/desktop/dist");
-    // The Desktop-owned managed plugin child composes canonical ErrorPort
-    // functions with the reusable plugin runtime's actual IPC implementation.
-    await copyAllowed("host/desktop/runtime");
+    // Only the execution adapter is JavaScript; Rust owns Host lifecycle and control.
+    await copyAllowed("host/runtime/runtime/execution_worker.mjs");
     // Runtime JS/Electron Node imports resolve dependencies from the package-local
     // node_modules directories. Copy these only into staging, never mutate the
     // source package or run npm install during a release stage.
@@ -216,6 +229,7 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     for (const [moduleName, source] of [
       ["desktop-protocol", "package/desktop_protocol"],
       ["error-contract", "package/error_contract"],
+      ["plugin", "package/plugin"],
       ["mcp-workspace", "lib/mcp-workspace"],
     ]) {
       await copyTree(resolve(sourceRoot, source),
@@ -227,7 +241,6 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     await copyAllowed("lib/parse-token/dist", "node_modules/@hh/parse-token/dist", "modules");
     await copyAllowed("lib/tool-status/package.json", "node_modules/@hh/tool-status/package.json", "modules");
     await copyAllowed("lib/tool-status/dist", "node_modules/@hh/tool-status/dist", "modules");
-    await copyAllowed("package/chat-workspace/src/prompt");
     await writeFile(join(app, "configs", "conversation.toml"),
       '[storage]\nconversation_db_directory = ""\n');
     await writeFile(join(app, "configs", "mcp.toml"), "# No personal MCP servers distributed.\n");
@@ -257,6 +270,12 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
         ["native", join(runtime, "bin", "homegrowth_harness.exe")],
         ["sessionBackend", join(app, "session-backend/bin/hh-root-transport-g4.exe")],
         ["workspaceBackend", join(app, "bin/hh-chat-backend.exe")],
+        ["vendorBackend", join(app, "bin/hh-vendor-backend.exe")],
+        ["workspaceFrontend", join(app, "workspace-frontend/dist/index.html")],
+        ["workspaceFrontendServer", join(app, "workspace-frontend/server.mjs")],
+        ["workspaceFrontendSurface", join(app, "workspace-frontend/surface-process.mjs")],
+        ["hostRuntime", join(app, "bin/hh-host-runtime.exe")],
+        ["executionWorker", join(app, "host/runtime/runtime/execution_worker.mjs")],
         ["node", join(runtime, "bin", "node", "node.exe")],
         ["desktop", join(app, "host", "desktop", "dist", "main.cjs")],
         ["jobOwner", join(runtime, "bin", "job_owner.exe")],

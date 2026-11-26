@@ -57,6 +57,7 @@ function Edit({ oldContent, newContent, path, startLine, context, copyText }: Ed
   return <section className="tool-row edit-tool" data-expanded={expanded}>
     <button type="button" className="tool-header edit-tool__summary"
       aria-expanded={canExpand ? expanded : undefined} disabled={!canExpand}
+      data-tool-default-collapsed={canExpand ? "true" : undefined}
       onClick={() => setExpanded((open) => !open)}
       title={fullPath}>
       <span className="tool-indicator" data-tool-icon="pencil-animated"><PencilToolIcon/></span>

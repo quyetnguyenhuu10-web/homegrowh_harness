@@ -22,7 +22,7 @@ function McpTool({ payload, status }: {
   // Format the complete original MCP JSON, without unwrapping any envelope.
   const result = payload.rawResult
   return <section className={`tool-row mcp-tool tone-${status === "running" ? "running" : "neutral"}`}>
-    <button type="button" className="tool-header mcp-tool__summary" aria-expanded={expanded}
+    <button type="button" className="tool-header mcp-tool__summary" aria-expanded={expanded} data-tool-default-collapsed="true"
       onClick={() => setExpanded(previous => !previous)}>
       <span className="tool-heading__primary">
         <span className="tool-title">{translate(status === "running" ? "tool.mcp.running" : "tool.mcp.done")}</span>

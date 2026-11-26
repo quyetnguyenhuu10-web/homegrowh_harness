@@ -77,6 +77,20 @@ test("fresh Execute parent and child rows do not create a legacy statistics segm
     "Both tool calls must render under that statusMessage, never a legacy statistics header")
 })
 
+test("equal status messages separated by another Execute never merge", () => {
+  const a = parent("a", "Inspect"), b = parent("b", "Run"), c = parent("c", "Inspect")
+  const aa = child("a", "0"), bb = child("b", "0"), cc = child("c", "0")
+  // Even late child rows must remain attached to their exact parent.
+  const result = groupExecuteReasonRows([a, aa, b, c, cc, bb])
+  assert.deepEqual(result.map(group => group.statusMessage), ["Inspect", "Run", "Inspect"])
+  assert.deepEqual(result.map(group => group.children), [[aa], [bb], [cc]])
+  assert.deepEqual(result.map(group => group.parent), [a, b, c])
+  // A rejected intervening Execute still breaks status continuity, even though
+  // it does not produce a visible empty Goal branch.
+  const rejected = groupExecuteReasonRows([a, aa, b, c, cc])
+  assert.deepEqual(rejected.map(group => group.children), [[aa], [cc]])
+})
+
 test("failed Execute parents with no child never produce empty Goal headers", () => {
   const failed = parent("failed-execute", "Kiểm tra repository")
   const legacy = child("old-execute", "0", "read")

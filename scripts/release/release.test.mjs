@@ -44,14 +44,13 @@ test("staging contains only explicit app directories and never copies personal c
   assert.match(text, /node_modules\/@hh\/parse-token\/dist/);
   assert.doesNotMatch(text, /bun\.exe|HH_RELEASE_BUN/,
     "the portable distribution must use Electron Node, not bundle Bun");
-  assert.match(text, /Debug\/job_owner\.exe/);
-  assert.match(text, /refusing stale Job Owner/);
+  assert.match(text, /resolve\(validation\.nativeBin, "job_owner\.exe"\)/);
+  assert.doesNotMatch(text, /Debug\/job_owner\.exe/);
 });
 
 test("release permits only explicit built parser rules, never credential or source token documents", () => {
   for (const path of [
     "lib/parse-token/dist/token.json",
-    "package/chat-workspace/node_modules/@hh/parse-token/dist/token.json",
     "plugins/chat-workspace/node_modules/@hh/parse-token/dist/token.json",
   ]) assert.equal(includeReleaseEntry("token.json", "modules", resolve(sourceRoot, path)), true, path);
   for (const path of [

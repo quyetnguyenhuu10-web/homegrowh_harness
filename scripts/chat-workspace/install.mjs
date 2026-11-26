@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process"
 
 const repository = fileURLToPath(new URL("../../", import.meta.url))
 export const installOwners = Object.freeze([
+  "package/error_contract",
   "package/desktop_protocol",
   "package/file-explorer-icons",
   "package/chat-ui-react",
@@ -18,27 +19,27 @@ export const installOwners = Object.freeze([
   "package/native-file-lock",
   "package/file-change-ledger",
   "lib/mcp-workspace",
+  "lib/conversation-store",
   "lib/session-runtime-v2",
   "package/session-persistence",
   "lib/parse-token",
   "lib/tool-status",
-  "package/chat-workspace/internal/tool_presentation",
-  "package/chat-workspace",
+  "workspace-frontend",
   "package/plugin",
   "plugins/chat-workspace",
+  "tests/desktop-renderer",
   // The standalone native-Job CLI and OpenTUI child each own an independent
   // node_modules graph. In particular the TUI entry imports the canonical
   // @hh/message-hub/channel package, not a repository-relative implementation.
   "plugins/chat-workspace/cli/runtime",
   "plugins/chat-workspace/cli/tui",
 ])
-// Build SDK artifacts before packing them; then build the application-owned
-// dispatcher against its installed SDK before downstream composition uses it.
+// Build SDK artifacts before packing them into the Desktop renderer and CLI.
 // Consumers never read another package's mutable source/dist via a junction.
 export const builtBeforeConsumers = new Set([
-  "package/desktop_protocol", "package/file-explorer-icons", "package/chat-ui-react", "package/chat-client", "package/chat-presentation-core", "package/composer-selection-core", "package/conversation-timeline", "package/conversation-history-pager", "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "package/session-persistence", "package/chat-workspace/internal/tool_presentation", "package/plugin",
+  "package/error_contract", "package/desktop_protocol", "package/file-explorer-icons", "package/chat-ui-react", "package/chat-client", "package/chat-presentation-core", "package/composer-selection-core", "package/conversation-timeline", "package/conversation-history-pager", "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/conversation-store", "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "package/session-persistence", "package/plugin",
 ])
-const lockfileOwners = new Set(["lib/session-runtime-v2", "package/chat-workspace/internal/tool_presentation", "package/chat-workspace", "plugins/chat-workspace"])
+const lockfileOwners = new Set(["lib/session-runtime-v2", "workspace-frontend", "plugins/chat-workspace", "tests/desktop-renderer"])
 /** Select before running npm, never recover from a failed ci with install.
  * A dependency migration must refresh stale root lock metadata explicitly. npm
  * ci remains responsible for validating the complete resolved dependency graph. */

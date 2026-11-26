@@ -55,6 +55,11 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     createScrollCorrectionTracker
   } = mechanics;
   const [rows, setRows] = useState(() => options.renderBuffer.snapshot());
+  // Admission evidence belongs to this buffer commit, not to a Session flag.
+  // Keep it through coalesced append/result updates, then consume at paint.
+  const liveRowIds = useRef<ReadonlySet<string>>(new Set());
+  const loading = useRef(options.transcriptLoading === true);
+  loading.current = options.transcriptLoading === true;
   const [activePane, setActivePane] = useState(0);
   const [stagedPage, setStagedPage] = useState<StagedPage | null>(null);
   const stagingScroll = useRef<HTMLDivElement | null>(null);
@@ -484,7 +489,9 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     };
   }, [activePane]);
   useEffect(() => {
-    setRows(options.renderBuffer.snapshot());
+    let previousRows = options.renderBuffer.snapshot();
+    liveRowIds.current = new Set();
+    setRows(previousRows);
     const initial = options.renderBuffer.historyEdges?.();
     setEdgeProof(initial !== undefined);
     if (initial) {
@@ -551,6 +558,27 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
         banner.show(change.item.summary, change.item.raw, change.item.status);
         return;
       }
+      const nextRows = options.renderBuffer.snapshot();
+      const receipt = "response" in change ? change.response : undefined;
+      const page = change.type === "batch" && change.direction !== undefined;
+      const mutations = change.type === "batch" ? change.mutations : [change];
+      if (receipt || page || loading.current || newer.current || stagedPageRef.current
+        || mutations.some(mutation => mutation.type === "clear")) {
+        liveRowIds.current = new Set();
+      } else {
+        const inserted = mutations.flatMap(mutation => mutation.type === "append" || mutation.type === "splice"
+          ? mutation.items : []);
+        if (inserted.length) {
+          const known = new Set(previousRows.map(renderRowId));
+          const pending = new Set(liveRowIds.current);
+          for (const row of inserted) {
+            const id = renderRowId(row);
+            if (row.type === "tool" && !known.has(id)) pending.add(id);
+          }
+          liveRowIds.current = pending;
+        }
+      }
+      previousRows = nextRows;
       const contentOnly = change.type === "update" || change.type === "batch" && !change.direction && !change.response && change.mutations.every((mutation) => mutation.type === "update");
       if (contentOnly) {
         if (!frame)
@@ -575,6 +603,7 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     };
   }, [options.renderBuffer, banner]);
   useLayoutEffect(() => {
+    liveRowIds.current = new Set();
     const node = scroll.current;
     const pendingIntent = intent.current;
     if (!node)
@@ -640,10 +669,20 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     const staged = stagingScroll.current;
     if (!staged) return;
     const requestId = stagedPage.requestId;
-    // Descendant layout effects and hidden-pane layout finish first. The old
-    // scroller stays visible and unchanged throughout this setup frame.
-    let frame = 0;
-    let attempts = 0;
+    // React has committed the staged DOM. Measure after descendant layout
+    // effects, and re-evaluate only on a real mutation or layout change.
+    // No presentation host or animation-frame receipt owns this transaction.
+    let disposed = false;
+    let queued = false;
+    let promoted = false;
+    const schedule = () => {
+      if (disposed || queued || promoted) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (!disposed && !promoted) setup();
+      });
+    };
     const setup = () => {
       if (pageTransaction.value().phase !== "received" || pageTransaction.value().requestId !== requestId)
         return;
@@ -652,20 +691,14 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
       if (!current || current.requestId !== requestId || !oldPane) return;
       rebaseFrameIfOldPaneMoved();
       // Hidden React descendants may mount with independent disclosure state.
-      // Synchronize them before measuring; React commits those clicks before
-      // the next animation frame, without any real reader input.
-      if (mirrorRetainedRowState(oldPane, staged)) {
-        frame = requestAnimationFrame(setup);
-        return;
-      }
+      // Wait for the resulting DOM commit before measuring.
+      if (mirrorRetainedRowState(oldPane, staged)) return;
       if (!positionStagedPage(staged, pageFrame.current)) {
-        // A late Markdown/font/ResizeObserver layout may still be outstanding.
         // Never promote a DOM which fails either independent edge invariant.
-        if (++attempts === 30)
-          console.warn("[chat-page] staged layout still differs from the two saved viewport edges", requestId);
-        frame = requestAnimationFrame(setup);
+        // Observers below will deliver new evidence, not speculative retries.
         return;
       }
+      promoted = true;
       pageAnchor.current = pageFrameAnchor(pageFrame.current, stagedPage.direction);
       ++pageCommitGeneration.current;
       intent.current = null;
@@ -674,8 +707,41 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
       setRows(current.rows);
       setStagedPage(null);
     };
-    frame = requestAnimationFrame(setup);
-    return () => cancelAnimationFrame(frame);
+    const resize = new ResizeObserver(schedule);
+    const observed = new Set<Element>();
+    const observeLayout = () => {
+      const next = new Set<Element>();
+      for (const pane of [scroll.current, staged]) {
+        if (!pane) continue;
+        next.add(pane);
+        const inner = pane.querySelector(".transcript-inner");
+        if (!inner) continue;
+        next.add(inner);
+        for (const row of inner.querySelectorAll(":scope > .transcript-row")) next.add(row);
+      }
+      for (const element of observed) if (!next.has(element)) {
+        resize.unobserve(element);
+        observed.delete(element);
+      }
+      for (const element of next) if (!observed.has(element)) {
+        observed.add(element);
+        resize.observe(element);
+      }
+    };
+    const mutations = new MutationObserver(() => { observeLayout(); schedule(); });
+    const mutationOptions = { childList: true, subtree: true, characterData: true, attributes: true };
+    mutations.observe(staged, mutationOptions);
+    if (scroll.current) mutations.observe(scroll.current, mutationOptions);
+    const oldPane = scroll.current;
+    oldPane?.addEventListener("scroll", schedule, { passive: true });
+    observeLayout();
+    schedule();
+    return () => {
+      disposed = true;
+      mutations.disconnect();
+      resize.disconnect();
+      oldPane?.removeEventListener("scroll", schedule);
+    };
   }, [stagedPage?.requestId, stagedPage?.pane]);
   useLayoutEffect(() => {
     const node = scroll.current;
@@ -951,6 +1017,7 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   };
   return {
     rows,
+    liveRowIds: liveRowIds.current,
     scroll,
     activePane,
     stagedPage,

@@ -10,6 +10,18 @@ import type { ChatRenderItem } from "./types.contract.js";
 function executionRow(row: ChatRenderItem | undefined): boolean {
   return row?.type === "error" || row?.type === "tool"
 }
+/** The grouping rule and its retained boundaries must admit exactly the
+ * same kinds of execution row, including a run beginning with an error. */
+export function retainedToolRunBoundaries(groups: readonly (readonly ChatRenderItem[])[],
+  rowId: (row: ChatRenderItem) => string) {
+  const starts = new Set<string>(), ends = new Set<string>()
+  for (const group of groups) {
+    if (!executionRow(group[0])) continue
+    starts.add(rowId(group[0]!))
+    ends.add(rowId(group[group.length - 1]!))
+  }
+  return { starts, ends }
+}
 export function groupToolRuns(rows: readonly ChatRenderItem[],
   retainedGroupStarts?: ReadonlySet<string>,
   retainedGroupEnds?: ReadonlySet<string>,

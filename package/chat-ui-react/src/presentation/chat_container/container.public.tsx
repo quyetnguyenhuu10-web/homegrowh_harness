@@ -48,7 +48,7 @@ import { attachStreamdownClipboard } from "./streamdown_clipboard.js"
 import { mdAiColorSwatchPlugin, mdAiFileLinePlugin } from "./md_ai_decorations.js"
 import { attachMdAiHeaderLabels } from "./md_ai_header.js"
 import { ChatTranscriptSkeleton } from "./skeleton.shared_leaf.js"
-import { ToolGroupScroll, expandReadToolRows, groupToolRuns, statisticsSweepStates } from "./tool_group_scroll.js"
+import { ToolGroupScroll, expandReadToolRows, groupToolRuns, retainedToolRunBoundaries, statisticsSweepStates } from "./tool_group_scroll.js"
 import { groupExecuteReasonRows, type ReasonSegment, type ErrorSegment, type SessionControlSegment } from "./execute_reason_group.js"
 import { latestAnimatedExecuteCallId } from "./execute_goal_activity.js"
 import { GoalFlagIcon } from "./goal_flag_icon.js"
@@ -297,7 +297,7 @@ export function initialReplyFade(item: ChatRenderItem, streamAnimation?: "flowto
 }
 const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, streamAnimation,
   copyText, captureHeight, imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession,
-  sendUserStarts }: {
+  sendUserStarts, animateToolEntrance }: {
   item: ChatRenderItem
   rowId: string
   terminalRequestBuffer?: TerminalRequestBuffer
@@ -310,6 +310,7 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
   onCopySession?: ChatContainerOptions["onCopySession"]
   onRateSession?: ChatContainerOptions["onRateSession"]
   sendUserStarts?: ReadonlyMap<string, number>
+  animateToolEntrance: boolean
 }) {
   const element = useRef<HTMLDivElement>(null)
   const heightOwner = useRef<ReturnType<typeof createTokenStreamHeight> | null>(null)
@@ -324,6 +325,16 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
   // exactly like an ordinary streaming reply. Restored history has no
   // activeSessionId and must remain static.
   const [fadeTail, setFadeTail] = useState(() => initialReplyFade(item, streamAnimation))
+  // A tool entrance belongs to its first committed row, not to streaming
+  // output updates, disclosure toggles, or restored/staged history.
+  const [toolEntering, setToolEntering] = useState(animateToolEntrance)
+  useEffect(() => {
+    if (!toolEntering) return undefined
+    // Allow the entire 400ms FlowToken fade; expire even when a parent is
+    // hidden, so reopening an old status cannot replay its tool entrances.
+    const timer = setTimeout(() => setToolEntering(false), 450)
+    return () => clearTimeout(timer)
+  }, [toolEntering])
   useEffect(() => {
     if (!streamingReply) return undefined
     if (liveReply) {
@@ -346,6 +357,7 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
   }, [tokenStream?.ownerId, tokenStream?.frame])
   return <div ref={element} data-row-id={rowId}
     data-tool-status={item.type === "tool" ? item.lifecycle?.status : undefined}
+    data-tool-entering={toolEntering ? "true" : undefined}
     className={`transcript-row transcript-row--${item.type} transcript-row--${item.type === "user" ? "user-bubble-group" : "ai-bubble-group"}`}>
     {renderChatItem(item, terminalRequestBuffer, streamingReply && (liveReply || fadeTail),
       copyText, captureHeight, imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession,
@@ -355,11 +367,24 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
 
 /** Execute parent metadata is a presentation header, never a child tool row.
  * The tool renderer/scroll owner stays attached to the children only. */
-function ExecuteReasonSection({ group, rowId, animated, enterOnMount, children }: {
+function ExecuteReasonSection({ group, rowId, animated, enterOnMount, superseded, children }: {
   group: ReasonSegment; rowId: (item: ChatRenderItem) => string
-  animated: boolean; enterOnMount: boolean; children: ReactNode
+  animated: boolean; enterOnMount: boolean; superseded: boolean; children: ReactNode
 }) {
-  const [expanded, setExpanded] = useState(true)
+  // At first mount, all default-collapsed tool disclosures are closed.
+  // Apply the same chronological rule to restored history and live batches.
+  const [expanded, setExpanded] = useState(() => !superseded)
+  const content = useRef<HTMLDivElement>(null)
+  const wasSuperseded = useRef(superseded)
+  useLayoutEffect(() => {
+    const justSuperseded = superseded && !wasSuperseded.current
+    wasSuperseded.current = superseded
+    // A later Execute, reply or thinking row may auto-collapse this branch.
+    // A manually opened, default-collapsed tool keeps its branch visible;
+    // default-open previews and unrelated nested controls do not qualify.
+    if (justSuperseded && !content.current?.querySelector('[data-tool-default-collapsed="true"][aria-expanded="true"]'))
+      setExpanded(false)
+  }, [superseded])
   const contentId = useId()
   return <section className="execute-reason-branch" data-row-id={rowId(group.parent)}
     data-execute-status-message={group.statusMessage} data-execute-parent-count={group.parentRows.length}>
@@ -370,7 +395,7 @@ function ExecuteReasonSection({ group, rowId, animated, enterOnMount, children }
       aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
       {group.statusMessage}
     </button>
-    <div id={contentId} className="execute-reason-children" hidden={!expanded}>
+    <div id={contentId} ref={content} className="execute-reason-children" hidden={!expanded}>
       {children}
     </div>
   </section>
@@ -413,15 +438,18 @@ function ExecuteReasonRun({ live, children }: { live: boolean; children: ReactNo
 /** An unchanged historical run must not remeasure its nested scroller whenever
  * an unrelated live row or composer status updates. Rows in the render buffer
  * are immutable; only a run containing a replaced row needs another render. */
+const EMPTY_LIVE_ROWS: ReadonlySet<string> = new Set()
 const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActive,
   renderRowId, captureHeight, streamAnimation, terminalRequestBuffer, copyText,
-  activeExecuteCallId, liveRun,
+  activeExecuteCallId, liveRun, hasLaterBoundary, liveRowIds,
   imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession, sendUserStarts,
 }: {
   items: readonly ChatRenderItem[]
   sweepActive: boolean
   activeExecuteCallId: string | null
   liveRun: boolean
+  hasLaterBoundary: boolean
+  liveRowIds: ReadonlySet<string>
   renderRowId: (item: ChatRenderItem) => string
   captureHeight: CaptureTokenHeight
   streamAnimation?: ChatContainerOptions["streamAnimation"]
@@ -438,14 +466,17 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
   if (!first) return null
   const rowId = renderRowId(first)
   const visibleItems = expandReadToolRows(items)
+  const enteringIds = new Set(expandReadToolRows(items.filter(item => liveRowIds.has(renderRowId(item)))).map(renderRowId))
   const renderItems = (rows: readonly ChatRenderItem[]) => rows.map(item =>
     <ChatRow key={chatRowReactKey(item, renderRowId(item))}
     rowId={renderRowId(item)} item={item} captureHeight={captureHeight}
+    animateToolEntrance={streamAnimation === "flowtoken-fade" && item.type === "tool" && enteringIds.has(renderRowId(item))}
     streamAnimation={streamAnimation} terminalRequestBuffer={terminalRequestBuffer}
     copyText={copyText} imageUrl={imageUrl} onCopyError={onCopyError} onUndoFiles={onUndoFiles}
     onCopySession={onCopySession} onRateSession={onRateSession} sendUserStarts={sendUserStarts}/>)
   const reasonSegments = groupExecuteReasonRows(visibleItems)
   if (reasonSegments) {
+    const lastExecute = visibleItems.filter(item => item.type === "tool" && item.name === "execute_reason").at(-1)
     // A rejected Execute may contain only parent metadata; it must not
     // manufacture an empty tool run or a 12px boundary in the transcript.
     if (reasonSegments.length === 0) return null
@@ -486,6 +517,7 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
             : <ExecuteReasonSection key={renderRowId(group.parent)}
             group={group} rowId={renderRowId}
             enterOnMount={liveRun}
+            superseded={hasLaterBoundary || (lastExecute !== undefined && !group.parentRows.some(row => row === lastExecute))}
             animated={activeExecuteCallId !== null
               && group.parentRows.some(row => row.callId === activeExecuteCallId)}>
             {group.children.length > 0 && <ToolGroupScroll
@@ -657,16 +689,11 @@ export function ChatContainer(options: ChatContainerOptions) {
     // the identity of its already-mounted tool groups. New tool rows on either
     // side must not absorb a retained group's first item and erase that
     // group's data-row-id, which the two viewport-edge rulers depend on.
-    const retainedGroupStarts = new Set(toolRuns
-      .filter(group => group[0]?.type === "tool")
-      .map(group => renderRowId(group[0]!)))
-    const retainedGroupEnds = new Set(toolRuns
-      .filter(group => group[0]?.type === "tool")
-      .map(group => renderRowId(group[group.length - 1]!)))
+    const boundary = retainedToolRunBoundaries(toolRuns, renderRowId)
     const groups = groupToolRuns(placeDurationFooters(placeFileChanges(transcript.stagedPage.rows)),
-      retainedGroupStarts, retainedGroupEnds, renderRowId)
+      boundary.starts, boundary.ends, renderRowId)
     return { groups, sweeps: statisticsSweepStates(groups),
-      boundary: { starts: retainedGroupStarts, ends: retainedGroupEnds } }
+      boundary }
   }, [transcript.stagedPage, toolRuns, renderRowId])
   useLayoutEffect(() => {
     if (!transcript.stagedPage || !stagedRuns) return
@@ -684,6 +711,16 @@ export function ChatContainer(options: ChatContainerOptions) {
     // Thinking/Reply (and a new User) terminate that tool run immediately.
     // Hidden staged pages never run an independent animation loop.
     const activeExecuteCallId = active ? latestAnimatedExecuteCallId(items) : null
+    // An Execute, reply or thinking row is a chronological boundary for the
+    // preceding status. Keep this separate from the moving Goal's lifetime.
+    let lastBoundaryGroup = -1
+    for (let index = groups.length - 1; index >= 0; index--) {
+      if (groups[index]!.some(item => item.type === "reply" || item.type === "thinking"
+        || (item.type === "tool" && item.name === "execute_reason"))) {
+        lastBoundaryGroup = index
+        break
+      }
+    }
     // The same presentation owner that admits the moving Goal also admits
     // its entrance and connector. Session metadata can arrive after the
     // tool rows; requiring it here silently skips the initial animation.
@@ -728,6 +765,9 @@ export function ChatContainer(options: ChatContainerOptions) {
         </div>)}
         {groups.map((group, groupIndex) => <Fragment key={renderRowId(group[0]!)}>
           <ChatTranscriptGroup items={group} sweepActive={sweeps[groupIndex] ?? false}
+            hasLaterBoundary={groupIndex < lastBoundaryGroup}
+            liveRowIds={active && !options.transcriptLoading && !transcript.stagedPage && !transcript.hasNewer
+              && group.some(item => transcript.liveRowIds.has(renderRowId(item))) ? transcript.liveRowIds : EMPTY_LIVE_ROWS}
             liveRun={active && ((activeExecuteCallId !== null && group.some(item => item.type === "tool"
                   && item.name === "execute_reason" && item.callId === activeExecuteCallId))
               || (!!options.activeSession && !transcript.hasNewer && !transcript.stagedPage
@@ -1155,30 +1195,13 @@ export function RenderToolRow({ item, terminalRequestBuffer, copyText, renderWor
   const summaryRunning = item.name === "summary"
     && (item.payload.status === "running" || item.payload.status === "runing")
   const running = item.lifecycle?.status === "running" || (item.lifecycle === undefined && summaryRunning)
-  // A fast Execute child can emit snapshot + result before React paints even
-  // once. This live row is already completed at its first mount, so there is
-  // no running -> completed render for the existing sweep effect to observe.
-  // Historical rows (no activeSessionId) must NEVER replay the animation.
-  const [completedBeforeFirstPaint] = useState(() => !running
-    && item.lifecycle?.status === "completed" && Boolean(item.activeSessionId)
-    && item.name !== "summary")
-  const [completionReady, setCompletionReady] = useState(!completedBeforeFirstPaint)
-  const [sweepVisible, setSweepVisible] = useState(running || completedBeforeFirstPaint)
+  // A tool already completed at first paint gets only its row entrance.
+  // Never manufacture a running gradient from a live/settled Session marker.
+  const [sweepVisible, setSweepVisible] = useState(running)
   const sweepRoot = useRef<HTMLDivElement>(null)
-  const wasRunning = useRef(running || completedBeforeFirstPaint)
+  const wasRunning = useRef(running)
   const lineSweep = useRef<{ target: HTMLElement; animation: Animation; signature: string } | null>(null)
   const refreshLineSweep = useRef<() => void>(() => {})
-  useEffect(() => {
-    if (!completedBeforeFirstPaint) return undefined
-    // Preserve one actual painted running sweep before accelerating the SAME
-    // animation. This changes presentation only, never native completion or
-    // the statistics line. No fixed timeout decides when a sweep ends.
-    let second = 0
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setCompletionReady(true))
-    })
-    return () => { cancelAnimationFrame(first); if (second) cancelAnimationFrame(second) }
-  }, [completedBeforeFirstPaint])
   useLayoutEffect(() => {
     const root = sweepRoot.current
     const target = sweepVisible ? root?.querySelector<HTMLElement>(animatedHeading) : null
@@ -1242,7 +1265,6 @@ export function RenderToolRow({ item, terminalRequestBuffer, copyText, renderWor
       if (animation && geometry) animation.updatePlaybackRate(runningSweepPlaybackRate(geometry.values))
       return undefined
     }
-    if (!completionReady) return undefined
     if (!wasRunning.current) return undefined
     wasRunning.current = false
     if (!animation || typeof animation.currentTime !== "number") {
@@ -1270,7 +1292,7 @@ export function RenderToolRow({ item, terminalRequestBuffer, copyText, renderWor
       clearTimeout(fallback)
       root?.removeEventListener("animationiteration", onIteration)
     }
-  }, [running, sweepVisible, completionReady])
+  }, [running, sweepVisible])
   const hasClock = item.name === "summary" || item.name === "shell" || item.name === "Shell"
     || item.name === "TerminalRun" || item.name === "TerminalWrite"
     || (item.name === "Terminal" && (item.payload.action === "run" || item.payload.action === "write"))

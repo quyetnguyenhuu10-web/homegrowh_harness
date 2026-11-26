@@ -1360,7 +1360,6 @@ pub fn decode_command(raw: &[Value]) -> Result<SessionCommand, HHError> {
             if ![
                 "ExtensionDeploy",
                 "ExtensionList",
-                "ExtensionOpen",
                 "SendMessage",
                 "ListConversations",
                 "Execute",

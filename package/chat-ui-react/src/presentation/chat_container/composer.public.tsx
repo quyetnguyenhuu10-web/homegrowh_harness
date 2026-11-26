@@ -830,6 +830,7 @@ export const ChatComposer = memo(function ChatComposer({ selectionCore, composer
             </div>
           : <button className="send-button chat-composer__send" type="button"
               onClick={send}
+              aria-busy={sendingImages || sendingText}
               disabled={loading || sendingText || sendingImages || failedImages || (!text.trim() && !images.length && !mcpMentions.length) || !canSend}
               aria-label={t("composer.send")}>
               {sendingImages || sendingText ? <span className="chat-composer__send-spinner" aria-label={t("composer.processing")}/>

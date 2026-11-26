@@ -9,6 +9,7 @@ const env = { ...process.env }
 delete env.ELECTRON_RUN_AS_NODE
 const desktop = fileURLToPath(new URL("..", import.meta.url))
 const args = process.argv.slice(2)
+env.HH_WORKSPACE_FRONTEND_NODE = process.execPath
 // Reproduced on Windows: the URL-valued Chat option followed by other
 // options caused Electron to exit with DWORD -1 before the main bundle.
 // Keep the Chat endpoint as the final pair, including direct callers.

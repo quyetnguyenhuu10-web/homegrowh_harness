@@ -15,7 +15,7 @@ All SDKs import only their own implementation. The application composes their
 public packages. Runtime/peer dependencies of the two headless SDKs are empty;
 ES2022-only declarations do not need DOM, React, OpenTUI or Node types.
 
-`package/chat-workspace/src/ui/presentation.ts` binds generic buffers to public UI
+`workspace-frontend/src/ui/presentation.public.ts` binds generic buffers to public UI
 row types and composes selection operations. It explicitly permits an empty model
 catalog during restoration. It also connects image handles to the render-buffer
 port. Backend publishers import retry/image handles directly from the headless
@@ -80,7 +80,7 @@ Normally unnecessary because `chat:install` already uses `npm ci`. These command
 remove package copies only, retaining the declarations and lockfiles:
 
 ```powershell
-npm --prefix package/chat-workspace uninstall --no-save --package-lock=false @hh/chat-ui-react @hh/chat-presentation-core @hh/composer-selection-core
+npm --prefix workspace-frontend uninstall --no-save --package-lock=false @hh/chat-ui-react @hh/chat-presentation-core @hh/composer-selection-core
 if ($LASTEXITCODE -ne 0) { throw "composition package removal failed" }
 npm --prefix plugins/chat-workspace uninstall --no-save --package-lock=false @hh/chat-ui-react @hh/chat-presentation-core @hh/composer-selection-core
 if ($LASTEXITCODE -ne 0) { throw "launcher package removal failed" }

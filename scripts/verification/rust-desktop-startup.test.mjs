@@ -11,7 +11,9 @@ import { availableRootPort } from "../app.mjs"
 import { installedExecutable } from "../runtime-install.mjs"
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
-test("real Rust stack loads Electron renderer through the production launcher", { timeout: 60000 }, async () => {
+for (const [mode, expected] of [
+  ["--check-desktop", /Actual Electron renderer bootstrap PASS/],
+]) test(`real Rust stack through the production launcher ${mode}`, { timeout: 60000 }, async () => {
   const temp = await mkdtemp(join(tmpdir(), "hh-rust-desktop-"))
   const native = installedExecutable("homegrowth_harness.exe")
   const runtime = join(temp, "runtimev2.toml")
@@ -29,6 +31,7 @@ test("real Rust stack loads Electron renderer through the production launcher", 
     await writeFile(join(temp, "prompt.txt"), "Bootstrap only. No provider requests.")
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("HH_")))
     Object.assign(env, {
+      ...(process.env.HH_CHECK_RUST_HOST_RUNTIME === "1" ? { HH_CHECK_RUST_HOST_RUNTIME: "1" } : {}),
       HH_ROOT_API_PORT: String(await availableRootPort(0)),
       HH_ROOT_INSTALLATION: root, HH_CHAT_APP_ROOT: root,
       HH_ROOT_NATIVE_CONFIG: runtime, HH_CHAT_RUNTIME_PATH: runtime, HH_RUNTIME_CONFIG_PATH: runtime,
@@ -41,7 +44,7 @@ test("real Rust stack loads Electron renderer through the production launcher", 
       HH_ROOT_EXECUTABLE: resolve(process.env.HH_ROOT_EXECUTABLE ?? join(root, "session-backend/build/release/hh-root-transport-g4.exe")),
       HH_CHAT_EXECUTABLE: resolve(process.env.HH_CHAT_EXECUTABLE ?? join(root, "workspace-backend/build/release/hh-chat-backend.exe")),
     })
-    child = spawn(process.execPath, [resolve(root, "scripts/start-all.mjs"), "--check-desktop"], {
+    child = spawn(process.execPath, [resolve(root, "scripts/start-all.mjs"), mode], {
       cwd: root, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
     })
     for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output = (output + data).slice(-65536) })
@@ -50,7 +53,8 @@ test("real Rust stack loads Electron renderer through the production launcher", 
       child.once("close", done)
     })
     assert.equal(code, 0, output)
-    assert.match(output, /Actual Electron renderer bootstrap PASS/)
+    assert.match(output, expected)
+    if (process.env.HH_CHECK_RUST_HOST_RUNTIME === "1") assert.match(output, /Khoi dong Rust doc lap/)
     assert.match(output, /Da dung cac tien trinh do script tao/)
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) child.kill()

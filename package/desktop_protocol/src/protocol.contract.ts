@@ -789,6 +789,7 @@ export type HostEvent =
 
 export type Result<T = unknown> = { value: T; error: null } | { value: null; error: HHError }
 
+
 export type UiEnvelope = { version: 1; id: string; result: Result } | { version: 1; event: HostEvent }
 
 export type DesktopBridge = {

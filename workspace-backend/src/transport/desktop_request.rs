@@ -465,6 +465,8 @@ mod tests {
     use super::*;
     #[test]
     fn strict_ingress_shapes() {
+        assert!(!is_request(&W::parse_js(r#"{"method":"extension_open_claim","requestId":"12345678-1234-4234-8234-123456789abc","conversationId":"c1","extensionId":"git"}"#).unwrap()));
+        assert!(!is_request(&W::parse_js(r#"{"method":"extension_open_result","requestId":"12345678-1234-4234-8234-123456789abc","conversationId":"c1","extensionId":"git","result":{"value":true,"error":null}}"#).unwrap()));
         for (raw, expected) in [
             (r#"{"method":"bootstrap"}"#, true),
             (r#"{"method":"get_ui_preferences"}"#, true),

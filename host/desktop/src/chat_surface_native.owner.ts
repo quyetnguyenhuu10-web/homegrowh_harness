@@ -29,6 +29,7 @@ type Surface = {
   whenReady: Promise<void>
   released: Promise<unknown>
   acknowledgeRelease(cause: unknown): void
+  frontendLease?: { close(): Promise<void> }
 }
 type GuestParams = { src?: string; partition?: string; preload?: string }
 const validId = (value: unknown): value is string =>
@@ -61,6 +62,7 @@ export function registerChatSurfaceNativeOwner(deps: {
   }
   window: BrowserWindow
   url: () => string
+  spawnFrontend?: (conversationId: string) => Promise<{ url: string; close(): Promise<void> }>
   assertParentSender: (event: IpcMainInvokeEvent) => void
   resultError: (cause: unknown, operation: string) => Result
 }) {
@@ -110,11 +112,12 @@ export function registerChatSurfaceNativeOwner(deps: {
     }
     if (old.guest && !old.guest.isDestroyed())
       old.guest.close({ waitForBeforeUnload: false })
+    return old.frontendLease?.close()
   }
   const destroy = () => {
     if (disposed) return
     disposed = true
-    for (const id of [...surfaces.keys()]) remove(id)
+    for (const id of [...surfaces.keys()]) void remove(id)?.catch(() => undefined)
     for (const channel of ["open", "await-ready", "close", "context", "ready",
       "release-done", "system", "navigate", "promote", "overlay-escape", "overview-reserve", "geometry",
       "overview-present", "overview-action", "ui-state", "ui-action"])
@@ -232,8 +235,7 @@ export function registerChatSurfaceNativeOwner(deps: {
     guest.session.setPermissionRequestHandler((_sender, _permission, done) => done(false))
   }
 
-  handle("desktop:chat-surface-open", "chat_surface_open", (event, descriptor) => {
-    assertParent(event)
+  const openSurface = async (descriptor: unknown) => {
     if (!isChatSurfaceDescriptor(descriptor))
       throw error("chat_surface_open", "Invalid Chat Workspace surface descriptor")
     if (surfaces.has(descriptor.surfaceId))
@@ -261,6 +263,22 @@ export function registerChatSurfaceNativeOwner(deps: {
     }
     surfaces.set(descriptor.surfaceId, surface)
     try {
+      if (deps.spawnFrontend && descriptor.conversationId) {
+        const lease = await deps.spawnFrontend(descriptor.conversationId)
+        if (!surface.active || disposed) {
+          await lease.close()
+          throw error("chat_surface_open", "Surface closed during frontend spawn")
+        }
+        surface.frontendLease = lease
+        const childEntry = new URL(lease.url)
+        if (childEntry.protocol !== "http:" || childEntry.hostname !== "127.0.0.1"
+          || !childEntry.port || childEntry.username || childEntry.password || childEntry.hash
+          || childEntry.pathname !== "/index.html" || !childEntry.searchParams.get("hh_chat_surface")
+          || !childEntry.searchParams.get("cap"))
+          throw error("chat_surface_open", "Invalid spawned frontend URL")
+        surface.src = childEntry.href
+        surface.token = childEntry.searchParams.get("hh_chat_surface")!
+      }
       const view = new WebContentsView({ webPreferences: {
         preload: resolve(__dirname, "chat_surface_preload.cjs"),
         partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -274,10 +292,14 @@ export function registerChatSurfaceNativeOwner(deps: {
         surface.rejectReady(cause)
       })
     } catch (cause) {
-      remove(descriptor.surfaceId)
+      await remove(descriptor.surfaceId)
       throw cause
     }
-    return { src: entry.href, partition }
+    return { src: surface.src, partition }
+  }
+  handle("desktop:chat-surface-open", "chat_surface_open", (event, descriptor) => {
+    assertParent(event)
+    return openSurface(descriptor)
   })
   handle("desktop:chat-surface-geometry", "chat_surface_geometry", (event, surfaceId, rect) => {
     assertParent(event)
@@ -384,8 +406,7 @@ export function registerChatSurfaceNativeOwner(deps: {
     return true
   })
 
-  handle("desktop:chat-surface-close", "chat_surface_close", async (event, surfaceId) => {
-    assertParent(event)
+  const closeSurface = async (surfaceId: unknown) => {
     if (!validId(surfaceId)) throw error("chat_surface_close", "Invalid surface identity")
     const surface = surfaces.get(surfaceId)
     if (!surface) return true
@@ -402,10 +423,14 @@ export function registerChatSurfaceNativeOwner(deps: {
       }
     } finally {
       if (timer) clearTimeout(timer)
-      remove(surfaceId)
+      await remove(surfaceId)
     }
     if (releaseFailure) throw releaseFailure
     return true
+  }
+  handle("desktop:chat-surface-close", "chat_surface_close", (event, surfaceId) => {
+    assertParent(event)
+    return closeSurface(surfaceId)
   })
 
   const assertChild = (event: IpcMainInvokeEvent): Surface => {
@@ -529,7 +554,22 @@ export function registerChatSurfaceNativeOwner(deps: {
   window.once("closed", destroy)
   return {
     destroy,
-    clear: () => { for (const id of [...surfaces.keys()]) remove(id) },
+    openSurface,
+    closeSurface,
+    async closeAll() {
+      const results = await Promise.allSettled([...surfaces.keys()].map(closeSurface))
+      const rejected = results.find(result => result.status === "rejected")
+      if (rejected?.status === "rejected") throw rejected.reason
+    },
+    async readyGuest(surfaceId: string) {
+      const surface = surfaces.get(surfaceId)
+      if (!surface) throw error("chat_surface_open", "Unknown surface")
+      await surface.whenReady
+      if (!surface.active || !surface.guest || surface.guest.isDestroyed())
+        throw error("chat_surface_open", "Surface is no longer available")
+      return surface.guest
+    },
+    clear: () => { for (const id of [...surfaces.keys()]) void remove(id)?.catch(() => undefined) },
     count: () => surfaces.size,
     assertChatSender: (event: IpcMainInvokeEvent) => assertChild(event).descriptor,
     // Called only by the trusted desktop:chat-request dispatcher after the

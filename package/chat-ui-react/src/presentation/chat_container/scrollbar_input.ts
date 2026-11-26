@@ -12,6 +12,7 @@ export function attachScrollbarInput(
 ): () => void {
   let pointer: number | null = null
   let lastY = 0
+  const clearPointerFocus = () => { delete viewport.dataset.scrollbarPointerFocus }
   const step = (delta: number) => {
     if (!delta) return
     const current = size()
@@ -27,6 +28,9 @@ export function attachScrollbarInput(
     pointer = event.pointerId
     lastY = event.clientY
     surface.setPointerCapture(pointer)
+    surface.dataset.dragging = "true"
+    // Programmatic focus can inherit Chromium's keyboard focus-visible state.
+    viewport.dataset.scrollbarPointerFocus = "true"
     viewport.focus({ preventScroll: true })
     input({ phase: "begin" })
     const current = size(), box = surface.getBoundingClientRect()
@@ -52,6 +56,7 @@ export function attachScrollbarInput(
     if (event.pointerId !== pointer) return
     const id = pointer
     pointer = null
+    delete surface.dataset.dragging
     if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id)
     input({ phase: "end" })
   }
@@ -60,12 +65,18 @@ export function attachScrollbarInput(
   surface.addEventListener("pointerup", end)
   surface.addEventListener("pointercancel", end)
   surface.addEventListener("lostpointercapture", end)
+  viewport.addEventListener("blur", clearPointerFocus)
+  viewport.addEventListener("keydown", clearPointerFocus)
   return () => {
     surface.removeEventListener("pointerdown", begin)
     surface.removeEventListener("pointermove", move)
     surface.removeEventListener("pointerup", end)
     surface.removeEventListener("pointercancel", end)
     surface.removeEventListener("lostpointercapture", end)
+    viewport.removeEventListener("blur", clearPointerFocus)
+    viewport.removeEventListener("keydown", clearPointerFocus)
+    clearPointerFocus()
+    delete surface.dataset.dragging
     if (pointer !== null && surface.hasPointerCapture(pointer)) surface.releasePointerCapture(pointer)
     pointer = null
   }

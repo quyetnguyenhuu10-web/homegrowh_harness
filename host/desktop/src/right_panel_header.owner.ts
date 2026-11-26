@@ -2,8 +2,7 @@ import { createElement, PanelRight } from "lucide"
 
 /** One Host-owned Right Panel control lives outside the collapsible outlet.
  * React receives an intent and never mounts a competing header button. */
-export function installRightPanelHeaderToggle(button: HTMLButtonElement,
-  setLayoutState: (state: { panel: "closed"; rail: boolean }) => void): () => void {
+export function createRightPanelHeaderIcon() {
   const icon = createElement(PanelRight, { width: 17, height: 17,
     "stroke-width": 1.8, "aria-hidden": "true" })
   // Match the SDK Left Panel icon: keep the Lucide frame/partition muted,
@@ -14,7 +13,11 @@ export function installRightPanelHeaderToggle(button: HTMLButtonElement,
   activeFill.setAttribute("fill", "currentColor")
   activeFill.setAttribute("stroke", "none")
   icon.prepend(activeFill) // Paint the existing Lucide outline and divider on top.
-  button.append(icon)
+  return icon
+}
+export function installRightPanelHeaderToggle(button: HTMLButtonElement,
+  setLayoutState: (state: { panel: "closed"; rail: boolean }) => void): () => void {
+  button.append(createRightPanelHeaderIcon())
   const click = () => {
     const panel = document.getElementById("hh-host-panel")
     if (!panel) return

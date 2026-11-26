@@ -29,6 +29,7 @@ export type { ConversationNavigationItem } from "./navigation.contract.js";
 export type { ConversationNavigationRequest } from "./navigation.contract.js";
 export type { ConversationNavigationRequestBuffer } from "./navigation.contract.js";
 export type { ConversationNavigationProps } from "./navigation.contract.js";
+export { HomeRail };
 
 const PREVIEW_LIMIT = 5 // D:/md_ai/src/renderer/shell/navigation/LeftPanel.ts
 // Exact nine-cell progression from the supplied BlocksWave SVG. Each mounted
@@ -510,7 +511,8 @@ export function ConversationNavigation({
  * reserved for standalone SDK rendering, never a Desktop fallback. */
 export function ConversationSplitLayout({ navigation, children, navigationLoading = false, applicationView,
   rightPanel, extensionRailOpen = false, topbarSlotId, hostSlots,
-  onWorkspaceFrameChange, onLayoutStateChange }: {
+  onWorkspaceFrameChange, onLayoutStateChange, navigationVisibility, hideNavigationToggle = false,
+  onNavigationVisibilityCommitted }: {
   navigation: ConversationNavigationProps
   children: ReactNode
   navigationLoading?: boolean
@@ -523,12 +525,18 @@ export function ConversationSplitLayout({ navigation, children, navigationLoadin
   onWorkspaceFrameChange?: (state: { view: "home" | "mcp" | "personalization"; navigationOpen: boolean }) => void
   /** Caller bridges presentation layout to its Host; SDK knows no global bridge. */
   onLayoutStateChange?: (state: { panel: "closed" | "loading" | "ready"; rail: boolean }) => void
+  /** An independently mounted frontend may accept a public visibility command.
+   * The caller acknowledges it only after this layout commits the state. */
+  navigationVisibility?: boolean
+  hideNavigationToggle?: boolean
+  onNavigationVisibilityCommitted?: (visible: boolean) => void
 }) {
   const frame = useRef<HTMLDivElement>(null)
-  const [visible, setVisible] = useState(() => {
+  const [localVisible, setVisible] = useState(() => {
     try { return typeof localStorage === "undefined" || localStorage.getItem("hh.ui.navigation.open") !== "false" }
     catch { return true }
   })
+  const visible = navigationVisibility ?? localVisible
   const { onOpenMcp, onOpenPersonalization, ...conversationNavigation } = navigation
   const view = applicationView?.name ?? "home"
   const panel = !rightPanel ? "closed" : rightPanel.loading ? "loading" : "ready"
@@ -540,9 +548,13 @@ export function ConversationSplitLayout({ navigation, children, navigationLoadin
     try { localStorage.setItem("hh.ui.navigation.open", String(visible)) } catch { /* Optional preference. */ }
   }, [visible])
   useLayoutEffect(() => {
+    if (navigationVisibility !== undefined && frame.current?.dataset.navigationOpen === String(visible))
+      onNavigationVisibilityCommitted?.(visible)
+  }, [navigationVisibility, visible, onNavigationVisibilityCommitted])
+  useLayoutEffect(() => {
     onLayoutStateChange?.({ panel, rail: extensionRailOpen })
   }, [panel, extensionRailOpen, onLayoutStateChange])
-  const toggle = <ConversationNavigationToggle visible={visible} onToggle={() => setVisible(value => !value)}/>
+  const toggle = hideNavigationToggle ? null : <ConversationNavigationToggle visible={visible} onToggle={() => setVisible(value => !value)}/>
   const topbar = topbarSlotId && typeof document !== "undefined" ? document.getElementById(topbarSlotId) : null
   if (topbarSlotId && !topbar) throw { source: "chat_workspace", operation: "mount_topbar",
     type: "state_error", message: "Granted workspace topbar outlet is missing", data: [{ slot_id: topbarSlotId }], causes: [] }
@@ -568,7 +580,7 @@ export function ConversationSplitLayout({ navigation, children, navigationLoadin
     </>
   }
   return <div className="hh-workspace-frame">
-    {topbar ? createPortal(toggle, topbar) : <header className="hh-workspace-topbar">{toggle}</header>}
+    {toggle && (topbar ? createPortal(toggle, topbar) : <header className="hh-workspace-topbar">{toggle}</header>)}
     <div className="hh-ui hh-chat-layout" ref={frame} data-navigation-open={visible} data-application-view={view}>
       <HomeRail onOpenMcp={onOpenMcp} onOpenPersonalization={onOpenPersonalization}
         onOpenHome={applicationView?.onHome} activeView={view}/>

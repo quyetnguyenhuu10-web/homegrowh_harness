@@ -16,12 +16,7 @@ export type WorkspaceFrameState = {
   navigationOpen: boolean
 }
 
-export function installWorkspaceFrameOwner(outlet: HTMLElement) {
-  outlet.innerHTML = `
-    <div id="hh-host-workspace-frame" class="hh-ui hh-host-workspace-frame"
-      data-navigation-open="true" data-application-view="home">
-      <nav id="${WORKSPACE_FRAME_SLOTS.rail}" class="hh-app-rail" aria-label="Điều hướng ứng dụng"></nav>
-      <button id="hh-host-update-button" type="button" title="Kiểm tra cập nhật Harness"
+const UPDATE_MARKUP = `      <button id="hh-host-update-button" type="button" title="Kiểm tra cập nhật Harness"
         aria-label="Kiểm tra cập nhật Harness">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v13m-5-5 5 5 5-5M5 21h14"/></svg>
       </button>
@@ -45,6 +40,19 @@ export function installWorkspaceFrameOwner(outlet: HTMLElement) {
           <button id="hh-host-update-action" type="button">Kiểm tra cập nhật</button>
         </div>
       </section>
+`
+
+export function installWorkspaceUpdateControls(outlet: HTMLElement) {
+  outlet.insertAdjacentHTML("beforeend", UPDATE_MARKUP)
+}
+
+export function installWorkspaceFrameOwner(outlet: HTMLElement) {
+  const existingUpdate = document.getElementById("hh-host-update-button")
+  outlet.innerHTML = `
+    <div id="hh-host-workspace-frame" class="hh-ui hh-host-workspace-frame"
+      data-navigation-open="true" data-application-view="home">
+      <nav id="${WORKSPACE_FRAME_SLOTS.rail}" class="hh-app-rail" aria-label="Điều hướng ứng dụng"></nav>
+      ${existingUpdate ? "" : UPDATE_MARKUP}
       <div id="${WORKSPACE_FRAME_SLOTS.navigation}" class="left-panel-host"></div>
       <div id="hh-host-workspace-navigation-split" class="hh-host-navigation-split" role="separator"
         aria-label="Thay đổi độ rộng thanh điều hướng" aria-orientation="vertical" tabindex="0">

@@ -444,7 +444,7 @@ function TerminalBatch({ payload, requests, copyText }: {
       seconds: payload.seconds }) : translate("tool.terminal.batch")
   return <section className="tool-row shell-tool terminal-run-tool terminal-batch-tool" data-expanded={expanded}>
     <button type="button" className="tool-header shell-tool__summary"
-      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      aria-expanded={expanded} data-tool-default-collapsed="true" onClick={() => setExpanded(value => !value)}>
       <span className="tool-indicator" data-tool-icon="square-terminal"><Icon name="square-terminal" size={15}/></span>
       <span className="shell-tool__heading">
         <span className="tool-title shell-tool__name">{duration}</span>
@@ -700,7 +700,7 @@ function TerminalCommand({ payload, requests, copyText }: {
         delivered={result.status === "stopped_by_user"}
         deliveredMessage={typeof result.userMessage === "string" ? result.userMessage : undefined}/>}
       <button type="button" className="terminal-run-tool__disclosure"
-        aria-expanded={expanded} aria-label={translate(expanded
+        aria-expanded={expanded} data-tool-default-collapsed="true" aria-label={translate(expanded
           ? "tool.terminal.collapseOutput" : "tool.terminal.expandOutput")}
         onClick={() => setExpanded(value => !value)}>
         <Icon name="chevron" size={14} className={`shell-tool__chevron${expanded ? " is-open" : ""}`}/>
@@ -738,7 +738,7 @@ function TerminalInput({ payload, copyText }: {
     ? `${queuedBytes} bytes queued` : ""
   const target = terminalId
   return <section className="tool-row shell-tool terminal-input-tool" data-expanded={expanded}>
-    <button type="button" className="tool-header shell-tool__summary" aria-expanded={expanded}
+    <button type="button" className="tool-header shell-tool__summary" aria-expanded={expanded} data-tool-default-collapsed="true"
       onClick={() => setExpanded(value => !value)} title={target}>
       <span className="tool-indicator" data-tool-icon="keyboard"><Icon name="keyboard" size={15}/></span>
       <span className="shell-tool__heading">

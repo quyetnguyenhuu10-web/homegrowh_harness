@@ -121,7 +121,7 @@ try {
     { timeout: 35000, maxBuffer: 4 * 1024 * 1024 });
   report.codex = JSON.parse(codex.stdout);
   assert.equal(report.codex.ok, true);
-  checked("installed Codex Gateway reads native/database TOML and starts the quota-owning gateway without dev scripts");
+  checked("installed Codex account adapter reads native/database TOML, handles synthetic quota and loads through the execution port");
   // Do not set HH_CLI_JOB_BOUND here: exercise the actual installed
   // Start-menu/Explorer re-exec through Job Owner, not only the direct
   // Electron shortcut used by smoke.mjs.
@@ -135,15 +135,18 @@ try {
   const workspaceBackend = await readFile(join(install, "app",
     "resources/app/bin/hh-chat-backend.exe"));
   assert.equal(workspaceBackend.subarray(0, 2).toString("ascii"), "MZ");
-  const fileLock = await exec(process.execPath,
-    ["--test", join(sourceRoot, "package/chat-workspace/tests/installed-file-lock.test.mjs")], {
-      env: { ...process.env,
-        HH_FILE_LOCK_SMOKE_BIN: join(install, "app", "resources/runtime/bin") },
-      timeout: 25000, maxBuffer: 4 * 1024 * 1024,
-    });
-  assert.match(fileLock.stdout, /pass 1/);
-  assert.doesNotMatch(fileLock.stdout, /skipped 1/);
-  checked("installed Chat Workspace uses the explicit native executable for repo.json locks");
+  const hostRuntime = await readFile(join(install, "app", "resources/app/bin/hh-host-runtime.exe"));
+  assert.equal(hostRuntime.subarray(0, 2).toString("ascii"), "MZ");
+  assert.equal(existsSync(join(install, "app", "resources/app/host/runtime/dist/main.public.js")), false);
+  checked("installed Host Runtime is a Rust executable, without a TypeScript Host fallback");
+  const fileLock = await exec("cargo", ["test", "--locked", "--manifest-path",
+    join(sourceRoot, "workspace-backend/Cargo.toml"), "--test", "native_file_lock", "--", "--ignored"], {
+    cwd: sourceRoot, env: { ...process.env,
+      HH_TEST_NATIVE_EXE: join(install, "app", "resources/runtime/bin/homegrowth_harness.exe") },
+    timeout: 300000, maxBuffer: 4 * 1024 * 1024,
+  });
+  assert.match(fileLock.stdout, /1 passed; 0 failed/);
+  checked("Rust Workspace uses the installed native file-lock capability, including actual contention");
   const workspaceApi = await exec(process.execPath,
     [join(sourceRoot, "scripts/release/workspace-api-smoke.mjs"),
       "--directory", join(install, "app")],

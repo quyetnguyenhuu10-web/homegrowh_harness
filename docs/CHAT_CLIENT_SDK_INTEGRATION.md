@@ -11,10 +11,10 @@ imports. Source is TypeScript; its public package exposes built ESM/declarations
 | --- | --- |
 | `@hh/chat-ui-react` | Presenters, render-buffer implementation, presentation navigation/activity/usage stores, CSS/assets |
 | `@hh/chat-client` | Viewport reconciliation, optimistic Send/Cancel, unsettled-Send recovery ledger, explicit resync, history readiness and composer availability |
-| `package/chat-workspace/src/ui/state.ts` | Inject UI buffers, canonical wire row validator, application viewport limit and error factory |
-| `package/chat-workspace/src/ui/send_owner.ts` | Preserve the existing storage key and application status wording |
-| `package/chat-workspace/src/ui/transport.ts` | HTTP/SSE, uploads, wire decoding, model catalog cache and read-only-folder events |
-| `package/chat-workspace/src/ui/host_adapter.ts` | Electron native clipboard/repository/window capabilities |
+| `workspace-frontend/src/ui/state.ts` | Inject UI buffers, canonical wire row validator, application viewport limit and error factory |
+| `workspace-frontend/src/ui/send_owner.ts` | Preserve the existing storage key and application status wording |
+| `workspace-frontend/src/ui/transport.ts` | HTTP/SSE, uploads, wire decoding, SDK model catalog cache composition and read-only-folder events |
+| `workspace-frontend/src/ui/transport.ts` (native bridge) | Electron native clipboard/repository/window capabilities |
 | Chat Workspace backend / Session / Host | Authoritative history, permissions, tool orchestration, native process lifecycle and terminal proof |
 
 This release deliberately does **not** package HTTP/SSE or backend orchestration as
@@ -78,8 +78,8 @@ and restore the composition from its updated committed/working-tree lockfile:
 
 ```powershell
 npm --prefix package/chat-client run build
-npm --prefix package/chat-workspace ci --ignore-scripts --no-audit --no-fund
-npm --prefix package/chat-workspace run typecheck
+npm --prefix workspace-frontend ci --ignore-scripts --no-audit --no-fund
+npm --prefix workspace-frontend run typecheck
 npm --prefix plugins/chat-workspace run typecheck
 npm --prefix plugins/chat-workspace run typecheck:backend
 npm --prefix plugins/chat-workspace run test:client-sdk

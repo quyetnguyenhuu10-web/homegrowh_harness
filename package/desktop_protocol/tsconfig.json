@@ -10,5 +10,5 @@
     "outDir": "dist",
     "types": []
   },
-  "include": ["src/protocol.public.ts", "src/plugin_language.public.ts", "src/plugin_language.static.browser.ts"]
+  "include": ["src/protocol.public.ts", "src/renderer_stream.public.ts", "src/plugin_language.public.ts", "src/plugin_language.static.browser.ts"]
 }

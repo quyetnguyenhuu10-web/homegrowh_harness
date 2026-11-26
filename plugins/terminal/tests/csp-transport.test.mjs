@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { terminalError } from "../src/error.ts";
 
 test("actual renderer uses CSP-allowed HTTP fetch and ACKs only after xterm consumption", async () => {
-  const html = readFileSync(new URL("../../../package/chat-workspace/src/ui/index.html", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../../../workspace-frontend/src/ui/index.html", import.meta.url), "utf8");
   const connectSources = /connect-src\s+([^;]+)/.exec(html)?.[1].split(/\s+/);
   assert.ok(connectSources?.includes("http://127.0.0.1:*"), "Current renderer must authorize extension HTTP transport");
   const requests = [], terminals = [];

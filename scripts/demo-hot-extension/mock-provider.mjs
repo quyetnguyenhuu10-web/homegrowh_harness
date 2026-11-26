@@ -9,8 +9,7 @@ export const MODEL_ID = "hh-demo-extension";
 export const EXTENSION_ID = "agent-demo-spark";
 export const CALL_IDS = Object.freeze({
   load: "call_hhdemo_load", write: "call_hhdemo_write",
-  list: "call_hhdemo_list", deploy: "call_hhdemo_deploy",
-  open: "call_hhdemo_open"
+  list: "call_hhdemo_list", deploy: "call_hhdemo_deploy"
 });
 const TEMPLATE_DIR = fileURLToPath(new URL("./extension-template/", import.meta.url));
 const WRITE_ROOT = "plugins/" + EXTENSION_ID;
@@ -22,9 +21,7 @@ const STEPS = Object.freeze({
   list: { name: "ExtensionList", args: {},
     speech: "Source đã được ghi. Tôi sẽ hỏi Host về catalog extension trước khi gửi lệnh triển khai." },
   deploy: { name: "ExtensionDeploy", args: { extensionId: EXTENSION_ID, install: true },
-    speech: "Tôi sẽ gửi extension vừa tạo tới Host. Bước này cần phê duyệt triển khai từ giao diện." },
-  open: { name: "ExtensionOpen", args: { extensionId: EXTENSION_ID },
-    speech: "Host xác nhận đã cài thành công. Tôi đang yêu cầu mở panel Agent Spark ngay trong ứng dụng." }
+    speech: "Tôi sẽ gửi extension vừa tạo tới Host. Bước này cần phê duyệt triển khai từ giao diện." }
 });
 
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -121,30 +118,24 @@ function checkStage(stage, output) {
         !output.includes("extensionId: " + EXTENSION_ID))
       return "Host chưa xác nhận đã publish và install Agent Spark.";
   }
-  if (stage === "open") {
-    if (!output.includes("opened: true") ||
-        !output.includes("extensionId: " + EXTENSION_ID))
-      return "Host chưa xác nhận đã mở panel Agent Spark.";
-  }
   return null;
 }
 export function chooseStep(input, availableTools) {
   const completed = completedTools(input);
-  for (const stage of ["load", "write", "list", "deploy", "open"]) {
+  for (const stage of ["load", "write", "list", "deploy"]) {
     if (!completed.has(CALL_IDS[stage])) continue;
     const failure = checkStage(stage, completed.get(CALL_IDS[stage]));
     if (failure) return { stage: "error", speech: "Đã dừng demo. " + failure };
   }
-  if (completed.has(CALL_IDS.open))
+  if (completed.has(CALL_IDS.deploy))
     return { stage: "done", speech:
       "Đã hoàn tất demo trong phiên Session V2: agent ghi source vào plugins/" +
-      EXTENSION_ID + ", Host xác nhận publish và install, sau đó mở thành công panel Agent Spark. " +
-      "Bạn có thể bấm nút “Tạo một tia sáng” trong panel vừa mở." };
+      EXTENSION_ID + ", Host xác nhận publish và install. " +
+      "Bạn có thể mở Agent Spark từ thanh extension của Desktop." };
   const names = new Set((Array.isArray(availableTools) ? availableTools : [])
     .filter(record).map(tool => valueText(tool.name || tool.function?.name)));
   let stage;
-  if (completed.has(CALL_IDS.deploy)) stage = "open";
-  else if (completed.has(CALL_IDS.list)) stage = "deploy";
+  if (completed.has(CALL_IDS.list)) stage = "deploy";
   else if (completed.has(CALL_IDS.write)) stage = "list";
   else if (names.has("write")) stage = "write";
   else if (completed.has(CALL_IDS.load)) return { stage: "error",
@@ -290,7 +281,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     }
     const service = await startMockProvider(config);
     console.log("Agent Spark local mock provider ready: " + service.url);
-    console.log("Real Session V2 tools: LoadTool -> write -> ExtensionList -> ExtensionDeploy -> ExtensionOpen");
+    console.log("Real Session V2 tools: LoadTool -> write -> ExtensionList -> ExtensionDeploy");
     console.log("Ctrl+C stops only this local mock provider.");
   } catch (cause) {
     console.error(cause);

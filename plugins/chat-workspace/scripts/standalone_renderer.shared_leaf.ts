@@ -18,7 +18,7 @@ export async function buildStandaloneRenderer({ build, browserReactPeers }: {
   const root = resolve(import.meta.dirname, ".."), outdir = resolve(root, "dist")
   await mkdir(outdir, { recursive: true })
   const result = await build({
-    entryPoints: [resolve(root, "demo/main.tsx")], outdir,
+    entryPoints: [resolve(root, "../../tests/desktop-renderer/demo/main.tsx")], outdir,
     bundle: true, platform: "browser", format: "esm", target: "chrome130",
     splitting: false, minify: false, entryNames: "[name]",
     plugins: [browserReactPeers], metafile: true, assetNames: "assets/[name]-[hash]",
@@ -28,11 +28,11 @@ export async function buildStandaloneRenderer({ build, browserReactPeers }: {
     name.endsWith("main.js") && !!info.entryPoint)
   if (!js) throw Error("Standalone renderer JavaScript is missing")
   const css = Object.keys(result.metafile.outputs).find(name => name.endsWith("main.css"))
-  let html = await readFile(resolve(root, "demo/index.html"), "utf8")
+  let html = await readFile(resolve(root, "../../tests/desktop-renderer/demo/index.html"), "utf8")
   html = html.replace("./main.tsx", "./" + basename(js[0]))
   if (css) html = html.replace("</head>", `<link rel="stylesheet" href="./${basename(css)}"></head>`)
   await writeFile(resolve(outdir, "index.html"), html)
-  await copyFile(resolve(root, "demo/computer-observation.png"), resolve(outdir, "computer-observation.png"))
-  await copyFile(resolve(root, "demo/BouncingBall.svg"), resolve(outdir, "BouncingBall.svg"))
+  await copyFile(resolve(root, "../../tests/desktop-renderer/demo/computer-observation.png"), resolve(outdir, "computer-observation.png"))
+  await copyFile(resolve(root, "../../tests/desktop-renderer/demo/BouncingBall.svg"), resolve(outdir, "BouncingBall.svg"))
   console.log("Standalone renderer built:", outdir)
 }

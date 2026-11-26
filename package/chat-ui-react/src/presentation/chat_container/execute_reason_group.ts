@@ -36,7 +36,7 @@ function rowStatusMessage(row: ToolRow): string {
 
 /** Presentation-only grouping of a *single consecutive tool run*.
  * Tool parent/child correlation uses canonical call IDs, never status
- * equality alone. Equality only deduplicates visible status headers.
+ * equality alone. Equality only deduplicates consecutive status headers.
  *
  * Legacy runs return null and MUST take the original ToolGroupScroll path.
  * In mixed histories, unmatched (including legacy) rows remain in legacy
@@ -67,31 +67,40 @@ export function groupExecuteReasonRows(rows: readonly ChatRenderItem[]): Execute
   }
   const parents = rows.filter(isExecuteReasonRow)
   if (!parents.length) return null
-  const byReason = new Map<string, ReasonSegment>()
+  const byParentRow = new Map<ToolRow, ReasonSegment>()
   const byParentCallId = new Map<string, ReasonSegment>()
   const seenChildRows = new Set<string>()
   const seenChildObjects = new Set<ToolRow>()
 
+  let previousGroup: ReasonSegment | undefined
   for (const row of rows) {
-    if (!isExecuteReasonRow(row)) continue
+    if (row.type !== "tool" || row.name !== "execute_reason") continue
+    if (!isExecuteReasonRow(row)) {
+      previousGroup = undefined
+      continue
+    }
     const statusMessage = rowStatusMessage(row)
     const key = statusMessage.trim()
-    let group = byReason.get(key)
+    // Replayed parent snapshots retain their original ownership. A distinct
+    // Execute with an intervening status never joins an earlier branch.
+    const existing = row.callId ? byParentCallId.get(row.callId) : byParentRow.get(row)
+    let group = existing ?? (previousGroup?.statusMessage.trim() === key ? previousGroup : undefined)
     if (!group) {
       group = { kind: "reason", parent: row, parentRows: [], statusMessage, children: [] }
-      byReason.set(key, group)
     }
+    if (!existing) previousGroup = group
+    byParentRow.set(row, group)
     group.parentRows.push(row)
     if (row.callId) byParentCallId.set(row.callId, group)
   }
 
   // Emit legacy groups at their actual place among the first appearances
-  // of distinct reasons, even if some parents precede their own children.
+  // of consecutive reason branches, even if some parents precede their own children.
   const output: ExecuteReasonSegment[] = []
   const emitted = new Set<ReasonSegment>()
   for (const row of rows) {
     if (isExecuteReasonRow(row)) {
-      const group = byReason.get(rowStatusMessage(row).trim())!
+      const group = byParentRow.get(row)!
       if (!emitted.has(group)) { output.push(group); emitted.add(group) }
       continue
     }

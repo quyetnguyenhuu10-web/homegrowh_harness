@@ -156,12 +156,12 @@ async function run() {
     await sleep(800);
     await browser.evaluate('document.querySelector(".chat-composer__input").focus(); true');
     await browser.call("Input.insertText", {
-      text: "Hãy tự tạo extension Agent Spark mới, viết mã nguồn, build, đăng nóng và mở extension trên panel của ứng dụng.",
+      text: "Hãy tự tạo extension Agent Spark mới, viết mã nguồn, build và đăng nóng extension.",
     });
     await sleep(1150);
     await browser.evaluate('document.querySelector(".chat-composer__send").click(); true');
     await note("sent-from-composer");
-    let approved = false;
+    let approved = false, opened = false;
     await until(async () => {
       if (!approved) {
         const prompt = await browser.evaluate('(() => { const b=document.querySelector("[data-panel=extension]");' +
@@ -175,9 +175,10 @@ async function run() {
           await note("extension-approval-accepted-on-ui");
         }
       }
+      if (approved && !opened) opened = await browser.evaluate('(() => {const b=document.querySelector("button[data-extension-id=agent-demo-spark]");if(!b || b.disabled)return false;b.click();return true})()');
       const status = await browser.evaluate('JSON.stringify({installed:!!document.querySelector("[data-extension-id=agent-demo-spark]"),' +
         'panel:document.querySelector("#hh-host-panel")?.textContent?.slice(0, 250)})').then(JSON.parse);
-      return status.installed && /Spark|SPARK|spark/.test(status.panel || "");
+      return opened && status.installed && /Spark|SPARK|spark/.test(status.panel || "");
     }, Boolean, "hot deployed extension panel", 550, 250);
     await note("real-extension-panel-opened");
     await sleep(3200);

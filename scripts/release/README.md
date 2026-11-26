@@ -57,15 +57,50 @@ Research and rationale: [production installer references](../../docs/INTERNAL_WI
 
 ## Build inputs and commands
 
+### One-command build + installer
+
+From the repository root, with the development dependencies and Windows build
+toolchain installed:
+
+```powershell
+node scripts/release/build-installer.mjs 1.0.3
+```
+
+This builds the C++ native runtime in an isolated VS2022 x64 Release tree,
+all four Rust backends, the Desktop and Workspace Frontend plus shipped
+extensions, checks the production inputs, stages and smoke-tests the offline
+distribution, then creates Setup.exe and verifies its SHA-256. It detects
+the VS2022 x64 CRT automatically (override with HH_RELEASE_VC_REDIST if
+needed). Outputs are under `build/release-dist/`. It never publishes or
+installs Setup on the developer's machine. Close any running Vendor service
+on port 20128 before the packaged startup smoke.
+
+The equivalent npm command is `npm run release:build -- 1.0.3`.
+In an interactive terminal the release dashboard shows build steps on the
+left, an indeterminate moving bar for the active step, and live child
+stdout/stderr on the right. No estimated completion percentage is calculated.
+Full raw output is saved to `build/release-native-vs2022/logs/` and its path
+is printed at exit. Redirected output uses ordinary logs; set
+`HH_RELEASE_PLAIN=1` to force the same mode. Ctrl+C cancels the owned build
+process tree and restores the terminal.
+
+Use the direct Node command with `--plan` to inspect the commands without
+building, or with `--install-deps` to explicitly run the existing dependency
+bootstrap first. Existing installers
+and stages are not overwritten. Failed stages are retained for diagnosis.
+
+### Individual release steps
+
 Run from the repository root in PowerShell, after building the production
 native runtime, Desktop, Chat Workspace and shipped extensions:
 
 ```powershell
 # Explicit paths are important if a build sandbox redirects LOCALAPPDATA.
 $env:HH_RELEASE_NATIVE_BIN = 'C:\Users\YOUR_USER\AppData\Local\Programs\Homegrowh Harness\bin'
-$env:HH_RELEASE_VC_REDIST = 'C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Redist\MSVC\14.29.30133\x64\Microsoft.VC142.CRT'
+$env:HH_RELEASE_VC_REDIST = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Redist\MSVC\14.44.35112\x64\Microsoft.VC143.CRT'
 $env:HH_MAKENSIS = 'D:\tools\nsis-3.13\makensis.exe'
 
+cargo build --locked --release --manifest-path host/runtime/Cargo.toml --target-dir host/runtime/target
 npm run release:audit
 node --test scripts/release/*.test.mjs
 node scripts/release/stage.mjs --plan --name internal-win-x64-example --version 0.2.0-internal.1
@@ -91,6 +126,15 @@ release copy is pruned. Development diagnostics, screenshots, databases, persona
 settings/MCP configuration, private-key files and PDBs must not be distributed.
 Terminal uses its packaged offline node-pty/xterm artifacts, not a target-machine
 npm install. Runtime JS uses Electron Node and bundled Node; no Bun is shipped.
+The installed supervisor starts Vendor (loopback port 20128), Session and Workspace,
+then the Rust release executable `resources/app/bin/hh-host-runtime.exe`.
+Vendor state is initialized independently under the per-user data directory
+(`data/vendor-backend`); no developer cache, account data, or grant is staged.
+Desktop starts the packaged Workspace Frontend server using the bundled Node
+runtime and loads the independent Navigation and ChatContainer surfaces.
+The only Host-owned JavaScript process is the schema-validating
+`host/runtime/runtime/execution_worker.mjs` plugin execution adapter; the former
+TypeScript Host implementation and Workspace backend are not staged.
 
 ## Setup behavior
 
@@ -131,8 +175,9 @@ npm install. Runtime JS uses Electron Node and bundled Node; no Bun is shipped.
 node scripts/release/extension-deploy-smoke.mjs --name internal-win-x64-example
 ```
 
-This creates and compiles a temporary TypeScript extension inside the isolated
-release stage using the packaged Node/npm/esbuild, then removes the probe.
+This starts the packaged Rust Host with an isolated profile and mock Workspace,
+creates and compiles a temporary TypeScript extension using packaged
+Node/npm/esbuild through its agent-control API, then removes the probe.
 ## Verify the REAL Setup
 
 ```powershell

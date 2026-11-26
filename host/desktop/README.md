@@ -6,52 +6,20 @@ thoại, đọc dữ liệu hoặc chạy Session. Root và Chat có vòng đờ
 
 ### Build
 
-- `npm --prefix backend run build` tạo Root API artifact.
-- `node plugins/chat-workspace/scripts/build-backend.mjs` tạo Chat Backend.
-- `npm --prefix host/desktop run build:js` tạo Desktop và renderer. Dùng
-  `npm --prefix host/desktop run build` khi cần biên dịch Native executable.
+- `cargo build --offline --locked --release --manifest-path session-backend/Cargo.toml --target-dir session-backend/build` tạo Session Backend.
+- `cargo build --offline --locked --release --manifest-path workspace-backend/Cargo.toml --target-dir workspace-backend/build` tạo Workspace Backend.
+- `cargo build --offline --locked --release --manifest-path host/runtime/Cargo.toml` tạo Rust Host Runtime.
+- `npm --prefix host/desktop run build:js` tạo Desktop và renderer. Native executable được build riêng.
+
+Desktop Host sở hữu rail, layout và ba renderer ứng dụng độc lập trong `host/desktop/renderers/` (Home, MCP, Personalization). `scripts/build-app-renderers.mjs` build các document cục bộ vào `dist/applications/` và cấm dependency sang Workspace Frontend. MCP và Personalization dùng Host IPC giới hạn phạm vi tới Workspace Backend; không qua frontend server. Home chứa title/new-chat và được Host bố trí cạnh hai WebContentsView hội thoại. [Workspace Frontend](../../workspace-frontend/README.md) chỉ sở hữu Conversation Navigation và ChatContainer. Các SDK độc lập sở hữu client state, presentation, selection và public wire contract. Renderer chỉ sử dụng Workspace HTTP/SSE và Host IPC đúng phạm vi; không import backend. Asset path `plugins/chat-workspace/dist/desktop` giữ nguyên để tương thích với backend và manifest.
 
 ## Cấu hình và chạy
 
-**Khởi động cả Root → Chat → Desktop bằng một lệnh PowerShell** từ thư mục gốc:
+Từ thư mục gốc, chạy:
 
     npm run start:all
 
-Script `scripts/start-all.mjs` tự chờ Root sẵn sàng, đọc URL
-`chat_control_ready` và truyền đúng cổng động của Chat cho Desktop.
-Không cần gõ URL hay token. Đóng Desktop hoặc nhấn `Ctrl+C` trong terminal
-chạy script để dừng cả ba tiến trình do script khởi tạo. Nếu cổng Root `8080`
-đang được sử dụng, script báo lỗi và **không** kill hoặc dùng lại một Root
-ngoài quyền sở hữu; hãy đóng phiên cũ trước khi chạy lại.
-
-**Chạy thủ công (khi muốn quản lý ba vòng đời độc lập):**
-
-Chạy lần lượt trong các terminal riêng tại root của repository:
-
-    npm --prefix backend start
-    node plugins/chat-workspace/scripts/start-backend.mjs --root-url "http://127.0.0.1:8080"
-
-Root mặc định chạy tại `127.0.0.1:8080`; các cấu hình Native/SQLite
-được mô tả trong [hướng dẫn Root](../../backend/README.md). Chat tự chọn
-cổng cục bộ và xuất một dòng JSON `chat_control_ready`, ví dụ:
-
-    {"type":"chat_control_ready","url":"http://127.0.0.1:51423/v1/models"}
-
-Dùng đúng `url` thực tế trong dòng đó để mở Desktop:
-
-    npm --prefix host/desktop start -- --chat-model-url "http://127.0.0.1:51423/v1/models"
-
-Cổng `51423` chỉ là ví dụ; mỗi lần chạy có thể khác nhau. Cả ba tiến trình
-không yêu cầu token cấu hình thủ công hoặc biến môi trường bật dịch vụ.
-Chat và Desktop chỉ dùng loopback với kiểm tra nguồn request; Desktop
-tiếp tục kiểm tra IPC sender, và renderer được phục vụ tại `/chat/`.
-Loopback không phải cơ chế định danh tiến trình: ứng dụng không tin cậy
-trên cùng máy vẫn có thể truy cập cổng Chat/Root. Hãy giới hạn chế độ này
-cho máy cá nhân tin cậy; kết nối Root trực tiếp từ xa vẫn cần xác thực HTTPS.
-
-Các endpoint model, quyền, repository, MCP, font và Undo thuộc Chat.
-SQLite và Native Session thuộc Root. Đóng Desktop giải phóng cửa sổ và các
-extension của Desktop. Chat và Root được dừng riêng theo vòng đời dịch vụ.
+Launcher quản lý Vendor, Session Backend, Workspace Backend, Rust Host Runtime và Electron. Session và Workspace vẫn là các tiến trình độc lập. Đóng Desktop hoặc nhấn Ctrl+C sẽ dừng các tiến trình do launcher sở hữu, không dừng tiến trình ngoài scope. Chế độ khởi động độc lập được mô tả tại [Session Backend](../../session-backend/README.md) và [Workspace Backend](../../workspace-backend/README.md).
 
 ## Production extension layout
 

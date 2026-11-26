@@ -24,6 +24,7 @@ export const requiredArtifacts = Object.freeze([
   "session-backend/build/release/hh-root-transport-g4.exe",
   "workspace-backend/build/release/hh-chat-backend.exe",
   "plugins/chat-workspace/dist/desktop/index.html", "host/desktop/dist/main.cjs",
+  "host/runtime/target/release/hh-host-runtime.exe", "host/runtime/runtime/execution_worker.mjs",
   "host/desktop/node_modules/electron/dist/electron.exe",
   "plugins/native-mcp/dist/plugin.mjs", "plugins/terminal/dist/plugin.mjs",
 ])
@@ -52,6 +53,7 @@ export function instanceEnvironment(root, base = process.env) {
     // runtime configs. Neither backend searches the repository for source.
     HH_ROOT_EXECUTABLE: base.HH_ROOT_EXECUTABLE ?? join(root, "session-backend/build/release/hh-root-transport-g4.exe"),
     HH_CHAT_EXECUTABLE: base.HH_CHAT_EXECUTABLE ?? join(root, "workspace-backend/build/release/hh-chat-backend.exe"),
+    HH_HOST_RUNTIME_EXECUTABLE: base.HH_HOST_RUNTIME_EXECUTABLE ?? join(root, "host/runtime/target/release/hh-host-runtime.exe"),
     // Root and Chat retain independent ownership; data live outside the
     // checkout and cannot collide with another clone or disappear on re-clone.
     HH_ROOT_DATABASE: base.HH_ROOT_DATABASE ?? join(userData, "conversations"),
@@ -135,11 +137,12 @@ const setupSteps = (root, env) => [
   [process.execPath, [join(root, "scripts/native-bootstrap.mjs")]],
   ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "session-backend/Cargo.toml"), "--target-dir", join(root, "session-backend/build")]],
   ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "workspace-backend/Cargo.toml"), "--target-dir", join(root, "workspace-backend/build")]],
+  ["cargo", ["build", "--locked", "--release", "--manifest-path", join(root, "host/runtime/Cargo.toml"), "--target-dir", join(root, "host/runtime/target")]],
   [process.execPath, [npmCli(root, env), "--version"]],
   [process.execPath, [npmCli(root, env), "run", "build:js", "--prefix", join(root, "host/desktop")]],
   [process.execPath, [npmCli(root, env), "run", "build", "--prefix", join(root, "plugins/native-mcp")]],
   [process.execPath, [npmCli(root, env), "run", "build", "--prefix", join(root, "plugins/terminal")]],
-  [process.execPath, [npmCli(root, env), "run", "typecheck", "--prefix", join(root, "package/chat-workspace")]],
+  [process.execPath, [npmCli(root, env), "run", "typecheck", "--prefix", join(root, "workspace-frontend")]],
   [process.execPath, [npmCli(root, env), "run", "typecheck", "--prefix", join(root, "host/desktop")]],
   [process.execPath, [join(root, "scripts/verify.mjs"), "quick"]],
 ]
@@ -172,7 +175,7 @@ export async function main(args = process.argv.slice(2), root = repository) {
   }
   const fingerprint = checkoutFingerprint(root)
   if (args.includes("--force") || await needsSetup({ root, fingerprint })) {
-    console.log("[App] Setting up this checkout (dependencies, local C++ Native, Rust Root, Rust Chat and Desktop)")
+    console.log("[App] Setting up this checkout (dependencies, local C++ Native, Rust Root, Rust Chat, Rust Host Runtime and Desktop)")
     for (const [executable, arguments_] of steps) await run(executable, arguments_, root, env)
     const missing = await artifactHealth(root)
     if (missing.length) throw Error("Setup incomplete; missing artifacts: " + missing.join(", "))

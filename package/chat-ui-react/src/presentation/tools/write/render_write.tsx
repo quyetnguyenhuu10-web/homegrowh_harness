@@ -29,6 +29,7 @@ function Write({ content, path, copyText }: {
   return <section className="tool-row write-tool" data-expanded={expanded}>
     <button type="button" className="tool-header write-tool__summary"
       aria-expanded={canExpand ? expanded : undefined} disabled={!canExpand}
+      data-tool-default-collapsed={canExpand ? "true" : undefined}
       onClick={() => setExpanded((open) => !open)} title={fullPath}>
       <span className="tool-indicator" data-tool-icon="file-plus-2"><Icon name="file-plus-2" size={15}/></span>
       <span className="write-tool__heading">

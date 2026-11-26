@@ -8,10 +8,11 @@ import { error, object, type Result, type DesktopNavigationLocation, type Deskto
   type EmbeddedViewContribution } from "@hh/desktop-protocol"
 import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
 import { installHostLayoutOwner } from "./host_panel_layout.owner.js"
-import { installWorkspaceFrameOwner, WORKSPACE_FRAME_SLOTS, type WorkspaceFrameState } from "./workspace_frame.owner.js"
+import { installWorkspaceFrameOwner, installWorkspaceUpdateControls, WORKSPACE_FRAME_SLOTS, type WorkspaceFrameState } from "./workspace_frame.owner.js"
 import { installNavigationHistoryOwner } from "./navigation_history.owner.js"
 import hostCss from "./desktop_shell.css"
 import frameCss from "./workspace_frame.css"
+import applicationRailCss from "./application_rail.css"
 import navigationCss from "./navigation_history.css"
 import panelCss from "./extension_panel.css"
 import renderIsolationCss from "./host_panel_render_isolation.css"
@@ -36,6 +37,8 @@ import { installRightPanelHeaderToggle } from "./right_panel_header.owner.js"
 import { createHostOverlayStack, HOST_OVERLAY_LAYER } from "./host_overlay_stack.owner.js"
 import type { HostOverlayHandle } from "./host_overlay_stack.contract.js"
 import { createChatSurfaceWebviewOwner } from "./chat_surface_webview.owner.js"
+import { installDesktopApplicationLayout } from "./desktop_application_layout.owner.js"
+import { installWorkspaceHeader, type WorkspaceHeaderState } from "./workspace_header.owner.js"
 import type { ChatSurfaceDescriptor, ChatSurfaceNavigationIntent } from "@hh/desktop-protocol/types"
 
 type DesktopUpdateStatus = UpdateStatus<HHError>
@@ -45,6 +48,9 @@ const shellReady = new Promise<void>(done => { resolveShell = done })
 // Chat Workspace owns its durable language in databaseRoot/tmp/chat-workspace-ui.json.
 // Until its bootstrap arrives, use the default rather than stale localStorage.
 const languageOwner = createHostLanguageOwner("vi")
+ipcRenderer.on("desktop:application-language", (_event, value: unknown) => {
+  if (value === "vi" || value === "en") languageOwner.set(value)
+})
 const chatUISnapshots = new Map<string, ChatUISnapshot[]>()
 // Native viewport IDs are Workspace-owned and may change on conversation switch.
 // Bind the actual allocation to the scoped source by DOM containment, never by ID spelling.
@@ -74,7 +80,10 @@ const vendorConversations = createVendorConversationOwner({ error, uiProtocol: {
     }
   },
 })
-window.addEventListener("hh:extension-catalog-changed", () => vendorConversations.refresh())
+window.addEventListener("hh:extension-catalog-changed", () => {
+  vendorConversations.refresh()
+  ipcRenderer.send("desktop:workspace-frontend-icon-catalog-changed")
+})
 const requestedVendorConversations = new Map<string, string>()
 // The Host-authorized outlet ties a React vendor island to exactly its native
 // chat surface. A parked extension keeps the same identity until disposal.
@@ -122,6 +131,7 @@ const workspaceContributions = createViewContributionOwner({ runtimeId: "hh-host
   protocol: { error, object, normalizeError: normalize_error },
   slotIds: { topbar: "hh-host-workspace-topbar", ...WORKSPACE_FRAME_SLOTS }, language: languageOwner })
 let workspaceFrame: ReturnType<typeof installWorkspaceFrameOwner> | null = null
+let disposeWorkspaceFrontend: (() => void) | undefined
 let extensionUi: ReturnType<typeof createExtensionWorkspace> | null = null
 let overviewUi: ReturnType<typeof createOverviewPanel> | null = null
 let history: ReturnType<typeof installNavigationHistoryOwner> | null = null
@@ -209,6 +219,133 @@ const chatSurfaceWebviews = createChatSurfaceWebviewOwner({
     await chatSurfaceResult<boolean>("desktop:chat-surface-geometry", surfaceId, rect)
   },
 })
+
+// Host owns only a native outlet lease. No Workspace React delegate or portal
+// is needed when the independent frontend is mounted.
+let disposeIndependentVendorSurfaces: (() => void) | undefined
+function installIndependentVendorSurfaces() {
+  type Lease = { id: string; conversationId: string; opening: Promise<void> }
+  const leases = new Map<string, Lease>()
+  let sequence = 0, live = true
+  const close = (slot: string, conversationId?: string) => {
+    const lease = leases.get(slot)
+    if (!lease || conversationId && lease.conversationId !== conversationId) return
+    leases.delete(slot)
+    return chatSurfaceWebviews.close(lease.id)
+  }
+  const unregister = vendorConversations.register({
+    async open(conversation, surface) {
+      if (!live || conversation.chat_vendor?.extension_id !== surface.extensionId
+        || chatUISlots.get(surface.extensionId) !== surface.slotId
+        || !document.getElementById(surface.slotId)?.isConnected)
+        throw error("vendor_inline", "Invalid Host extension surface")
+      const previous = leases.get(surface.surfaceId)
+      if (previous?.conversationId === conversation.id) return previous.opening
+      const id = "hh-vendor-process:" + (++sequence)
+      const lease: Lease = { id, conversationId: conversation.id, opening: Promise.resolve() }
+      leases.set(surface.surfaceId, lease)
+      lease.opening = (async () => {
+        if (previous) await chatSurfaceWebviews.close(previous.id)
+        if (!live || leases.get(surface.surfaceId) !== lease)
+          throw error("vendor_inline", "Surface activation superseded")
+        await chatSurfaceWebviews.open({ surfaceId: id, slotId: surface.slotId,
+          conversationId: conversation.id, kind: "vendor" })
+        if (!live || leases.get(surface.surfaceId) !== lease)
+          throw error("vendor_inline", "Surface activation superseded")
+      })().catch(async cause => {
+        if (leases.get(surface.surfaceId) === lease) leases.delete(surface.surfaceId)
+        await chatSurfaceWebviews.close(id).catch(() => undefined)
+        throw cause
+      })
+      return lease.opening
+    },
+    close(surfaceId, conversationId) {
+      void close(surfaceId, conversationId)?.catch(cause => extensionUi?.report(cause))
+    },
+  })
+  // The independent Workspace document cannot hear Host DOM events.
+  const railVisible = () => document.getElementById("hh-host-panel")?.dataset.railVisible === "true"
+  const openPanel = () => setLayoutState({ panel: "ready", rail: railVisible() })
+  const closePanel = () => setLayoutState({ panel: "closed", rail: railVisible() })
+  const toggle = (event: Event) => {
+    const open = (event as CustomEvent<{ open?: boolean }>).detail?.open
+    if (typeof open !== "boolean") return
+    window.dispatchEvent(new Event(open ? "hh:extension-expand" : "hh:extension-collapse"))
+    if (!open) window.dispatchEvent(new Event("hh:extension-close-panel"))
+  }
+  window.addEventListener("hh:host-right-panel-toggle", toggle)
+  window.addEventListener("hh:extension-open-panel", openPanel)
+  window.addEventListener("hh:extension-close-panel", closePanel)
+  disposeIndependentVendorSurfaces = () => {
+    live = false; unregister()
+    window.removeEventListener("hh:host-right-panel-toggle", toggle)
+    window.removeEventListener("hh:extension-open-panel", openPanel)
+    window.removeEventListener("hh:extension-close-panel", closePanel)
+    for (const slot of leases.keys()) void close(slot)?.catch(() => undefined)
+  }
+}
+ipcRenderer.on("desktop:workspace-frontend-vendor", (_event, request: unknown) => {
+  if (!disposeIndependentVendorSurfaces || !object(request) || typeof request.requestId !== "string") return
+  const requestId = request.requestId
+  void (async () => {
+    try {
+      if (request.action === "icon-catalog") {
+        const result: Result = await ipcRenderer.invoke("desktop:extension-command", { method: "list" })
+        if (result.error) throw result.error
+        const entries = (result.value as { id: string; icon: string; iconUrl?: string }[]).map(
+          ({ id, icon, iconUrl }) => ({ id, icon, iconUrl }))
+        ipcRenderer.send("desktop:workspace-frontend-vendor-result", requestId, { value: entries, error: null })
+        return
+      } else if (request.action === "catalog") {
+        if (!Array.isArray(request.rows)) throw error("vendor_catalog", "Invalid catalog")
+        acceptConversationCatalog(request.rows as Conversation[], request.paths as string[] | undefined)
+      } else if (request.action === "select") {
+        if (typeof request.conversationId !== "string") throw error("vendor_select", "Invalid conversation")
+        await selectActiveConversation(request.conversationId)
+      } else if (request.action === "draft") {
+        if (typeof request.repositoryPath !== "string") throw error("vendor_select", "Invalid repository")
+        activeRepositories.selectDraft(request.repositoryPath); syncExtensionSelection()
+      } else if (request.action === "history-visit") {
+        if (!object(request.location) || typeof request.location.conversationId !== "string"
+          || !["home", "mcp", "personalization"].includes(String(request.location.view)))
+          throw error("workspace_history", "Invalid navigation location")
+        history?.visit(request.location as DesktopNavigationLocation)
+      } else if (request.action === "history-forget") {
+        if (typeof request.conversationId !== "string") throw error("workspace_history", "Invalid conversation")
+        history?.forgetConversation(request.conversationId)
+      } else if (request.action === "language") {
+        if (request.locale !== "vi" && request.locale !== "en") throw error("workspace_language", "Invalid locale")
+        if (!disposeIndependentVendorSurfaces) languageOwner.set(request.locale)
+      } else if (request.action === "overview") {
+        if (typeof request.overviewAction !== "string" || !overviewUi)
+          throw error("workspace_overview", "Invalid Overview action")
+        await overviewUi.dispatchAction(request.overviewAction)
+      } else if (request.action === "chrome-right" || request.action === "chrome-update") {
+        const id = request.action === "chrome-right" ? "hh-host-right-toggle" : "hh-host-update-button"
+        const button = document.getElementById(id)
+        if (!(button instanceof HTMLButtonElement)) throw error("workspace_chrome", "Host control unavailable")
+        button.click()
+      } else if (request.action === "open" || request.action === "create") {
+        if (typeof request.extensionId !== "string" || typeof request.conversationId !== "string")
+          throw error("vendor_conversation", "Invalid conversation identity")
+        const checked: Result = await ipcRenderer.invoke("desktop:extension-command", {
+          method: "vendor_conversation", action: "authorize", extensionId: request.extensionId,
+          conversationId: request.conversationId })
+        if (checked.error) throw checked.error
+        if (!object(checked.value) || checked.value.id !== request.conversationId
+          || !object(checked.value.chat_vendor) || checked.value.chat_vendor.extension_id !== request.extensionId)
+          throw error("vendor_conversation", "Invalid authorization receipt")
+        if (request.action === "open") await desktopNative.vendorConversations.open(checked.value as Conversation)
+        else await desktopNative.vendorConversations.createFrom(checked.value as Conversation)
+      } else throw error("vendor_conversation", "Unsupported frontend action")
+      ipcRenderer.send("desktop:workspace-frontend-vendor-result", requestId, { value: true, error: null })
+    } catch (cause) {
+      ipcRenderer.send("desktop:workspace-frontend-vendor-result", requestId, { value: null,
+        error: normalize_error(cause, { source: "desktop", operation: "vendor_conversation" }) })
+    }
+  })()
+})
+
 ipcRenderer.on("desktop:chat-surface-navigation", (_event, value: unknown) => {
   if (!object(value) || typeof value.surfaceId !== "string" || !object(value.intent)
     || value.intent.type !== "new_conversation" || typeof value.intent.repositoryPath !== "string")
@@ -266,39 +403,6 @@ ipcRenderer.on("desktop:update-overlay-action", (_event, action: unknown) => {
     window.dispatchEvent(new CustomEvent("hh:update-native-action", { detail: action }))
 })
 
-/** Host-origin agent operations are delivered to the actual view owner.
- * Reply only after the catalog was rendered or the extension finished mounting.
- */
-ipcRenderer.on("desktop:extension-agent-command", (_event, request: unknown) => {
-  if (!object(request) || typeof request.requestId !== "string" ||
-    !/^[0-9a-f-]{36}$/i.test(request.requestId)) return
-  void (async () => {
-    try {
-      if (request.method !== "refresh" && request.method !== "open" && request.method !== "reload")
-        throw error("extension_agent_view", "Unknown renderer extension operation")
-      await shellReady
-      if (!extensionUi) throw error("extension_agent_view", "Extension outlet is not mounted")
-      await extensionUi.refreshCatalog(true)
-      if (request.method === "open") {
-        if (typeof request.extensionId !== "string" ||
-          request.conversationId !== undefined && typeof request.conversationId !== "string")
-          throw error("extension_agent_view", "Invalid activation target")
-        await extensionUi.openInstalled(request.extensionId, request.conversationId as string | undefined)
-      }
-      if (request.method === "reload") {
-        if (typeof request.extensionId !== "string")
-          throw error("extension_agent_view", "Missing extension reload identity")
-        await extensionUi.reloadInstalled(request.extensionId)
-      }
-      ipcRenderer.send("desktop:extension-agent-ack", { requestId: request.requestId,
-        value: true, error: null })
-    } catch (cause) {
-      ipcRenderer.send("desktop:extension-agent-ack", { requestId: request.requestId,
-        value: null, error: normalize_error(cause, { source: "desktop", operation: "extension_agent_view" }) })
-    }
-  })()
-})
-
 /** Host owns state of each frame, never the plugin content in it. */
 function setLayoutState(state: DesktopPanelState): void {
   if (!["closed", "loading", "ready"].includes(state.panel) || typeof state.rail !== "boolean")
@@ -329,7 +433,7 @@ function createHostShell(): void {
   styles.id = "hh-host-layout-styles"
   styles.textContent = hostCss + "\n" + frameCss + "\n" + panelCss + "\n" + extensionCss + "\n" + extensionTabsCss
     + "\n" + extensionNotificationCss + "\n" + navigationCss + "\n" + overviewCss
-    + "\n" + renderIsolationCss + "\n" + updateCss
+    + "\n" + renderIsolationCss + "\n" + updateCss + "\n" + applicationRailCss
   document.head.append(styles)
   const titlebar = document.querySelector<HTMLElement>(".desktop-titlebar")
   if (!titlebar) throw error("navigation_history", "Desktop titlebar is missing")
@@ -374,7 +478,7 @@ function createHostShell(): void {
     <button id="hh-host-right-toggle" type="button" class="hh-right-panel-toggle"
       aria-label="Mở Right Panel" aria-expanded="false" aria-pressed="false" title="Right Panel"></button>`
   root.append(shell)
-  workspaceFrame = installWorkspaceFrameOwner(document.getElementById("hh-host-workspace")!)
+  installWorkspaceUpdateControls(topbar)
   updateUi = installDesktopUpdateViewOwner({
     normalizeError: normalize_error,
     language: languageOwner,
@@ -438,6 +542,8 @@ function createHostShell(): void {
     onPresentationChange: snapshot => {
       void chatSurfaceResult<true>("desktop:chat-surface-overview-present", snapshot)
         .catch(cause => extensionUi?.report(cause))
+      if (disposeIndependentVendorSurfaces)
+        ipcRenderer.send("desktop:workspace-frontend-overview-present", snapshot)
     },
     overlay: { stack: overlayStack, layer: HOST_OVERLAY_LAYER.overview },
   })
@@ -473,6 +579,8 @@ function createHostShell(): void {
   window.addEventListener("unload", () => {
     dismissHostOverlayFromNativeChild = null
     chatSurfaceWebviews.dispose()
+    disposeIndependentVendorSurfaces?.(); disposeIndependentVendorSurfaces = undefined
+    disposeWorkspaceFrontend?.(); disposeWorkspaceFrontend = undefined
     disposePanelToggle(); updateUi?.dispose(); updateUi = null; workspaceFrame?.dispose(); workspaceFrame = null
     overviewUi?.dispose(); extensionUi?.dispose(); dispose()
     contributions.clear(); contributions.disposeRetained()
@@ -491,7 +599,89 @@ function createHostShell(): void {
       || typeof entry.pluginId !== "string" || typeof entry.url !== "string"
       || typeof entry.embeddedScript !== "string" || typeof entry.embeddedStyle !== "string")
       throw error("mount_workspace", "Default workspace entry is invalid")
-    await workspaceContributions.mount(entry.pluginId, entry.url, entry.embeddedScript, entry.embeddedStyle)
+    if ("independentFrontend" in entry && entry.independentFrontend === true) {
+      document.documentElement.dataset.independentWorkspace = "true"
+      // Preserve original positions: the native guest mirrors only the
+      // controls that fall inside its rectangle. Host retains their actions.
+      const updateButton = document.getElementById("hh-host-update-button")!
+      const publishChrome = () => ipcRenderer.send("desktop:workspace-frontend-chrome", {
+        rightOpen: shell.dataset.rightPanelOpen === "true",
+        update: { phase: updateButton.dataset.updatePhase ?? "",
+          title: updateButton.title, busy: updateButton.getAttribute("aria-busy") === "true" },
+      })
+      const chromeObserver = new MutationObserver(publishChrome)
+      chromeObserver.observe(shell, { attributes: true, attributeFilter: ["data-right-panel-open"] })
+      chromeObserver.observe(updateButton, { attributes: true, attributeFilter: ["data-update-phase", "title", "aria-busy"] })
+      const chromeReady = () => {
+        publishChrome()
+        if (overviewUi) ipcRenderer.send("desktop:workspace-frontend-overview-present", overviewUi.getPresentation())
+      }
+      ipcRenderer.on("desktop:workspace-frontend-ready", chromeReady)
+      installIndependentVendorSurfaces()
+      const split = installDesktopApplicationLayout({
+        outlet: document.getElementById("hh-host-workspace")!, topbar,
+        visit(view) {
+          const conversationId = activeRepositories.current()?.conversationId
+          if (conversationId) history?.visit({ view, conversationId })
+        },
+        subscribeLocale: receive => languageOwner.subscribe(receive),
+        async geometry(rect) {
+          const receipt: Result<true> = await ipcRenderer.invoke("desktop:application-layout", rect)
+          if (receipt.error) throw receipt.error
+          if (receipt.value !== true) throw error("workspace_frontend_geometry", "Missing native view geometry receipt")
+        },
+        async control(visible) {
+          const receipt: Result<{ revision: number; visible: boolean }> = await ipcRenderer.invoke("desktop:workspace-frontend-navigation", visible)
+          if (receipt.error) throw receipt.error
+          if (!receipt.value) throw error("workspace_frontend_navigation", "Missing renderer receipt")
+          return receipt.value
+        },
+        onReady(receive) {
+          const listener = (_event: Electron.IpcRendererEvent, ready: boolean) => receive(ready === true)
+          ipcRenderer.on("desktop:workspace-frontend-ready", listener)
+          return () => { ipcRenderer.removeListener("desktop:workspace-frontend-ready", listener) }
+        },
+        report: cause => extensionUi?.report(cause),
+      })
+      const stopHistory = history?.setNavigateHandler(async location => {
+        // Only conversation selection belongs to Workspace. Application tabs
+        // are restored entirely by the Host, without mounting UI there.
+        if (activeRepositories.current()?.conversationId !== location.conversationId) {
+          const result: Result<true> = await ipcRenderer.invoke("desktop:workspace-frontend-history-restore", { ...location, view: "home" })
+          if (result.error) throw result.error
+          if (result.value !== true) throw error("workspace_history", "Missing navigation restore receipt")
+        }
+        split.setView(location.view)
+      })
+      window.addEventListener("unload", () => {
+        chromeObserver.disconnect()
+        ipcRenderer.removeListener("desktop:workspace-frontend-ready", chromeReady)
+        stopHistory?.()
+      }, { once: true })
+      const header = installWorkspaceHeader({
+        outlet: split.chatPane,
+        externalTitle: true,
+        attachOverview: anchor => overviewUi!.attachHeader(anchor),
+        async newChat() {
+          const response: Result<true> = await ipcRenderer.invoke("desktop:workspace-frontend-header-action", "new-chat")
+          if (response.error) throw response.error
+          if (response.value !== true) throw error("workspace_header", "Missing action receipt")
+        },
+        report: cause => extensionUi?.report(cause),
+      })
+      const receiveHeader = (_event: Electron.IpcRendererEvent, state: WorkspaceHeaderState) => {
+        header.update(state)
+      }
+      ipcRenderer.on("desktop:workspace-frontend-header-state", receiveHeader)
+      disposeWorkspaceFrontend = () => {
+        ipcRenderer.removeListener("desktop:workspace-frontend-header-state", receiveHeader)
+        header.dispose()
+        split.dispose()
+      }
+    } else {
+      workspaceFrame = installWorkspaceFrameOwner(document.getElementById("hh-host-workspace")!)
+      await workspaceContributions.mount(entry.pluginId, entry.url, entry.embeddedScript, entry.embeddedStyle)
+    }
     if ("remoteUrl" in entry && typeof entry.remoteUrl === "string") {
       const url = entry.remoteUrl
       remoteLinkButton.addEventListener("click", () => {
@@ -527,7 +717,7 @@ if (document.getElementById("root")) {
   createHostShell()
 }
 
-contextBridge.exposeInMainWorld("desktopNative", {
+const desktopNative = {
   requestChat: (request: import("@hh/desktop-protocol/types").DesktopRequest) =>
     ipcRenderer.invoke("desktop:chat-request", request),
   shellReady: () => shellReady,
@@ -617,6 +807,7 @@ contextBridge.exposeInMainWorld("desktopNative", {
         if (result.error) throw result.error
         const entries = result.value as { id: string; installed: boolean }[]
         if (entries.some(entry => entry.id === id && entry.installed)) {
+          if (disposeIndependentVendorSurfaces) setLayoutState({ panel: "ready", rail: true })
           requestedVendorConversations.set(id, conversation.id)
           try { await extensionUi.openInstalled(id) }
           finally { if (requestedVendorConversations.get(id) === conversation.id) requestedVendorConversations.delete(id) }
@@ -685,7 +876,8 @@ contextBridge.exposeInMainWorld("desktopNative", {
       ? ipcRenderer.invoke("desktop:copy-text", value)
       : copyTextWithChunks(value, request =>
         ipcRenderer.invoke("desktop:copy-text-chunks", request)),
-})
+}
+contextBridge.exposeInMainWorld("desktopNative", desktopNative)
 contextBridge.exposeInMainWorld("hostViewRegistry", {
   async openExternalUrl(extensionId: string, url: string): Promise<void> {
     // Reusable HTTPS opener for registered views; no extension-name branches.

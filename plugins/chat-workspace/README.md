@@ -5,30 +5,25 @@ From the repository root: `npm run chat:install`, `npm run chat:build`,
 `npm run chat:check`. npm owns installation; Bun remains a build/test tool.
 
 Production composition and the renderer application/request buffer live in
-[`package/chat-workspace`](../../package/chat-workspace/README.md). Reusable
+[`workspace-frontend`](../../workspace-frontend/README.md). Reusable
 React presenters, CSS and dictionaries now belong to the independent
 [`@hh/chat-ui-react`](../../package/chat-ui-react/README.md) SDK.
-The Desktop Host still launches this as a separately running embedded plugin:
-`plugin.json` and `src/plugin.public.ts` expose the manifest and renderer
-descriptor. Electron Host starts `dist/backend/main.mjs` using its own
-Electron executable with `ELECTRON_RUN_AS_NODE=1`; the Node/esbuild
-backend bundle delegates lifecycle to `package/chat-workspace/src/runtime.public.ts`.
-Neither the Chat Workspace Session owner nor the SQLite worker runs in Bun.
+The Desktop Host embeds the renderer exposed by `plugin.json` and
+`src/plugin.public.ts`. The separately running
+[`workspace-backend`](../../workspace-backend/README.md) Rust executable owns
+Workspace requests, local state and SSE events. There is no TypeScript Desktop
+Workspace backend or Node service bundle. `npm run build:desktop` builds the
+public UI SDKs and Desktop renderer only.
 
-Desktop invokes independent [`conversation-store`](../../lib/conversation-store/README.md)
-and [`session-runtime-v2`](../../lib/session-runtime-v2/README.md)
-through **public library APIs** and a bounded in-process request queue.
-These providers have no plugin manifests, Plugin Loader or Plugin Service
-runtime, and MCP state belongs to `lib/mcp-workspace`.
-The separate native Session, terminal and MCP runtimes still use Message Hub
-where there is an actual process boundary.
+The separate CLI/TUI and repository integration fixtures in `tests/desktop-renderer` retain their own lifecycles.
+They are not a fallback for the Rust Desktop Workspace backend.
 
 The legacy Plugin Service RPC client has been preserved solely under
-`test/support/legacy_plugin_service.ts` to exercise cross-process
+`tests/desktop-renderer/test/support/legacy_plugin_service.ts` to exercise cross-process
 compatibility. Desktop production code does not import it.
 
 `src/index.ts` and `src/protocol.ts` are compatibility re-exports.
-`src/production_web`, `demo`, `cli`, `test` and `scripts`
+`cli`, `scripts` and repository integration fixtures
 are legacy previews, CLI/TUI or build/test adapters, **not** owners of the
 Desktop presentation or data pipeline.
 

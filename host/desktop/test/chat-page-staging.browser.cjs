@@ -10,20 +10,20 @@ if (!process.versions.electron) {
   fs.mkdirSync(audit, { recursive: true })
   const directory = fs.mkdtempSync(path.join(audit, "chat-page-staging-"))
   try {
-    const source = path.join(root, "package/chat-ui-react/src/presentation/chat_container/container.public.tsx").replaceAll("\\", "/")
-    const presentation = path.join(root, "package/chat-workspace/src/ui/presentation.public.ts").replaceAll("\\", "/")
-    const react = require.resolve("react", { paths: [path.dirname(source)] }).replaceAll("\\", "/")
-    const dom = require.resolve("react-dom/client", { paths: [path.dirname(source)] }).replaceAll("\\", "/")
-    const toolBoundary = process.argv.includes("--tool-boundary")
+    const source = path.join(root, "tests/desktop-renderer/test/support/composed_chat_container.ts").replaceAll("\\", "/")
+    const presentation = path.join(root, "workspace-frontend/src/ui/presentation.public.ts").replaceAll("\\", "/")
+    const errorBoundary = process.argv.includes("--error-boundary")
+    const toolBoundary = process.argv.includes("--tool-boundary") || errorBoundary
     const toolTail = process.argv.includes("--tool-tail")
     const newestFollow = process.argv.includes("--newest-follow")
     fs.writeFileSync(path.join(directory, "fixture.tsx"), [
-      'import { createElement } from '+JSON.stringify(react),
-      'import { createRoot } from '+JSON.stringify(dom),
+      'import { createElement } from "react"',
+      'import { createRoot } from "react-dom/client"',
       'import { ChatContainer } from '+JSON.stringify(source),
       'import { createChatRenderBuffer, selectionCore } from '+JSON.stringify(presentation),
       'const initial=Array.from({length:50},(_,i)=>({id:"row-"+i,type:"reply",content:"Row "+i+" Historical content ".repeat(14)}))',
-      ...(toolBoundary ? ['initial[0]={id:"row-0",type:"tool",name:"read",payload:{filePath:"fixture.ts",offset:0,limit:3,output:"Read test output"}}'] : []),
+      ...(errorBoundary ? ['initial[0]={id:"row-0",type:"error",sendId:"send-0",error:{source:"fixture",operation:"send",type:"system_error",message:"Historical send failure",data:[],causes:[]}}']
+        : toolBoundary ? ['initial[0]={id:"row-0",type:"tool",name:"read",payload:{filePath:"fixture.ts",offset:0,limit:3,output:"Read test output"}}'] : []),
       ...(!toolBoundary ? ['initial[0]={id:"row-0",type:"thinking",content:"Expanded thinking content. ".repeat(250),seconds:11}'] : []),
       ...(toolTail ? ['initial[37]={id:"row-37",type:"tool",name:"read",payload:{filePath:"fixture.ts",offset:0,limit:3,output:"Read test output"}}'] : []),
       'const buffer=createChatRenderBuffer(initial)',
@@ -38,8 +38,9 @@ if (!process.versions.electron) {
       '} }},scrollMode:"tui",transcriptLoading:false,composerItems:[]})',
       'createRoot(document.getElementById("root")).render(render())',
     ].join("\n"))
-    const built = spawnSync("bun", ["build", path.join(directory, "fixture.tsx"),
-      "--target", "browser", "--outdir", directory], { cwd: root, encoding: "utf8", windowsHide: true })
+    const built = spawnSync(process.execPath, ["--input-type=module", "-e",
+      `import {createRequire} from "node:module"; import {browserReactPeers} from "./plugins/chat-workspace/scripts/react-peers.ts"; const {build}=createRequire(new URL("./host/desktop/package.json",import.meta.url))("esbuild"); await build({entryPoints:[${JSON.stringify(path.join(directory,"fixture.tsx"))}],outdir:${JSON.stringify(directory)},bundle:true,platform:"browser",format:"esm",target:"chrome130",plugins:[browserReactPeers],loader:{".woff":"file",".woff2":"file",".ttf":"file",".svg":"file",".png":"file"},define:{"process.env.NODE_ENV":JSON.stringify("production")}})`],
+      { cwd: root, encoding: "utf8", windowsHide: true })
     assert.equal(built.status, 0, built.stdout + built.stderr)
     fs.writeFileSync(path.join(directory, "index.html"), '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./fixture.css"><style>html,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}</style></head><body><div id="root"></div><script type="module" src="./fixture.js"></script></body></html>')
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
@@ -57,12 +58,13 @@ if (!process.versions.electron) {
   ;(async () => {
     await app.whenReady()
     const skeletonOnly = process.argv.includes("--skeleton-only")
-    const toolBoundary = process.argv.includes("--tool-boundary")
+    const toolBoundary = process.argv.includes("--tool-boundary") || process.argv.includes("--error-boundary")
     const toolTail = process.argv.includes("--tool-tail")
     const newestFollow = process.argv.includes("--newest-follow")
     const win = new BrowserWindow({ show: false, width: 1040, height: 760,
       webPreferences: { backgroundThrottling: false } })
     try {
+      win.webContents.on("console-message", event => { if(event.level >= 2) console.error("PAGE", event.message) })
       await win.loadFile(path.join(process.argv[2], "index.html"))
       const result = await win.webContents.executeJavaScript(`(async () => {
         const debug=[]
@@ -79,6 +81,16 @@ if (!process.versions.electron) {
             requests:window.probe?.requests,panes:document.querySelectorAll(".chat-transcript").length,
             diagnostics:window.probeDiagnostics?.()}))}
         const active=()=>document.querySelector(".chat-transcript:not(.chat-transcript--staged)")
+        // Each synthetic wheel represents a completed gesture. Opt out of
+        // its interpolation only during dispatch; keep the actual CSS
+        // media preference unchanged for the skeleton animation assertions.
+        const wheel=(node,deltaY)=>{
+          const originalMatchMedia=window.matchMedia;
+          window.matchMedia=query=>query==="(prefers-reduced-motion: reduce)"
+            ? {matches:true}:originalMatchMedia.call(window,query);
+          try{node.dispatchEvent(new WheelEvent("wheel",{deltaY,bubbles:true,cancelable:true}))}
+          finally{window.matchMedia=originalMatchMedia}
+        }
         const visibleRows=node=>[...node.querySelectorAll(".transcript-inner > .transcript-row[data-row-id]")]
         const complete=node=>{
           const viewport=node.getBoundingClientRect(),h=node.clientHeight
@@ -98,7 +110,7 @@ if (!process.versions.electron) {
         if(${JSON.stringify(toolBoundary)}) {
           await wait(()=>active()&&visibleRows(active()).length===50,"Tool boundary initial rows")
           const original=active()
-          original.dispatchEvent(new WheelEvent("wheel",{deltaY:-200000,bubbles:true,cancelable:true}))
+          wheel(original,-200000)
           await wait(()=>window.probe.requests.length===1,"Tool boundary page request")
           const previous=complete(original)
           const tools=Array.from({length:12},(_,i)=>({
@@ -129,7 +141,7 @@ if (!process.versions.electron) {
         node.querySelector(".chat-thinking__summary").click()
         await wait(()=>node.querySelector(".chat-thinking__summary[aria-expanded=false]"),
           "Could not collapse the existing thinking row")
-        node.dispatchEvent(new WheelEvent("wheel",{deltaY:-200000,bubbles:true,cancelable:true}))
+        wheel(node,-200000)
         await wait(()=>window.probe.requests.length===1,"Page request")
         await wait(()=>node.querySelector(".chat-page-transaction[data-phase=requested] .chat-page-transaction__skeleton"),
           "Skeleton must appear inside the original pane when a page is requested")
@@ -189,7 +201,7 @@ if (!process.versions.electron) {
         if(oldRows.length!==50 || !oldTop&&oldTop!==0)throw Error("Page was changed before staging")
         // Reverse direction: trim only the distant older page, preserving
         // both visible boundary IDs. The same two-ruler invariant must hold.
-        current.dispatchEvent(new WheelEvent("wheel",{deltaY:200000,bubbles:true,cancelable:true}))
+        wheel(current,200000)
         await wait(()=>window.probe.requests.length===2,"Newer page request")
         await wait(()=>document.querySelector(".chat-transcript-region")?.dataset.pagePhase==="requested",
           "Newer page requested phase")
@@ -291,8 +303,7 @@ if (!process.versions.electron) {
         if(${JSON.stringify(newestFollow)}){
           // Once the reader REALLY reaches the last page's physical bottom,
           // ordinary follow-bottom should work again for future tail updates.
-          reversed.dispatchEvent(new WheelEvent("wheel",
-            {deltaY:200000,bubbles:true,cancelable:true}))
+          wheel(reversed,200000)
           await wait(()=>reversed.scrollHeight-reversed.clientHeight-reversed.scrollTop<=2,
             "Reader reaches actual latest-page bottom")
           const tail=window.probe.buffer.snapshot().find(item=>item.id==="row-49")
@@ -319,7 +330,7 @@ if (!process.versions.electron) {
         // bottom, and unowned programmatic changes are intentionally restored.
         reversed.dispatchEvent(new KeyboardEvent("keydown",{key:"PageUp",bubbles:true}))
         window.probe.inlineReply=true
-        reversed.dispatchEvent(new WheelEvent("wheel",{deltaY:-100000,bubbles:true,cancelable:true}))
+        wheel(reversed,-100000)
         const inlineSnapshot=complete(reversed)
         await wait(()=>window.probe.requests.length===3,"Inline third page request "+JSON.stringify({
           scrollTop:reversed.scrollTop,max:reversed.scrollHeight-reversed.clientHeight,

@@ -44,7 +44,6 @@ function fixture(options: { install?: boolean; failValidation?: boolean } = {}) 
     getPanel: () => ({ extensionId: "sample" }),
     closeExtension: async () => { events.push("close") },
     closeRetainedExtension: async () => { events.push("close-retained") },
-    notifyRenderer: async (method: string) => { events.push("notify:" + method) },
     resultError: (cause: unknown) => ({ value: null, error: {
       type: "test_error", message: String(cause),
     } }),
@@ -52,11 +51,11 @@ function fixture(options: { install?: boolean; failValidation?: boolean } = {}) 
   return { events, handler: createDesktopAgentDeploySupport(dependencies).handleAgentExtensionCommand }
 }
 
-test("publish-only builds and refreshes without evicting a resident extension", async () => {
+test("publish-only returns receipt without evicting a resident extension", async () => {
   const { handler, events } = fixture()
   const result = await handler({ method: "deploy", extensionId: "sample", install: false })
   expect(result.error).toBeNull()
-  expect(events).toEqual(["build", "notify:refresh"])
+  expect(events).toEqual(["build"])
 })
 
 test("approved install validates a candidate before transferring ownership", async () => {
@@ -65,7 +64,7 @@ test("approved install validates a candidate before transferring ownership", asy
   expect(result.error).toBeNull()
   expect(events).toEqual([
     "build", "stage", "validate", "models", "close",
-    "close-retained", "promote", "install", "discard", "notify:reload",
+    "close-retained", "promote", "install", "discard",
   ])
 })
 
@@ -76,9 +75,9 @@ test("invalid candidate never closes or replaces a running extension", async () 
   expect(events).toEqual(["build", "stage", "validate", "discard"])
 })
 
-test("agent open uses installed extension and skips the deployment path", async () => {
+test("agent cannot activate the frontend and gets an explicit error", async () => {
   const { handler, events } = fixture()
   const result = await handler({ method: "open", extensionId: "sample", conversationId: "conversation-a" })
-  expect(result.error).toBeNull()
-  expect(events).toEqual(["notify:open"])
+  expect(result.error).not.toBeNull()
+  expect(events).toEqual([])
 })

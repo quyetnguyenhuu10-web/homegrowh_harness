@@ -7,11 +7,11 @@ use std::collections::HashSet;
 fn trusted(name: &str) -> bool {
     matches!(
         name,
-        "ExtensionDeploy" | "ExtensionList" | "ExtensionOpen" | "SendMessage" | "ListConversations"
+        "ExtensionDeploy" | "ExtensionList" | "SendMessage" | "ListConversations"
     )
 }
 pub(crate) fn requires_stage(name: &str) -> bool {
-    matches!(name, "ExtensionDeploy" | "ExtensionList" | "ExtensionOpen")
+    matches!(name, "ExtensionDeploy" | "ExtensionList")
 }
 fn invalid(name: &str, message: &str) -> HHError {
     HHError::new("desktop_session", name, "validation_error", message)
@@ -31,7 +31,6 @@ fn external_error(name: &str, args: &Value) -> HHError {
     {
         if args.keys().any(|k| match name {
             "ExtensionDeploy" => !matches!(k.as_str(), "extensionId" | "install"),
-            "ExtensionOpen" => k != "extensionId",
             _ => true,
         }) {
             return invalid(name, "Unexpected extension tool argument");

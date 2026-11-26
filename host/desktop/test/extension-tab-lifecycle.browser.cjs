@@ -28,7 +28,7 @@ async function run() {
       '<div id="hh-extension-content"><section id="hh-extension-view"></section></div>' +
       '<nav id="hh-extension-rail"></nav></div></div></div></body>'))
     const js = buildSync({ stdin: { contents:
-      'import { createExtensionWorkspace } from "./host/desktop/src/extension_workspace.owner.ts"; import { createExtensionTabs, EXTENSION_STORE_ID } from "./host/desktop/src/extension_tabs.owner.ts"; import { createExtensionNotifications } from "./host/desktop/src/extension_notifications.owner.ts"; window.makeWorkspace = (execute, contributions, copyRaw, catalogChanged, searchHistory) => createExtensionWorkspace(execute, contributions, copyRaw, catalogChanged, searchHistory, { createTabs: createExtensionTabs, createNotifications: createExtensionNotifications, extensionStoreId: EXTENSION_STORE_ID });',
+      'import { createExtensionWorkspace } from "./host/desktop/src/extension_workspace.owner.ts"; import { createExtensionTabs, EXTENSION_STORE_ID } from "./host/desktop/src/extension_tabs.owner.ts"; import { createExtensionNotifications } from "./host/desktop/src/extension_notifications.owner.ts"; import { is_hh_error, normalize_error } from "./package/error_contract/src/error.public.ts"; window.makeWorkspace = (execute, contributions, copyRaw, catalogChanged, searchHistory) => createExtensionWorkspace(execute, contributions, copyRaw, catalogChanged, searchHistory, { createTabs: createExtensionTabs, createNotifications: (content,copy) => createExtensionNotifications(content,copy,{isError:is_hh_error,normalizeError:(cause,operation)=>normalize_error(cause,{source:"desktop",operation})}), extensionStoreId: EXTENSION_STORE_ID });',
       resolveDir: root, sourcefile: "extension-tab-lifecycle.ts", loader: "ts" },
       bundle: true, format: "iife", platform: "browser", write: false }).outputFiles[0].text
     await win.webContents.executeJavaScript(js)
@@ -39,12 +39,13 @@ async function run() {
         version:'1',icon:'git',view:'right.panel',location:'Right Panel',
         capability:'panel.right',installed:true,startup:id==='beta'?'retain':undefined}));
       const mounted=[],disposed=[],closed=[],parked=new Map(),parkedBackend=new Map();
-      let shown=null,backend=null,sequence=0;
+      let shown=null,backend=null,sequence=0,openGate=null;
       const contributions={
         current:()=>shown, switchLifecycle:()=>shown==='beta'?'retain':'dispose',
         lifecycleOf:id=>id==='beta'?'retain':'dispose',
         tabModeOf:id=>id==='gamma'?'independent':undefined,
         isRetained:id=>parked.has(id),
+        ownsView:id=>shown===id||parked.has(id),
         park(){
           if(!shown)return false;
           const outlet=document.getElementById('hh-extension-view');
@@ -85,6 +86,7 @@ async function run() {
           return {value:{assetUrl:'http://127.0.0.1:12345/'+old.id+'/panel.html'},error:null};
         }
         if(cmd.method==='open'){
+          if(openGate?.id===cmd.extensionId){openGate.started();await openGate.wait;}
           backend={id:cmd.extensionId,instance:++sequence};
           return {value:{reused:false,assetUrl:'http://127.0.0.1:12345/'+backend.id+'/panel.html',
             script:'embedded.js',style:'embedded.css'},error:null};
@@ -176,8 +178,22 @@ async function run() {
         activated[0].action!=='activate' ||
         activated[0].tabKey!==Number(active().dataset.tabKey))
         throw Error('Async tab listener readiness did not replay the exact active Host tab key');
-      return {...baseline,retainedConnected:beta.isConnected,tabCount:tabs().length,
-        newlyInstalledTab:active().querySelector('.hh-extension-tab-title-text').textContent};
+      const newlyInstalledTab=active().querySelector('.hh-extension-tab-title-text').textContent;
+      // A live agent request cannot mount into a conversation selected after
+      // the request. Delay the finite Runtime receipt at a deterministic gate.
+      entries.push({id:'delta',name:'DELTA',description:'agent target',version:'1',icon:'git',
+        view:'right.panel',location:'Right Panel',capability:'panel.right',installed:true});
+      await workspace.refreshCatalog(true);
+      let started,release;
+      const received=new Promise(done=>started=done);
+      openGate={id:'delta',started,wait:new Promise(done=>release=done)};
+      const activation=workspace.openInstalled('delta','conversation-b').then(()=>false,()=>true);
+      await received;
+      workspace.setConversation('conversation-c');
+      release();
+      if(!await activation || mounted.includes('delta') || shown==='delta')
+        throw Error('Stale agent activation mounted after conversation navigation');
+      return {...baseline,retainedConnected:beta.isConnected,tabCount:tabs().length,newlyInstalledTab};
     })()`)
     assert.deepEqual(Array.from(result.mounted), ["alpha", "beta", "alpha"], JSON.stringify(result))
     assert.deepEqual(Array.from(result.disposed), ["alpha", "alpha"], JSON.stringify(result))

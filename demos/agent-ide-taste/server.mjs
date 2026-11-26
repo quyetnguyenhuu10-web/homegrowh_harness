@@ -25,9 +25,9 @@ const sourceCss = new Map([
 ]);
 const sourceFiles = new Map([
   ["tabs", "host/desktop/src/extension_tabs.css"],
-  ["rail", "package/chat-workspace/src/presentation/navigation/home_rail.css"],
+  ["rail", "package/chat-ui-react/src/presentation/navigation/home_rail.css"],
   ["browser", "plugins/browser/src/panel/embedded.ts"],
-  ["chat", "package/chat-workspace/src/presentation/chat_container/theme.css"],
+  ["chat", "package/chat-ui-react/src/presentation/chat_container/theme.css"],
   ["review", "plugins/github/src/changes/changes.public.tsx"],
   ["shell", "host/desktop/src/desktop_shell.css"],
 ]);

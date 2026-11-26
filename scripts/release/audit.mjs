@@ -28,11 +28,11 @@ const extensionPackages = extensions.map(item => {
   return "plugins/" + directory;
 });
 export const appPackages = [...new Set([
-  "package/chat-workspace", "package/plugin", "package/error_contract",
+  "package/plugin", "package/error_contract",
   "package/desktop_protocol", "package/tools",
-  "lib/conversation-store", "lib/session-runtime-v2", "lib/mcp-workspace",
+  "lib/mcp-workspace",
   "lib/message_hub", "lib/model_protocol",
-  "plugins/chat-workspace", ...extensionPackages,
+  ...extensionPackages,
 ])];
 export const requiredFiles = [
   "lib/tool-status/package.json", "lib/tool-status/dist/tool_status.public.js",
@@ -41,16 +41,24 @@ export const requiredFiles = [
   "lib/parse-token/package.json", "lib/parse-token/dist/parse_token.public.js",
   "lib/parse-token/dist/parse_token.public.d.ts", "lib/parse-token/dist/token.json",
   "host/desktop/dist/main.cjs", "host/desktop/dist/preload.cjs",
+  "host/desktop/dist/workspace_frontend_preload.cjs",
+  "host/desktop/dist/desktop_application_preload.cjs",
+  ...["home", "mcp", "personalization"].flatMap(tab => ["html", "js", "css"].map(ext => "host/desktop/dist/applications/" + tab + "." + ext)),
+  "workspace-frontend/server.mjs", "workspace-frontend/surface-process.mjs", "workspace-frontend/dist/index.html",
   "host/desktop/homegrowth_harness.ico", "plugins/chat-workspace/dist/plugin.mjs",
+  "plugins/chat-workspace/plugin.json",
   "plugins/chat-workspace/dist/desktop/index.html",
   "session-backend/build/release/hh-root-transport-g4.exe",
   "workspace-backend/build/release/hh-chat-backend.exe",
+  "vendor-backend/target/release/hh-vendor-backend.exe",
   "session-backend/configs/backend.toml", "session-backend/configs/model_protocol.json",
   "session-backend/configs/protocol", "session-backend/configs/tool_results.json",
   "workspace-backend/standalone/configs/model_protocol.json",
   "workspace-backend/standalone/configs/tool_results.json", "workspace-backend/standalone/assets",
   "package/plugin/dist/index.js", "package/plugin/dist/process_buffer.public.js",
-  "package/plugin/runtime/process_buffer.mjs", "host/desktop/runtime/managed_worker.mjs",
+  "package/plugin/runtime/process_buffer.mjs",
+  "host/runtime/target/release/hh-host-runtime.exe",
+  "host/runtime/runtime/execution_worker.mjs",
   "configs/model_protocol.json",
   "configs/tool_results.json", "configs/extension.toml", "COMPACTION.md",
 ];

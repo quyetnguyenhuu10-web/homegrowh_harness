@@ -26,7 +26,7 @@ async function run() {
   // Inject the REAL generic ChatUI renderer into this minimal child. No
   // vendor-specific rendering/DOM imitation is used by the fixture.
   const uiSource = readFileSync(resolve(root,
-    "package/chat-workspace/src/ui/native_chat_ui.ts"), "utf8")
+    "workspace-frontend/src/ui/native_chat_ui.ts"), "utf8")
     .replace(/^import type[^\n]*\n/gm,"").replace(/^export /gm,"")
   const uiScript = transformSync(uiSource,{loader:"ts"}).code
   const compiled = buildSync({

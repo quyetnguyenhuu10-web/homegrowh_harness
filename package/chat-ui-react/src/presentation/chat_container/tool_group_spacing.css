@@ -559,6 +559,12 @@
 .hh-chat-container .execute-status-tool-run > .execute-reason-run:first-child > .execute-reason-branch:first-child .execute-reason-label {
   padding-top: 0;
 }
+/* When the final Goal is collapsed, its label is the visible end of the
+ * run. The outer row already supplies the 12px reply boundary, just as
+ * at the leading edge. Keep the inset when child tools are visible. */
+.hh-chat-container .execute-status-tool-run > .execute-reason-run:last-child > .execute-reason-branch:last-child:has(> .execute-reason-children[hidden]) > .execute-reason-label {
+  padding-bottom: 0;
+}
 /* Move the first Goal and its rail by the exact same 9+9px reduction.
  * Subsequent Goals keep their original position and inter-status rhythm. */
 .hh-chat-container .execute-status-tool-run > .execute-reason-run:first-child > .execute-reason-branch:first-child .execute-reason-marker {

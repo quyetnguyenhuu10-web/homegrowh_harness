@@ -1,5 +1,7 @@
 # Kiểm chứng bằng máy: tách Chat Workspace thành package/lib cho Server thống nhất
 
+> **Đã được thay thế (2026-11-25):** Web PC và Mobile hiện dùng chung Workspace Backend Rust qua HTTP/SSE. Hai package backend fork trong hồ sơ này đã bị loại bỏ; các lệnh và kết quả bên dưới chỉ mô tả kiến trúc lịch sử.
+
 **Ngày kiểm chứng:** 2026-11-19  
 **Môi trường:** Windows, Node.js `v24.19.0`, Bun `1.3.14`  
 **Trạng thái:** **Chứng minh được ranh giới core/backend và HTTP transport; chưa chứng minh toàn bộ Gateway production.**

@@ -6,7 +6,8 @@
     "jsx": "react-jsx",
     "paths": {
       "@hh/desktop-protocol": ["../../package/desktop_protocol/src/protocol.public.ts"],
-      "@hh/desktop-protocol/types": ["../../package/desktop_protocol/src/protocol.contract.ts"]
+      "@hh/desktop-protocol/types": ["../../package/desktop_protocol/src/protocol.contract.ts"],
+      "@hh/chat-client/receipts": ["../../package/chat-client/dist/receipts.public"]
     },
     "strict": true,
     "skipLibCheck": true,
@@ -19,11 +20,6 @@
     "types": []
   },
   "include": [
-    "src",
-    "../../package/chat-workspace/src/ui",
-    "demo"
-  ],
-  "exclude": [
-    "desktop/backend"
+    "src"
   ]
 }

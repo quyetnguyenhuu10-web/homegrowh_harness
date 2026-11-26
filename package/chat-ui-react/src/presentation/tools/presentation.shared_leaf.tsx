@@ -30,7 +30,8 @@ export function ToolFrame({ title, icon, subject, outcome, preview, meta, childr
   const tone = status === "running" ? "running" : "neutral"
   return <section className={`tool-row tone-${tone}${className ? ` ${className}` : ""}`}>
     <button type="button" className="tool-header" disabled={!toggle}
-      aria-expanded={toggle ? open : undefined} onClick={() => setOpen((current) => !current)}>
+      aria-expanded={toggle ? open : undefined} data-tool-default-collapsed={toggle && !initiallyOpen ? "true" : undefined}
+      onClick={() => setOpen((current) => !current)}>
       <span className="tool-indicator" data-tool-icon={typeof icon === "string" ? icon : "custom"}>
         {typeof icon === "string" ? <IconView name={icon} size={15}/> : icon}
       </span>

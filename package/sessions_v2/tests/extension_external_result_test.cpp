@@ -126,7 +126,7 @@ CompactionResult fixture_request(const std::string&, TransportProvider, const st
                              {"function",
                               {{"name", "Execute"},
                                {"arguments",
-                                R"({"statusMessage":"Đang kiểm tra batch Extension","calls":[{"id":"deploy","tool":"ExtensionDeploy","data":{"extensionId":"sample","install":true}},{"id":"list","tool":"ExtensionList","data":{}},{"id":"open","tool":"ExtensionOpen","data":{"extensionId":"sample"}}]})"}}}}})}}}}})}});
+                                R"({"statusMessage":"Đang kiểm tra batch Extension","calls":[{"id":"deploy","tool":"ExtensionDeploy","data":{"extensionId":"sample","install":true}},{"id":"list","tool":"ExtensionList","data":{}},{"id":"failed-deploy","tool":"ExtensionDeploy","data":{"extensionId":"sample","install":true}}]})"}}}}})}}}}})}});
     }
     else
         emit(sink, {{"choices", json::array({{{"index", 0}, {"delta", {{"content", "finished"}}}}})}});
@@ -283,7 +283,7 @@ int main()
                                                                {"view", "right.panel"}}})},
                                        {"error", nullptr}};
         const json error{{"source", "extension_host"},
-                         {"operation", "open"},
+                         {"operation", "deploy"},
                          {"type", "not_installed"},
                          {"message", "Extension is not installed"},
                          {"data", json::array({{{"extensionId", "sample"}}})},
@@ -298,7 +298,7 @@ int main()
              {{"results",
                json::array({{{"id", "deploy"}, {"value", deploy_success.at("value")}, {"error", nullptr}},
                             {{"id", "list"}, {"value", list_success.at("value")}, {"error", nullptr}},
-                            {{"id", "open"}, {"value", nullptr}, {"error", error}}})}}},
+                            {{"id", "failed-deploy"}, {"value", nullptr}, {"error", error}}})}}},
             {"error", nullptr}};
         rejected([&] { approve_tool(session, turn, 0); });
         rejected([&] { submit_external_tool_result(session, turn + 1, 0, "ext-batch", "Execute", batched); });
@@ -351,7 +351,7 @@ int main()
                 "Each Execute must emit exactly one paired provider result");
         require(child_snapshot_events.size() == 3 && child_result_events.size() == 3,
                 "Three extension children did not reach UI-only status events");
-        const char* const names[] = {"ExtensionDeploy", "ExtensionList", "ExtensionOpen"};
+        const char* const names[] = {"ExtensionDeploy", "ExtensionList", "ExtensionDeploy"};
         for (std::size_t index = 0; index < 3; ++index)
         {
             const auto id = "ext-batch/child/" + std::to_string(index);
@@ -368,7 +368,7 @@ int main()
             if (index == 1)
                 require(body == list_success.at("value"), "ExtensionList changed Host data");
             if (index == 2)
-                require(body.at("error") == error, "ExtensionOpen lost six-field HHError");
+                require(body.at("error") == error, "Failed ExtensionDeploy lost six-field HHError");
         }
         require(result_events.at(0).at("call_id") == "ext-batch" &&
                     result_events.at(0).at("result").at("tool_call_id") == "ext-batch",

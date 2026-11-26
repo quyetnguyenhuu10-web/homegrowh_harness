@@ -1,0 +1,6 @@
+#hh-host-workspace[data-desktop-applications="true"] .hh-app-rail{position:relative;display:flex;flex-direction:column;align-items:center;height:100%;min-height:0;padding:8px 0;background:var(--hh-home-rail-bg,#222222)}
+#hh-host-workspace[data-desktop-applications="true"] .hh-app-rail>button:not(#hh-host-update-button){display:flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:10px;color:#737373;background:transparent;font:inherit;cursor:pointer}
+#hh-host-workspace[data-desktop-applications="true"] .hh-app-rail>button:not(#hh-host-update-button):not(.hh-app-rail__home){margin-top:6px}
+#hh-host-workspace[data-desktop-applications="true"] .hh-app-rail>button:not(#hh-host-update-button):is(:hover,[aria-current="page"]){color:#f4f4f5;background:#292929}
+#hh-host-workspace[data-desktop-applications="true"] .hh-app-rail>button:focus-visible{outline:2px solid #9fb7d8;outline-offset:-2px}
+#hh-host-workspace[data-desktop-applications="true"] .hh-app-rail>button:disabled{cursor:default;opacity:.55}

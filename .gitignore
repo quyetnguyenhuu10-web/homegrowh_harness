@@ -28,6 +28,8 @@ node_modules/
 /\.local/
 /Debug/
 /release-dist/
+/host/runtime/target/
+/$releaseBin/
 # Generated runtime/sandbox data (never repository source)
 /.account_sandbox/
 /.hh_stress/
@@ -45,7 +47,7 @@ node_modules/
 **/.taste-skill/*
 !**/.taste-skill/direction.json
 **/.account_sandbox/
-/package/chat-workspace/hh-fonts-test-*/
+/workspace-frontend/hh-fonts-test-*/
 /scripts/demo-hot-extension/out/
 /tests/stress/psec_write_probe_*.txt
 

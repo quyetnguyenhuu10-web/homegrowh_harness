@@ -1,2 +1,2 @@
 [test]
-preload = ["./test/react-peers.ts"]
+preload = ["../../tests/desktop-renderer/test/react-peers.ts"]

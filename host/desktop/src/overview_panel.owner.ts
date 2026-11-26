@@ -51,7 +51,7 @@ export function createOverviewPanel(options: {
   overlay?: { stack: HostOverlayStack; layer: number }
   /** Native chat renders above Host DOM. Mirror only the presentation while
    * this original Host-owned panel retains all business actions and state. */
-  onPresentationChange?: (snapshot: { visible: boolean; html: string }) => void
+  onPresentationChange?: (snapshot: { visible: boolean; html: string; title: string }) => void
   error(operation: string, message: string, data?: unknown[]): unknown
 }) {
   const { error } = options
@@ -96,10 +96,12 @@ export function createOverviewPanel(options: {
   notice.className = "hh-overview-notice"; notice.setAttribute("role", "status")
   panel.append(header, content, catalog, notice)
   let overlayHandle: HostOverlayHandle | null = null
-  const publish = () => options.onPresentationChange?.({
-    visible: !panel.hidden && panel.isConnected,
-    html: !panel.hidden && panel.isConnected ? panel.outerHTML : "",
+  const getPresentation = () => ({
+    visible: !panel.hidden,
+    html: !panel.hidden ? panel.outerHTML : "",
+    title: button.title,
   })
+  const publish = () => options.onPresentationChange?.(getPresentation())
   const setOpen = (open: boolean) => {
     if (open) overlayHandle?.activate()
     else overlayHandle?.deactivate()
@@ -177,6 +179,22 @@ export function createOverviewPanel(options: {
   catalog.addEventListener("click", () => options.openCatalog())
   render()
   return {
+    getPresentation,
+    attachHeader(element: HTMLElement) {
+      element.append(button)
+      return () => { if (button.parentElement === element) button.remove() }
+    },
+    dispatchAction(action: string) {
+      if (action === "toggle") { setOpen(panel.hidden === true); return }
+      if (action === "dismiss") { setOpen(false); return }
+      if (!panel.hidden) {
+        if (action === "catalog") { catalog.click(); return }
+        for (const row of content.querySelectorAll<HTMLButtonElement>("button[data-hh-overview-action]")) {
+          if (row.dataset.hhOverviewAction === action) { row.click(); return }
+        }
+      }
+      throw error("overview_action", "Invalid or unavailable Overview action", [{ action }])
+    },
     setEntries(next: OverviewEntry[]) { entries = next; render() },
     attach(slotId: string) {
       const slot = document.getElementById(slotId)

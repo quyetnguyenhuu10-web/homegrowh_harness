@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("../../..", import.meta.url))
 const auditRoot = resolve(root, ".verify-audit")
 await mkdir(auditRoot, { recursive: true })
 const directory = await mkdtemp(resolve(auditRoot, "streamdown-electron-"))
-const result = spawnSync("bun", ["build", resolve(root, "plugins/chat-workspace/test/streamdown_electron/fixture.tsx"),
+const result = spawnSync("bun", ["build", resolve(root, "tests/desktop-renderer/test/streamdown_electron/fixture.tsx"),
   "--target=browser", "--production", "--outdir", directory], { stdio: "inherit", windowsHide: true })
 if (result.error) throw result.error
 if (result.status !== 0) throw Error(`Streamdown fixture build failed: exit ${result.status}`)
@@ -23,7 +23,7 @@ const require = createRequire(resolve(root, "host/desktop/package.json"))
 const env = { ...process.env, HH_STREAMDOWN_AUDIT: directory }
 delete env.ELECTRON_RUN_AS_NODE
 const browser = process.argv.includes("--flowtoken-only") ? "browser_flowtoken.cjs" : "browser.cjs"
-const electron = spawn(require("electron"), [resolve(root, "plugins/chat-workspace/test/streamdown_electron", browser)],
+const electron = spawn(require("electron"), [resolve(root, "tests/desktop-renderer/test/streamdown_electron", browser)],
   { env, windowsHide: true, stdio: "inherit" })
 const timeout = setTimeout(() => { console.error("Streamdown Electron smoke test timed out"); electron.kill() }, 60000)
 try {

@@ -4,13 +4,13 @@ namespace sessions_v2::detail
 {
 bool trusted_external_tool(const std::string& name)
 {
-    return name == "ExtensionDeploy" || name == "ExtensionList" || name == "ExtensionOpen" ||
+    return name == "ExtensionDeploy" || name == "ExtensionList" ||
            name == "SendMessage" || name == "ListConversations";
 }
 
 bool requires_staged_external_result(const std::string& name)
 {
-    return name == "ExtensionDeploy" || name == "ExtensionList" || name == "ExtensionOpen";
+    return name == "ExtensionDeploy" || name == "ExtensionList";
 }
 
 bool execute_mixes_extensions(const nlohmann::json& call)

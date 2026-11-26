@@ -9,7 +9,7 @@ for changed exports, ownership, verification and build/remove/reinstall commands
 
 - `package/chat-ui-react`: reusable browser/React presentation, its CSS/assets and dictionaries.
 - `package/chat-client`: independent headless viewport, Send recovery and explicit resync.
-- `package/chat-workspace`: application transport, client/Host adapters and backend composition.
+- `workspace-frontend`: Desktop application transport, client/Host adapters and composition. The independent Rust `workspace-backend` owns backend operations.
   See [Chat Client SDK integration](CHAT_CLIENT_SDK_INTEGRATION.md).
 - `plugins/chat-workspace`: launcher, browser bundle and application Host adapters.
 - Each owner has its **own** node_modules. Do not junction the composition's

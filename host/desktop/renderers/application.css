@@ -1,0 +1,17 @@
+html,body,#root{margin:0;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;background:transparent}
+.hh-home-document{box-sizing:border-box;display:flex;align-items:center;width:100%;height:100%;min-width:0;padding:0 0 0 24px;background:#191919;color:#e2e2e2;font:400 14.5px/20px "Segoe WPC","Segoe UI",sans-serif}
+.hh-home-title{flex:0 1 auto;min-width:0;margin:0;overflow:hidden;color:inherit;font:inherit;white-space:nowrap}
+.hh-home-document[data-navigation-open="false"]{border-top-left-radius:15px}
+.hh-home-title>span{display:inline-block;width:max-content;transform:translateX(0)}
+.hh-home-title.is-overflowing{mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 18px),transparent 100%)}
+.hh-home-title.is-overflowing:hover{mask-image:none}
+.hh-home-title.is-overflowing:hover>span{animation:hh-home-title-reveal var(--title-duration,1200ms) linear 1 forwards}
+@keyframes hh-home-title-reveal{from{transform:translateX(0)}to{transform:translateX(var(--title-shift,0px))}}
+.hh-home-new-chat{display:grid;place-items:center;flex:none;width:30px;height:30px;margin:0 10px 0 -7px;padding:0;border:0;border-radius:7px;color:#a9a9a9;background:transparent;cursor:pointer}
+.hh-home-new-chat:hover{color:#d0d0d0;background:#303030}
+@media(prefers-reduced-motion:reduce){.hh-home-title.is-overflowing:hover>span{animation:none;transform:translateX(var(--title-shift,0px))}}
+.hh-standalone-application{position:relative;display:flex;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;border-radius:15px;--hh-home-rail-bg:#222222;--left-panel-bg:#1d1d1d;--md-conversation-bg:#191919}
+.hh-standalone-application > :is(.hh-mcp-workspace,.hh-personalization){flex:1;min-width:0;min-height:0}
+.hh-standalone-application :is(.hh-mcp-workspace__navigation,.hh-personalization__navigation){border-top:0;border-left:0;border-radius:0}
+.hh-standalone-application :is(.hh-mcp-workspace__main,.hh-personalization__main){border-top:0}
+.hh-application-loading{flex:1;background:#191919}

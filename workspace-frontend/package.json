@@ -1,0 +1,31 @@
+{
+  "name": "@hh/workspace-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:source": "node scripts/check-source.ts",
+    "typecheck": "npm run check:source && tsc --noEmit -p tsconfig.json",
+    "test": "npm run check:source && bun test --preload ../tests/desktop-renderer/test/react-peers.ts ./tests",
+    "test:tool-status-contract": "tsc --noEmit -p tsconfig.tool-status-contract.json && bun test tests/tool-status-ui-contract.test.ts"
+  },
+  "dependencies": {
+    "@hh/chat-client": "file:../package/chat-client",
+    "@hh/chat-presentation-core": "file:../package/chat-presentation-core",
+    "@hh/chat-ui-react": "file:../package/chat-ui-react",
+    "@hh/composer-selection-core": "file:../package/composer-selection-core",
+    "@hh/desktop-protocol": "file:../package/desktop_protocol",
+    "@hh/error-contract": "file:../package/error_contract",
+    "@hh/file-explorer-icons": "file:../package/file-explorer-icons",
+    "@hh/tool-status": "file:../lib/tool-status",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "@types/node": "^26.6.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}

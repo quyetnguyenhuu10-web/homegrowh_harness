@@ -1,0 +1,27 @@
+{
+  "name": "@hh/workspace-frontend-integration",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hh/plugin": "file:../../package/plugin",
+    "@hh/desktop-protocol": "file:../../package/desktop_protocol",
+    "@hh/chat-ui-react": "file:../../package/chat-ui-react",
+    "@hh/conversation-timeline": "file:../../package/conversation-timeline",
+    "@hh/error-contract": "file:../../package/error_contract",
+    "@hh/tool-status": "file:../../lib/tool-status",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "@hh/chat-client": "file:../../package/chat-client",
+    "@hh/chat-presentation-core": "file:../../package/chat-presentation-core",
+    "@hh/composer-selection-core": "file:../../package/composer-selection-core",
+    "@pierre/diffs": "1.2.12"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4"
+  }
+}

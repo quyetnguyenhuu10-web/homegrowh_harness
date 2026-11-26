@@ -41,7 +41,7 @@ function Shell({ command, output, seconds, status, copyText, parseOutput }: {
 
   return <section className="tool-row shell-tool" data-expanded={expanded}>
     <button type="button" className="tool-header shell-tool__summary"
-      aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
+      aria-expanded={expanded} data-tool-default-collapsed="true" onClick={() => setExpanded((value) => !value)}
       title={command}>
       <span className="tool-indicator" data-tool-icon="square-terminal">
         <Icon name="square-terminal" size={15}/>

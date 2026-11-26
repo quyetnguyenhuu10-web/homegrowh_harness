@@ -115,7 +115,7 @@ export function nativeFrameInterior(
   }
 }
 
-function measuredNativeFrame(slot: HTMLElement) {
+export function measuredNativeFrame(slot: HTMLElement) {
   const box = slot.getBoundingClientRect()
   const frame = slot.closest<HTMLElement>(".hh-chat-pane, .hh-right-panel-slot")
   if (!frame) return { x:box.left, y:box.top, width:box.width, height:box.height,

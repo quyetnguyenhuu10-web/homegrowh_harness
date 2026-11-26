@@ -2,7 +2,7 @@ import { isChatUIProps, isChatUIAction } from "../../../package/desktop_protocol
 import { expect, test } from "bun:test"
 import { Window } from "happy-dom"
 import { createVendorConversationOwner } from "../src/vendor_conversations.owner.js"
-import { installNativeChatUI } from "../../../package/chat-workspace/src/ui/native_chat_ui.js"
+import { installNativeChatUI } from "../../../workspace-frontend/src/ui/native_chat_ui.js"
 import type { ChatUIProps, ChatUISnapshot, ChatUIEvent } from "@hh/desktop-protocol/types"
 
 const icon = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1z"/><script>alert(1)</script></svg>')

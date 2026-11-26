@@ -183,6 +183,19 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
     }).then(response => response.result?.result?.value)
     for (let i = 0; i < 40 && await evaluate("document.readyState") !== "complete"; i++)
       await sleep(100)
+    await t.test("Restored statuses followed by Execute or reply start visually collapsed", async () => {
+      const actual = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('#symmetry .execute-reason-branch')].map(branch=>({
+        expanded:branch.querySelector('.execute-reason-label').getAttribute('aria-expanded'),
+        display:getComputedStyle(branch.querySelector('.execute-reason-children')).display
+      })))`))
+      assert.deepEqual(actual, [{expanded:"false",display:"none"},{expanded:"false",display:"none"}])
+    })
+    // The static SSR fixture has no React handlers. Open the statuses explicitly
+    // for the existing expanded-layout geometry assertions below.
+    await evaluate(`(()=>{for(const label of document.querySelectorAll('#symmetry .execute-reason-label')){
+      label.setAttribute('aria-expanded','true')
+      document.getElementById(label.getAttribute('aria-controls')).hidden=false
+    }})()`)
     await t.test("Adjacent child tools have 3px spacing inside Execute and legacy groups, without trailing padding", async () => {
       const actual = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('#child-spacing .tool-group__content')].map(group=>[...group.children].map(row=>getComputedStyle(row).paddingBottom)))`))
       assert.deepEqual(actual, [["3px", "0px"], ["3px", "0px"]])
@@ -267,17 +280,46 @@ test("Chromium computes one boundary for mixed multi-status runs, including AI a
       const runBefore=get('.execute-reason-run')
       return {replyBottom:b.bottom,runTop:run.getBoundingClientRect().top,runBottom:run.getBoundingClientRect().bottom,statusTop:l.top,statusTextTop:lt.top,lastToolBottom:h.bottom,lastToolTextBottom:ht.bottom,afterTop:a.top,topBoxGap:l.top-b.bottom,topTextGap:lt.top-b.bottom,bottomBoxGap:a.top-h.bottom,bottomTextGap:a.top-ht.bottom,firstRunPadding:getComputedStyle(runBefore).paddingTop,firstLabelPadding:getComputedStyle(label).paddingTop,markerGap:marker.top-lt.top,railTop:getComputedStyle(runBefore,'::before').top}
     })())`))
-    assert.equal(visual.firstRunPadding, "0px")
-    assert.equal(visual.firstLabelPadding, "0px")
-    assert.equal(visual.topBoxGap, visual.bottomBoxGap,
-      "Reply → first status box and last tool → reply must have equal physical spacing")
-    assert.ok(Math.abs(visual.topTextGap - visual.bottomTextGap) <= 1,
-      `Visible text must be symmetric (top ${visual.topTextGap}px, bottom ${visual.bottomTextGap}px)`)
-    assert.equal(visual.topTextGap, 13,
-      "The real reply → first status text gap must match the established 13px last-tool → reply gap")
-    assert.ok(Math.abs(visual.markerGap) <= 4,
-      `Goal marker must stay aligned with the first status label (offset ${visual.markerGap}px)`)
-    assert.equal(visual.railTop, "27.4875px")
+    await t.test("Expanded status run retains the original symmetric boundaries", () => {
+      assert.equal(visual.firstRunPadding, "0px")
+      assert.equal(visual.firstLabelPadding, "0px")
+      assert.equal(visual.topBoxGap, visual.bottomBoxGap,
+        "Reply → first status box and last tool → reply must have equal physical spacing")
+      assert.ok(Math.abs(visual.topTextGap - visual.bottomTextGap) <= 1,
+        `Visible text must be symmetric (top ${visual.topTextGap}px, bottom ${visual.bottomTextGap}px)`)
+      assert.equal(visual.topTextGap, 13,
+        "The real reply → first status text gap must match the established 13px last-tool → reply gap")
+      assert.ok(Math.abs(visual.markerGap) <= 4,
+        `Goal marker must stay aligned with the first status label (offset ${visual.markerGap}px)`)
+      assert.equal(visual.railTop, "27.4875px")
+    })
+    await t.test("Collapsed final Goal has the same visible boundary as the first Goal", async () => {
+      const collapsed = JSON.parse(await evaluate(`JSON.stringify((()=>{
+        const root=document.getElementById('symmetry')
+        const labels=[...root.querySelectorAll('.execute-reason-label')]
+        for(const label of labels){
+          label.setAttribute('aria-expanded','false')
+          document.getElementById(label.getAttribute('aria-controls')).hidden=true
+        }
+        const before=root.querySelector('[data-row-id="before"] .message.assistant')
+        const after=root.querySelector('[data-row-id="after"] .message.assistant')
+        const textRect=element=>{const range=document.createRange();range.selectNodeContents(element);return range.getBoundingClientRect()}
+        const first=labels[0],last=labels.at(-1)
+        const result={top: textRect(first).top-before.getBoundingClientRect().bottom,
+          bottom:after.getBoundingClientRect().top-textRect(last).bottom,
+          firstBottom:getComputedStyle(first).paddingBottom,lastBottom:getComputedStyle(last).paddingBottom}
+        last.style.paddingBottom='9px'
+        result.originalBottom=after.getBoundingClientRect().top-textRect(last).bottom
+        last.style.removeProperty('padding-bottom')
+        return result
+      })())`))
+      assert.equal(collapsed.firstBottom, "9px", "Internal status spacing is unchanged")
+      assert.equal(collapsed.lastBottom, "0px")
+      assert.ok(Math.abs(collapsed.top-collapsed.bottom)<=1,
+        `Collapsed boundaries differ: ${JSON.stringify(collapsed)}`)
+      assert.ok(Math.abs(collapsed.originalBottom-collapsed.bottom-9)<=0.1)
+      t.diagnostic(JSON.stringify(collapsed))
+    })
     const statusAppearance = JSON.parse(await evaluate(`JSON.stringify((()=>{
       const root = document.getElementById('appearance-test')
       const label = getComputedStyle(root.querySelector('.execute-reason-label'))

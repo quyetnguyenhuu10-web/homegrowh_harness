@@ -5,7 +5,7 @@ const fs = require("node:fs")
 const root = path.resolve(__dirname, "../../..")
 if (!process.versions.electron) {
   const { spawnSync } = require("node:child_process")
-  const directory = fs.mkdtempSync(path.join(root, "package/chat-workspace/.verify-todo-ring-"))
+  const directory = fs.mkdtempSync(path.join(root, "workspace-frontend/.verify-todo-ring-"))
   try {
     const source = path.join(root, "package/chat-ui-react/src/presentation/tools/todo_write/todo_popup.tsx")
       .replaceAll("\\", "/")

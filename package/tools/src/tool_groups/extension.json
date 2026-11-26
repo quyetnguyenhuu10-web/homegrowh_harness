@@ -25,18 +25,5 @@
         "properties": {}
       }
     }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "ExtensionOpen",
-      "description": "Open an installed extension in the Host extension region during the current model tool loop. The trusted Host supplies the result.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {"extensionId": {"type": "string", "minLength": 1, "description": "Installed extension ID to open."}},
-        "required": ["extensionId"]
-      }
-    }
   }
 ]

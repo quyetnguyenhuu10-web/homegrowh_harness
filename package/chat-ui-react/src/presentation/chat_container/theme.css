@@ -92,6 +92,19 @@
   background: var(--md-conversation-bg);
   -webkit-font-smoothing: antialiased;
 }
+/* The transparent scrollbar input surface owns pointer capture, so native
+ * scrollbar hover/active styles cannot see the pointer. Reflect its state
+ * on the painted thumb without changing scrollbar geometry. */
+.hh-chat-container .chat-transcript:focus {
+  outline: none;
+}
+.hh-chat-container .chat-transcript:focus-visible[data-scrollable="true"]:not([data-scrollbar-pointer-focus]),
+.hh-chat-container .chat-transcript-region:has(> .chat-transcript-scrollbar:hover) > .chat-transcript[data-scrollable="true"]:not(.chat-transcript--staged) {
+  scrollbar-color: rgba(255,255,255,.28) transparent;
+}
+.hh-chat-container .chat-transcript-region:has(> .chat-transcript-scrollbar[data-dragging="true"]) > .chat-transcript[data-scrollable="true"]:not(.chat-transcript--staged) {
+  scrollbar-color: rgba(255,255,255,.36) transparent;
+}
 .hh-chat-container .chat-transcript[data-shadow-bottom="true"] {
   --chat-transcript-fade-bottom: 32px;
 }
@@ -309,6 +322,25 @@
  * markup stays Streamdown-native, so lists/code/tables never change renderer. */
 .hh-chat-container [data-markdown-renderer="streamdown"] [data-sd-animate] {
   animation-name: ft-fadeIn;
+}
+/* Reuse FlowToken's opacity curve for newly admitted tool rows. A soft mask
+ * advances from left to right without moving or resizing the transcript.
+ * Only the painted row is masked, never the tool group's scroll viewport. */
+.hh-chat-container .transcript-row--tool[data-tool-entering="true"] > .tool-sweep {
+  mask-image: linear-gradient(to right, #000 40%, transparent 60%);
+  mask-size: 250% 100%;
+  mask-repeat: no-repeat;
+  animation: ft-fadeIn 400ms ease-out both, hh-tool-flow-reveal 400ms ease-out both;
+}
+@keyframes hh-tool-flow-reveal {
+  from { mask-position: 100% 0; }
+  to { mask-position: 0% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-container .transcript-row--tool[data-tool-entering="true"] > .tool-sweep {
+    mask-image: none;
+    animation: none;
+  }
 }
 .hh-chat-container .markdown p { margin: 0 0 16px; }
 .hh-chat-container .markdown p:last-child { margin-bottom: 0; }

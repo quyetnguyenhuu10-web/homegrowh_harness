@@ -45,6 +45,14 @@
     "./view-rpc": {
       "types": "./dist/view_rpc.public.d.ts",
       "import": "./dist/view_rpc.public.js"
+    },
+    "./model-catalog": {
+      "types": "./dist/model_catalog.public.d.ts",
+      "import": "./dist/model_catalog.public.js"
+    },
+    "./receipts": {
+      "types": "./dist/receipts.public.d.ts",
+      "import": "./dist/receipts.public.js"
     }
   },
   "files": [
