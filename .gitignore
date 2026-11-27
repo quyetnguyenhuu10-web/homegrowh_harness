@@ -125,6 +125,7 @@ CMakeUserPresets.json
 !.env.example
 !.env.sample
 /configs/mcp.toml
+**/oauth.local.json
 
 # IDE and operating-system files
 .vs/

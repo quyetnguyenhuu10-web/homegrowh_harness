@@ -87,3 +87,19 @@ thuộc vendor; cần kiểm tra model thực tế sau deploy.
   upstream. Phải thử thực tế với tài khoản có quyền mới xác nhận model hoạt động.
 - Chưa triển khai video/audio, image generation hay web search hosted tool.
   Không tự động loại bỏ tool/định dạng không hỗ trợ — trả lỗi validation.
+# OAuth client configuration
+
+Configure a Google OAuth client that you are authorized to use. Supply both
+`ANTIGRAVITY_OAUTH_CLIENT_ID` and `ANTIGRAVITY_OAUTH_CLIENT_SECRET`, or create
+`oauth.local.json` in the Antigravity data directory (default
+`~/.homegrowh/antigravity`) or the local extension checkout:
+
+```json
+{
+  "clientId": "your-client-id",
+  "clientSecret": "your-client-secret"
+}
+```
+
+The local JSON file is gitignored and must not be bundled or committed.
+Login and OAuth token refresh require the external configuration.

@@ -5,10 +5,6 @@ import { isAbsolute, join } from "node:path";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 
 const SOURCE = "antigravity";
-const CLIENT_ID = process.env.ANTIGRAVITY_OAUTH_CLIENT_ID ?? "";
-// This is the published installed-app OAuth client value from the 9Router registry.
-// It is not a private application secret and is never included in logs/errors.
-const CLIENT_SECRET = process.env.ANTIGRAVITY_OAUTH_CLIENT_SECRET ?? "";
 const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const USER_INFO_URL = "https://www.googleapis.com/oauth2/v1/userinfo";
@@ -263,6 +259,29 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
     "create_auth_manager", "fetchImpl and clock must be functions");
   const vaultPath = join(dataDir, VAULT_NAME);
   const keyPath = join(dataDir, KEY_NAME);
+  async function oauthClient(): Promise<{clientId: string; clientSecret: string}> {
+    const operation = "oauth_client_configuration";
+    const envId = process.env.ANTIGRAVITY_OAUTH_CLIENT_ID;
+    const envSecret = process.env.ANTIGRAVITY_OAUTH_CLIENT_SECRET;
+    let value: {clientId?: unknown; clientSecret?: unknown} | null = null;
+    if (envId !== undefined || envSecret !== undefined) {
+      value = {clientId: envId, clientSecret: envSecret};
+    } else {
+      for (const path of [join(dataDir, "oauth.local.json"), new URL("../oauth.local.json", import.meta.url)]) {
+        try {
+          value = JSON.parse(await readFile(path, "utf8"));
+          break;
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException)?.code !== "ENOENT")
+            throw errorOf(operation, "configuration_error", "Invalid local OAuth client configuration");
+        }
+      }
+    }
+    requireValue(value && typeof value.clientId === "string" && value.clientId.trim() &&
+      typeof value.clientSecret === "string" && value.clientSecret.trim(),
+      operation, "Configure Antigravity OAuth client in oauth.local.json or environment");
+    return {clientId: value.clientId as string, clientSecret: value.clientSecret as string};
+  }
   const accounts = new Map<string, Account>();
   const refreshJobs = new Map<string, Promise<void>>();
   const projectJobs = new Map<string, Promise<string | null>>();
@@ -502,12 +521,13 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
   }
 
   async function exchange(form: Record<string, string>, operation: string): Promise<any> {
+    const client = await oauthClient();
     return requestJson(TOKEN_URL, {
       method: "POST", headers: {
         "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json"
       },
       body: new URLSearchParams({
-        client_id: CLIENT_ID, client_secret: CLIENT_SECRET, ...form
+        client_id: client.clientId, client_secret: client.clientSecret, ...form
       }).toString()
     }, operation);
   }
@@ -566,6 +586,7 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
   async function beginLogin() {
     await load();
     ensureOpen("begin_login");
+    const client = await oauthClient();
     requireValue(!pending && !beginning, "begin_login", "Google OAuth login is already pending");
     beginning = true;
     const state = randomBytes(32).toString("base64url");
@@ -636,7 +657,7 @@ export function createAuthManager({ dataDir, fetchImpl = fetch, clock = Date.now
       lastLoginError = null;
       const url = new URL(AUTHORIZE_URL);
       url.search = new URLSearchParams({
-        client_id: CLIENT_ID, redirect_uri: flow.redirectUri,
+        client_id: client.clientId, redirect_uri: flow.redirectUri,
         response_type: "code", scope: SCOPES.join(" "),
         access_type: "offline", prompt: "consent select_account",
         code_challenge: challenge, code_challenge_method: "S256", state

@@ -7,6 +7,10 @@ import test from "node:test";
 import { createAuthManager } from "../src/auth.ts";
 import type { AuthError } from "../src/auth.ts";
 
+// Mock OAuth endpoints use fixture-only client configuration.
+process.env.ANTIGRAVITY_OAUTH_CLIENT_ID = "fixture-client";
+process.env.ANTIGRAVITY_OAUTH_CLIENT_SECRET = "fixture-secret";
+
 const accountId = (email: string) => createHash("sha256").update(email.toLowerCase()).digest("hex");
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const isAuthError = (value: unknown): value is AuthError =>
