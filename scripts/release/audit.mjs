@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extensionBuildDirectories } from "../extension-build-inputs.mjs";
+import { validateProtocolToolRules } from "./protocol-rules.mjs";
 
 export const sourceRoot = resolve(import.meta.dirname, "../..");
 export const releasePaths = {
@@ -58,6 +59,14 @@ export function audit(root = sourceRoot, nativeBin = releasePaths.nativeDir) {
   }
   for (const name of requiredBin) {
     if (!existsSync(join(nativeBin, name))) errors.push(`Missing native artifact: ${name}`);
+  }
+  for (const [registry, owner] of [
+    ["configs/model_protocol.json", "."],
+    ["session-backend/configs/model_protocol.json", "session-backend"],
+    ["workspace-backend/standalone/configs/model_protocol.json", "workspace-backend/standalone"],
+  ]) {
+    try { validateProtocolToolRules(resolve(root, registry), resolve(root, owner)); }
+    catch (cause) { errors.push("Invalid tool rules: " + registry + ": " + cause.message); }
   }
   const desktopElectron = join(root, "host", "desktop", "node_modules", "electron", "dist");
   if (!existsSync(join(desktopElectron, "electron.exe"))) errors.push("Electron runtime not installed in host/desktop/node_modules");

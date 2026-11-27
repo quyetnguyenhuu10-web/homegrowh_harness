@@ -13,6 +13,7 @@ import { bundleVcRuntime } from "./bundle-vc-runtime.mjs";
 import { pruneBrowserChunks } from "./prune-browser-chunks.mjs";
 import { verifyNativeSessionRuntime } from "./native-protocol-smoke.mjs";
 import { assertReleaseOAuthClean } from "./oauth-guard.mjs";
+import { validatePackagedProtocolToolRules } from "./protocol-rules.mjs";
 
 const forbiddenNames = new Set([
   ".git", ".github", ".account_sandbox", ".hh_stress", ".verify-audit",
@@ -167,6 +168,7 @@ async function verifyResumeManifest(root, manifest, version) {
 
 async function finalizeStageContent(scratch, manifest, skippedModules = 0) {
   await assertReleaseOAuthClean(join(scratch, "resources", "app"));
+  validatePackagedProtocolToolRules(join(scratch, "resources", "app"));
   // Complete all mutations before publication, so an EPERM at rename never
   // leaves a publicly named but unfinalized distribution.
   let updated = manifest;

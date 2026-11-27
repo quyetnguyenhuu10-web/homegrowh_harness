@@ -100,7 +100,9 @@ SelectedProtocol resolve_protocol(const json& config, const json& model)
                                {"history_rules", std::move(history_rules)},
                                {"usage_rules", std::move(usage_rules)},
                                {"tool_result_rules", std::move(tool_result_rules)}};
-    if (protocol.contains("tools_use"))
+    // Every registered protocol owns its stream rule via the supplied
+    // registry. Missing rules must fail during registration, not fall back
+    // to a developer checkout when the first request is started.
     {
         const auto tool_path =
             root / std::filesystem::u8path(required_string(protocol, "tools_use", false));

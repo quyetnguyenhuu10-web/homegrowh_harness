@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, cp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { bundleVcRuntime } from "./bundle-vc-runtime.mjs";
@@ -10,6 +10,31 @@ import { include, publishStageDirectory } from "./stage.mjs";
 import { pruneBrowserChunks } from "./prune-browser-chunks.mjs";
 import { extensionBuildDirectories } from "../extension-build-inputs.mjs";
 import { assertReleaseOAuthClean } from "./oauth-guard.mjs";
+import { validateProtocolToolRules, validatePackagedProtocolToolRules } from "./protocol-rules.mjs";
+
+test("relocated release registries explicitly supply every Native tool stream rule", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hh-relocated-protocols-"));
+  try {
+    await cp(join(sourceRoot, "session-backend/configs"), join(root, "session-backend/configs"), {recursive:true});
+    await cp(join(sourceRoot, "workspace-backend/standalone/configs"), join(root, "configs"), {recursive:true});
+    await cp(join(sourceRoot, "workspace-backend/standalone/assets/protocol"), join(root, "assets/protocol"), {recursive:true});
+    assert.deepEqual(validatePackagedProtocolToolRules(root), [11, 11]);
+    const registryPath = join(root, "session-backend/configs/model_protocol.json");
+    const original = JSON.parse(await readFile(registryPath, "utf8"));
+    const broken = structuredClone(original);
+    delete broken.protocols.mock_responses.tools_use;
+    await writeFile(registryPath, JSON.stringify(broken));
+    assert.throws(() => validatePackagedProtocolToolRules(root), /mock_responses: tools_use/);
+    broken.protocols.mock_responses.tools_use = "protocol/tools_use/missing.json";
+    await writeFile(registryPath, JSON.stringify(broken));
+    assert.throws(() => validatePackagedProtocolToolRules(root), /ENOENT/);
+    broken.protocols.mock_responses.tools_use = join(sourceRoot, "lib/model_protocol/src/tools_use/openai.json");
+    await writeFile(registryPath, JSON.stringify(broken));
+    assert.throws(() => validatePackagedProtocolToolRules(root), /relative rule path/);
+    await writeFile(registryPath, JSON.stringify(original));
+    assert.equal(validateProtocolToolRules(registryPath, join(root, "session-backend")), 11);
+  } finally { await rm(root, { recursive:true, force:true }); }
+});
 
 test("release rejects stale Antigravity OAuth constants without exposing their values", async () => {
   const root = await mkdtemp(join(tmpdir(), "hh-release-oauth-"));
