@@ -59,7 +59,8 @@ async function main() {
   // before any child is launched; only the private Desktop entry receives Host control.
   const backends = await startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
     workspaceRoot, repository: path.join(stateRoot, "workspace"), extensionToken,
-    profile: path.join(stateRoot, "profile"), vendorStateRoot: path.join(stateRoot, "data", "vendor-backend") });
+    profile: path.join(stateRoot, "profile"), vendorStateRoot: path.join(stateRoot, "data", "vendor-backend"),
+    vendorPort: process.env.HH_RELEASE_SMOKE_EPHEMERAL_VENDOR === "1" ? 0 : 20128 });
   // Match the installed state paths and supervised endpoint in both owners.
   // Replacing any stale flag prevents Desktop from connecting elsewhere.
   for (const [key, value] of [["--profile", path.join(stateRoot, "profile")],

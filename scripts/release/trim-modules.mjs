@@ -83,7 +83,7 @@ export function productionModuleClosure(appRoot = defaultAppRoot) {
   return { wanted, missing: [...missing].sort() };
 }
 
-export async function trimModules({ plan = false, appRoot = defaultAppRoot } = {}) {
+export async function trimModules({ plan = false, appRoot = defaultAppRoot, includeOrphans = false } = {}) {
   if (!existsSync(join(appRoot, "bootstrap.cjs")))
     throw new Error("No staged distribution found. Run npm run release:stage first");
   const { wanted, missing } = productionModuleClosure(appRoot);
@@ -105,7 +105,15 @@ export async function trimModules({ plan = false, appRoot = defaultAppRoot } = {
         ? (await readdir(join(nm, entry.name))).map(name => join(nm, entry.name, name))
         : [join(nm, entry.name)];
       for (const target of packages) {
-        if (!existsSync(join(target, "package.json"))) continue;
+        if (!existsSync(join(target, "package.json"))) {
+          // Explicit recovery of a partially removed package: required
+          // manifests have already been checked by the dependency closure.
+          if (includeOrphans && /^[A-Za-z0-9_.-]+$/.test(target.split(sep).at(-1))
+              && !target.split(sep).at(-1).startsWith(".")
+              && (await stat(target).catch(() => null))?.isDirectory())
+            removals.push(target);
+          continue;
+        }
         if (!wanted.has(target)) removals.push(target);
         else await traverse(target);
       }
@@ -119,10 +127,11 @@ export async function trimModules({ plan = false, appRoot = defaultAppRoot } = {
     for (const path of unique) {
       if (!inside(appRoot, path) || !relative(appRoot, path).split(sep).includes("node_modules"))
         throw new Error(`Refusing unsafe prune path: ${path}`);
-      await rm(path, { recursive: true, force: true });
+      await rm(path, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
     }
   }
   return { plan, retainedModuleLocations: wanted.size, removableModuleLocations: unique.length,
+    ...(plan ? { removalPaths: unique } : {}),
     firstRemovals: unique.slice(0, 12).map(path => relative(appRoot, path)) };
 }
 

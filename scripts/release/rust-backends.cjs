@@ -8,7 +8,7 @@ const { mkdirSync, writeFileSync } = require("node:fs");
 // Distribution supervisor owns the backends and optional installed Host Runtime. Readiness is a
 // protocol record from each executable; a port probe is never readiness.
 async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
-  workspaceRoot, repository, extensionToken, profile, vendorStateRoot, environment = process.env,
+  workspaceRoot, repository, extensionToken, profile, vendorStateRoot, vendorPort = 20128, environment = process.env,
   spawnProcess = spawn }) {
   if (profile !== undefined && (!path.isAbsolute(profile) || !/^[0-9a-f]{64}$/.test(extensionToken ?? "")))
     throw Error("Installed Host Runtime requires an absolute profile and extension grant");
@@ -16,7 +16,7 @@ async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
     !key.startsWith("HH_ROOT_") && !key.startsWith("HH_CHAT_") &&
     !key.startsWith("HH_HOST_RUNTIME_") && !key.startsWith("HH_VENDOR_") &&
     !key.startsWith("HH_WORKSPACE_FRONTEND_") && !["HH_CODEX_FRONTEND_GRANT","HH_ANTIGRAVITY_FRONTEND_GRANT"].includes(key) &&
-    key !== "HH_RUNTIME_CONFIG_PATH" && key !== "ELECTRON_RUN_AS_NODE"));
+    key !== "HH_RUNTIME_CONFIG_PATH" && key !== "ELECTRON_RUN_AS_NODE" && key !== "HH_RELEASE_SMOKE_EPHEMERAL_VENDOR"));
   const token = randomBytes(32).toString("hex");
   const runtime = path.join(configRoot, "runtimev2.toml");
   const rootInstallation = path.join(appRoot, "session-backend");
@@ -73,16 +73,22 @@ async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
     let vendorUrl, vendorControlGrant;
     if (vendorStateRoot !== undefined) {
       if (!path.isAbsolute(vendorStateRoot)) throw Error("Vendor state root must be absolute");
+      if (![0, 20128].includes(vendorPort)) throw Error("Invalid release Vendor port");
       mkdirSync(vendorStateRoot, { recursive: true });
       const vendorConfig = path.join(vendorStateRoot, "vendor.toml");
-      // Root admits the canonical loopback Vendor port; state stays outside the installation.
+      // Production retains the canonical loopback port. An isolated release
+      // smoke may bind port zero and consume the actual ready receipt.
       try {
-        writeFileSync(vendorConfig, '[server]\nlisten = "127.0.0.1:20128"\n[storage]\ndatabase_path = "vendor.sqlite"\ncache_key_path = "cache.key"\n[codex]\ntransport = "http_sse"\n[antigravity]\nenabled = true\n', { flag: "wx" });
+        writeFileSync(vendorConfig, '[server]\nlisten = "127.0.0.1:' + vendorPort + '"\n[storage]\ndatabase_path = "vendor.sqlite"\ncache_key_path = "cache.key"\n[codex]\ntransport = "http_sse"\n[antigravity]\nenabled = true\n', { flag: "wx" });
       } catch (error) { if (error.code !== "EEXIST") throw error; }
       vendorControlGrant = randomBytes(32).toString("hex");
       const vendor = start(path.join(appRoot, "bin/hh-vendor-backend.exe"),
         ["--config", vendorConfig, "--supervised"], inherited, appRoot,
-        "vendor_control_ready", url => url === "http://127.0.0.1:20128");
+        "vendor_control_ready", url => {
+          if (vendorPort !== 0) return url === "http://127.0.0.1:20128";
+          const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(url);
+          return !!match && Number(match[1]) <= 65535;
+        });
       vendor.state.child.stdin.write(JSON.stringify({ control_grant: vendorControlGrant }) + "\n");
       vendorUrl = await vendor.ready;
     }

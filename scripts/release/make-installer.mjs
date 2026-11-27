@@ -6,6 +6,7 @@ import { copyFile, readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceRoot } from "./audit.mjs";
+import { assertReleaseOAuthClean } from "./oauth-guard.mjs";
 
 const run = promisify(execFile);
 const index = process.argv.indexOf("--name");
@@ -21,6 +22,7 @@ if (!Number.isSafeInteger(manifest.trimmedModuleLocations) || !manifest.browserC
 const product = join(stage, "Homegrowh Harness.exe");
 if (!existsSync(product) || !existsSync(join(stage, "resources", "app", "first-run.cjs")))
   throw new Error("Staged release is incomplete");
+await assertReleaseOAuthClean(join(stage, "resources", "app"));
 async function sha(file) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file)) hash.update(chunk);

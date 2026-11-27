@@ -6,9 +6,48 @@ import { tmpdir } from "node:os";
 import { bundleVcRuntime } from "./bundle-vc-runtime.mjs";
 import { productionModuleClosure } from "./trim-modules.mjs";
 import { appPackages, requiredFiles, sourceRoot } from "./audit.mjs";
-import { include } from "./stage.mjs";
+import { include, publishStageDirectory } from "./stage.mjs";
 import { pruneBrowserChunks } from "./prune-browser-chunks.mjs";
 import { extensionBuildDirectories } from "../extension-build-inputs.mjs";
+import { assertReleaseOAuthClean } from "./oauth-guard.mjs";
+
+test("release rejects stale Antigravity OAuth constants without exposing their values", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hh-release-oauth-"));
+  try {
+    for (const directory of ["src", "dist"])
+      await mkdir(join(root, "plugins/antigravity", directory), { recursive: true });
+    await writeFile(join(root, "plugins/antigravity/src/auth.ts"), "// runtime configuration only");
+    const bundle = join(root, "plugins/antigravity/dist/index.js");
+    await writeFile(bundle, "// runtime configuration only");
+    await assertReleaseOAuthClean(root);
+    await writeFile(bundle, "GOC" + "SPX-" + "x".repeat(20));
+    await assert.rejects(assertReleaseOAuthClean(root), /Hardcoded OAuth configuration in release artifact/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("stage publication retries transient Windows sharing failures, never overwrites", async () => {
+  let moves = 0, checks = 0, sleeps = 0;
+  await publishStageDirectory("scratch", "destination", {
+    move: async () => {
+      if (++moves < 3) throw Object.assign(Error("sharing violation"), {code:"EPERM"});
+    },
+    checkAbsent: async () => { checks++; },
+    sleep: async () => { sleeps++; },
+  });
+  assert.deepEqual([moves, checks, sleeps], [3, 3, 2]);
+  await assert.rejects(publishStageDirectory("scratch", "destination", {
+    checkAbsent: async () => { throw Error("Release already exists"); },
+    move: async () => { assert.fail("must not overwrite"); },
+  }), /Release already exists/);
+  await assert.rejects(publishStageDirectory("scratch", "destination", {
+    checkAbsent: async () => {},
+    move: async () => { throw Object.assign(Error("missing"), {code:"ENOENT"}); },
+    sleep: async () => { assert.fail("non-transient error"); },
+  }), /missing/);
+  for (const group of ["app", "modules", "runtime"])
+    for (const name of ["oauth.local.json", "local_key.dpapi", "vault.key.dpapi"])
+      assert.equal(include(name, group), false);
+});
 
 test("release excludes development diagnostics and private screenshots while retaining current renderer entries", () => {
   for (const file of ["plugins/chat-workspace/dist/.audit", "plugins/chat-workspace/dist/production-web",

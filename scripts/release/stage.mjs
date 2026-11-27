@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename,
+import { copyFile, cp, lstat, mkdir, readFile, readdir, realpath, rename,
   writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { rcedit } from "rcedit";
 import { audit, sourceRoot, appPackages } from "./audit.mjs";
 import { trimModules } from "./trim-modules.mjs";
@@ -11,6 +12,7 @@ import { publishOverlay } from "./publish-overlay.mjs";
 import { bundleVcRuntime } from "./bundle-vc-runtime.mjs";
 import { pruneBrowserChunks } from "./prune-browser-chunks.mjs";
 import { verifyNativeSessionRuntime } from "./native-protocol-smoke.mjs";
+import { assertReleaseOAuthClean } from "./oauth-guard.mjs";
 
 const forbiddenNames = new Set([
   ".git", ".github", ".account_sandbox", ".hh_stress", ".verify-audit",
@@ -18,11 +20,11 @@ const forbiddenNames = new Set([
   "__tests__", "__pycache__", "coverage", "fixtures", "proofs", "demo",
   "docs", "build", "build-ci", "build-lint", "dist-test", "Debug", ".vs", "node-compile-cache",
 ]);
-const forbiddenExtensions = /\.(?:pem|pfx|p12|key|log|sqlite|sqlite3|db|db-journal|dmp|map|pdb|tsbuildinfo)$/i;
+const forbiddenExtensions = /\.(?:pem|pfx|p12|key|dpapi|log|sqlite|sqlite3|db|db-journal|dmp|map|pdb|tsbuildinfo)$/i;
 // Never remove ordinary runtime modules named credential.js, token.ts, or
 // auth.js: their names describe code, not user secrets. Only refuse concrete
 // credential payload formats and files with secret-like extensions.
-const forbiddenBasenames = /^(?:\.env(?:\..*)?|(?:credentials?|secrets?|auth|token)\.(?:json|toml|ini|txt)|\.DS_Store)$/i;
+const forbiddenBasenames = /^(?:\.env(?:\..*)?|(?:credentials?|secrets?|auth|token)\.(?:json|toml|ini|txt)|oauth\.local\.json|\.DS_Store)$/i;
 const safeInside = (dir, entry) => {
   const rel = relative(dir, entry);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
@@ -112,7 +114,105 @@ async function checksum(file) {
   return hash.digest("hex");
 }
 
-export async function stage({ plan = false, name = "win-x64-portable", version = "0.1.0" } = {}) {
+async function requireAbsent(path) {
+  try { await lstat(path); throw new Error(`Release already exists: ${path}`); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+}
+
+// Windows Defender and other indexers can temporarily hold new directory
+// entries open. Retry only sharing/access errors, never replace a destination.
+export async function publishStageDirectory(scratch, destination, {
+  move = rename, checkAbsent = requireAbsent, sleep = delay, attempts = 12,
+} = {}) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    await checkAbsent(destination);
+    try { await move(scratch, destination); return; }
+    catch (error) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(error.code) || attempt + 1 === attempts)
+        throw error;
+      await sleep(Math.min(1000, 150 * (attempt + 1)));
+    }
+  }
+}
+
+async function verifyResumeManifest(root, manifest, version) {
+  if (manifest.distribution !== "portable-preview" || manifest.platform !== "win32-x64" ||
+      manifest.appVersion !== version || manifest.vcRuntime?.deployment !== "app-local" ||
+      !Number.isSafeInteger(manifest.payloadBytes) || manifest.payloadBytes <= 0)
+    throw new Error("Cannot resume: invalid staging manifest");
+  const paths = {
+    "Homegrowh Harness.exe": "Homegrowh Harness.exe",
+    native: "resources/runtime/bin/homegrowth_harness.exe",
+    node: "resources/runtime/bin/node/node.exe",
+    desktop: "resources/app/host/desktop/dist/main.cjs",
+    sessionBackend: "resources/app/session-backend/bin/hh-root-transport-g4.exe",
+    workspaceBackend: "resources/app/bin/hh-chat-backend.exe",
+    vendorBackend: "resources/app/bin/hh-vendor-backend.exe",
+    hostRuntime: "resources/app/bin/hh-host-runtime.exe",
+    workspaceFrontend: "resources/app/workspace-frontend/dist/index.html",
+    workspaceFrontendServer: "resources/app/workspace-frontend/server.mjs",
+    workspaceFrontendSurface: "resources/app/workspace-frontend/surface-process.mjs",
+    overlay: "resources/runtime/bin/computer_use_overlay/RippleOverlay.exe",
+    jobOwner: "resources/runtime/bin/job_owner.exe",
+  };
+  for (const [key, path] of Object.entries(paths))
+    if (!manifest.criticalSha256?.[key] || await checksum(join(root, path)) !== manifest.criticalSha256[key])
+      throw new Error("Cannot resume: staging checksum mismatch: " + key);
+  // Old staging code predated this local configuration exclusion.
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() && /^(?:oauth\.local\.json)$|\.dpapi$/i.test(entry.name))
+      throw new Error("Cannot resume: local credential payload in scratch");
+  }
+}
+
+async function finalizeStageContent(scratch, manifest, skippedModules = 0) {
+  await assertReleaseOAuthClean(join(scratch, "resources", "app"));
+  // Complete all mutations before publication, so an EPERM at rename never
+  // leaves a publicly named but unfinalized distribution.
+  let updated = manifest;
+  if (!Number.isSafeInteger(manifest.trimmedModuleLocations) || !manifest.browserChunks) {
+    const trimmed = await trimModules({ appRoot: join(scratch, "resources", "app") });
+    const browserChunks = await pruneBrowserChunks(join(scratch, "resources/app/plugins/chat-workspace/dist/desktop"));
+    updated = { ...manifest, initialPayloadBytes: manifest.payloadBytes, browserChunks,
+      trimmedModuleLocations: skippedModules + trimmed.removableModuleLocations,
+      payloadBytes: await treeSize(scratch),
+      filesBeforeTrim: manifest.payloadFiles };
+    delete updated.bundles;
+    delete updated.payloadFiles;
+    await writeFile(join(scratch, "distribution-manifest.json"),
+      JSON.stringify(updated, null, 2) + "\n");
+  }
+  return updated;
+}
+
+async function finalizeStage(scratch, destination, manifest) {
+  const updated = await finalizeStageContent(scratch, manifest);
+  await publishStageDirectory(scratch, destination);
+  return { ok: true, destination, ...updated };
+}
+
+// An explicit recovery option for persistent Windows locks. Copy only retained
+// dependencies, never delete locked files or close the user's editor.
+// A destination is not installer-ready until its finalized manifest exists.
+async function recoverStageByCopy(scratch, destination, manifest) {
+  const trim = await trimModules({ plan: true, includeOrphans: true,
+    appRoot: join(scratch, "resources", "app") });
+  const excluded = new Set([...trim.removalPaths, join(scratch, "distribution-manifest.json")]);
+  await mkdir(destination);
+  for (const name of await readdir(scratch)) {
+    const path = join(scratch, name);
+    if (excluded.has(path)) continue;
+    await cp(path, join(destination, name), { recursive: true, force: false, errorOnExist: true,
+      filter: path => !excluded.has(path) });
+  }
+  const initial = { ...manifest, browserChunks: undefined, trimmedModuleLocations: undefined,
+    payloadBytes: manifest.initialPayloadBytes ?? manifest.payloadBytes };
+  await verifyResumeManifest(destination, initial, manifest.appVersion);
+  const updated = await finalizeStageContent(destination, initial, trim.removableModuleLocations);
+  return { ok: true, destination, recoveredByCopy: true, retainedScratch: scratch, ...updated };
+}
+
+export async function stage({ plan = false, resume = false, resumeCopy = false, name = "win-x64-portable", version = "0.1.0" } = {}) {
   if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version))
     throw new Error("Invalid release version");
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name))
@@ -129,12 +229,22 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
   if (process.platform !== "win32") throw new Error("Windows portable stage must run on Windows");
   const validation = audit();
   if (!validation.ok) throw new Error(`Cannot stage incomplete build:\n${validation.errors.join("\n")}`);
+  await assertReleaseOAuthClean(sourceRoot);
   if (plan) return { plan: true, destination, nativeBin: validation.nativeBin,
     electron: validation.electronDir, packages: appPackages };
   // Never replace a previous stage: it may be under test or relied on by the
   // developer. The caller must explicitly remove the older release directory.
   try { await lstat(destination); throw new Error(`Release already exists: ${destination}`); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
+  if (resume || resumeCopy) {
+    const info = await lstat(scratch);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Invalid resume scratch directory");
+    const manifest = JSON.parse(await readFile(join(scratch, "distribution-manifest.json"), "utf8"));
+    await verifyResumeManifest(scratch, manifest, version);
+    await assertReleaseOAuthClean(join(scratch, "resources", "app"));
+    if (resumeCopy) return recoverStageByCopy(scratch, destination, manifest);
+    return finalizeStage(scratch, destination, manifest);
+  }
   try { await lstat(scratch); throw new Error(`Previous incomplete stage exists: ${scratch}`); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   // A stale homegrowth_harness.exe can pass file audits and Electron startup
@@ -279,20 +389,7 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
       ].map(async ([artifactName, file]) => [artifactName, await checksum(file)]))),
     };
     await writeFile(join(scratch, "distribution-manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-    await rename(scratch, destination);
-    // Prune only the copied stage. The original checkout and every original
-    // package/node_modules directory remain intact and writable for dev work.
-    const trimmed = await trimModules({ appRoot: join(destination, "resources", "app") });
-    const browserChunks = await pruneBrowserChunks(join(destination, "resources/app/plugins/chat-workspace/dist/desktop"));
-    const updated = { ...manifest, initialPayloadBytes: manifest.payloadBytes, browserChunks,
-      trimmedModuleLocations: trimmed.removableModuleLocations,
-      payloadBytes: await treeSize(destination),
-      filesBeforeTrim: manifest.payloadFiles };
-    delete updated.bundles;
-    delete updated.payloadFiles;
-    await writeFile(join(destination, "distribution-manifest.json"),
-      JSON.stringify(updated, null, 2) + "\n");
-    return { ok: true, destination, ...updated };
+    return await finalizeStage(scratch, destination, manifest);
   } catch (error) {
     // Do not wipe partial bytes automatically; keep them for diagnosis and
     // prevent an accidental retry from overwriting a potentially valid stage.
@@ -311,7 +408,8 @@ async function treeSize(root) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const flag = process.argv.indexOf("--name");
-  stage({ plan: process.argv.includes("--plan"),
+  stage({ plan: process.argv.includes("--plan"), resume: process.argv.includes("--resume"),
+    resumeCopy: process.argv.includes("--resume-copy"),
     name: flag < 0 ? undefined : process.argv[flag + 1],
     version: process.argv.includes("--version") ? process.argv[process.argv.indexOf("--version") + 1] : undefined })
     .then(result => console.log(JSON.stringify(result, null, 2)))

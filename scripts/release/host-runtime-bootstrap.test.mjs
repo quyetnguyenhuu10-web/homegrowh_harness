@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 const require = createRequire(import.meta.url);
 const { startReleaseBackends } = require("./rust-backends.cjs");
 
-function fakeSupervisor(directory, { hostAddress = "http://127.0.0.1:8123/v1/host/request", holdHost = false, missingHost = false, includeVendor = false } = {}) {
+function fakeSupervisor(directory, { hostAddress = "http://127.0.0.1:8123/v1/host/request", holdHost = false, missingHost = false, includeVendor = false, vendorPort = 20128, vendorAddress = "http://127.0.0.1:20128" } = {}) {
   const children = [], shutdown = [];
   let hostStarted;
   const started = new Promise(resolve => { hostStarted = resolve; });
@@ -24,7 +24,7 @@ function fakeSupervisor(directory, { hostAddress = "http://127.0.0.1:8123/v1/hos
     const kind = (includeVendor ? ["vendor", "root", "chat", "frontend", "host"] : ["root", "chat", "frontend", "host"])[index];
     if (kind === "host" && missingHost) throw Error("Missing packaged Rust Host executable");
     const types = { vendor: "vendor_control_ready", root: "root_control_ready", chat: "chat_control_ready", frontend:"workspace_frontend_ready", host: "host_runtime_ready" };
-    const urls = { vendor: "http://127.0.0.1:20128", root: "http://127.0.0.1:8121", chat: "http://127.0.0.1:8122/v1/models",frontend:"http://127.0.0.1:8124/chat-container.html?hh_workspace_frontend=1&embedded=1&cap="+"d".repeat(64), host: hostAddress };
+    const urls = { vendor: vendorAddress, root: "http://127.0.0.1:8121", chat: "http://127.0.0.1:8122/v1/models",frontend:"http://127.0.0.1:8124/chat-container.html?hh_workspace_frontend=1&embedded=1&cap="+"d".repeat(64), host: hostAddress };
     const ready = () => child.stdout.write(JSON.stringify({ type: types[kind], url: urls[kind] }) + "\n");
     const record = { executable, args, options, child, ready };
     children.push(record);
@@ -41,7 +41,7 @@ function fakeSupervisor(directory, { hostAddress = "http://127.0.0.1:8123/v1/hos
     launch: () => startReleaseBackends({ appRoot, bin, configRoot, profile, extensionToken,
       databaseRoot: path.join(directory, "database"), workspaceRoot: path.join(directory, "workspace-data"),
       repository: path.join(directory, "repository"), spawnProcess,
-      ...(includeVendor ? { vendorStateRoot: path.join(directory, "vendor") } : {}),
+      ...(includeVendor ? { vendorStateRoot: path.join(directory, "vendor"), vendorPort } : {}),
       environment: { HH_HOST_RUNTIME_TOKEN: "stale", HH_HOST_RUNTIME_URL: "stale", HH_CHAT_EXTENSION_HOST_TOKEN: "stale",
         HH_ROOT_API_TOKEN: "stale", HH_VENDOR_URL: "stale", HH_VENDOR_CONTROL_GRANT: "stale", ELECTRON_RUN_AS_NODE: "1" } }) };
 }
@@ -131,6 +131,20 @@ test("installed Vendor is ready before Root and its grant reaches only Host Runt
     assert.match(config, /database_path = "vendor\.sqlite"/);
     await launched.close();
     assert.deepEqual(fixture.shutdown, ["host","frontend", "chat", "root", "vendor"]);
+  } finally { await launched?.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test("isolated Vendor smoke binds port zero and propagates only the observed loopback endpoint", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "hh-release-vendor-smoke-"));
+  let launched;
+  try {
+    const fixture = fakeSupervisor(directory, { includeVendor: true, vendorPort: 0,
+      vendorAddress: "http://127.0.0.1:54321" });
+    launched = await fixture.launch();
+    assert.equal(launched.vendorUrl, "http://127.0.0.1:54321");
+    assert.equal(fixture.children.at(-1).options.env.HH_VENDOR_URL, launched.vendorUrl);
+    assert.match(await readFile(path.join(directory, "vendor/vendor.toml"), "utf8"), /listen = "127\.0\.0\.1:0"/);
+    await launched.close();
   } finally { await launched?.close(); await rm(directory, { recursive: true, force: true }); }
 });
 

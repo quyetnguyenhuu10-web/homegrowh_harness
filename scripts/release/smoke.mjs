@@ -44,7 +44,8 @@ const child = spawn(app, ["--hidden"], {
   // isolated smoke test, own the launched process tree ourselves and exercise
   // the actual Electron Host process directly. The released executable and
   // its normal Job Owner behavior are unchanged.
-  env: { ...process.env, LOCALAPPDATA: isolatedLocal, HH_CLI_JOB_BOUND: "1" },
+  env: { ...process.env, LOCALAPPDATA: isolatedLocal, HH_CLI_JOB_BOUND: "1",
+    HH_RELEASE_SMOKE_EPHEMERAL_VENDOR: "1" },
 });
 child.stdout.on("data", bytes => stdout.push(String(bytes)));
 child.stderr.on("data", bytes => stderr.push(String(bytes)));
