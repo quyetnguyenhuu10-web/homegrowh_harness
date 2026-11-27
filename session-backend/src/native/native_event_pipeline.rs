@@ -1,4 +1,4 @@
-//! Bounded, single-owner EventPort -> portable journal -> SQLite lane.
+//! Single-owner EventPort -> portable journal -> SQLite lane.
 //! Source: backend/internal/session_persistence/src/dispatcher.public.ts.
 //! A checkpoint is a persistence boundary requested by the caller, not
 //! evidence of Native EOF, Session closure, executor release or Send seal.
@@ -20,9 +20,6 @@ use crate::native_session::NativeEvent;
 use crate::protocol::{self, ProtocolRules};
 use crate::recovery::{commit_recovered_journal, project_delivery};
 use crate::staging::SessionBatchStager;
-
-const MAX_EVENTS: usize = 8192;
-const MAX_BYTES: usize = 24 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PipelineState {
@@ -84,7 +81,6 @@ pub struct NativeEventPipeline {
     rules: ProtocolRules,
     stager: SessionBatchStager,
     record: SessionCommitJournal,
-    pending_bytes: usize,
     state: PipelineState,
     committed: Option<CommitCount>,
     proven_through: usize,
@@ -155,7 +151,6 @@ impl NativeEventPipeline {
                 events: Vec::new(),
                 terminal_frames: Vec::new(),
             },
-            pending_bytes: 0,
             state: PipelineState::Open,
             committed: None,
             proven_through: 0,
@@ -246,7 +241,6 @@ impl NativeEventPipeline {
     fn image_transition(&mut self, id: &str, status: &'static str, assets: Vec<Value>, at: u64) -> Result<(), HHError> {
         if id.is_empty() || id.len() > 4096 || id.contains('\0') { return Err(image_error("Invalid output item identity")); }
         if !self.image_states.contains_key(id) {
-            if self.image_states.len() >= MAX_EVENTS { return Err(image_error("Too many generated image items")); }
             self.emit_image(id,"running",Vec::new(),at)?;
         }
         let old = self.image_states.get(id).copied().unwrap();
@@ -283,7 +277,6 @@ impl NativeEventPipeline {
             if bytes.is_empty() || bytes.len()>crate::assets::MAX_IMAGE_BYTES || BASE64.encode(&bytes)!=input { return Err(image_error("Invalid or oversized generated image bytes")); }
             let id = explicit.map(str::to_owned).unwrap_or_else(||crate::sha256::hex_sha256(&bytes));
             if self.image_seen.contains(&id) { continue; }
-            if self.image_seen.len()>=MAX_EVENTS { return Err(image_error("Too many generated image descriptors")); }
             self.image_seen.insert(id.clone());
             let asset = crate::assets::upload_image(&self.image_directory,&bytes)?;
             if self.image_states.get(&id)==Some(&"failed") { return Err(image_error("Image generation handle was already finalized")); }
@@ -502,19 +495,9 @@ impl NativeEventPipeline {
             self.publish(&raw);
             return Ok(());
         }
-        let weight = raw.to_string().len().saturating_add(256);
-        if self.record.events.len() >= MAX_EVENTS
-            || self
-                .pending_bytes
-                .checked_add(weight)
-                .is_none_or(|n| n > MAX_BYTES)
-        {
-            return Err(error(
-                "ingest",
-                "capacity",
-                "Bounded Native Session event queue is full",
-            ));
-        }
+        // Like the original Session dispatcher, retain the immutable run
+        // snapshots until the final journal is acknowledged. Do not impose a
+        // cumulative event/byte budget on an otherwise valid Send.
         self.terminals.observe(&raw)?;
         if raw["source"] == "host_desktop" && raw["type"] == "user_message" {
             self.needs_model_proof = true;
@@ -522,7 +505,6 @@ impl NativeEventPipeline {
         if raw["source"] == "sessions_v2" && raw["type"] == "model_response_started" {
             self.needs_model_proof = false;
         }
-        self.pending_bytes += weight;
         self.publish(&raw);
         self.record.events.push(raw.clone());
         if !self.needs_model_proof {
@@ -679,7 +661,7 @@ impl NativeEventPipeline {
         Ok(())
     }
 
-    /// Commit through the real bounded staging transaction. Failed writes
+    /// Commit through the real staging transaction. Failed writes
     /// keep the journal intact; cleanup follows only the actual SQLite ACK.
     /// No terminal/seal receipt is manufactured.
     pub fn flush(&mut self) -> Result<CommitCount, HHError> {
@@ -705,7 +687,6 @@ impl NativeEventPipeline {
             )?
         };
         self.record.events.clear();
-        self.pending_bytes = 0;
         self.state = PipelineState::Committed;
         self.committed = Some(count);
         Ok(count)
@@ -1003,6 +984,37 @@ mod tests {
         assert_eq!(pipe.state(), PipelineState::Committed);
         assert_eq!(pipe.store().snapshot_position().unwrap(), (1, 1));
         assert!(!pipe.journal_path().exists());
+    }
+
+    #[test]
+    fn long_send_crosses_original_event_cap_after_active_sqlite_ack() {
+        let fixture = TestOwner::new();
+        let mut pipe = fixture.pipeline();
+        pipe.ingest(&event(1, "sessions_v2", "model_response_started", json!({}))).unwrap();
+        for sequence in 2..=8193 {
+            pipe.ingest(&event(sequence, "sessions_v2", "request_start", json!({}))).unwrap();
+            if sequence % 128 == 0 {
+                pipe.flush_active().unwrap();
+            }
+        }
+        assert_eq!(pipe.pending_events(), 8193);
+        assert_eq!(pipe.active_positions(), (8193, 8192));
+        pipe.checkpoint().unwrap();
+        pipe.flush().unwrap();
+        assert_eq!(pipe.state(), PipelineState::Committed);
+        assert_eq!(pipe.store().snapshot_position().unwrap(), (8193, 8193));
+        assert!(!pipe.journal_path().exists());
+    }
+
+    #[test]
+    fn durable_ingest_crosses_original_byte_cap() {
+        let fixture = TestOwner::new();
+        let mut pipe = fixture.pipeline();
+        let payload = "x".repeat(1024 * 1024);
+        for sequence in 1..=25 {
+            pipe.ingest(&event(sequence, "sessions_v2", "request_start", json!({"payload":payload}))).unwrap();
+        }
+        assert_eq!(pipe.pending_events(), 25);
     }
 
     #[test]
@@ -1311,31 +1323,47 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn real_native_prepared_model_request_lifecycle() {
-        run_native_request_fixture(false, false, false, false).await;
+        run_native_request_fixture(false, false, false, false, None).await;
     }
 
     #[cfg(windows)]
     #[tokio::test]
     async fn real_native_tool_broker_single_and_batch() {
-        run_native_request_fixture(true, false, false, false).await;
+        run_native_request_fixture(true, false, false, false, None).await;
     }
 
     #[cfg(windows)]
     #[tokio::test]
     async fn real_native_cancel_during_blocked_tool_and_reuse() {
-        run_native_request_fixture(true, true, false, false).await;
+        run_native_request_fixture(true, true, false, false, None).await;
     }
 
     #[cfg(windows)]
     #[tokio::test]
     async fn real_native_pause_intervention_resume_and_send_seal() {
-        run_native_request_fixture(true, false, true, false).await;
+        run_native_request_fixture(true, false, true, false, None).await;
     }
 
     #[cfg(windows)]
     #[tokio::test]
     async fn real_http_rust_root_send_and_tool_roundtrip() {
-        run_native_request_fixture(true, false, false, true).await;
+        run_native_request_fixture(true, false, false, true, None).await;
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn real_http_rust_root_process_exit_during_request() {
+        run_native_request_fixture(true, false, false, true, Some("request_exit")).await;
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn real_http_rust_root_process_exit_during_tool_wait() {
+        run_native_request_fixture(true, false, false, true, Some("tool_exit")).await;
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn real_http_rust_root_cancel_during_tool_wait() {
+        run_native_request_fixture(true, false, false, true, Some("cancel")).await;
     }
 
     #[cfg(windows)]
@@ -1343,6 +1371,7 @@ mod tests {
         root: crate::static_config::RootConfig,
         fixture: &TestOwner,
         model: Value,
+        failure_case: Option<&str>,
     ) {
         use crate::coordinator::RootCoordinator;
         use crate::http::ListenerConfig;
@@ -1482,6 +1511,13 @@ mod tests {
         let mut finished = false;
         let mut eof = false;
         let mut through = String::new();
+        let mut pid = None;
+        let mut interrupted = false;
+        let mut exited = false;
+        let mut aborted = false;
+        let mut cancel_id = None;
+        let mut cancel_confirmed = false;
+        let mut lifecycle_occurrences = std::collections::HashSet::new();
         tokio::time::timeout(Duration::from_secs(25),async{
             while !finished{
                 let frame=stream.frame().await.expect("Root SSE closed").unwrap();
@@ -1492,11 +1528,36 @@ mod tests {
                     let frame:Value=serde_json::from_str(line).unwrap();
                     assert_eq!(frame["conversationId"],fixture.owner.id);
                     assert_eq!(frame["sendId"],"http-native-run");
+                    if frame["event"]["kind"] == "ready" {
+                        pid = crate::native_session::uint64_value(&frame["event"]["data"]["process_id"]);
+                    }
+                    let trigger = !interrupted && match failure_case {
+                        Some("request_exit") => frame["event"]["type"] == "request_start",
+                        Some("tool_exit" | "cancel") => frame["kind"] == "tool_request" && frame["operation"] == "executor.tool_dispatch",
+                        _ => false,
+                    };
+                    if trigger {
+                        interrupted = true;
+                        if failure_case == Some("cancel") {
+                            let bad = request(addr,"POST","/v1/session/control",json!({"conversationId":fixture.owner.id,"sendId":"http-native-run","action":"cancel","reason":"invalid"})).await;
+                            assert_eq!(bad.status().as_u16(),400);
+                            assert_eq!(post(addr,"/v1/session/control",json!({"conversationId":fixture.owner.id,"sendId":"http-native-run","action":"cancel","reason":"workspace_error","requestId":"fixture-workspace-cancel"}),200).await,true);
+                        } else {
+                            let status=tokio::process::Command::new("taskkill.exe").args(["/F","/PID",&pid.expect("fixture PID").to_string()]).status().await.unwrap();
+                            assert!(status.success());
+                        }
+                        continue;
+                    }
                     if frame["event"]["type"] == "command_finished" && frame["event"]["data"]["command"] == "register_session" {
                         register_receipt = crate::native_session::uint64_value(&frame["event"]["command_id"]).map(|n|n.to_string());
                     }
                     if frame["event"]["type"] == "request_start" {
                         assert!(accepted.is_some(), "Native acceptance must precede model request");
+                    }
+                    if matches!(frame["kind"].as_str(), Some("send_cancel_requested" | "send_cancel_confirmed" | "send_cancel_failed" | "send_aborted" | "native_process_exited")) {
+                        assert!(lifecycle_occurrences.insert(frame["occurrenceId"].as_str().expect("occurrence identity").to_owned()));
+                        assert!(frame["timestampMs"].is_u64());
+                        for key in ["phase","trigger","operation","activity"] { assert!(frame[key].is_string(), "{frame}"); }
                     }
                     match frame["kind"].as_str(){
                         Some("send_accepted")=>{
@@ -1506,8 +1567,42 @@ mod tests {
                             accepted=frame["commandId"].as_str().map(str::to_owned);
                             assert_eq!(accepted,register_receipt);
                         }
-                        Some("send_error")=>panic!("Unexpected physical Send error: {frame}"),
+                        Some("send_error") if failure_case.is_none()=>panic!("Unexpected physical Send error: {frame}"),
+                        Some("native_process_exited")=>{
+                            assert!(matches!(failure_case,Some("request_exit" | "tool_exit")), "{frame}");
+                            assert_eq!(frame["processId"].as_u64(),pid);
+                            assert!(!exited,"duplicate process marker");
+                            assert_eq!(frame["trigger"],"native_process_exit");
+                            exited=true;
+                        }
+                        Some("send_cancel_requested")=>{
+                            assert_eq!(failure_case,Some("cancel"));
+                            assert!(cancel_id.is_none());
+                            assert_eq!(frame["trigger"],"workspace_error");
+                            assert_eq!(frame["requestId"],"fixture-workspace-cancel");
+                            cancel_id=Some(frame["cancelId"].as_str().unwrap().to_owned());
+                        }
+                        Some("send_cancel_confirmed")=>{
+                            assert_eq!(failure_case,Some("cancel"));
+                            assert_eq!(frame["cancelId"].as_str(),cancel_id.as_deref());
+                            assert_eq!(frame["proof"],"native_cancel_receipt");
+                            assert!(frame["commandId"].as_str().unwrap().parse::<u64>().is_ok());
+                            assert_eq!(frame["requestId"],"fixture-workspace-cancel");
+                            cancel_confirmed=true;
+                        }
+                        Some("send_cancel_failed")=>panic!("Unexpected cancel failure: {frame}"),
+                        Some("send_aborted")=>{
+                            assert!(failure_case.is_some(), "{frame}");
+                            assert!(!aborted,"duplicate abort marker");
+                            assert!(frame["error"].is_object());
+                            if failure_case == Some("cancel") {
+                                assert_eq!(frame["cancelId"].as_str(),cancel_id.as_deref());
+                                assert_eq!(frame["requestId"],"fixture-workspace-cancel");
+                            }
+                            aborted=true;
+                        }
                         Some("tool_request")=>{
+                            if interrupted { continue; }
                             let args=&frame["args"];
                             let native_id=&args["packet"]["id"];
                             let mut reply=json!({"requestId":frame["requestId"],"operation":frame["operation"],"conversationId":frame["conversationId"],"sendId":frame["sendId"]});
@@ -1524,6 +1619,16 @@ mod tests {
                         }
                         Some("native_eof")=>{assert!(!eof);eof=true;}
                         Some("send_finished")=>{
+                            if failure_case.is_some() {
+                                assert!(aborted,"abort UI marker must precede durable completion");
+                                assert_eq!(frame["status"],"failed");
+                                if failure_case != Some("cancel") {
+                                    assert!(exited && !eof,"process exit must not forge Native EOF");
+                                    assert!(frame.get("throughPosition").is_none(),"process exit must not forge a seal");
+                                }
+                                finished=true;
+                                break;
+                            }
                             assert!(eof,"{frame}");
                             assert_eq!(frame["status"],"completed","{frame}");
                             through=frame["throughPosition"].as_str().unwrap().to_owned();finished=true;
@@ -1533,6 +1638,20 @@ mod tests {
                 }
             }
         }).await.unwrap();
+        if let Some(case) = failure_case {
+            assert!(interrupted && aborted);
+            if case != "cancel" {
+                assert!(exited && !eof);
+                let states=post(addr,"/v1/session/states",json!({"conversationId":fixture.owner.id,"sendIds":["http-native-run"]}),200).await;
+                assert_ne!(states["http-native-run"]["sealed"],true);
+            } else {
+                assert!(cancel_id.is_some() && cancel_confirmed);
+            }
+            drop(stream);
+            let result=tokio::time::timeout(Duration::from_secs(15),root_server.close()).await.expect("Root cleanup deadline");
+            result.unwrap();
+            return;
+        }
         assert_eq!(calls, 3);
         assert!(accepted.is_some());
         let states = post(
@@ -1742,6 +1861,7 @@ mod tests {
         cancel_tool: bool,
         intervention: bool,
         http_coordinator: bool,
+        failure_case: Option<&str>,
     ) {
         use crate::http::Route;
         use crate::native_registration::{PreparedModel, ProtocolRegistry};
@@ -1810,6 +1930,7 @@ mod tests {
         assert!(credential.operation("exists"));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
+        let interrupted_fixture = failure_case.is_some();
         let server = tokio::spawn(async move {
             for request_index in 0..if with_tools && !cancel_tool { 2 } else { 1 } {
                 let (socket, _) = listener.accept().await.unwrap();
@@ -1846,7 +1967,7 @@ mod tests {
                         "data: [DONE]\n\n") };
                     Ok::<_, std::convert::Infallible>(Response::builder().header("content-type","text/event-stream")
                         .header("connection","close").body(Full::new(Bytes::from_static(payload.as_bytes()))).unwrap())
-                })).await.unwrap();
+                })).await.unwrap_or_else(|e| { if !interrupted_fixture { panic!("fixture provider: {e}"); } });
             }
         });
         let fixture = TestOwner::new();
@@ -1912,8 +2033,8 @@ mod tests {
         }
         if http_coordinator {
             drop(pipe);
-            run_http_coordinator(root, &fixture, prepared).await;
-            server.await.unwrap();
+            run_http_coordinator(root, &fixture, prepared, failure_case).await;
+            if failure_case.is_some() { server.abort(); } else { server.await.unwrap(); }
             assert!(credential.operation("erase"));
             return;
         }
@@ -2490,6 +2611,11 @@ mod tests {
             committed.events,
             seals
         );
+        let notification = runtime.process_exit_notification();
         runtime.force_terminate_owned().await.unwrap();
+        let exit = notification.await.unwrap();
+        assert_eq!(exit.operation, "runtime_process");
+        assert!(runtime.observed_process_exit().unwrap().is_some());
+        assert!(!runtime.reusable().unwrap(), "exited resident must not be reused after Session close");
     }
 }

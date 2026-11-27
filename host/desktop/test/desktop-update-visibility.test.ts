@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Window } from "happy-dom"
-import { installDesktopUpdateViewOwner } from "../src/desktop_update_view.owner.js"
+import { installDesktopUpdateViewOwner } from "../../renderer/src/desktop_update_view.owner.js"
 
 test("Host update icon presents a native window above live chats, without altering their DOM", async () => {
   const dom = new Window()

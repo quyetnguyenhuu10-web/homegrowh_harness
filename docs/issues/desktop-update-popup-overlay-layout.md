@@ -28,17 +28,17 @@ Sau bản sửa đầu tiên, ảnh nghiệm thu mới cho thấy modal đã hi�
 
 Đã xác định đường gây lỗi trong mã:
 
-- `host/desktop/src/workspace_frame.owner.ts`: ban đầu popup `#hh-host-update-popup` được tạo trong **workspace bên trái**, không thuộc toàn bộ Host shell.
-- `host/desktop/src/desktop_update_view.owner.ts`: popup DOM ban đầu không có lớp native riêng để phủ lên các `WebContentsView`.
-- `host/desktop/src/desktop_update.css`: popup trước bản sửa có `z-index:60` bên trong workspace, không vượt qua các native view (Electron vẽ trên DOM) và không bảo đảm phủ Right Panel cùng cấp.
-- `host/desktop/src/chat_surface_webview.owner.ts`: việc **ẩn native chat** trong bản sửa đầu tiên làm nền popup trở thành một khối đen; đây là hướng xử lý không phù hợp. Không có lý do phải ngắt hiển thị hoặc tạo lại ChatContainer khi chỉ đang mở modal cập nhật.
+- `host/renderer/src/workspace_frame.owner.ts`: ban đầu popup `#hh-host-update-popup` được tạo trong **workspace bên trái**, không thuộc toàn bộ Host shell.
+- `host/renderer/src/desktop_update_view.owner.ts`: popup DOM ban đầu không có lớp native riêng để phủ lên các `WebContentsView`.
+- `host/renderer/src/desktop_update.css`: popup trước bản sửa có `z-index:60` bên trong workspace, không vượt qua các native view (Electron vẽ trên DOM) và không bảo đảm phủ Right Panel cùng cấp.
+- `host/renderer/src/chat_surface_webview.owner.ts`: việc **ẩn native chat** trong bản sửa đầu tiên làm nền popup trở thành một khối đen; đây là hướng xử lý không phù hợp. Không có lý do phải ngắt hiển thị hoặc tạo lại ChatContainer khi chỉ đang mở modal cập nhật.
 
 ## Bản sửa đã triển khai (16/11/2026)
 
 - `host/desktop/src/desktop_update_native.owner.ts`: tạo **native child BrowserWindow trong suốt**, modal và chỉ dùng để hiển thị bảng cập nhật/overlay tối trên cửa sổ chính. Đây là lớp native thực sự nằm trên `WebContentsView`, không dựa vào `z-index` của DOM.
 - `host/desktop/src/desktop_update_overlay_preload.public.ts`: cập nhật nội dung bảng qua IPC giới hạn từ Host và chuyển lại các hành động đóng / kiểm tra hoặc tải / sao chép lỗi cho controller ở Host; renderer này **không có quyền gọi updater hay truy cập dữ liệu chat**.
-- `host/desktop/src/desktop_update_view.owner.ts`: giữ một state machine cập nhật hiện có; chỉ gửi HTML hiển thị đến cửa sổ native bằng `desktop:update-native-overlay`. Popup DOM gốc là nguồn nội dung ẩn, không được đè lên chat.
-- `host/desktop/src/chat_surface_webview.owner.ts`: **bỏ cơ chế ẩn/hiện WebContentsView khi mở popup**. Cả chat chính và chat trong panel phải vẫn visible và cập nhật trực tiếp ngay trong lúc modal hiển thị.
+- `host/renderer/src/desktop_update_view.owner.ts`: giữ một state machine cập nhật hiện có; chỉ gửi HTML hiển thị đến cửa sổ native bằng `desktop:update-native-overlay`. Popup DOM gốc là nguồn nội dung ẩn, không được đè lên chat.
+- `host/renderer/src/chat_surface_webview.owner.ts`: **bỏ cơ chế ẩn/hiện WebContentsView khi mở popup**. Cả chat chính và chat trong panel phải vẫn visible và cập nhật trực tiếp ngay trong lúc modal hiển thị.
 - Hủy hoàn toàn hướng chụp screenshot/ảnh nền của `WebContentsView`; **không dùng ảnh chụp, không lưu ảnh, không remount ChatContainer và không sửa DB**.
 - Build thêm preload riêng của cửa sổ native vào `host/desktop/scripts/build.mjs`; giữ nguyên đường tải xuống, SHA-256 và cài đặt bản cập nhật.
 

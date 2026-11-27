@@ -29,7 +29,9 @@ const knownFolder = await exec("powershell.exe", ["-NoProfile", "-NonInteractive
   "[Environment]::GetFolderPath('Programs')"]);
 const programs = knownFolder.stdout.trim();
 if (!programs) throw new Error("Cannot resolve the Windows per-user Start menu");
-const links = [join(programs, "Homegrowh Harness Preview/Homegrowh Harness.lnk"),
+const links = [join(programs, "Homegrowth Harness Preview/Homegrowth Harness.lnk"),
+  join(programs, "Homegrowth Harness Preview/Uninstall.lnk")];
+const legacyLinks = [join(programs, "Homegrowh Harness Preview/Homegrowh Harness.lnk"),
   join(programs, "Homegrowh Harness Preview/Uninstall.lnk")];
 const savedLinks = [];
 await mkdir(fixture, { recursive: true });
@@ -54,10 +56,11 @@ try {
   try { await exec("reg.exe", ["query", key]); hadRegistry = true; }
   catch (error) { if (error.code !== 1) throw error; }
   if (hadRegistry) await exec("reg.exe", ["export", key, registryBackup, "/y"]);
-  for (let i = 0; i < links.length; i++) {
-    if (existsSync(links[i])) {
+  const allLinks = [...links, ...legacyLinks];
+  for (let i = 0; i < allLinks.length; i++) {
+    if (existsSync(allLinks[i])) {
       const backup = join(fixture, `previous-shortcut-${i}.lnk`);
-      await copyFile(links[i], backup); savedLinks.push([links[i], backup]);
+      await copyFile(allLinks[i], backup); savedLinks.push([allLinks[i], backup]);
     }
   }
   // A rejected target must return failure, without touching unrelated files.
@@ -108,7 +111,7 @@ try {
   report.boot = JSON.parse(boot.stdout);
   assert.doesNotMatch(report.boot.stderr ?? "", /Managed plugin could not load|Cannot find module/,
     "No extension may fail loading its required packaged Node modules");
-  checked("installed Electron boots with all shipped extensions preinstalled and empty MCP config");
+  checked("installed Electron starts with standalone extension artifacts, no legacy install registry, and empty MCP config");
   const gitModule = join(install, "app", "resources/app/plugins/github/node_modules/dugite");
   const nodeRuntime = join(install, "app", "resources/runtime/bin/node/node.exe");
   await exec(nodeRuntime, ["-e", `const {resolveGitBinary}=require(process.argv[1]); const path=require('node:path'); const cp=require('node:child_process'); const binary=resolveGitBinary(path.join(process.argv[1],'git')); const result=cp.spawnSync(binary,['--version'],{encoding:'utf8',windowsHide:true}); if(result.error||result.status!==0||!result.stdout.startsWith('git version ')) throw Error('Packaged Dugite native Git is missing or broken: '+binary);`, gitModule], {
@@ -121,7 +124,7 @@ try {
     { timeout: 35000, maxBuffer: 4 * 1024 * 1024 });
   report.codex = JSON.parse(codex.stdout);
   assert.equal(report.codex.ok, true);
-  checked("installed Codex account adapter reads native/database TOML, handles synthetic quota and loads through the execution port");
+  checked("installed Codex account adapter reads native/database TOML, handles synthetic quota and serves standalone HTTP");
   // Do not set HH_CLI_JOB_BOUND here: exercise the actual installed
   // Start-menu/Explorer re-exec through Job Owner, not only the direct
   // Electron shortcut used by smoke.mjs.
@@ -158,7 +161,7 @@ try {
     "--directory", join(install, "app")], { timeout: 90000, maxBuffer: 4 * 1024 * 1024 });
   report.agentExtension = JSON.parse(deployed.stdout);
   assert.equal(report.agentExtension.ok, true);
-  checked("installed Host builds agent-created TypeScript extension using bundled Node/npm/esbuild without global tools");
+  checked("installed Host builds a known extension fixture using bundled Node/npm/esbuild without global tools");
   await writeFile(join(install, "unrelated-user-file.txt"), "keep\n");
   if (!process.argv.includes("--skip-reinstall")) {
     console.error("Reinstalling into the same managed folder");

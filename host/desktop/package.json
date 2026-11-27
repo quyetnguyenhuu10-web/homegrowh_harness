@@ -17,13 +17,12 @@
     "test:e2e": "node scripts/e2e.mjs",
     "test:terminal": "node scripts/e2e.mjs --terminal",
     "test:mcp": "node scripts/mcp-smoke.mjs",
-    "test:overview": "node test/overview-panel.browser.cjs --dom-only && node test/git-overview.browser.cjs && bun test test/overview-catalog.test.ts",
-    "test:overview:chromium": "node test/overview-panel.browser.cjs"
+    "test:overview": "bun test test/overview-action.test.ts",
+    "test:extensions": "bun test test/extension-surface-contract.test.ts test/extension-workspace-http.test.ts && node --test test/host-runtime-client.test.mjs && node test/extension-surface.browser.cjs && node test/extension-workspace.browser.cjs && node test/extension-shell.browser.cjs"
   },
   "dependencies": {
     "@hh/desktop-protocol": "file:../../package/desktop_protocol",
     "@hh/error-contract": "file:../../package/error_contract",
-    "@hh/plugin": "file:../../package/plugin",
     "cbor-x": "^1.6.6",
     "lucide": "^1.65.0",
     "smol-toml": "^1.9.0"

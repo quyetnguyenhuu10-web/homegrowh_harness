@@ -85,6 +85,7 @@ pub struct RequestLifecycle<'a> {
     retries: u8,
     retry_maximum: Option<u8>,
     status_activity: bool,
+    failed_command_id: Option<u64>,
 }
 
 // Match the TypeScript Session event-driven wakeup contract. Provider
@@ -119,10 +120,26 @@ impl<'a> RequestLifecycle<'a> {
             retries: 0,
             retry_maximum: None,
             status_activity: false,
+            failed_command_id: None,
         }
     }
     pub fn phase(&self) -> RequestPhase {
         self.phase
+    }
+    pub(crate) fn failed_command_id(&self) -> Option<u64> {
+        self.failed_command_id
+    }
+    pub(crate) fn cancellation_confirmed(&self) -> bool {
+        self.runtime.cancellation_confirmed()
+    }
+    pub(crate) fn cancel_command_id(&self) -> Option<u64> {
+        self.runtime.cancel_command_id()
+    }
+    pub(crate) fn registration_rejected(&self) -> bool {
+        self.runtime.registration_rejected()
+    }
+    pub(crate) fn confirmed_exit_error(&self) -> Result<Option<HHError>, HHError> {
+        self.runtime.confirmed_exit_error()
     }
     pub fn pause_state(&self) -> crate::session_control::PauseState {
         self.runtime.pause_state()
@@ -145,12 +162,14 @@ impl<'a> RequestLifecycle<'a> {
         make: impl FnOnce(u64) -> SessionCommand,
     ) -> Result<NativeCommandResult, HHError> {
         let id = self.runtime.next_command_id()?;
+        self.failed_command_id = None;
+        let command = make(id);
         self.phase = RequestPhase::Uncertain;
         let pipeline = &mut self.pipeline;
         let activity = &mut self.status_activity;
         let result = self
             .runtime
-            .execute_command_with_pump(&make(id), self.deadline, |event| {
+            .execute_command_with_pump(&command, self.deadline, |event| {
                 pipeline.pump_active();
                 if let Some(event) = event {
                     pipeline.ingest(event)?;
@@ -159,6 +178,10 @@ impl<'a> RequestLifecycle<'a> {
                 Ok(())
             })
             .await;
+        if result.is_err() && self.runtime.last_dispatched_command_id() == id
+            && (matches!(command, SessionCommand::CancelSession { .. }) || self.runtime.cancel_command_id() != Some(id)) {
+            self.failed_command_id = Some(id);
+        }
         // The event sink has already transferred ownership. Keep SQLite
         // errors separate from rejected EventPort frames.
         pipeline.pump_active();
@@ -464,6 +487,7 @@ impl<'a> RequestLifecycle<'a> {
     }
     /// Keep consuming EventPort frames and servicing controls while idle.
     pub async fn receive(&mut self, timeout: Duration) -> Result<usize, HHError> {
+        self.failed_command_id = None;
         let pipeline = &mut self.pipeline;
         let activity = &mut self.status_activity;
         let mut fatal = None;
@@ -505,6 +529,12 @@ impl<'a> RequestLifecycle<'a> {
     /// A coordinator error must not release the lease until Native itself
     /// has settled. Even a failed ordinary command can leave a registered
     /// Session which needs a real cancellation.
+    pub(crate) async fn drain_exited(&mut self) -> Result<Option<HHError>, HHError> {
+        let Some(exit) = self.runtime.confirmed_exit_error()? else { return Ok(None); };
+        let pipeline = &mut self.pipeline;
+        self.runtime.drain_after_process_exit(|event| pipeline.ingest(event)).await?;
+        Ok(Some(exit))
+    }
     pub async fn settle_failure(&mut self) -> Result<(), HHError> {
         if self.phase == RequestPhase::Closed {
             return Ok(());

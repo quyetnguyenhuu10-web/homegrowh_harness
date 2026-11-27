@@ -1,6 +1,14 @@
 
 import { createPluginLanguage } from "@hh/desktop-protocol/plugin-language"
 import type { VendorConversationAPI } from "@hh/desktop-protocol/types"
+import { connectVendorChat, type EmbeddingProjection } from "../../../vendor-projection-ui.js"
+type LocalVendorAPI = Omit<VendorConversationAPI,"ui"|"create"|"open"|"close"|"setPresentation"> & Partial<Pick<VendorConversationAPI,"ui"|"create"|"open"|"close">> & {
+  setPresentation(mode:"chat"|"overlay",conversationId?:string):void
+  requestOpen?(conversationId:string):void
+  requestCreate?(repositoryPath:string):void
+  requestClose?(conversationId:string):void
+  subscribeEmbeddings?(listener:(projection:EmbeddingProjection)=>void):()=>void
+}
 import type { VendorTabValue, VendorChatTab, MountedVendorTabs } from "@hh/vendor-tab-ui/types"
 import { createVendorConversationTabTitle } from "@hh/desktop-protocol/vendor-title"
 import { is_hh_error, normalize_error } from "@hh/error-contract"
@@ -14,7 +22,7 @@ import { createGuide } from "./embedded.guide.support_public.js"
 
 const locale = createPluginLanguage({ vi, en })
 const guideErrors = { normalizeError: normalize_error, isError: is_hh_error }
-type Context = { runtimeId: string; assetBase: string; conversations?: VendorConversationAPI }
+type Context = { runtimeId: string; assetBase: string; conversations?: LocalVendorAPI }
 declare global {
   interface Window {
     hostViewRegistry: {
@@ -26,7 +34,7 @@ declare global {
   }
 }
 
-window.hostViewRegistry.register({ extensionId: "codex-gateway",
+const contribution: Parameters<Window["hostViewRegistry"]["register"]>[0] = { extensionId: "codex-gateway",
   viewIds: ["codex-gateway.setup"], language: locale.language,
   mount({ runtimeId, assetBase, conversations }) {
     const outlet = document.getElementById(runtimeId)
@@ -40,8 +48,8 @@ window.hostViewRegistry.register({ extensionId: "codex-gateway",
     // Web exposes only the shared Workspace ChatContainer, never a vendor chat
     // panel. The Desktop contract continues using extension_panel unchanged.
     const webOpen = conversations.web?.openInPrimaryChat
-    const canvasConversations: VendorConversationAPI = webOpen
-      ? { ...conversations, open: ({ conversationId }) => webOpen({ conversationId }) }
+    const canvasConversations = webOpen
+      ? { ...conversations, open: ({ conversationId }: {conversationId:string}) => webOpen({ conversationId }) }
       : conversations
     outlet.classList.add("cw-vendor-panel")
     const launcher = document.createElement("section")
@@ -64,6 +72,7 @@ window.hostViewRegistry.register({ extensionId: "codex-gateway",
     let openSelectionRevision = 0
     let nativeOpenQueue: Promise<void> = Promise.resolve()
     let openChats: VendorChatTab[] = []
+    let pendingLocalChat: string | undefined
     let knownTitles = new Map<string, string>()
     let knownRepositoryPaths = new Map<string, string>()
     let repositoryPaths = new Set<string>()
@@ -87,13 +96,14 @@ window.hostViewRegistry.register({ extensionId: "codex-gateway",
       disposeAccounts = () => { stopLanguage(); accounts.dispose() }
       dismissAccounts = accounts.dismissTransient
     }
-    const tabTitle = createVendorConversationTabTitle(conversations, cause => {
+    // The title adapter uses only getTitle/subscribeTitles, not the legacy native UI lease.
+    const tabTitle = createVendorConversationTabTitle(conversations as VendorConversationAPI, cause => {
       if (!disposed) { status.setAttribute("role", "alert"); status.textContent =
         JSON.stringify(normalize_error(cause, { source: "codex_gateway.ui", operation: "conversation_title" }), null, 2) }
     })
     const navigation = createConversationNavigationUI(outlet, canvasConversations, {
       vendorId: "codex-gateway", prefix: "cw", label: "Codex", onOpen(id) {
-        if (!webOpen) showChat(id)
+        if (!webOpen) { if(conversations.requestOpen)pendingLocalChat=id;showChat(id) }
       },
       onHide() {
         if (activeTab === "navigation" && openChats.length) selectTab(`chat:${openChats.at(-1)!.id}`)
@@ -113,7 +123,7 @@ window.hostViewRegistry.register({ extensionId: "codex-gateway",
       launcher.hidden = true
       accountPanel.hidden = next !== "accounts"
       astryxTabs?.setState(next, openChats)
-      conversations.setPresentation(next.startsWith("chat:") ? "chat" : "overlay")
+      conversations.setPresentation(next.startsWith("chat:") ? "chat" : "overlay",next.startsWith("chat:")?next.slice(5):undefined)
       if (next === "accounts") startAccounts()
       if (next === "navigation") void navigation.show()
     }
@@ -138,11 +148,13 @@ window.hostViewRegistry.register({ extensionId: "codex-gateway",
       if (!next.startsWith("chat:") || next === activeTab) { activateTab(next); return }
       const id = next.slice("chat:".length)
       if (!openChats.some(chat => chat.id === id)) return
+      if (conversations.requestOpen) { pendingLocalChat=id;showChat(id);conversations.requestOpen(id);return }
+      if (!conversations.open) return
       // Serialize native rebinds. A stale completion cannot steal another tab.
       const intent = ++openSelectionRevision
       nativeOpenQueue = nativeOpenQueue.catch(() => {}).then(async () => {
         if (disposed || intent !== openSelectionRevision) return
-        await conversations.open({ conversationId: id, target: "extension_panel" })
+        await conversations.open!({ conversationId: id, target: "extension_panel" })
         if (!disposed && intent === openSelectionRevision) showChat(id)
       })
       void nativeOpenQueue.catch(reportChat)
@@ -150,7 +162,7 @@ window.hostViewRegistry.register({ extensionId: "codex-gateway",
     // Tab membership is derived exclusively from the live Workspace catalogs.
     // Removing a conversation or its repository removes its tab automatically.
     const reconcileTabs = () => {
-      if (disposed) return
+      if (disposed || conversations.subscribeEmbeddings) return
       const updated = openChats.filter(chat => knownTitles.has(chat.id) &&
         (!repositoriesReady || repositoryPaths.has(knownRepositoryPaths.get(chat.id) ?? "")))
         .map(chat => ({ ...chat, title: knownTitles.get(chat.id)! }))
@@ -179,12 +191,12 @@ window.hostViewRegistry.register({ extensionId: "codex-gateway",
     astryxTabs = window.hhVendorAstryxTabList.mount(tabs, {
       value:"navigation", chats:[], label:"Codex · Chế độ hiển thị", extensionId:"codex-gateway",
       onAccountDoubleClick: inspectAccounts,
-      nativeUI: (props, onAction) => conversations.ui.mount({
+      nativeUI: conversations.ui ? (props, onAction) => conversations.ui!.mount({
         id: "mode-switcher", placement: "chat.overlay", component: "mode-pill", props, onAction,
-      }), onChange: selectTab,
+      }) : undefined, onChange: selectTab,
     })
     const openChat = async () => {
-      if (disposed || busy) return
+      if (disposed || busy || !conversations.open) return
       if (webOpen) return // Web opens only through its single primary ChatContainer.
       const initialTabRevision = tabRevision
       busy = true; openButton.disabled = true
@@ -215,11 +227,43 @@ window.hostViewRegistry.register({ extensionId: "codex-gateway",
     activateTab("navigation")
     // Restore saved credentials and quota on mount, even while Accounts stays hidden.
     startAccounts()
+    // Desktop is the conversation owner. Its presentation snapshot is the
+    // only source of local Chat tabs and confirmed Chat selection.
+    let lastSelectionRevision = -1
+    const stopEmbeddings = conversations.subscribeEmbeddings?.(projection => {
+      if (disposed) return
+      const pending=pendingLocalChat
+      if(projection.error || (pending && pending===projection.selectedConversationId && projection.conversationIds.includes(pending)))pendingLocalChat=undefined
+      const ids=[...projection.conversationIds]
+      if(pendingLocalChat&&!ids.includes(pendingLocalChat))ids.push(pendingLocalChat)
+      openChats=ids.map(id=>({id,title:knownTitles.get(id)??"Hội thoại"}))
+      const changed=lastSelectionRevision!==projection.selectionRevision
+      lastSelectionRevision=projection.selectionRevision
+      const selected=projection.selectedConversationId
+      // A delayed receipt must not steal focus from a later local click.
+      if (changed && selected && !pending && projection.conversationIds.includes(selected)) showChat(selected)
+      else if (activeTab.startsWith("chat:") && !openChats.some(chat=>"chat:"+chat.id===activeTab)) activateTab("navigation")
+      else if (changed && !selected && !pendingLocalChat && activeTab.startsWith("chat:")) activateTab("navigation")
+      else astryxTabs?.setState(activeTab,openChats)
+    })
     if (conversations.initialConversationId) void openChat()
     return () => {
-      disposed = true; stopChats(); stopRepositories(); tabTitle.dispose(); navigation.dispose()
+      disposed = true; stopChats(); stopRepositories(); stopEmbeddings?.(); tabTitle.dispose(); navigation.dispose()
       releaseAccounts(); astryxTabs?.dispose()
       accountPanel.remove(); tabs.remove(); launcher.remove(); outlet.classList.remove("cw-vendor-panel")
     }
   },
-})
+}
+if (document.body?.hasAttribute("data-hh-direct")) {
+  const outlet=document.getElementById("hh-extension-view")!
+  const assetBase=new URL("./",location.href).href
+  let disposed=false,release:(()=>void)|undefined
+  window.addEventListener("pagehide",()=>{disposed=true;release?.()},{once:true})
+  void connectVendorChat(outlet,assetBase).then(local=>{
+    if(disposed){local?.dispose();return}
+    try {
+      const dispose=contribution.mount({runtimeId:"hh-extension-view",assetBase,conversations:local?.api})
+      release=()=>{dispose();local?.dispose()}
+    } catch(cause){local?.dispose();throw cause}
+  }).catch(cause=>{if(!disposed){const notice=document.createElement("div");notice.className="hh-vendor-chat-warning";notice.setAttribute("role","alert");notice.textContent=String(cause?.message??cause);outlet.append(notice)}})
+} else window.hostViewRegistry?.register(contribution)

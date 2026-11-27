@@ -1,9 +1,9 @@
 import { contextBridge, ipcRenderer } from "electron"
-import { INLINE_CLIPBOARD_CHARS, copyTextWithChunks } from "./clipboard_stream.shared_leaf.js"
+import { INLINE_CLIPBOARD_CHARS, copyTextWithChunks } from "../../renderer/src/clipboard_stream.shared_leaf.js"
 import type { Conversation, Result, DesktopNavigationLocation } from "@hh/desktop-protocol/types"
 import { normalize_error } from "@hh/error-contract"
-import updateCss from "./desktop_update.css"
-import { extensionIcon } from "./extension_icon.shared_leaf.js"
+import updateCss from "../../renderer/src/desktop_update.css"
+import { extensionIcon } from "../../renderer/src/extension_icon.shared_leaf.js"
 
 type IconEntry = { id: string; icon: string; iconUrl?: string }
 let iconCatalog: Promise<IconEntry[]> | undefined

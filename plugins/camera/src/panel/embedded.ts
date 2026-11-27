@@ -58,7 +58,7 @@ function describeError(cause: unknown): string {
   return "Không thể kết nối máy chủ Camera"
 }
 
-window.hostViewRegistry.register({
+const contribution: Contribution = {
   extensionId: "camera",
   viewIds: ["camera.controls", "camera.preview", "camera.device"],
   switchLifecycle: "dispose",
@@ -373,4 +373,8 @@ window.hostViewRegistry.register({
       root.remove()
     }
   },
-})
+}
+if (document.body?.hasAttribute("data-hh-direct")) {
+  const dispose = contribution.mount({runtimeId:"hh-extension-view",assetBase:new URL("./",location.href).href});
+  window.addEventListener("pagehide",dispose,{once:true});
+} else window.hostViewRegistry?.register(contribution)

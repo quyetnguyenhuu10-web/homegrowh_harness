@@ -19,11 +19,11 @@ app.commandLine.appendSwitch("disable-gpu")
 
 async function run() {
   const js = buildSync({
-    entryPoints: [resolve(__dirname, "../src/extension_notifications.owner.ts")],
+    entryPoints: [resolve(__dirname, "../../renderer/src/extension_notifications.owner.ts")],
     bundle: true, platform: "browser", format: "iife", globalName: "HostExtensionNotices",
     write: false, logLevel: "silent",
   }).outputFiles[0].text
-  const css = readFileSync(resolve(__dirname, "../src/extension_notifications.css"), "utf8")
+  const css = readFileSync(resolve(__dirname, "../../renderer/src/extension_notifications.css"), "utf8")
   const temporary = mkdtempSync(join(tmpdir(), "hh-host-extension-banner-"))
   const html = join(temporary, "index.html")
   writeFileSync(html, `<html><head><style>${css}</style></head><body style="background:#101010;color:white">

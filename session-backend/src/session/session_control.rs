@@ -69,7 +69,7 @@ impl InputLedger {
 pub struct NativeControlHandle {
     tx: mpsc::Sender<ControlRequest>,
     cancel_requested: Arc<AtomicBool>,
-    cancel_receipt: watch::Receiver<Option<Result<u64, HHError>>>,
+    cancel_receipt: watch::Receiver<Option<(u64, Result<u64, HHError>)>>,
     pause: watch::Receiver<PauseState>,
     ledger: InputLedger,
 }
@@ -94,7 +94,10 @@ impl NativeControlHandle {
         let mut receipt = self.cancel_receipt.clone();
         let result = receipt.wait_for(|value| value.is_some()).await
             .map_err(|_| fault("Native control lease ended"))?.clone();
-        result.ok_or_else(|| fault("Missing cancellation submission receipt"))?
+        result.ok_or_else(|| fault("Missing cancellation submission receipt"))?.1
+    }
+    pub(crate) fn failed_cancel_submission(&self) -> Option<(u64, HHError)> {
+        self.cancel_receipt.borrow().as_ref().and_then(|(id, result)| result.as_ref().err().map(|e| (*id, e.clone())))
     }
     pub async fn pause(&self) -> Result<(), HHError> {
         self.request(Action::Pause).await.map(|_| ())
@@ -136,7 +139,7 @@ pub(crate) struct ControlLane {
     pub rx: mpsc::Receiver<ControlRequest>,
     cancel_requested: Arc<AtomicBool>,
     job_cancel: Option<Arc<AtomicBool>>,
-    cancel_receipt: watch::Sender<Option<Result<u64, HHError>>>,
+    cancel_receipt: watch::Sender<Option<(u64, Result<u64, HHError>)>>,
     pending: HashMap<u64, Pending>,
     pause: watch::Sender<PauseState>,
     pause_id: Option<u64>,
@@ -183,8 +186,8 @@ impl ControlLane {
         self.cancel_requested.load(Ordering::Acquire)
             || self.job_cancel.as_ref().is_some_and(|flag| flag.load(Ordering::Acquire))
     }
-    pub fn acknowledge_cancel(&self, result: Result<u64, HHError>) {
-        self.cancel_receipt.send_replace(Some(result));
+    pub fn acknowledge_cancel(&self, id: u64, result: Result<u64, HHError>) {
+        self.cancel_receipt.send_replace(Some((id, result)));
     }
     pub fn prepare(&mut self, id: u64, action: &Action) -> Result<SessionCommand, HHError> {
         if self.cancel_requested() && !matches!(action, Action::Cancel) {
@@ -305,6 +308,22 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn cancellation_submission_failure_keeps_native_command_identity() {
+        let (lane, handle) = ControlLane::new();
+        let mut waiting = Box::pin(handle.submit());
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("Missing delivery receipt"),
+            _ = std::future::ready(()) => {}
+        }
+        let error = HHError::root("send_command", "system_error", "Native submission failure");
+        lane.acknowledge_cancel(41, Err(error.clone()));
+        assert_eq!(waiting.await.unwrap_err(), error);
+        assert_eq!(handle.failed_cancel_submission(), Some((41, error)));
+        assert!(lane.cancel_requested());
+    }
+
+    #[tokio::test]
     async fn cancel_bypasses_full_queue_and_pending_capacity() {
         let (mut lane, handle) = ControlLane::new();
         for id in 1..=128 {
@@ -325,7 +344,7 @@ mod tests {
         assert_eq!(lane.rx.len(), 8);
         assert!(lane.prepare(129, &Action::Pause).is_err());
         assert!(matches!(lane.prepare(129, &Action::Cancel).unwrap(), SessionCommand::CancelSession { command_id: 129 }));
-        lane.acknowledge_cancel(Ok(129));
+        lane.acknowledge_cancel(129, Ok(129));
         assert_eq!(cancel.await.unwrap(), 129);
         assert_eq!(handle.submit().await.unwrap(), 129);
         assert!(handle.enqueue("late", "do work").await.is_err());

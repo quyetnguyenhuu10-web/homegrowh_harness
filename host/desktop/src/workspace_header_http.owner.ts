@@ -1,4 +1,4 @@
-import type { WorkspaceHeaderState } from "./workspace_header.owner.js"
+import type { WorkspaceHeaderState } from "../../renderer/src/workspace_header.owner.js"
 
 export function isWorkspaceHeaderState(value: unknown): value is WorkspaceHeaderState {
   if (!value || typeof value !== "object") return false

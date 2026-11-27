@@ -9,3 +9,7 @@ await build({ absWorkingDir: root, entryPoints: ["src/extension.public.ts"], out
 await build({ absWorkingDir: root, entryPoints: ["src/panel/embedded.public.ts"], outfile: "dist/embedded.js", platform: "browser", format: "iife", target: "chrome130", bundle: true });
 for (const name of ["embedded.css", "panel.html"]) await copyFile(new URL("../src/panel/" + name, import.meta.url), new URL("../dist/" + name, import.meta.url));
 console.log("Native MCP extension built: isolated backend, retained panel, unchanged standalone server.");
+
+await (await import("node:fs/promises")).copyFile(new URL("../../standalone-http.mjs", import.meta.url), new URL("../dist/standalone-http.mjs", import.meta.url));
+
+await (await import("node:fs/promises")).rm(new URL("../dist/direct-child.mjs",import.meta.url),{force:true});

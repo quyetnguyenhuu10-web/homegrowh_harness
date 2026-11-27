@@ -24,8 +24,8 @@ async function run() {
   try {
     win.setPosition(-2000, -2000)
     win.showInactive()
-    const css = ["host/desktop/src/desktop_shell.css",
-      "host/desktop/src/extension_panel.css", "host/desktop/src/extension_tabs.css"]
+    const css = ["host/renderer/src/desktop_shell.css",
+      "host/renderer/src/extension_panel.css", "host/renderer/src/extension_tabs.css"]
       .map(path => readFileSync(join(root, path), "utf8")).join("\n")
     const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head>
       <body><div id="root"><div id="hh-host-shell"
@@ -45,7 +45,7 @@ async function run() {
       </div></div></body></html>`
     await win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html))
     const code = buildSync({ stdin: {
-      contents: `import {createExtensionTabs} from './host/desktop/src/extension_tabs.owner.ts';
+      contents: `import {createExtensionTabs} from './host/renderer/src/extension_tabs.owner.ts';
         window.makeHostTabs = createExtensionTabs;`,
       resolveDir: root, sourcefile: "host-tab-test.ts", loader: "ts",
     }, platform: "browser", format: "iife", bundle: true, write: false }).outputFiles[0].text
@@ -57,7 +57,7 @@ async function run() {
       });
       window.testTabs=t;
       const long='A very long extension title that must fade and scroll completely on hover';
-      t.update([{id:'long',name:long,description:'',icon:'git',installed:true,view:'right.panel'}]);
+      t.update([{id:'long',title:long,icon:'http://127.0.0.1:4567/icon.svg'}]);
       document.querySelector('.hh-extension-tab-add').click();
       document.querySelector('.hh-extension-tab-add').click();
       t.select('long');

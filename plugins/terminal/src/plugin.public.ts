@@ -39,19 +39,18 @@ process.once("exit", () => {
     try { channel.session?.dispose(); } catch (cause) { console.error(JSON.stringify(terminalError("exit_cleanup", cause))); }
   }
 });
-export const plugin = {
-  async invoke({ api, input = {} }: { api: number; input?: unknown }) {
-    if (api === 1) return errors.splice(0);
-    const operations: Record<number, string> = { 2: "describe", 3: "open", 4: "close", 5: "uninstall", 6: "set_repository" };
-    const operation = operations[api] ?? "invoke";
+export const application = {
+  async request(operation: string, input: unknown = {}) {
+    if (operation === "get_error") return errors.splice(0);
     try {
       if (!record(input)) throw new TypeError("Plugin input must be an object");
-      if (api === 2) return { pluginId: "terminal", entry: "panel.html" };
-      if (api === 3) {
-        const { instanceId, rendererOrigin, repositoryPath } = input;
+      if (operation === "describe") return { pluginId: "terminal", entry: "panel.html" };
+      if (operation === "open") {
+        const { instanceId, repositoryPath } = input; const suppliedOrigin = input.rendererOrigin;
         if (typeof instanceId !== "string" || !instanceId || instances.has(instanceId)) throw new TypeError("Panel instance must be unique and nonempty");
-        if (typeof rendererOrigin !== "string" || !/^http:\/\/127\.0\.0\.1:\d+$/.test(rendererOrigin)) throw new TypeError("Invalid renderer origin");
-        if (typeof repositoryPath !== "string" || !repositoryPath) throw new TypeError("Terminal requires an explicit repository path");
+        if (typeof suppliedOrigin !== "string" || (suppliedOrigin !== "self" && !/^http:\/\/127\.0\.0\.1:\d+$/.test(suppliedOrigin))) throw new TypeError("Invalid renderer origin");
+        let rendererOrigin: string = suppliedOrigin;
+        if (typeof repositoryPath !== "string") throw new TypeError("Invalid terminal repository path");
         const files = new Map(await Promise.all(Object.keys(assets).map(async name => [name, await readFile(new URL(name, import.meta.url))] as const)));
         const prefix = "/" + randomBytes(32).toString("hex") + "/";
         const instance: TerminalInstance = { id: instanceId, repositoryPath, server: createServer(), channels: new Map() };
@@ -73,6 +72,7 @@ export const plugin = {
             // Each terminal selects its cwd once. The Host's active-repository
             // buffer may change between creating two independent terminals.
             const cwd = message.repositoryPath === undefined ? instance.repositoryPath : message.repositoryPath;
+            if (suppliedOrigin === "self" && cwd !== instance.repositoryPath) throw new TypeError("Terminal cwd is outside authorized instance context");
             if (typeof cwd !== "string" || !cwd) throw new TypeError("Invalid terminal repository path");
             channel.session = new TerminalSession({ cwd, cols, rows, env: environment(),
               onData(data) {
@@ -117,7 +117,7 @@ export const plugin = {
             if (request.method !== "GET" || !Object.hasOwn(assets, path)) { reply(404, null); return; }
             response.writeHead(200, { "Content-Type": assets[path] + "; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": rendererOrigin, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" }); response.end(files.get(path)); return;
           }
-          if (request.headers.origin !== rendererOrigin) { reply(403, null); return; }
+          if (request.headers.origin !== rendererOrigin && !(suppliedOrigin === "self" && request.method === "GET" && request.headers.origin === undefined && request.headers["sec-fetch-site"] === "same-origin")) { reply(403, null); return; }
           response.setHeader("Access-Control-Allow-Origin", rendererOrigin); response.setHeader("Vary", "Origin");
           if (request.method === "OPTIONS" && route[1] === "message" && request.headers["access-control-request-method"] === "POST") {
             response.setHeader("Access-Control-Allow-Methods", "POST"); response.setHeader("Access-Control-Allow-Headers", "content-type"); reply(204, null); return;
@@ -153,16 +153,23 @@ export const plugin = {
         await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", () => { server.removeListener("error", reject); resolve(); }); });
         instances.set(instanceId, instance);
         const address = server.address(); if (!address || typeof address === "string") throw new TypeError("Invalid terminal server address");
+        if (rendererOrigin === "self") rendererOrigin = "http://127.0.0.1:" + address.port;
         return { ready: true, url: "http://127.0.0.1:" + address.port + prefix + "panel.html" };
       }
-      if (api === 4) { if (typeof input.instanceId !== "string" || !input.instanceId) throw new TypeError("Missing instanceId"); const instance = instances.get(input.instanceId); if (instance) await closeInstance(instance); return { closed: true }; }
-      if (api === 5) { for (const instance of instances.values()) await closeInstance(instance); return { uninstalled: true }; }
-      if (api === 6) {
+      if (operation === "close") { if (typeof input.instanceId !== "string" || !input.instanceId) throw new TypeError("Missing instanceId"); const instance = instances.get(input.instanceId); if (instance) await closeInstance(instance); return { closed: true }; }
+      if (operation === "uninstall") { for (const instance of instances.values()) await closeInstance(instance); return { uninstalled: true }; }
+      if (operation === "set_repository") {
         const instance = typeof input.instanceId === "string" ? instances.get(input.instanceId) : undefined;
-        if (!instance || typeof input.repositoryPath !== "string" || !input.repositoryPath) throw new TypeError("Invalid panel instance or repository path");
-        instance.repositoryPath = input.repositoryPath; return { updated: true };
+        if (!instance || (input.repositoryPath !== null && (typeof input.repositoryPath !== "string" || !input.repositoryPath))) throw new TypeError("Invalid panel instance or repository path");
+        instance.repositoryPath = input.repositoryPath ?? ""; return { updated: true };
       }
       throw new TypeError("Unknown plugin API");
     } catch (cause) { return { value: null, error: remember(operation, cause) }; }
   }
 };
+
+
+// Standalone app entry: concrete local lifecycle functions, not RPC.
+export function openApplicationPanel(input: unknown) { return application.request("open", input); }
+export function closeApplicationPanel(instanceId: string) { return application.request("close", {instanceId}); }
+export function stopApplication() { return application.request("uninstall", {}); }

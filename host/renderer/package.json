@@ -1,0 +1,14 @@
+{
+  "name": "@hh/host-renderer",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hh/desktop-protocol": "file:../../package/desktop_protocol",
+    "@hh/error-contract": "file:../../package/error_contract",
+    "@hh/chat-ui-react": "file:../../package/chat-ui-react",
+    "lucide": "^1.65.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

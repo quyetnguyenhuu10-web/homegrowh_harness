@@ -35,7 +35,7 @@ export function releasePlan({ root = repository, version, name, installDeps = fa
   const standalone = join(build, "standalone");
   const cmake = join(build, "cmake");
   const dist = join(root, "build", "release-dist");
-  const installer = join(dist, "Homegrowh-Harness-Setup-" + version + "-win-x64.exe");
+  const installer = join(dist, "Homegrowth-Harness-Setup-" + version + "-win-x64.exe");
   const steps = [];
   const command = (label, executable, args) => steps.push({ label, executable, args });
   const script = (label, path, ...args) => command(label, node, [join(root, path), ...args]);

@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises"
 import { parse, resolve, join } from "node:path"
 
 const require = createRequire(import.meta.url)
-const { plugin } = require("../dist/plugin.cjs")
+const { application: plugin } = require("../dist/plugin.cjs")
 const origin = "http://127.0.0.1:30987"
 const out = resolve(process.argv[2] || "camera-real.jpg")
 const count = Number(process.argv[3] || "1")
@@ -18,9 +18,9 @@ if (!Number.isSafeInteger(pauseBetweenShotsMs) ||
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 let started = false
 try {
-  const page = await plugin.invoke({ api: 3, input: {
+  const page = await plugin.request("open", {
     instanceId: "live-camera-check", rendererOrigin: origin,
-  } })
+  })
   started = true
   const headers = { Origin: origin }
   const url = page.url
@@ -82,5 +82,5 @@ try {
     console.log("REAL_JPEG_OK", shot, target, data.length, "bytes")
   }
 } finally {
-  if (started) await plugin.invoke({ api: 5 })
+  if (started) await plugin.request("uninstall")
 }

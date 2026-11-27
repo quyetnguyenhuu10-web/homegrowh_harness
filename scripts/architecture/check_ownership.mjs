@@ -15,7 +15,6 @@ const EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs"
 const EXCLUDES = new Set(["node_modules", "dist", "build", ".git", "out", ".deps"]);
 const PACKAGE_ALIASES = new Map([
   ["@hh/tools", "package/tools"],
-  ["@hh/plugin", "package/plugin"],
   ["@hh/chat-workspace-cli-tui", "plugins/chat-workspace/cli/tui"],
   ["@hh/conversation-store", "lib/conversation-store"],
   ["@hh/session-api", "plugins/session-api"],

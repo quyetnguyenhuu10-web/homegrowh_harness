@@ -95,9 +95,10 @@ namespace homegrowth
 
     int terminal_runtime_v2_main(int argc, wchar_t** argv)
     {
-        if (argc != 2 || argv[1] == nullptr || argv[1][0] == L'\0')
+        if ((argc != 2 && argc != 3) || argv[1] == nullptr || argv[1][0] == L'\0' ||
+            (argc == 3 && (argv[2] == nullptr || argv[2][0] == L'\0')))
             invalid_argument("terminal_runtime_v2_arguments",
-                "Expected a nonempty terminal IPC endpoint");
+                "Expected a nonempty terminal IPC endpoint and optional owner pipe endpoint");
         const int exit_code = invoke_utf8_entry(argc, argv,
             homegrowth_terminal_runtime_v2_entry,
             "WideCharToMultiByte(terminal_runtime_v2 argument)");
@@ -209,7 +210,7 @@ namespace
             << "Run 'homegrowth_harness.exe -- credential' with a JSON request on stdin.\n"
             << "Run 'homegrowth_harness.exe -- terminal_session <bootstrap-json>' for a terminal worker.\n"
             << "Run 'homegrowth_harness.exe -- tool_runtime' with tool JSON on stdin.\n"
-            << "Run 'homegrowth_harness.exe -- terminal_runtime_v2 <ipc-name>' for the resident terminal owner.\n"
+            << "Run 'homegrowth_harness.exe -- terminal_runtime_v2 <ipc-name> [owner-pipe]' for the resident terminal owner.\n"
             << "Run 'homegrowth_harness.exe -- session_runtime_v2 <ipc-name>' for Session V2.\n"
             << "Run 'homegrowth_harness.exe -- session_tool_executor_v2' for resident tool execution.\n"
             << "Run 'homegrowth_harness.exe -- edit_file --toolcall-stdin' for batch edits.\n"

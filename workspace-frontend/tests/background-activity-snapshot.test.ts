@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client"
 import { Window } from "../../host/desktop/node_modules/happy-dom/lib/index.js"
 import { ConversationNavigation } from "@hh/chat-ui-react/navigation"
 import { createConversationNavigationState } from "@hh/chat-ui-react/navigation/state"
+import { createConversationLifecycle } from "../src/ui/conversation_lifecycle.js"
 
 test("a sidebar Session can finish while another chat is selected without opening it to clear the spinner", () => {
   // Primary navigation and sidebar have separate React/Activity states.
@@ -84,7 +85,13 @@ test("navigation spinner disappears for a sidebar chat without clicking or chang
   document.body.append(element)
   const root = createRoot(element)
   const navigation = createConversationNavigationState("primary", null)
-  const activity = createConversationActivityState()
+  const activity = createConversationLifecycle({
+    request: async () => ({ value: [], error: null }),
+    sendOwner: { terminal() {}, recoverOrphans() {}, forgetConversation() {} },
+    error, receive(receipt): void { activity.observe(receipt) },
+    report() {}, recovered() {},
+  })
+  activity.reconcile([], activity.fence())
   const started = { conversationId: "sidebar-chat", sendId: "sidebar-send", status: "running" as const }
   activity.observe(started)
   try {
@@ -95,9 +102,7 @@ test("navigation spinner disappears for a sidebar chat without clicking or chang
       requestBuffer: { push() {} },
     })))
     expect(element.querySelectorAll(".left-panel__activity-spinner")).toHaveLength(1)
-    await act(async () => applyActivitySnapshot([
-      { ...started, status: "completed" },
-    ], receipt => activity.observe(receipt), { error, object }))
+    await act(async () => activity.reconcile([], activity.fence()))
     expect(element.querySelectorAll(".left-panel__activity-spinner")).toHaveLength(0)
     expect(navigation.snapshot().conversationId).toBe("primary")
   } finally {

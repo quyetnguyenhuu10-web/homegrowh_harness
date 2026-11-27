@@ -800,7 +800,7 @@ function hhError(cause: any, operation: string): Json {
     data: [{ code: cause?.code ?? null, status: cause?.status ?? null }], causes: [] }
 }
 
-export function createAntigravityPlugin({
+export function createAntigravityApplication({
   gatewayFactory = createAccountService,
   authFactory = createAuthManager,
   ensureCredential = ensureLocalCredential,
@@ -875,48 +875,45 @@ export function createAntigravityPlugin({
     gateway = null; auth = null
   }
   return {
-    async invoke(request: { api: number; input?: Json }) {
-      if (request?.api === 5) return errors.splice(0)
-      const operation = ({
-        1: "start", 2: "begin_login", 3: "status", 4: "stop", 5: "get_error",
-        13: "extension_models", 14: "describe", 15: "open", 16: "close",
-        17: "setup_status", 19: "setup_start", 20: "setup_login", 23: "uninstall",
-      } as Record<number, string>)[request?.api] || "invoke"
+    async shutdown() { await closeAllPanels(); await stop(); },
+    async request(operation: string, input: Json = {}) {
+      const request = { input };
+      if (operation === "get_error") return errors.splice(0);
       try {
-        switch (request?.api) {
-          case 13:
+        switch (operation) {
+          case "extension_models":
             if (accountOnly) {
               try { if (readKey()) await boot() }
               catch (cause) { record(hhError(cause, "activate_account_service")) }
             }
             return { value: extensionModels(accountOnly ? vendorEndpoint("/v1/antigravity/responses") : DEFAULT_PORT), error: null }
-          case 14: return { pluginId: "antigravity", entry: "panel.html" }
-          case 15: return await openPanel(request.input!.instanceId, request.input!.rendererOrigin, {
+          case "describe": return { pluginId: "antigravity", entry: "panel.html" }
+          case "open": return await openPanel(request.input!.instanceId, request.input!.rendererOrigin, {
             status: readStatus,
             action,
             quota,
             onError: record,
           })
-          case 16: return await closePanel(request.input!.instanceId)
-          case 17: {
+          case "close": return await closePanel(request.input!.instanceId)
+          case "setup_status": {
             const status = await readStatus()
             return { ...status, hasKey: hasLocalKey(), authenticated: !!status.hasCredentials,
               authKnown: true, ownedByPanel: gateway !== null }
           }
-          case 19: return boot()
-          case 20: {
+          case "setup_start": return boot()
+          case "setup_login": {
             const result = await action("login")
             return { authorize_url: result.authorize_url }
           }
-          case 23: {
+          case "uninstall": {
             await closeAllPanels()
             await stop()
             return { uninstalled: true, message: "Đã gỡ extension Antigravity" }
           }
-          case 1: return { value: await boot(), error: null }
-          case 2: return { value: await action("login"), error: null }
-          case 3: return { value: await readStatus(), error: null }
-          case 4:
+          case "start": return { value: await boot(), error: null }
+          case "begin_login": return { value: await action("login"), error: null }
+          case "status": return { value: await readStatus(), error: null }
+          case "stop":
             await stop()
             return { value: { stopped: true, externallyManaged: false }, error: null }
           default: throw Error("Unknown Antigravity plugin API")
@@ -924,11 +921,17 @@ export function createAntigravityPlugin({
       } catch (cause) {
         const error = hhError(cause, operation)
         record(error)
-        if (request?.api >= 13) throw new Error(error.message, { cause: error })
+        if (operation !== "start" && operation !== "begin_login" && operation !== "status" && operation !== "stop") throw new Error(error.message, { cause: error })
         return { value: null, error }
       }
     },
   }
 }
 
-export const plugin = createAntigravityPlugin()
+export const application = createAntigravityApplication()
+
+// Standalone app entry: concrete local lifecycle functions, not RPC.
+export function openApplicationPanel(input: Json) { return application.request("open", input); }
+export function closeApplicationPanel(instanceId: string) { return application.request("close", {instanceId}); }
+export function applicationModels() { return application.request("extension_models", {}); }
+export function stopApplication() { return application.shutdown(); }

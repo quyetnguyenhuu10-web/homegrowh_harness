@@ -60,6 +60,17 @@ fn required<'a>(v: &'a Value, k: &str) -> Result<&'a str, HHError> {
         )
     })
 }
+fn cancel_origin(v: &Value) -> Result<(&str, Option<String>), HHError> {
+    let invalid = || fault("control", "validation_error", "Invalid cancel reason or requestId");
+    let reason = match v.get("reason") {
+        None => "user",
+        Some(value) => value.as_str().filter(|v| matches!(*v, "user" | "workspace_error")).ok_or_else(invalid)?,
+    };
+    let request_id = v.get("requestId").map(|value| value.as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 256 && !s.contains('\0'))
+        .map(str::to_owned).ok_or_else(invalid)).transpose()?;
+    Ok((reason, request_id))
+}
 fn publish(p: &RootEventPublisher, mut v: Value) -> Result<(), HHError> {
     crate::history::http_integers(&mut v);
     p.publish_json(&v.to_string()).map(|_| ())
@@ -115,6 +126,16 @@ fn retry_terminal_error(
 #[cfg(test)]
 mod registry_contract_tests {
     use super::*;
+    #[test]
+    fn cancel_origin_is_optional_and_rejects_invalid_values_before_latching() {
+        assert_eq!(cancel_origin(&json!({})).unwrap(), ("user", None));
+        assert_eq!(cancel_origin(&json!({"reason":"workspace_error","requestId":"actual-42"})).unwrap(),
+            ("workspace_error", Some("actual-42".into())));
+        for invalid in [json!({"reason":"unknown"}), json!({"reason":null}), json!({"requestId":""}),
+            json!({"requestId":123}), json!({"requestId":"a\0b"}), json!({"requestId":"a".repeat(257)})] {
+            assert_eq!(cancel_origin(&invalid).unwrap_err().r#type, "validation_error");
+        }
+    }
     #[test]
     fn send_retry_policy_is_bounded_and_overrides_only_when_present() {
         assert_eq!(retry_budget(&json!({}),3).unwrap(),3);
@@ -181,6 +202,117 @@ struct Run {
     send: SendId,
     control: Option<NativeControlHandle>,
     cancelled: Arc<AtomicBool>,
+    trace: Arc<SendTrace>,
+}
+#[derive(Clone)]
+struct CancelAttempt {
+    id: String,
+    trigger: String,
+    operation: String,
+    request_id: Option<String>,
+}
+struct TraceState {
+    phase: &'static str,
+    activity: &'static str,
+    active_request_id: Option<String>,
+    cancel: Option<CancelAttempt>,
+    request_frame: Option<Value>,
+    request_published: bool,
+    settled: bool,
+    confirmed: bool,
+    failures: Vec<(&'static str, Option<u64>)>,
+}
+struct SendTrace {
+    publisher: RootEventPublisher,
+    conversation: ConversationId,
+    send: SendId,
+    state: Mutex<TraceState>,
+}
+impl SendTrace {
+    fn new(publisher: RootEventPublisher, conversation: ConversationId, send: SendId) -> Self {
+        Self { publisher, conversation, send, state: Mutex::new(TraceState {
+            phase: "pre_native", activity: "preflight", active_request_id: None,
+            cancel: None, request_frame: None, request_published: false, settled: false,
+            confirmed: false, failures: Vec::new(),
+        }) }
+    }
+    fn phase(&self, phase: &'static str) {
+        if let Ok(mut state) = self.state.lock() { state.phase = phase; }
+    }
+    fn activity(&self, activity: &'static str, request_id: Option<String>) {
+        if let Ok(mut state) = self.state.lock() {
+            state.activity = activity;
+            state.active_request_id = request_id;
+        }
+    }
+    fn publish_request(&self, state: &mut TraceState) -> Result<(), HHError> {
+        if !state.request_published {
+            if let Some(frame) = &state.request_frame {
+                publish(&self.publisher, frame.clone())?;
+                state.request_published = true;
+            }
+        }
+        Ok(())
+    }
+    fn frame(&self, state: &TraceState, kind: &str, trigger: &str, operation: &str) -> Value {
+        let mut frame = json!({"kind":kind,"conversationId":self.conversation.as_str(),
+            "sendId":self.send.as_str(),"occurrenceId":format!("root:{}",uuid::Uuid::new_v4()),
+            "timestampMs":now(),"phase":state.phase,"trigger":trigger,"operation":operation});
+        frame["activity"] = json!(state.activity);
+        if let Some(cancel) = &state.cancel {
+            frame["cancelId"] = json!(cancel.id);
+            if let Some(id) = &cancel.request_id { frame["requestId"] = json!(id); }
+        }
+        if let Some(id) = &state.active_request_id { frame["activeRequestId"] = json!(id); }
+        frame
+    }
+    fn request_cancel(&self, trigger: &str, operation: &str, request_id: Option<String>, error: Option<&HHError>) -> Result<bool, HHError> {
+        let mut state = self.state.lock().map_err(|_| poisoned())?;
+        if state.settled { return Ok(false); }
+        if state.cancel.is_some() {
+            self.publish_request(&mut state)?;
+            return Ok(true);
+        }
+        let request_id = request_id.or_else(|| if trigger == "execution_failure" { state.active_request_id.clone() } else { None });
+        state.cancel = Some(CancelAttempt { id: format!("root:{}", uuid::Uuid::new_v4()),
+            trigger: trigger.into(), operation: operation.into(), request_id });
+        let mut frame = self.frame(&state,"send_cancel_requested",trigger,operation);
+        if let Some(e) = error { frame["error"] = err_value(e); }
+        state.request_frame = Some(frame);
+        self.publish_request(&mut state)?;
+        Ok(true)
+    }
+    fn cancel_outcome(&self, proof: Option<&str>, command: Option<u64>, error: Option<&HHError>) -> Result<(), HHError> {
+        self.cancel_outcome_at("settlement", proof, command, error)
+    }
+    fn cancel_outcome_at(&self, stage: &'static str, proof: Option<&str>, command: Option<u64>, error: Option<&HHError>) -> Result<(), HHError> {
+        let mut state = self.state.lock().map_err(|_| poisoned())?;
+        if state.cancel.is_none() || state.confirmed { return Ok(()); }
+        if proof.is_none() && state.failures.contains(&(stage, command)) { return Ok(()); }
+        self.publish_request(&mut state)?;
+        let attempt = state.cancel.as_ref().expect("checked");
+        let mut frame = self.frame(&state, if proof.is_some() {"send_cancel_confirmed"} else {"send_cancel_failed"},
+            &attempt.trigger, &attempt.operation);
+        if let Some(id) = command { frame["commandId"] = json!(id.to_string()); }
+        if let Some(proof) = proof { frame["proof"] = json!(proof); }
+        frame["stage"] = json!(stage);
+        if let Some(e) = error { frame["error"] = err_value(e); }
+        publish(&self.publisher, frame)?;
+        if proof.is_some() { state.confirmed = true; } else { state.failures.push((stage, command)); }
+        Ok(())
+    }
+    fn settled(&self) {
+        if let Ok(mut state) = self.state.lock() { state.settled = true; }
+    }
+    fn abort_frame(&self, error: &HHError, command: Option<u64>) -> Result<Value, HHError> {
+        let mut state = self.state.lock().map_err(|_| poisoned())?;
+        self.publish_request(&mut state)?;
+        let trigger = state.cancel.as_ref().map_or("execution_failure", |c| c.trigger.as_str());
+        let mut frame = self.frame(&state, "send_aborted", trigger, &error.operation);
+        frame["error"] = err_value(error);
+        if let Some(id) = command { frame["commandId"] = json!(id.to_string()); }
+        Ok(frame)
+    }
 }
 #[derive(Default)]
 struct State {
@@ -216,6 +348,30 @@ struct Job {
     errors: Arc<Mutex<Vec<(String, Value)>>>,
     publisher: RootEventPublisher,
     cancelled: Arc<AtomicBool>,
+    trace: Arc<SendTrace>,
+    abort_published: AtomicBool,
+    process_exit_published: Arc<AtomicBool>,
+}
+// The observation belongs to this exact Send lease. Cancel the observer
+// before releasing/dropping the resident so its later lifetime cannot be
+// attributed to this Send.
+struct SendProcessObserver(tokio::task::JoinHandle<()>);
+impl Drop for SendProcessObserver {
+    fn drop(&mut self) { self.0.abort(); }
+}
+fn emit_process_exit(trace: &SendTrace, published: &AtomicBool, error: &HHError) -> Result<(), HHError> {
+    if published.swap(true, Ordering::AcqRel) { return Ok(()); }
+    let value = err_value(error);
+    let result = (|| {
+        let state = trace.state.lock().map_err(|_| poisoned())?;
+        let mut frame = trace.frame(&state,"native_process_exited","native_process_exit","runtime_process");
+        frame["processId"] = value["data"][0]["processId"].clone();
+        frame["exitCode"] = value["data"][0]["exitCode"].clone();
+        frame["error"] = value;
+        publish(&trace.publisher, frame)
+    })();
+    if result.is_err() { published.store(false, Ordering::Release); }
+    result
 }
 #[derive(Default)]
 struct Observed {
@@ -302,6 +458,7 @@ impl RootCoordinator {
             .clone()
             .ok_or_else(poisoned)?;
         let cancelled = Arc::new(AtomicBool::new(false));
+        let trace = Arc::new(SendTrace::new(publisher.clone(), conversation.clone(), send.clone()));
         {
             let mut state = self.0.state.lock().map_err(|_| poisoned())?;
             if self.0.closing.load(Ordering::Acquire) {
@@ -322,6 +479,7 @@ impl RootCoordinator {
                     send: send.clone(),
                     control: None,
                     cancelled: cancelled.clone(),
+                    trace: trace.clone(),
                 },
             );
         }
@@ -341,6 +499,9 @@ impl RootCoordinator {
                     errors: Arc::new(Mutex::new(Vec::new())),
                     publisher,
                     cancelled,
+                    trace,
+                    abort_published: AtomicBool::new(false),
+                    process_exit_published: Arc::new(AtomicBool::new(false)),
                 },
                 guard,
             )
@@ -355,11 +516,30 @@ impl RootCoordinator {
         f(&mut self.0.state.lock().map_err(|_| poisoned())?.core)
     }
     fn pre_native_failure(&self, j: &Job, e: HHError) -> Result<(), HHError> {
+        j.trace.settled();
+        if let Err(publish_error) = j.trace.cancel_outcome(Some("no_native_session"), None, None) { self.record(publish_error); }
+        if let Err(publish_error) = self.publish_abort(j, &e, None) { self.record(publish_error); }
         self.finish(j, true, |c| {
             c.confirm_pre_native_failure(&j.conversation, &j.send)?;
             c.confirm_bridge_finished(&j.conversation, &j.send)?;
             c.finish_failed(&j.conversation, &j.send, e)
         })
+    }
+    // UI activity ends as soon as the owner abandons execution. This does
+    // not confirm Session close, durable handoff or executor lease release.
+    fn publish_abort(&self, j: &Job, error: &HHError, command: Option<u64>) -> Result<(), HHError> {
+        fn process_error(e: &HHError) -> Option<&HHError> {
+            if e.source == "native_session_runtime" && e.operation == "runtime_process" && e.r#type == "process_error" { Some(e) }
+            else { e.causes.iter().find_map(process_error) }
+        }
+        if let Some(exit) = process_error(error) {
+            emit_process_exit(&j.trace, &j.process_exit_published, exit)?;
+        }
+        if !j.abort_published.load(Ordering::Acquire) {
+            publish(&j.publisher, j.trace.abort_frame(error, command)?)?;
+            j.abort_published.store(true, Ordering::Release);
+        }
+        Ok(())
     }
     fn finish(
         &self,
@@ -392,16 +572,14 @@ impl RootCoordinator {
     }
     async fn run(&self, j: Job, _guard: OwnedRwLockReadGuard<()>) {
         if let Err(e) = self.run_inner(&j).await {
-            // Original Root publishes a failed terminal frame even when
-            // closure is uncertain, but retains the admission fence.
-            // Do not forge a seal, release a Native lease, or silently pin UI.
+            // Closure may be uncertain: only notify UI, retain the fence.
             if let Ok(mut s) = self.0.state.lock() {
                 if let Some(run) = s.runs.get_mut(&j.conversation).filter(|r| r.send == j.send) {
                     run.control = None;
-                    let occurrence = self.error_occurrence(&j, &e).ok();
-                    let mut terminal = json!({"kind":"send_finished","conversationId":j.conversation.as_str(),"sendId":j.send.as_str(),"status":"failed","error":err_value(&e)});
-                    if let Some(id) = occurrence { terminal["errorOccurrenceId"] = json!(id); }
-                    let _ = publish(&j.publisher, terminal);
+                    let _ = self.error_occurrence(&j, &e);
+                    j.trace.settled();
+                    let _ = j.trace.cancel_outcome(None, None, Some(&e));
+                    let _ = self.publish_abort(&j, &e, None);
                 }
             }
             self.record(e);
@@ -440,6 +618,7 @@ impl RootCoordinator {
             conversation: j.conversation.clone(),
             send: j.send.clone(),
         };
+        j.trace.activity("tool_bridge_open", None);
         let (broker, handle) = match self
             .0
             .tools
@@ -449,6 +628,7 @@ impl RootCoordinator {
             Ok(x) => x,
             Err(e) => return self.pre_native_failure(j, e),
         };
+        j.trace.activity("prepare_registration", None);
         let current = match crate::native_registration::session_current_from_input(
             j.send.as_str(),
             &j.text,
@@ -480,6 +660,7 @@ impl RootCoordinator {
             self.0.tools.retire(&handle)?;
             return self.pre_native_failure(j, fault("send", "cancelled", "Send cancelled before Native allocation"));
         }
+        j.trace.activity("native_allocate", None);
         let mut lease = match self
             .0
             .pool
@@ -490,6 +671,9 @@ impl RootCoordinator {
             Err(e) => {
                 drop(broker);
                 self.0.tools.retire(&handle)?;
+                if e.source == "native_session_runtime" && e.operation == "runtime_process" && e.r#type == "process_error" {
+                    return self.pre_native_failure(j, e);
+                }
                 return Err(e);
             }
         };
@@ -500,8 +684,20 @@ impl RootCoordinator {
             return self.pre_native_failure(j, fault("send", "cancelled", "Send cancelled before Native registration"));
         }
         let control = lease.cancel_handle();
+        j.trace.phase("native");
+        j.trace.activity("register_session", None);
         lease.runtime().bind_cancel_intent(j.cancelled.clone());
         let pid = lease.runtime().child_pid();
+        let notification = lease.runtime().process_exit_notification();
+        let process_trace = j.trace.clone();
+        let process_published = j.process_exit_published.clone();
+        let coordinator = self.clone();
+        let process_observer = SendProcessObserver(tokio::spawn(async move {
+            match notification.await {
+                Ok(exit) => if let Err(e) = emit_process_exit(&process_trace, &process_published, &exit) { coordinator.record(e); },
+                Err(e) => coordinator.record(e),
+            }
+        }));
         self.transition(|c| c.native_runtime_started(&j.conversation, &j.send, u64::from(pid)))?;
         pipe.bind_interventions(
             control.input_ledger(),
@@ -563,6 +759,7 @@ impl RootCoordinator {
         let pub_tool = j.publisher.clone();
         let actor = tokio::spawn(broker.run(pid, move |frame| publish(&pub_tool, frame.clone())));
         let mut failure;
+        let mut abnormal_exit = None;
         {
             let mut lifecycle =
                 RequestLifecycle::new(lease.runtime(), &mut pipe, Duration::from_secs(3600));
@@ -582,8 +779,41 @@ impl RootCoordinator {
             }
             .await;
             failure = outcome.err();
-            if failure.is_some() && lifecycle.phase() != RequestPhase::Closed {
-                if let Err(e) = lifecycle.settle_failure().await {
+            if let Some(e) = failure.as_ref() {
+                if lifecycle.phase() != RequestPhase::Closed && matches!(lifecycle.confirmed_exit_error(), Ok(None)) {
+                    if let Err(publish_error) = j.trace.request_cancel("execution_failure", &e.operation, None, Some(e)) { self.record(publish_error); }
+                }
+                if let Some((id, error)) = control.failed_cancel_submission() {
+                    if let Err(publish_error) = j.trace.cancel_outcome_at("submission", None, Some(id), Some(&error)) { self.record(publish_error); }
+                }
+                if let Err(publish_error) = self.publish_abort(j, e, lifecycle.failed_command_id()) { self.record(publish_error); }
+            }
+            let settled = async {
+                abnormal_exit = lifecycle.drain_exited().await?;
+                if abnormal_exit.is_none() && failure.is_some() && lifecycle.phase() != RequestPhase::Closed {
+                    j.trace.activity("cancel_session", None);
+                    if let Err(e) = lifecycle.settle_failure().await {
+                        if let Err(publish_error) = j.trace.cancel_outcome(None, lifecycle.cancel_command_id(), Some(&e)) { self.record(publish_error); }
+                        abnormal_exit = lifecycle.drain_exited().await?;
+                        if abnormal_exit.is_none() { return Err(e); }
+                        if let Some(original) = failure.as_mut() { original.causes.push(e); }
+                    }
+                }
+                if abnormal_exit.is_none() && lifecycle.phase() != RequestPhase::Closed {
+                    return Err(fault("send", "state_error", "Native closure not confirmed"));
+                }
+                j.trace.settled();
+                let proof = if lifecycle.cancellation_confirmed() { Some("native_cancel_receipt") }
+                    else if lifecycle.registration_rejected() { Some("no_native_session") } else { None };
+                if let Some(proof) = proof {
+                    if let Err(e) = j.trace.cancel_outcome(Some(proof), lifecycle.cancel_command_id(), None) { self.record(e); }
+                } else {
+                    let unavailable = fault("cancel_session", "state_error", "Session ended without Native cancellation proof");
+                    if let Err(e) = j.trace.cancel_outcome(None, lifecycle.cancel_command_id(), Some(abnormal_exit.as_ref().unwrap_or(&unavailable))) { self.record(e); }
+                }
+                Ok::<(), HHError>(())
+            }.await;
+            if let Err(e) = settled {
                     let _ = handle.stop().await;
                     let _ = actor.await;
                     let _ = self.0.tools.retire(&handle);
@@ -598,12 +828,9 @@ impl RootCoordinator {
                     // Publish the actual cleanup error even if its original
                     // command had no Native event; do not release the fence.
                     let _ = self.error_occurrence(j, &e);
+                    let _ = self.publish_abort(j, &e, lifecycle.failed_command_id());
                     combined.causes.push(e);
                     return Err(combined);
-                }
-            }
-            if lifecycle.phase() != RequestPhase::Closed {
-                return Err(fault("send", "state_error", "Native closure not confirmed"));
             }
         }
         let stop = handle.stop().await;
@@ -611,10 +838,28 @@ impl RootCoordinator {
             .await
             .map_err(|_| fault("tool_bridge", "system_error", "Tool bridge task failed"))?;
         self.0.tools.retire(&handle)?;
-        lease.release()?;
+        if abnormal_exit.is_none() {
+            abnormal_exit = lease.runtime().confirmed_exit_error()?;
+            if abnormal_exit.is_some() {
+                lease.runtime().drain_after_process_exit(|event| pipe.ingest(event)).await?;
+            }
+        }
+        if let Some(exit) = abnormal_exit.as_ref() {
+            if let Err(e) = self.publish_abort(j, exit, None) { self.record(e); }
+            if let Some(original) = failure.as_mut() { if original != exit { original.causes.push(exit.clone()); } }
+            else { failure = Some(exit.clone()); }
+        }
+        drop(process_observer);
+        j.trace.phase("post_native");
+        j.trace.activity("durable_handoff", None);
+        if abnormal_exit.is_some() { lease.retire_exited()?; } else { lease.release()?; }
         self.transition(|c| {
-            c.native_runtime_closed(&j.conversation, &j.send, u64::from(pid))?;
-            c.confirm_native_session_closed(&j.conversation, &j.send)?;
+            if abnormal_exit.is_some() {
+                c.confirm_native_process_exited(&j.conversation, &j.send, u64::from(pid))?;
+            } else {
+                c.native_runtime_closed(&j.conversation, &j.send, u64::from(pid))?;
+                c.confirm_native_session_closed(&j.conversation, &j.send)?;
+            }
             c.confirm_bridge_finished(&j.conversation, &j.send)?;
             c.confirm_native_events_drained(&j.conversation, &j.send)
         })?;
@@ -660,7 +905,7 @@ impl RootCoordinator {
         }
         let mut retract = false;
         let finalized = (|| {
-            if responded {
+            if responded && abnormal_exit.is_none() {
                 self.transition(|c| c.observe_model_response(&j.conversation, &j.send))?;
                 let eof = self.transition(|c| {
                     c.native_eof(
@@ -678,14 +923,14 @@ impl RootCoordinator {
                 publish(&j.publisher, frame)?;
                 self.transition(|c| c.mark_handoff_ready(&j.conversation, &j.send))?;
                 pipe.ingest_runtime(json!({"kind":"event","sequence":2,"timestamp_ms":now(),"source":"root","level":2,"type":"send_handoff_ready","references":[],"data":{"version":1}}))?;
-            } else {
+            } else if !responded {
                 retract = pipe.mark_failed_user_message(j.send.as_str())?;
             }
             pipe.checkpoint()?;
             self.transition(|c| c.checkpoint_succeeded(&j.conversation, &j.send))?;
             pipe.flush()?;
             self.transition(|c| c.flush_succeeded(&j.conversation, &j.send))?;
-            if responded {
+            if responded && abnormal_exit.is_none() {
                 self.transition(|c| c.seal_flushed_send(&j.conversation, &j.send, &pipe, now()))?;
             }
             if let Some(e) = pipe.live_failure() {
@@ -695,7 +940,11 @@ impl RootCoordinator {
         })();
         let durable = finalized.is_ok();
         if let Err(e) = finalized {
+            if abnormal_exit.is_some() { return Err(e); }
             failure.get_or_insert(e);
+        }
+        if let Some(e) = failure.as_ref() {
+            if let Err(publish_error) = self.publish_abort(j, e, None) { self.record(publish_error); }
         }
         self.finish(j, retract && durable, |c| match failure {
             Some(e) => c.finish_failed(&j.conversation, &j.send, e),
@@ -710,7 +959,12 @@ impl RootCoordinator {
         } else {
             "input"
         };
-        let handle = {
+        let (reason, request_id) = if action == "cancel" {
+            cancel_origin(&v)?
+        } else {
+            ("user", None)
+        };
+        let (handle, trace) = {
             let s = self.0.state.lock().map_err(|_| poisoned())?;
             let r = s
                 .runs
@@ -718,18 +972,31 @@ impl RootCoordinator {
                 .filter(|r| r.send == send)
                 .ok_or_else(|| fault("control", "not_found", "Send is not active"))?;
             if action == "cancel" {
+                match r.trace.request_cancel(reason, "session_control", request_id, None) {
+                    Ok(false) => return Err(fault("control", "conflict", "Session already settled")),
+                    Ok(true) => {},
+                    Err(e) => self.record(e),
+                }
                 r.cancelled.store(true, Ordering::Release);
                 if r.control.is_none() {
                     return Ok(json!(true));
                 }
             }
-            r.control
+            let handle = r.control
                 .clone()
-                .ok_or_else(|| fault("control", "conflict", "Native controls not available"))?
+                .ok_or_else(|| fault("control", "conflict", "Native controls not available"))?;
+            (handle, r.trace.clone())
         };
         match action {
             "cancel" => {
-                handle.submit().await?;
+                if let Err(e) = handle.submit().await {
+                    if let Some((id, original)) = handle.failed_cancel_submission() {
+                        if let Err(publish_error) = trace.cancel_outcome_at("submission", None, Some(id), Some(&original)) { self.record(publish_error); }
+                    } else if let Err(publish_error) = trace.cancel_outcome_at("submission", None, None, Some(&e)) {
+                        self.record(publish_error);
+                    }
+                    return Err(e);
+                }
                 Ok(json!(true))
             }
             "pause" => {
@@ -832,6 +1099,7 @@ async fn external_stage(
                 identity["childId"] = json!(id);
             }
             let mut pending = external.open(identity, &item.name, &item.arguments, job.cancelled.clone())?;
+            job.trace.activity("external_tool_wait", pending.frame["requestId"].as_str().map(str::to_owned));
             publish(&job.publisher, pending.frame.clone())?;
             let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
             loop {
@@ -873,10 +1141,12 @@ async fn drive(
         if cancel.load(Ordering::Acquire) {
             return Err(fault("send", "cancelled", "Send cancelled"));
         }
+        job.trace.activity("declare_request", None);
         l.declare().await?;
         if cancel.load(Ordering::Acquire) {
             return Err(fault("send", "cancelled", "Send cancelled before request start"));
         }
+        job.trace.activity("start_request", None);
         l.start().await?;
         let mut retries = 0u8;
         let mut retry_errors = Vec::new();
@@ -890,6 +1160,7 @@ async fn drive(
             }
             if matches!(l.pause_state(), PauseState::Paused | PauseState::Resuming) {
                 next_status = None;
+                job.trace.activity("paused_receive", None);
                 pump(l).await?;
                 continue;
             }
@@ -899,6 +1170,7 @@ async fn drive(
                 // Clear before the command, not after: the same EventPort
                 // may deliver a readiness event while the receipt is pending.
                 l.clear_status_activity();
+                job.trace.activity("request_status", None);
                 l.status().await
             } {
                 Ok(s) => s,
@@ -912,6 +1184,7 @@ async fn drive(
                     let delay = Duration::from_secs(5 * u64::from(retries));
                     let deadline = tokio::time::Instant::now() + delay;
                     let failure_at = now();
+                    job.trace.activity("retry_backoff", None);
                     l.record_retry_waiting(maximum, retries, failure_at, failure_at + delay.as_millis() as u64, &e)?;
                     while tokio::time::Instant::now() < deadline {
                         if cancel.load(Ordering::Acquire) {
@@ -926,6 +1199,7 @@ async fn drive(
                     if cancel.load(Ordering::Acquire) || l.phase() == RequestPhase::Closed {
                         return Err(fault("send", "cancelled", "Send cancelled during retry backoff"));
                     }
+                    job.trace.activity("retry_request", None);
                     l.retry(maximum).await?;
                     continue;
                 }
@@ -934,6 +1208,7 @@ async fn drive(
                         && (matches!(l.phase(), RequestPhase::RetryAvailable(_))
                             || retry_error(&e, "request_retry_exhausted").is_some())
                     {
+                        job.trace.activity("retry_exhausted", None);
                         return Err(retry_terminal_error(job.conversation.as_str(), job.send.as_str(), retries, maximum, retry_errors, e));
                     }
                     return Err(e);
@@ -943,6 +1218,7 @@ async fn drive(
                 return Err(fault("send", "cancelled", "Send cancelled before Native work"));
             }
             if status.can_complete() {
+                job.trace.activity("complete_request", None);
                 l.complete().await?;
                 break;
             }
@@ -959,6 +1235,7 @@ async fn drive(
                     .collect();
                 if batch.len() > 1 {
                     l.clear_status_activity();
+                    job.trace.activity("approve_tools", None);
                     next_status = Some(l.approve_tools(&batch).await?);
                     continue;
                 }
@@ -973,13 +1250,16 @@ async fn drive(
                 // Prepared Root does not stage Conversation Tools. Native
                 // dispatches their canonical child calls via the existing port.
                 if let Some(result) = external_stage(l, job, external, status.turn_id, index, call).await? {
+                    job.trace.activity("external_tool_result", None);
                     l.stage_external_result(index, call, result).await?;
                 }
+                job.trace.activity("approve_tool", None);
                 next_status = Some(l.approve_tool(index, &next["tool_call"]).await?);
                 continue;
             }
             // The receive timeout only services control/flush deadlines;
             // it must never schedule request_status on its own.
+            job.trace.activity("event_receive", None);
             while !l.has_status_activity()
                 && !cancel.load(Ordering::Acquire)
                 && l.phase() != RequestPhase::Closed
@@ -989,6 +1269,7 @@ async fn drive(
             }
         }
         if l.phase() == RequestPhase::Finished {
+            job.trace.activity("close_session", None);
             l.close().await?;
             return Ok(());
         }
@@ -1225,7 +1506,11 @@ impl RootOperations for RootCoordinator {
         if let Ok(mut s) = self.0.state.lock() {
             s.core.begin_shutdown();
             for run in s.runs.values() {
-                run.cancelled.store(true, Ordering::Release);
+                match run.trace.request_cancel("shutdown", "shutdown", None, None) {
+                    Ok(false) => {},
+                    Ok(true) => run.cancelled.store(true, Ordering::Release),
+                    Err(e) => { self.record(e); run.cancelled.store(true, Ordering::Release); },
+                }
             }
         }
     }
@@ -1241,11 +1526,20 @@ impl RootOperations for RootCoordinator {
                 .map_err(|_| poisoned())?
                 .runs
                 .values()
-                .filter_map(|r| r.control.clone())
+                .filter(|r| r.cancelled.load(Ordering::Acquire))
+                .filter_map(|r| r.control.clone().map(|control| (control, r.trace.clone())))
                 .collect::<Vec<_>>();
-            for control in controls {
+            for (control, trace) in controls {
+                let coordinator = self.clone();
                 tokio::spawn(async move {
-                    let _ = control.submit().await;
+                    if let Err(e) = control.submit().await {
+                        if let Some((id, original)) = control.failed_cancel_submission() {
+                            if let Err(publish_error) = trace.cancel_outcome_at("submission", None, Some(id), Some(&original)) { coordinator.record(publish_error); }
+                        } else if let Err(publish_error) = trace.cancel_outcome_at("submission", None, None, Some(&e)) {
+                            coordinator.record(publish_error);
+                        }
+                        coordinator.record(e);
+                    }
                 });
             }
             let _guard = self.0.lifecycle.write().await;

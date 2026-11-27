@@ -22,6 +22,7 @@ await build({
 })
 await build({
   entryPoints: [resolve(root, "src/ui/embedded.public.ts")],
+  alias: {"@hh/vendor-tab-ui/canvas":resolve(astryxRoot,"src/conversation_canvas.public.ts")},
   outfile: resolve(dist, "embedded.js"),
   bundle: true, platform: "browser", format: "iife", target: "es2022",
   sourcemap: false, logLevel: "warning",
@@ -42,3 +43,9 @@ await Promise.all([
   writeFile(resolve(dist, "embedded.css"), vendorCSS + "\n" + islandCSS),
 ])
 console.log("Antigravity TypeScript build complete:", dist)
+
+await (await import("node:fs/promises")).copyFile(new URL("../../standalone-http.mjs", import.meta.url), new URL("../dist/standalone-http.mjs", import.meta.url));
+await copyFile(resolve(root,"../vendor-projection.mjs"),resolve(dist,"vendor-projection.mjs"))
+await (await import("node:fs/promises")).rm(resolve(dist,"vendor-chat-http.mjs"),{force:true})
+
+await (await import("node:fs/promises")).rm(new URL("../dist/direct-child.mjs",import.meta.url),{force:true});

@@ -1,5 +1,6 @@
 import { normalize_error } from "@hh/error-contract";
-import type { HHError, Result } from "@hh/plugin";
+import type { HHError } from "@hh/error-contract";
+import type { Result } from "../../lib/session-runtime-v2/src/index.ts";
 
 /** Observe streams immediately, then close the runtime before draining them. */
 export async function runWithStreams<T>(

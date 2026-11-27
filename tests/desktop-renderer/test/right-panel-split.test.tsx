@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs"
 const source = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8")
 
 test("Host owns the right panel and main Chat Workspace physical frame", () => {
-  const host = source("../../../host/desktop/src/desktop_preload.public.ts")
-  const owner = source("../../../host/desktop/src/host_panel_layout.owner.ts")
-  const divider = source("../../../host/desktop/src/workspace_frame.owner.ts")
-  const css = source("../../../host/desktop/src/desktop_shell.css")
+  const host = source("../../../host/renderer/src/renderer_bootstrap.public.ts")
+  const owner = source("../../../host/renderer/src/host_panel_layout.owner.ts")
+  const divider = source("../../../host/renderer/src/workspace_frame.owner.ts")
+  const css = source("../../../host/renderer/src/desktop_shell.css")
   const chat = source("../../../package/chat-ui-react/src/presentation/navigation/navigation.public.tsx")
   expect(host).toContain('id="hh-host-panel"')
   expect(host).toContain('class="hh-right-panel-split"')
@@ -29,7 +29,7 @@ test("Host owns the right panel and main Chat Workspace physical frame", () => {
 })
 
 test("Host allocates the right column without styling Chat Workspace internals", () => {
-  const css = source("../../../host/desktop/src/desktop_shell.css")
+  const css = source("../../../host/renderer/src/desktop_shell.css")
   expect(css).toContain("--hh-right-panel-visible-width")
   expect(css).not.toContain(".chat-transcript-region")
   expect(css).not.toContain("hh-navigation-split")

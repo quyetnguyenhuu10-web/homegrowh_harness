@@ -2,5 +2,6 @@
 
 export type GitPanelServer = {
   url: string;
+  repositoryChanged(): void;
   close(): Promise<void>;
 };

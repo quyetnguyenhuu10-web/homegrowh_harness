@@ -4,8 +4,8 @@ import { createServer } from "node:http"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 const generated = fileURLToPath(new URL("../dist/index.js", import.meta.url))
-const { createGateway, toAntigravityRequest, createAntigravityPlugin } = await import(pathToFileURL(generated).href)
-const plugin = createAntigravityPlugin({ readKey: () => null })
+const { createGateway, toAntigravityRequest, createAntigravityApplication } = await import(pathToFileURL(generated).href)
+const plugin = createAntigravityApplication({ readKey: () => null })
 const LOCAL_KEY = "gateway-testing-local-key-1234567890abcdef"
 
 async function unusedPort(): Promise<number> {
@@ -44,7 +44,7 @@ const request = {
 }
 
 test("Every registered model has an Antigravity wire mapping within the Host model cap", async () => {
-  const result = await plugin.invoke({ api: 13, input: {} })
+  const result = await plugin.request("extension_models", {})
   assert.equal(result.error, null)
   assert.ok(result.value.length > 6 && result.value.length <= 32)
   const ids = result.value.map((model: { model_id: string }) => model.model_id)
@@ -68,7 +68,7 @@ test("Every registered model has an Antigravity wire mapping within the Host mod
 })
 
 test("Antigravity model registration uses per-family context windows, not a fixed 128K", async () => {
-  const result = await plugin.invoke({ api: 13, input: {} })
+  const result = await plugin.request("extension_models", {})
   assert.equal(result.error, null)
   const limits: Record<string, { context: number; compact: number }> = {
     "gemini-4-carbon": { context: 1_048_576, compact: 838_860 },

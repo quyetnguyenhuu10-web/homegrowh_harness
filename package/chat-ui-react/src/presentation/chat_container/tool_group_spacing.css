@@ -13,6 +13,7 @@
 
   /* Space separating a tool group from user, thinking and reply rows. */
   --tool-group-boundary-gap: 12px;
+  --execute-text-boundary-extra: 10px;
   --tool-group-max-height: 240px;
 }
 
@@ -532,6 +533,12 @@
 .hh-chat-container .execute-status-tool-run {
   padding-bottom: var(--tool-group-boundary-gap);
 }
+/* The additional breathing room belongs only to the outer StatusMessage
+ * run and its immediate Reply/Thinking neighbour, never nested tools. */
+.hh-chat-container .transcript-inner > :is(.transcript-row--reply, .transcript-row--thinking):has(+ .execute-status-tool-run),
+.hh-chat-container .transcript-inner > .execute-status-tool-run:has(+ :is(.transcript-row--reply, .transcript-row--thinking)) {
+  padding-bottom: calc(var(--tool-group-boundary-gap) + var(--execute-text-boundary-extra));
+}
 .hh-chat-container .execute-status-tool-run .tool-group {
   --tool-group-boundary-gap: 0px;
   padding-bottom: 0;
@@ -589,10 +596,37 @@
 .hh-chat-container .execute-reason-run:not(:has(.execute-reason-children:not([hidden]) .tool-group))::before {
   display: none;
 }
+/* A StatusMessage never shares a rail with adjacent historical statuses.
+ * The active branch owns its own connector below its Goal, within its box. */
+.hh-chat-container .execute-reason-run:has(> [data-execute-status-message])::before {
+  display: none !important;
+}
+.hh-chat-container .execute-reason-branch[data-execute-active="true"]:has(> .execute-reason-children:not([hidden]))::before {
+  content: "";
+  position: absolute;
+  top: 36.4875px;
+  bottom: var(--execute-rail-bottom);
+  left: calc(var(--execute-rail-center) - var(--execute-content-inset) - var(--execute-rail-width) / 2);
+  width: var(--execute-rail-width);
+  background: #393939;
+  pointer-events: none;
+}
+.hh-chat-container .execute-status-tool-run > .execute-reason-run:first-child > .execute-reason-branch[data-execute-active="true"]:first-child::before {
+  top: 27.4875px;
+}
 .hh-chat-container .execute-reason-branch { position: relative; margin-bottom: 0; }
 /* Keep the visual separation between distinct statuses, but no trailing
  * status margin: the outer tool-run row alone owns the gap to the AI reply. */
 .hh-chat-container .execute-reason-branch:not(:last-child) { margin-bottom: 13px; }
+/* Only adjacent collapsed StatusMessages lose the second label's 9px
+ * leading inset. Keep the ordinary gap when either disclosure is open.
+ * Apply this geometry immediately with the disclosure state. */
+.hh-chat-container .execute-reason-branch[data-execute-status-message]:has(> .execute-reason-label[aria-expanded="false"]) + .execute-reason-branch[data-execute-status-message]:has(> .execute-reason-label[aria-expanded="false"]) > .execute-reason-label {
+  padding-top: 0;
+}
+.hh-chat-container .execute-reason-branch[data-execute-status-message]:has(> .execute-reason-label[aria-expanded="false"]) + .execute-reason-branch[data-execute-status-message]:has(> .execute-reason-label[aria-expanded="false"]) > .execute-reason-marker {
+  top: 2.2375px;
+}
 .hh-chat-container .execute-reason-label {
   position: relative;
   display: block;
@@ -607,6 +641,14 @@
   text-align: left;
   font: var(--tool-header-font-weight) 14.5px/1.55 var(--chat-tool-font, var(--hh-interface-font));
   cursor: pointer;
+}
+/* Historical status text shares the Reply/Thinking leading edge. Only
+ * the label reclaims the former Goal gutter; expanded tools retain their
+ * original inset and the active branch's rail geometry does not change. */
+.hh-chat-container .execute-reason-branch[data-execute-active="false"] > .execute-reason-label {
+  margin-inline-start: calc(-1 * var(--execute-content-inset));
+  width: calc(100% + var(--execute-content-inset));
+  padding-inline-start: 0;
 }
 .hh-chat-container .execute-reason-label:hover,
 .hh-chat-container .execute-reason-label:focus-visible { color: var(--chat-tool-color, #b7b7b7); }
@@ -654,7 +696,9 @@
 }
 .hh-chat-container .goal-flag[data-goal-stage="entrance"] .goal-flag__ring--outer { animation-delay: 170ms; }
 .hh-chat-container .goal-flag[data-goal-stage="entrance"] .goal-flag__arrival {
-  animation: hh-goal-flag-arrival 560ms cubic-bezier(.16,.76,.24,1) 110ms both;
+  /* A soft, decelerating drop: no overshoot or abrupt initial snap.
+   * Finish just after the outer target ring has completed its draw. */
+  animation: hh-goal-flag-arrival 520ms cubic-bezier(.25,.56,.42,1) 140ms both;
 }
 @keyframes hh-goal-target-draw {
   from { stroke-dashoffset: 1; opacity: 0; transform: scale(.18); }
@@ -689,6 +733,8 @@
   --tool-header-text-size: 14.5px;
   margin: 0;
 }
+.hh-chat-container .execute-reason-children[hidden] { display: none; }
+.hh-chat-container .execute-reason-children-body { display: flow-root; min-width: 0; }
 .hh-chat-container .execute-reason-children .tool-row {
   --tool-heading-color: #888888;
 }

@@ -180,13 +180,15 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
         opened = true; interrupted = false
       }
       stream.onerror = () => {
+        const firstInterruption = !interrupted
         interrupted = true
         // Reconnected subscriptions start at a new logical event boundary.
         // Never join an incomplete fragment from the old connection to it.
         fragments.reset()
-        if (stopped || stream.readyState !== EventSource.CLOSED) return
-        listener({ type: "error", error: error("event_stream",
-          "Chat Workspace event connection closed") })
+        if (stopped) return
+        if (firstInterruption) listener({ type: "error", error: error("event_stream",
+          "Chat Workspace event connection interrupted") })
+        if (stream.readyState !== EventSource.CLOSED) return
         // Fatal EventSource errors do not use the browser's built-in retry.
         // Keep one bounded retry timer, including while the window is blurred.
         retry = setTimeout(connect, 2000)
@@ -339,7 +341,7 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
             ...(request.method === "page" ? { Accept: "text/event-stream, application/json" } : {}) },
           body: JSON.stringify({ request: outgoing }),
           // A stalled catch-up must not block future focus/reconnect attempts.
-          ...(request.method === "resync" ? { signal: AbortSignal.timeout(20000) } : {}),
+          ...(request.method === "resync" || request.method === "activity_snapshot" ? { signal: AbortSignal.timeout(20000) } : {}),
         })
       } catch (cause) {
         // fetch rejects before an HTTP status exists (backend exited, socket
@@ -369,7 +371,15 @@ export function createDesktopTransport(assetBase: string, port: TransportProtoco
   },
   chooseRepository: () => nativeHost().chooseRepository(),
   openRepository: (path: string) => nativeHost().openRepository(path),
-  copyText: (text: string) => nativeHost().copyText(text),
+  copyText: async (text: string) => {
+    if (window.desktopNative) return window.desktopNative.copyText(text)
+    try {
+      await navigator.clipboard.writeText(text)
+      return { value: true, error: null }
+    } catch (cause) {
+      return { value: null, error: normalize_error(cause, { source: "workspace_frontend", operation: "copyText" }) }
+    }
+  },
   subscribe(listener) {
     observers.add(listener)
     ensureEvents()

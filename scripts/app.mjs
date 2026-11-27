@@ -24,7 +24,7 @@ export const requiredArtifacts = Object.freeze([
   "session-backend/build/release/hh-root-transport-g4.exe",
   "workspace-backend/build/release/hh-chat-backend.exe",
   "plugins/chat-workspace/dist/desktop/index.html", "host/desktop/dist/main.cjs",
-  "host/runtime/target/release/hh-host-runtime.exe", "host/runtime/runtime/execution_worker.mjs",
+  "host/runtime/target/release/hh-host-runtime.exe",
   "host/desktop/node_modules/electron/dist/electron.exe",
   "plugins/native-mcp/dist/plugin.mjs", "plugins/terminal/dist/plugin.mjs",
 ])

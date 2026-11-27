@@ -4,8 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Window } from "happy-dom"
 import { createHostSearchHistory } from "../src/host_search_history.owner.js"
-import { createExtensionTabs } from "../src/extension_tabs.owner.js"
-import type { ExtensionEntry } from "../src/extension_catalog.owner.js"
+import { createExtensionTabs } from "../../renderer/src/extension_tabs.owner.js"
+type ExtensionEntry = {id:string;name:string;icon:string;installed?:boolean;iconUrl?:string;[key:string]:unknown}
+const updateTabs = (tabs: ReturnType<typeof createExtensionTabs>, entries: ExtensionEntry[]) => tabs.update(entries.filter(e=>e.installed!==false).map(e=>({id:e.id,title:e.name,icon:e.iconUrl??"http://127.0.0.1:4567/icon.svg"})))
 
 test("Host persists ten most recent distinct searches across owners, serializes writes and rejects corrupt records", async () => {
   const profile = await mkdtemp(join(tmpdir(), "hh-host-recent-"))
@@ -50,7 +51,7 @@ test("Host Enter writes only Host history; history clicks search again without c
         searchActivate: () => {}, searchClose: () => {},
         searchHistory: history, onHistoryError: cause => { throw cause },
       })
-      tabs.update(entries)
+      updateTabs(tabs, entries)
       return tabs
     }
     document.body.innerHTML = html
@@ -101,7 +102,7 @@ test("Host Enter writes only Host history; history clicks search again without c
         await new Promise<void>(done => setTimeout(done, 10))
       expect(suggestions()[0]?.textContent).toBe("HOST QUERY 6")
       expect(document.querySelector<HTMLElement>(".hh-extension-search-history")!.hidden).toBe(false)
-      tabs.update([{ ...entries[0]!, installed: false }])
+      updateTabs(tabs, [{ ...entries[0]!, installed: false }])
       expect(suggestions()[0]?.disabled).toBe(true)
       enter("uninstalled browser")
       await flush()

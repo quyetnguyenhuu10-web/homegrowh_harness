@@ -1,0 +1,95 @@
+/* Host only allocates the right-panel outlet. Extension controls are styled
+ * separately by the production extension.css stylesheet. */
+:where(#hh-extension-content > #hh-extension-catalog button,
+#hh-host-panel > .extension-workspace > .extension-rail button) {
+  box-sizing: border-box; border: 0; font: inherit; cursor: pointer;
+  color: inherit; background: transparent;
+}
+:where(#hh-extension-content > #hh-extension-catalog button:disabled,
+#hh-host-panel > .extension-workspace > .extension-rail button:disabled) { cursor: not-allowed; }
+.extension-workspace { position:relative; width:100%; height:100%; min-width:0; min-height:0; overflow:hidden; }
+/* Content has a stable measured width and stays attached to the right edge.
+ * Clipping the Host outlet reveals it without reflowing Git/diff/chat on every
+ * animation frame. The rail moves independently of the content. */
+.extension-content {
+  --hh-content-rail-x:0px; --hh-content-hide-x:0px;
+  position:absolute; top:52px; bottom:0; right:0;
+  width:var(--hh-right-panel-content-width,430px); min-width:0; min-height:0; overflow:hidden;
+  transform:translateX(calc(var(--hh-content-rail-x) + var(--hh-content-hide-x)));
+  /* Commit the dock and native guest rectangle once, not on every frame. */
+  transition:none;
+}
+#hh-host-panel[data-rail-visible="false"] .extension-content { --hh-content-rail-x:0px; }
+.extension-content > :is(.extension-catalog, .extension-home, .host-contributed-view) {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+}
+/* An author-level display:flex on the catalog overrides the UA [hidden]
+ * stylesheet. Make hidden a hard visibility boundary: a closed/switching
+ * extension must never show an intermediate frame of the install store. */
+.extension-content > :is(.extension-catalog, .extension-home, .host-contributed-view)[hidden] {
+  display: none !important;
+}
+.host-contributed-view {
+  min-width: 0; min-height: 0; background: #101010;
+  /* A plugin's high-z-index diff/overlay must NEVER escape above the next
+   * Host panel. Keep each extension in its own local stacking context. */
+  z-index: 0; isolation: isolate;
+}
+/* The next panel itself covers the old extension immediately, then becomes
+ * the extension's actual DOM outlet when the previous instance is cleared. */
+.extension-loading {
+  position: absolute; inset: 0; z-index: 100;
+  display: grid; place-items: center; overflow: hidden;
+  background: #101010; color: #d8d8d8;
+  opacity: 1; visibility: visible; pointer-events: auto;
+}
+.extension-loading__body { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:1; width: min(260px, calc(100% - 48px)); }
+.extension-loading__mark {
+  width: 34px; height: 34px; display: grid; place-items: center;
+  border-radius: 10px; background: #242424; color: #ccc;
+  margin-bottom: 16px;
+}
+.extension-loading__mark .icon { width: 19px; height: 19px; fill: currentColor; }
+.extension-loading__title { font-size: 14px; font-weight: 600; line-height: 1.5; }
+.extension-loading__description { font-size: 12px; color: #939393; margin-top: 3px; }
+.extension-loading__lines { display: grid; gap: 9px; margin-top: 22px; }
+.extension-loading__line {
+  height: 9px; border-radius: 5px;
+  background: linear-gradient(90deg,#252525 0%,#363636 45%,#252525 90%);
+  background-size: 220% 100%; animation: hh-extension-loading 1.6s ease-in-out infinite;
+}
+.extension-loading__line:nth-child(2) { width: 82%; animation-delay: 100ms; }
+.extension-loading__line:nth-child(3) { width: 62%; animation-delay: 180ms; }
+@keyframes hh-extension-loading {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+#hh-extension-catalog:not([hidden]) {
+  animation: hh-extension-catalog-enter 240ms cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes hh-extension-catalog-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+#hh-host-panel[data-shell-open="false"] .extension-content {
+  --hh-content-hide-x:8px; opacity:0; visibility:hidden; pointer-events:none;
+  transition:none;
+}
+#hh-host-panel .extension-rail {
+  display:none !important; position:absolute; top:0; right:0; bottom:0; min-width:0; width:0;
+  overflow:hidden; box-sizing:border-box;
+  transition:transform var(--hh-panel-motion) var(--hh-panel-ease),
+    opacity 180ms ease,visibility 0s linear;
+}
+#hh-host-panel[data-rail-visible="false"] .extension-rail {
+  transform:translateX(100%); opacity:0; visibility:hidden; pointer-events:none;
+  transition:transform var(--hh-panel-motion) var(--hh-panel-ease),
+    opacity 180ms ease,visibility 0s linear var(--hh-panel-motion);
+}
+@media (prefers-reduced-motion:reduce) {
+  .extension-content,#hh-host-panel .extension-rail,
+  #hh-host-panel[data-rail-visible="false"] .extension-rail,
+  #hh-host-panel[data-shell-open="false"] .extension-content,
+  .extension-loading__body,.extension-loading__line,
+  #hh-extension-catalog:not([hidden]) { animation:none; }
+}

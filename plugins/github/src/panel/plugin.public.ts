@@ -9,8 +9,8 @@ import type { GitPanelServer } from "./data_server.contract.js";
 import type { FSWatcher } from "node:fs"
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
-import type { GitPanelPluginRequest } from "./plugin_request.contract.js"
 import { is_hh_error, normalize_error, type HHError } from "@hh/error-contract"
+import type { GitOverviewSummary } from "../i18n/overview.contract.js"
 
 type Repository = Awaited<ReturnType<typeof openRepository>>
 type Instance = {
@@ -21,6 +21,7 @@ type Instance = {
   startupError: HHError | null
   initialization: Promise<void> | null
   closing: boolean
+  overview?: GitOverviewSummary
 }
 const instances = new Map<string, Instance>()
 const gitError = (cause: unknown, operation: string): HHError =>
@@ -37,18 +38,20 @@ const optional = (value: unknown): string | undefined => value === undefined ? u
 /** Git owns repository changes, including its watcher and every pending read.
  * The Host publishes a buffer; only this plugin decides to switch repositories.
  */
-async function switchRepository(instance: Instance, repositoryPath: string) {
+async function switchRepository(instance: Instance, repositoryPath: string | null) {
   const prior = instance.initialization
   const switching = (async () => {
     await prior
     if (instance.closing) throw Error("Git panel instance is closing")
-    if (instance.repository && resolve(instance.repository.root().path) === resolve(repositoryPath))
+    if (repositoryPath && instance.repository && resolve(instance.repository.root().path) === resolve(repositoryPath))
       return { updated: false, revision: instance.revision }
     instance.watcher?.close()
     instance.watcher = null
     instance.repository?.close()
     instance.repository = null
+    instance.overview = undefined
     instance.startupError = null
+    if (!repositoryPath) { instance.revision++; return {updated:true,revision:instance.revision} }
     try {
       const repository = await openRepository(repositoryPath)
       if (instance.closing) { repository.close(); throw Error("Git panel instance is closing") }
@@ -69,6 +72,24 @@ async function switchRepository(instance: Instance, repositoryPath: string) {
   return switching
 }
 
+function overviewSummary(value: unknown): GitOverviewSummary {
+  if (!record(value)) throw Error("Invalid Git overview")
+  const bounded = (v: unknown): v is string => typeof v === "string" && v.length <= 2048
+  if (value.state === "ready" && value.kind === "diff" &&
+    typeof value.additions === "number" && Number.isSafeInteger(value.additions) && value.additions >= 0 &&
+    typeof value.deletions === "number" && Number.isSafeInteger(value.deletions) && value.deletions >= 0 &&
+    (value.detail === undefined || bounded(value.detail)) && Object.keys(value).every(k => ["state","kind","additions","deletions","detail"].includes(k)))
+    return { state:"ready",kind:"diff",additions:value.additions,deletions:value.deletions,...(value.detail === undefined ? {} : {detail:value.detail}) }
+  if ((value.state === "loading" || value.state === "unavailable" || value.state === "error") && bounded(value.message) &&
+    Object.keys(value).every(k=>["state","message","localizations"].includes(k))) {
+    const localizations = value.localizations
+    if (localizations !== undefined && (!record(localizations) || !Object.entries(localizations).every(([k,v])=>["vi","en"].includes(k)&&bounded(v))))
+      throw Error("Invalid Git overview localizations")
+    return {state:value.state,message:value.message,...(localizations === undefined ? {} : {localizations:localizations as Partial<Record<"vi"|"en",string>>})}
+  }
+  throw Error("Invalid Git overview shape")
+}
+
 async function readGit(instance: Instance, operation: string, args: Record<string, unknown>): Promise<unknown> {
   if (operation === "set_repository")
     return switchRepository(instance, required(args.repositoryPath))
@@ -77,6 +98,7 @@ async function readGit(instance: Instance, operation: string, args: Record<strin
   if (instance.closing) throw Error("Git panel instance is closing")
   if (instance.startupError) throw instance.startupError
   const repo = instance.repository
+  if (!repo && operation === "repository_status") return null
   if (!repo) throw Error("Git repository has not been initialized")
   try {
     switch (operation) {
@@ -106,41 +128,53 @@ async function readGit(instance: Instance, operation: string, args: Record<strin
 }
 
 /** GitHub owns all repository data, watchers and panel instances. */
-export const plugin = {
-  async invoke(request: GitPanelPluginRequest) {
+export const application = {
+  async request(operation: string, inputValue?: unknown) {
+    const request = { input: inputValue }
     const input = record(request.input) ? request.input : {}
     try {
-      if (request.api === 1) return []
-      if (request.api === 2) return { pluginId: "github", entry: "panel.html" }
-      if (request.api === 7) {
+      if (operation === "get_error") return []
+      if (operation === "describe") return { pluginId: "github", entry: "panel.html" }
+      if (operation === "uninstall") {
         for (const instanceId of [...instances.keys()])
-          await plugin.invoke({ api: 5, input: { instanceId } })
+          await application.request("close", { instanceId })
         return { uninstalled: true, message: "Đã gỡ Git View" }
       }
-      if (request.api === 3) {
+      if (operation === "open") {
         const instanceId = required(input.instanceId)
         if (instances.has(instanceId)) throw Error("Panel instance already exists")
-        const repositoryPath = required(input.repositoryPath)
+        const repositoryPath = input.repositoryPath === undefined || input.repositoryPath === null || input.repositoryPath === "" ? null : required(input.repositoryPath)
         const instance: Instance = { repository: null, watcher: null, server: null,
           revision: 0, startupError: null, initialization: null, closing: false }
         try {
           const sourceDir = __dirname
           const assets = existsSync(resolve(sourceDir, "panel.html")) ? sourceDir : resolve(sourceDir, "../../dist")
           const rendererOrigin = optional(input.rendererOrigin)
-          if (rendererOrigin) {
+          if (rendererOrigin && rendererOrigin !== "self") {
             const parsed = new URL(rendererOrigin)
             if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" ||
               !parsed.port || parsed.origin !== rendererOrigin)
               throw Error("Invalid embedded Git renderer origin")
           }
           instance.server = await openGitPanelServer(assets,
-            (operation, args) => readGit(instance, operation, args), normalize_error, rendererOrigin)
+            (operation, args) => {
+              if (rendererOrigin === "self") {
+                if (operation === "set_repository") throw Error("Repository changes require authorized process request")
+                if (operation === "publish_overview") {
+                  if (instance.closing) throw Error("Instance closed")
+                  instance.overview = overviewSummary(args.summary)
+                  return Promise.resolve({accepted:true})
+                }
+              }
+              return readGit(instance, operation, args)
+            }, normalize_error, rendererOrigin)
           instances.set(instanceId, instance)
           // Make the lightweight UI endpoint ready before Git discovers refs,
           // opens subprocesses or installs a watcher. Requests await this same
           // initialization once; closing prevents late watcher ownership.
           instance.initialization = (async () => {
             try {
+              if (!repositoryPath) return
               const repository = await openRepository(repositoryPath)
               if (instance.closing) { repository.close(); return }
               instance.repository = repository
@@ -161,16 +195,33 @@ export const plugin = {
           throw cause
         }
       }
-      if (request.api === 6) {
+      if (operation === "set_repository") {
         const instanceId = required(input.instanceId)
         const instance = instances.get(instanceId)
         if (!instance || instance.closing) throw Error("Panel instance is not open")
-        return switchRepository(instance, required(input.repositoryPath))
+        const result = await switchRepository(instance, input.repositoryPath === null ? null : required(input.repositoryPath))
+        if (result.updated) instance.server?.repositoryChanged()
+        return result
       }
-      if (request.api === 5) {
+      if (operation === "overview_context") {
+        if (input.repositoryPath === null) return {state:"unavailable",message:"Chưa chọn repository"}
+        const repository = await openRepository(required(input.repositoryPath))
+        try {
+          if (!repository.gitDirectory()) return {state:"unavailable",message:"Thư mục này không phải Git repository"}
+          const refs = await repository.comparisonRefs()
+          const change = await repository.changes("branch",refs.defaultRef ?? undefined)
+          return {state:"ready",kind:"diff",additions:change.additions,deletions:change.deletions,detail:[change.branch,"branch",refs.defaultRef].filter(Boolean).join(" · ")}
+        } finally { repository.close() }
+      }
+      if (operation === "overview") {
+        const instance = instances.get(required(input.instanceId))
+        if (!instance || instance.closing) throw Error("Panel instance is not open")
+        return instance.overview ?? {state:"loading",message:"Đang tải Git"}
+      }
+      if (operation === "close") {
         const instanceId = required(input.instanceId)
         const instance = instances.get(instanceId)
-        if (!instance) throw Error("Panel instance is not open")
+        if (!instance) return { closed: true }
         instances.delete(instanceId)
         instance.closing = true
         try { await instance.server?.close() }
@@ -183,7 +234,7 @@ export const plugin = {
       }
       throw Error("Unknown plugin API")
     } catch (cause) {
-      throw gitError(cause, `api_${request.api}`)
+      throw gitError(cause, operation)
     }
   },
 }
@@ -373,3 +424,10 @@ export async function openRepository(path: string) {
     },
   }
 }
+
+
+// Standalone app entry: concrete local lifecycle functions, not RPC.
+export function openApplicationPanel(input: unknown) { return application.request("open", input); }
+export function closeApplicationPanel(instanceId: string) { return application.request("close", {instanceId}); }
+export function stopApplication() { return application.request("uninstall", {}); }
+export function gitOverview(instanceId: string) { return application.request("overview", {instanceId}); }

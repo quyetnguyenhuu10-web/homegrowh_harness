@@ -10,7 +10,7 @@ import { is_hh_error, normalize_error } from "@hh/error-contract"
 import { APPLY_SCRIPT, createDesktopUpdateOwner, githubHttpFailure,
   compareReleaseVersions, parseReleaseVersion, parseSetupChecksum,
   setupFileName, UPDATE_REPOSITORY } from "../src/desktop_update.owner.ts"
-import { desktopUpdateMessage, desktopUpdateText } from "../src/desktop_update_view.owner.ts"
+import { desktopUpdateMessage, desktopUpdateText } from "../../renderer/src/desktop_update_view.owner.ts"
 
 const root = resolve(import.meta.dir, "../../..")
 
@@ -35,17 +35,17 @@ test("updater correctly orders stable and internal prerelease versions", () => {
 test("updater requires a matching filename and a strict SHA-256 manifest", () => {
   const filename = setupFileName("1.0.1")
   const checksum = "a".repeat(64)
-  expect(filename).toBe("Homegrowh-Harness-Setup-1.0.1-win-x64.exe")
+  expect(filename).toBe("Homegrowth-Harness-Setup-1.0.1-win-x64.exe")
   expect(parseSetupChecksum(`${checksum} *${filename}\n`, filename)).toBe(checksum)
   expect(() => parseSetupChecksum(`${checksum} *other.exe`, filename)).toThrow()
   expect(() => parseSetupChecksum(`${checksum} *${filename}\nextra`, filename)).toThrow()
 })
 
 test("Host update button belongs to the physical rail and the Host IPC", () => {
-  const frame = readFileSync(resolve(root, "host/desktop/src/workspace_frame.owner.ts"), "utf8")
+  const frame = readFileSync(resolve(root, "host/renderer/src/workspace_frame.owner.ts"), "utf8")
   const main = readFileSync(resolve(root, "host/desktop/src/desktop_host.public.ts"), "utf8")
-  const preload = readFileSync(resolve(root, "host/desktop/src/desktop_preload.public.ts"), "utf8")
-  const css = readFileSync(resolve(root, "host/desktop/src/desktop_update.css"), "utf8")
+  const preload = readFileSync(resolve(root, "host/renderer/src/renderer_bootstrap.public.ts"), "utf8")
+  const css = readFileSync(resolve(root, "host/renderer/src/desktop_update.css"), "utf8")
   expect(frame).toContain('id="hh-host-update-button"')
   expect(frame).toContain('id="hh-host-update-popup"')
   expect(main).toContain('ipcMain.handle("desktop:app-update"')
@@ -66,8 +66,8 @@ test("update progress is localized in both Host languages without changing the d
     message: "HTTP 404", data: [{ status_code: 404 }], causes: [] }
   expect(desktopUpdateMessage("en", { ...status, phase: "error", error }))
     .toContain("Update failed: HTTP 404")
-  const view = readFileSync(resolve(root, "host/desktop/src/desktop_update_view.owner.ts"), "utf8")
-  const preload = readFileSync(resolve(root, "host/desktop/src/desktop_preload.public.ts"), "utf8")
+  const view = readFileSync(resolve(root, "host/renderer/src/desktop_update_view.owner.ts"), "utf8")
+  const preload = readFileSync(resolve(root, "host/renderer/src/renderer_bootstrap.public.ts"), "utf8")
   expect(view).toContain("deps.language.subscribe")
   expect(preload).toContain("language: languageOwner")
 })
@@ -106,7 +106,7 @@ test("GitHub rate-limit during a version check is not reported as a failed insta
     message: "Unable to check GitHub releases", data: [{ current_version: "1.0.1" }], causes: [httpError] }
   expect(is_hh_error(nested)).toBe(true)
   expect(nested.causes[0]).toBe(httpError)
-  const frame = readFileSync(resolve(root, "host/desktop/src/workspace_frame.owner.ts"), "utf8")
+  const frame = readFileSync(resolve(root, "host/renderer/src/workspace_frame.owner.ts"), "utf8")
   expect(frame).toContain('id="hh-host-update-error-json"')
   expect(frame).toContain('id="hh-host-update-error-copy"')
 })

@@ -5,7 +5,7 @@ import { stat } from "node:fs/promises"
 import { clipboard, dialog, ipcMain, session, shell, WebContentsView, type BrowserWindow,
   type IpcMainInvokeEvent, type WebContents } from "electron"
 import type { ChatSurfaceDescriptor, ChatSurfaceNavigationIntent, Result, ProtocolError } from "@hh/desktop-protocol/types"
-import { createClipboardChunkOwner } from "./clipboard_stream.shared_leaf.js"
+import { createClipboardChunkOwner } from "../../renderer/src/clipboard_stream.shared_leaf.js"
 
 type Surface = {
   descriptor: ChatSurfaceDescriptor

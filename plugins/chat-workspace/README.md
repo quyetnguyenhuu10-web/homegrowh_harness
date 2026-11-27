@@ -1,4 +1,4 @@
-# @hh/chat-workspace — embedded plugin shell and compatibility tooling
+# @hh/chat-workspace — CLI/TUI and renderer build compatibility tooling
 
 Local SDK installation/build: [Chat UI SDK integration](../../docs/CHAT_UI_SDK_INTEGRATION.md).
 From the repository root: `npm run chat:install`, `npm run chat:build`,
@@ -8,8 +8,7 @@ Production composition and the renderer application/request buffer live in
 [`workspace-frontend`](../../workspace-frontend/README.md). Reusable
 React presenters, CSS and dictionaries now belong to the independent
 [`@hh/chat-ui-react`](../../package/chat-ui-react/README.md) SDK.
-The Desktop Host embeds the renderer exposed by `plugin.json` and
-`src/plugin.public.ts`. The separately running
+The Desktop Host embeds independent HTTP documents exposed by Workspace Frontend. The separately running
 [`workspace-backend`](../../workspace-backend/README.md) Rust executable owns
 Workspace requests, local state and SSE events. There is no TypeScript Desktop
 Workspace backend or Node service bundle. `npm run build:desktop` builds the
@@ -18,9 +17,7 @@ public UI SDKs and Desktop renderer only.
 The separate CLI/TUI and repository integration fixtures in `tests/desktop-renderer` retain their own lifecycles.
 They are not a fallback for the Rust Desktop Workspace backend.
 
-The legacy Plugin Service RPC client has been preserved solely under
-`tests/desktop-renderer/test/support/legacy_plugin_service.ts` to exercise cross-process
-compatibility. Desktop production code does not import it.
+The obsolete Plugin Service, RPC client and test fixture have been deleted; CLI/TUI use their existing direct Store and Session V2 APIs.
 
 `src/index.ts` and `src/protocol.ts` are compatibility re-exports.
 `cli`, `scripts` and repository integration fixtures

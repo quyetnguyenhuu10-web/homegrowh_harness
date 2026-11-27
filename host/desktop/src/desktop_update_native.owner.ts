@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron"
 import { resolve } from "node:path"
 import type { Result } from "@hh/desktop-protocol/types"
-import updateCss from "./desktop_update.css"
+import updateCss from "../../renderer/src/desktop_update.css"
 
 /** The update dialog is a native child BrowserWindow. A Host DOM dialog cannot
  * paint above sibling WebContentsViews; a native child window can. Existing

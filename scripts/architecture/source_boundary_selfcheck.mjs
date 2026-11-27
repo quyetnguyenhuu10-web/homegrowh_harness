@@ -35,34 +35,7 @@ fails({'helper.shared_leaf.ts':'import {b} from "./other.shared_leaf.js";export 
 fails({'a.ts':'import type {X} from "./run.public.js";export const a=(x:X)=>x','run.public.ts':'export type X=string;export const run=()=>1'},'SOURCE_ROLE_BOUNDARY')
 fails({'a.ts':'import {b} from "./index.js";export const a=b','b.ts':'export const b=()=>1','index.ts':'export {b} from "./b.js"'},'INDIRECT_SOURCE_BOUNDARY')
 fails({'a.ts':'export const a=()=>import("./"+getName())'},'TS_DYNAMIC_DEPENDENCY')
-// The one accepted runtime plugin-manifest import must not turn into a broad
-// exemption for computed imports, even within the same Registry source file.
-const registryFile='package/plugin/src/loader/registry.ts'
-const manifestImport='const module: unknown = await import(pathToFileURL(entryPath).href);'
-function manifestImportProbe(file,text){
- const source={file,ext:'.ts',text,language:'typescript'},diagnostics=[]
- parseTypeScript(source,(rule,diagnosticFile,line,message,data)=>diagnostics.push({rule,file:diagnosticFile,line,message,data}))
- return {diagnostics,approved:source.approvedExceptions??[]}
-}
-const approvedSource=`async function loadPlugin() { ${manifestImport} return module; }`
-{
- const result=manifestImportProbe(registryFile,approvedSource)
- assert.deepEqual(result.diagnostics,[])
- assert.equal(result.approved.length,1)
- assert.equal(result.approved[0].rule,'TS_DYNAMIC_DEPENDENCY')
- count++
-}
-for(const [file,source] of [
- ['package/plugin/src/other.ts',approvedSource],
- [registryFile,approvedSource.replace('loadPlugin','loadOtherPlugin')],
- [registryFile,approvedSource.replace('entryPath','unapprovedPath')],
- [registryFile,'async function loadPlugin() { { '+manifestImport+' } { '+manifestImport+' } }'],
- [registryFile,approvedSource.replace('return module;','return await import(anotherPath);')],
-]){
- const result=manifestImportProbe(file,source)
- assert.ok(result.diagnostics.some(d=>d.rule==='TS_DYNAMIC_DEPENDENCY'),JSON.stringify({file,source,result}))
- count++
-}
+fails({'run.public.ts':'async function load(){const module=await import(pathToFileURL(entryPath).href);return module}'},'TS_DYNAMIC_DEPENDENCY')
 fails({'a.ts':'import type {X} from "./missing.js";export type A=X'},'UNRESOLVED_SOURCE_REFERENCE')
 fails({'a.ts':'import {b} from "../test/b.js";export const a=b'},'SOURCE_DEPENDS_ON_EXCLUDED')
 fails({'a.ts':'import {b} from "../dist/b.js";export const a=b'},'SOURCE_DEPENDS_ON_EXCLUDED')

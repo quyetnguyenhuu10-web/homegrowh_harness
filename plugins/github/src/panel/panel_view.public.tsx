@@ -78,7 +78,8 @@ export function GitPanel({ setLayoutMode, onReady, onInitialStatus, publishOverv
   const [repoEpoch, setRepoEpoch] = useState(0)
   const repositoryGeneration = useRef(0)
   useLayoutEffect(() => {
-    const registry = (window as Window & { hostViewRegistry?: {
+    const direct = document.body?.hasAttribute("data-hh-direct")
+    const registry = direct ? undefined : (window as Window & { hostViewRegistry?: {
       registerBuffer(id: string, receive: (value: { repositoryPath: string } | null) => void): () => void
     } }).hostViewRegistry
     const load = (repositoryPath?: string) => {
@@ -92,12 +93,13 @@ export function GitPanel({ setLayoutMode, onReady, onInitialStatus, publishOverv
       void (async () => {
         if (repositoryPath) await invokePanel("set_repository", { repositoryPath }, reportPanelError)
         if (current !== repositoryGeneration.current) return
-        const value = await invokePanel<{ root: { path: string; name: string }; git: boolean }>(
+        const value = await invokePanel<{ root: { path: string; name: string }; git: boolean } | null>(
           "repository_status", {}, reportPanelError)
         if (current !== repositoryGeneration.current) return
         clearPanelError()
         setStatus(value)
         setRepoEpoch(current)
+        if (!value) { setNoRepository(true); publishOverview?.({state:"unavailable",...overviewMessage("overview.noRepository")}); return }
         if (!value.git) publishOverview?.({ state: "unavailable",
           ...overviewMessage("overview.notGit") })
       })().catch(() => {
@@ -112,8 +114,10 @@ export function GitPanel({ setLayoutMode, onReady, onInitialStatus, publishOverv
       setStatus(null); setChanges(null); setStartupFailed(false); setNoRepository(true)
       publishOverview?.({ state: "unavailable", ...overviewMessage("overview.noRepository") })
     })
-    if (!registry) load()
-    return () => { ++repositoryGeneration.current; unregister?.() }
+    const events = direct ? new EventSource(new URL("repository-events",location.href)) : undefined
+    if (events) events.onmessage = () => load()
+    else if (!registry) load()
+    return () => { ++repositoryGeneration.current; unregister?.(); events?.close() }
   }, [publishOverview])
   const publishChanges = useMemo(() => {
     const generation = repoEpoch
@@ -186,5 +190,5 @@ export async function startGitPanel(loadChanges: LoadChanges): Promise<void> {
   const ComposedGitPanel = (props: GitPanelProps) =>
     <GitPanel {...props} loadChanges={loadChanges}/>
   if (window.pluginPanel) await mountStandaloneGitPanel(ComposedGitPanel)
-  else if (window.hostViewRegistry) registerEmbeddedGitRuntime(ComposedGitPanel)
+  else if (document.body?.hasAttribute("data-hh-direct") || window.hostViewRegistry) registerEmbeddedGitRuntime(ComposedGitPanel)
 }

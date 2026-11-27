@@ -1834,8 +1834,11 @@ impl WorkspaceService {
             "repositories" => {
                 let mut seen = HashSet::new();
                 let mut result = Vec::new();
-                for row in &rows {
-                    if let Some(path) = string(row, "repositoryPath") {
+                // Include registered repositories with no conversations yet.
+                // The original vendor canvas offers creation in those repos.
+                let registered = self.navigation.lock().await.owner.repository_paths();
+                for row in registered.as_array().into_iter().flatten() {
+                    if let Some(path) = row.as_str() {
                         if seen.insert(path.to_owned()) {
                             let name = path
                                 .rsplit(['\\', '/'])
@@ -1859,9 +1862,9 @@ impl WorkspaceService {
                 let path = required_path(request, "repositoryPath", op)?;
                 let _mutation = self.mutation.lock().await;
                 // Recheck the current linked catalog, not stale pre-lock rows.
-                let registered = self.navigation.lock().await.catalog.iter().any(|r| {
-                    string(r, "repositoryPath").is_some_and(|s| same_path(Path::new(s), &path))
-                });
+                let registered = self.navigation.lock().await.owner.repository_paths()
+                    .as_array().is_some_and(|paths| paths.iter().any(|r|
+                        r.as_str().is_some_and(|s| same_path(Path::new(s), &path))));
                 if !registered {
                     return Err(fault(op, "Repository is not registered in Chat Workspace"));
                 }

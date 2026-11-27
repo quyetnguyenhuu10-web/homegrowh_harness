@@ -43,7 +43,7 @@ Removed original narrow signature: `SOURCE_ROLE_BOUNDARY`, `plugins/github/src/p
 | `git diff --check` (changed source) | **PASS** |
 | Frozen exact narrow / broad strict semantic multisets | **0 NEW globally** at each accepted checkpoint |
 
-The four full-suite failures are source-anchored to **foreign currently changed/missing fixtures** and are outside the accepted modifications: two `tests/background.test.ts` cases read a now-missing `package/chat-workspace/src/presentation/chat_container/theme.css`; one `tests/embedded_layout.test.ts` expects a literal assignment in `host/desktop/src/view_contributions.owner.ts` that now includes `tabMode`; another `tests/embedded_layout.test.ts` reads missing `package/chat-workspace/src/presentation/navigation/split_layout.css`. No test was changed, and neither Host nor Chat Workspace sources were modified. The GitHub-specific functional suites and real repository tests passed.
+The four full-suite failures are source-anchored to **foreign currently changed/missing fixtures** and are outside the accepted modifications: two `tests/background.test.ts` cases read a now-missing `package/chat-workspace/src/presentation/chat_container/theme.css`; one `tests/embedded_layout.test.ts` expects a literal assignment in `host/renderer/src/view_contributions.owner.ts` that now includes `tabMode`; another `tests/embedded_layout.test.ts` reads missing `package/chat-workspace/src/presentation/navigation/split_layout.css`. No test was changed, and neither Host nor Chat Workspace sources were modified. The GitHub-specific functional suites and real repository tests passed.
 
 ## Reverted trial (not counted)
 

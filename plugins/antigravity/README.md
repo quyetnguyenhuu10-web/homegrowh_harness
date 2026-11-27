@@ -7,8 +7,7 @@ giao thức và endpoint; không cần cài, chạy hay kết nối tới 9Route
 
 | Thành phần | Owner |
 | --- | --- |
-| `configs/extension.toml` | Host khai báo extension với `models.register` |
-| `plugin.json` | API/manifest cho plugin loader hiện có |
+| `direct-entry.mjs` | Tiến trình HTTP độc lập: `/info`, `/open`, API nghiệp vụ `/models` |
 | `src/auth.ts` | Google OAuth, account vault AES-GCM + Windows DPAPI |
 | `src/plugin.public.ts` | Dịch vụ tài khoản, quota, đồng bộ authorization với Rust Vendor; adapter TypeScript inference chỉ dành cho mock tests |
 | `src/schema.ts` | Primitive làm sạch JSON Schema cho Antigravity |
@@ -24,7 +23,7 @@ và quota. Rust Vendor dùng chung cổng 20128 với Codex, endpoint inference
 ## Dùng trong app
 
 1. Chạy `npm --prefix plugins/antigravity run build` nếu đang phát triển từ source.
-2. Mở Homegrowh Harness → Extensions → Google Antigravity → Cài đặt.
+2. Mở Google Antigravity từ Right Panel của Homegrowh Harness.
 3. Mở panel → **+ Thêm tài khoản** để mở Google OAuth; nếu trình duyệt không
    tự mở, dùng URL được hiển thị trong panel.
 4. OAuth xong, nhấn **Làm mới** và **Chọn tài khoản** muốn dùng. **Bỏ chọn**

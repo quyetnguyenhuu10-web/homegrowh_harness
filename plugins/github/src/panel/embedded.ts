@@ -27,7 +27,7 @@ declare global {
 /** Register synchronously with the Public-supplied language instance.
  * The small mount adapter never imports another package's runtime Public. */
 export function registerGitPanel(locale: GitPanelLanguage): void {
-window.hostViewRegistry.register({
+const contribution: Parameters<Window["hostViewRegistry"]["register"]>[0] = {
   extensionId: "github",
   language: locale.language,
   switchLifecycle: "retain",
@@ -109,5 +109,20 @@ window.hostViewRegistry.register({
       runtime.replaceChildren()
     }
   },
-})
+}
+if (document.body?.hasAttribute("data-hh-direct")) {
+  const base = new URL("./",location.href)
+  let tail = Promise.resolve()
+  const dispose = contribution.mount({runtimeId:"hh-extension-view",assetBase:base.href,
+    publishOverview(summary) {
+      // This is the app's own presentation summary. Desktop reads it only
+      // through an explicit scoped process request, never an unsolicited push.
+      tail = tail.then(async()=>{
+        const response = await fetch(new URL("api",base), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"publish_overview",args:{summary}})})
+        if (!response.ok) throw Error("Git overview receipt failed")
+      }).catch(cause=>console.error(cause))
+    }});
+  window.addEventListener("pagehide",dispose,{once:true});
+} else window.hostViewRegistry?.register(contribution)
+
 }

@@ -12,17 +12,12 @@ use crate::error::HHError;
 use crate::event_store::{CommitCount, ConversationEventStore, SessionBatchChunk};
 use crate::sha256::sha256;
 
-pub const MAX_STAGED_SESSIONS: usize = 64;
-pub const MAX_STAGED_CHUNKS: usize = 256;
-pub const MAX_STAGED_BYTES: usize = 64 * 1024 * 1024;
-
 type SessionKey = (PathBuf, String);
 
 #[derive(Default)]
 struct StagedSession {
     chunks: Vec<SessionBatchChunk>,
     protocol: Option<String>,
-    bytes: usize,
 }
 
 struct CompletedSession {
@@ -57,8 +52,7 @@ impl SessionBatchStager {
         protocol_registry: Option<&str>,
     ) -> Result<(), HHError> {
         validate_run_id(run_id)?;
-        if index >= MAX_STAGED_CHUNKS
-            || chunk.deliveries.len() > crate::event_store::MAX_BATCH_DELIVERIES
+        if chunk.deliveries.len() > crate::event_store::MAX_BATCH_DELIVERIES
             || chunk.terminals.len() > crate::event_store::MAX_BATCH_TERMINALS
             || protocol_registry.is_some_and(|path| path.len() > 4096)
         {
@@ -66,35 +60,6 @@ impl SessionBatchStager {
                 "stage_session_delivery_chunk",
                 "validation_error",
                 "Invalid bounded Session chunk",
-            ));
-        }
-        let chunk_bytes = chunk
-            .deliveries
-            .iter()
-            .try_fold(0usize, |sum, d| {
-                sum.checked_add(d.delivery_id.len())
-                    .and_then(|n| n.checked_add(d.raw_event_json.len()))
-                    .and_then(|n| n.checked_add(d.normalized_json.as_ref().map_or(0, String::len)))
-            })
-            .and_then(|sum| {
-                chunk.terminals.iter().try_fold(sum, |n, t| {
-                    n.checked_add(t.stream_id.len())
-                        .and_then(|x| x.checked_add(t.terminal_id.len()))
-                        .and_then(|x| x.checked_add(t.bytes_base64.len()))
-                })
-            })
-            .ok_or_else(|| {
-                fail(
-                    "stage_session_delivery_chunk",
-                    "capacity",
-                    "Session chunk byte count overflow",
-                )
-            })?;
-        if chunk_bytes > MAX_STAGED_BYTES {
-            return Err(fail(
-                "stage_session_delivery_chunk",
-                "capacity",
-                "Session chunk exceeds staging memory budget",
             ));
         }
         let key = (store.path().to_path_buf(), run_id.to_owned());
@@ -107,13 +72,6 @@ impl SessionBatchStager {
                 "stage_session_delivery_chunk",
                 "state_error",
                 "Session already committed",
-            ));
-        }
-        if !state.pending.contains_key(&key) && state.pending.len() >= MAX_STAGED_SESSIONS {
-            return Err(fail(
-                "stage_session_delivery_chunk",
-                "capacity",
-                "Too many staged Sessions",
             ));
         }
         if !state.pending.contains_key(&key) && index != 0 {
@@ -143,17 +101,6 @@ impl SessionBatchStager {
                 ));
             }
         } else if index == stage.chunks.len() {
-            stage.bytes = stage
-                .bytes
-                .checked_add(chunk_bytes)
-                .filter(|size| *size <= MAX_STAGED_BYTES)
-                .ok_or_else(|| {
-                    fail(
-                        "stage_session_delivery_chunk",
-                        "capacity",
-                        "Session exceeds staging memory budget",
-                    )
-                })?;
             stage.chunks.push(chunk);
         } else {
             return Err(fail(
@@ -412,6 +359,22 @@ mod tests {
         );
         assert_eq!(f.reopen().raw_event_rows().unwrap().len(), 2);
         assert!(!f.store.read_send_states(&["run".into()]).unwrap()["run"].sealed);
+    }
+
+    #[test]
+    fn staging_and_atomic_commit_accept_more_than_256_chunks() {
+        let f = Fixture::new();
+        let stage = SessionBatchStager::new();
+        for index in 0..257 {
+            stage.stage_session_delivery_chunk(&f.store, "run", index, SessionBatchChunk {
+                deliveries: vec![event(index as u64 + 1, "run")],
+                terminals: Vec::new(),
+            }, None).unwrap();
+        }
+        assert_eq!(stage.pending_chunks(&f.store, "run").unwrap(), 257);
+        assert_eq!(f.store.snapshot_position().unwrap(), (0, 0));
+        assert_eq!(stage.commit_session_delivery(&f.store, "run").unwrap().events, 257);
+        assert_eq!(f.store.snapshot_position().unwrap(), (257, 257));
     }
 
     #[test]

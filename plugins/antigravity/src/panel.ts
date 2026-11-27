@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url"
 
 type Json = Record<string, any>
 type AccountAction = "start" | "login" | "select" | "clear-selection" | "disconnect" | "remove"
-const panels = new Map<string, { server: ReturnType<typeof createServer> }>()
+type VendorPage = {handle(req:IncomingMessage,res:ServerResponse,route:string,origin:string):boolean;close():Promise<void>}
+const panels = new Map<string, { server: ReturnType<typeof createServer>; vendor:VendorPage|null }>()
 // esbuild emits this entire backend bundle at dist/index.js.
 const dist = fileURLToPath(new URL("./", import.meta.url))
 const assets: Record<string, string> = {
@@ -43,8 +44,11 @@ export async function openPanel(instanceId: string, rendererOrigin: string,
     quota?: (id: string, force: boolean) => Promise<Json>;
     onError?: (error: Json) => void }) {
   if (!instanceId || panels.has(instanceId)) throw err("open", "Panel ID is invalid or already open")
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(rendererOrigin))
+  if (rendererOrigin !== "self" && !/^http:\/\/127\.0\.0\.1:\d+$/.test(rendererOrigin))
     throw err("open", "Invalid renderer origin")
+  const standalone = rendererOrigin === "self"
+  const moduleUrl = new URL("./vendor-projection.mjs",import.meta.url).href
+  const vendor:VendorPage|null = standalone ? (await import(moduleUrl)).createVendorChatPage("antigravity",instanceId) : null
   const prefix = "/" + randomBytes(24).toString("hex") + "/"
   let closed = false
   const server = createServer((req, res) => {
@@ -62,8 +66,9 @@ export async function openPanel(instanceId: string, rendererOrigin: string,
       deps.onError?.(error)
       return error
     }
+    if (vendor?.handle(req,res,path,rendererOrigin)) return
     if (path === "state" || path === "action" || path === "quota") {
-      if (closed || req.headers.origin !== rendererOrigin ||
+      if (closed || (req.headers.origin !== rendererOrigin && !(standalone && req.method === "GET" && req.headers.origin === undefined && req.headers["sec-fetch-site"] === "same-origin")) ||
         req.headers.host !== "127.0.0.1:" + (server.address() as { port: number } | null)?.port) {
         res.writeHead(403); res.end(); return
       }
@@ -112,16 +117,17 @@ export async function openPanel(instanceId: string, rendererOrigin: string,
     server.once("error", reject)
     server.listen(0, "127.0.0.1", done)
   })
-  panels.set(instanceId, { server })
+  if (rendererOrigin === "self") rendererOrigin = "http://127.0.0.1:" + (server.address() as {port:number}).port
+  panels.set(instanceId, { server,vendor })
   return { ready: true, url: `http://127.0.0.1:${(server.address() as { port: number }).port}${prefix}panel.html` }
 }
 
 export async function closePanel(instanceId: string) {
   const panel = panels.get(instanceId)
   if (!panel) return { closed: true }
-  panels.delete(instanceId)
   panel.server.closeAllConnections()
-  await new Promise<void>(done => panel.server.close(() => done()))
+  await Promise.all([new Promise<void>(done => panel.server.close(() => done())),panel.vendor?.close()])
+  if(panels.get(instanceId)===panel)panels.delete(instanceId)
   return { closed: true }
 }
 

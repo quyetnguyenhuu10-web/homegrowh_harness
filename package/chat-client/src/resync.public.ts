@@ -41,7 +41,7 @@ export function createResyncController<E extends ResyncTrackedEvent, S extends R
           } else target.structural = true
         }
       }
-      if (event.type === "activity" && event.activity?.conversationId === active.owner)
+      if (event.type === "activity" && typeof event.activity === "object" && event.activity?.conversationId === active.owner)
         target.activities.add(event.activity.sendId)
       if (event.type === "status" && event.conversationId === active.owner) target.status = true
       if (event.type === "persistence" && event.conversationId === active.owner) target.persistence = true

@@ -15,6 +15,7 @@ async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
   const inherited = Object.fromEntries(Object.entries(environment).filter(([key]) =>
     !key.startsWith("HH_ROOT_") && !key.startsWith("HH_CHAT_") &&
     !key.startsWith("HH_HOST_RUNTIME_") && !key.startsWith("HH_VENDOR_") &&
+    !key.startsWith("HH_WORKSPACE_FRONTEND_") && !["HH_CODEX_FRONTEND_GRANT","HH_ANTIGRAVITY_FRONTEND_GRANT"].includes(key) &&
     key !== "HH_RUNTIME_CONFIG_PATH" && key !== "ELECTRON_RUN_AS_NODE"));
   const token = randomBytes(32).toString("hex");
   const runtime = path.join(configRoot, "runtimev2.toml");
@@ -105,15 +106,25 @@ async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
     const chatModelUrl = await Promise.race([chat.ready, root.state.exited.then(() => {
       throw Error("Session backend exited before workspace backend readiness");
     })]);
-    let hostRuntimeUrl, hostRuntimeToken;
+    let hostRuntimeUrl, hostRuntimeToken, frontendUrl, frontendToken;
     if (profile !== undefined) {
       hostRuntimeToken = randomBytes(32).toString("hex");
+      frontendToken = randomBytes(32).toString("hex");
+      const vendorGrants={HH_CODEX_FRONTEND_GRANT:randomBytes(32).toString("hex"),HH_ANTIGRAVITY_FRONTEND_GRANT:randomBytes(32).toString("hex")};
+      const frontend=start(path.join(bin,"node/node.exe"),[
+        path.join(appRoot,"workspace-frontend/server.mjs"),"--workspace-url",new URL("/chat/index.html",chatModelUrl).href,
+        "--assets",path.join(appRoot,"workspace-frontend/dist"),"--control-token",frontendToken,"--supervised","--service-ready"
+      ],{...inherited,...vendorGrants},appRoot,"workspace_frontend_ready",value=>{
+        try{const url=new URL(value);return url.protocol==="http:"&&url.hostname==="127.0.0.1"&&!!url.port&&url.pathname==="/chat-container.html"&&!!url.searchParams.get("cap")}catch{return false}
+      });
+      frontendUrl=await frontend.ready;
       const host = start(path.join(appRoot, "bin/hh-host-runtime.exe"),
         ["--root", appRoot, "--node", path.join(bin, "node/node.exe"),
-          "--worker-script", path.join(appRoot, "host/runtime/runtime/execution_worker.mjs"), "--chat-model-url", chatModelUrl,
+          "--chat-model-url", chatModelUrl,
           "--runtime-config", runtime, "--profile", profile],
         { ...inherited, HH_EXECUTABLE_DIR: bin, HH_HOST_RUNTIME_TOKEN: hostRuntimeToken,
           HH_CHAT_EXTENSION_HOST_TOKEN: extensionToken,
+          ...vendorGrants,HH_VENDOR_FRONTEND_ORIGIN:new URL(frontendUrl).origin,
           ...(vendorUrl ? { HH_VENDOR_URL: vendorUrl, HH_VENDOR_CONTROL_GRANT: vendorControlGrant } : {}) }, appRoot, "host_runtime_ready",
         url => {
           const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/v1\/host\/request$/.exec(url);
@@ -123,7 +134,7 @@ async function startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
         root.state.exited.then(() => { throw Error("Session backend exited before Host Runtime readiness"); }),
         chat.state.exited.then(() => { throw Error("Workspace backend exited before Host Runtime readiness"); })]);
     }
-    return { chatModelUrl, hostRuntimeUrl, hostRuntimeToken, vendorUrl, close,
+    return { chatModelUrl, hostRuntimeUrl, hostRuntimeToken, vendorUrl, frontendUrl, frontendToken, close,
       exited: Promise.race(children.map(state => state.exited)) };
   } catch (cause) {
     await close();

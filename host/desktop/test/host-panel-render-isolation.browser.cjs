@@ -57,7 +57,7 @@ void (async () => {
     for (const file of ["desktop_shell.css", "extension_panel.css",
       "extension_workspace.css", "extension_tabs.css", "overview_panel.css",
       "host_panel_render_isolation.css"]) {
-      await window.webContents.insertCSS(readFileSync(resolve(root, "host/desktop/src", file), "utf8"))
+      await window.webContents.insertCSS(readFileSync(resolve(root, "host/renderer/src", file), "utf8"))
     }
     const metrics = await window.webContents.executeJavaScript(`(() => {
       const by = id => document.getElementById(id)

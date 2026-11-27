@@ -11,9 +11,9 @@ const source = (relative: string) => readFileSync(new URL(relative, import.meta.
 const navigation = () => ({ items: [], state: createConversationNavigationState(), requestBuffer: { push() {} } })
 
 test("Host grants physical workspace panels; Chat Workspace only renders into their outlets", () => {
-  const host = source("../../../host/desktop/src/desktop_preload.public.ts")
+  const host = source("../../../host/renderer/src/renderer_bootstrap.public.ts")
   const app = source("../../../package/chat-ui-react/src/presentation/navigation/navigation.public.tsx")
-  const frameOwner = source("../../../host/desktop/src/workspace_frame.owner.ts")
+  const frameOwner = source("../../../host/renderer/src/workspace_frame.owner.ts")
   for (const id of ["hh-host-workspace", "hh-host-panel", "hh-host-workspace-topbar"])
     expect(host).toContain(id)
   for (const slot of ["rail", "navigation", "chat", "application",
@@ -43,7 +43,7 @@ test("Plugin Home rail can render its content without owning the Host frame", ()
 })
 
 test("Host owns MCP physical navigation, main, and overlay panels", () => {
-  const css = source("../../../host/desktop/src/workspace_frame.css")
+  const css = source("../../../host/renderer/src/workspace_frame.css")
   expect(css).toContain("#hh-host-workspace-app-shell > #hh-host-workspace-app-navigation")
   expect(css).toContain("#hh-host-workspace-app-shell > #hh-host-workspace-app-main")
   expect(css).toContain("#hh-host-workspace-app-shell > #hh-host-workspace-app-overlay")
@@ -76,13 +76,13 @@ test("MCP hides the still-mounted Home navigation and chat without losing their 
 })
 
 test("Host alone paints the rounded frame for open and collapsed navigation", () => {
-  const css = source("../../../host/desktop/src/workspace_frame.css")
+  const css = source("../../../host/renderer/src/workspace_frame.css")
   expect(css).toContain("#hh-host-workspace-frame > .left-panel-host")
   expect(css).toContain("border-top-left-radius:16px")
   expect(css).toContain('data-navigation-open="false"][data-application-view="home"] > .hh-chat-pane')
   expect(css).toContain("border-left:1px solid var(--hh-frame-border)")
   expect(css).toContain("border-top:1px solid var(--hh-frame-border)")
-  expect(source("../../../host/desktop/src/desktop_shell.css"))
+  expect(source("../../../host/renderer/src/desktop_shell.css"))
     .toContain("--hh-frame-border:#3b3b3b")
   expect(css).toContain("border:0; border-radius:0")
   expect(css).not.toContain("::before")

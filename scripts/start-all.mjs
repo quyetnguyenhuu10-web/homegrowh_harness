@@ -170,7 +170,7 @@ async function main() {
     console.log("node scripts/start-all.mjs\nVendor -> Session -> Workspace -> Host Runtime (Rust) -> Desktop; Ctrl+C de dung stack.\n--backends-only: khoi dong dich vu, khong mo Desktop.\n--check-backends: kiem tra backend doc lap.\n--check-desktop: kiem tra Electron an voi profile rieng.")
     return
   }
-  if (flags.length && !checkBackends && !checkDesktop && !backendsOnly && !workspaceFrontend && !(flags.length === 1 && flags[0] === "--rust-host"))
+  if (flags.length && !checkBackends && !checkDesktop && !backendsOnly && !workspaceFrontend)
     throw Error("Su dung: node scripts/start-all.mjs --help")
   if (isolatedCheck && !["HH_ROOT_DATABASE", "HH_CHAT_WORKSPACE_ROOT", "HH_CHAT_INITIAL_REPOSITORY", ...(!checkBackends ? ["HH_DESKTOP_PROFILE"] : [])].every(name => process.env[name]))
     throw Error("Backend check requires explicitly isolated database, workspace and repository paths")
@@ -186,7 +186,8 @@ async function main() {
   // remote listener address or TLS configuration from the parent terminal.
   for (const name of ["HH_ROOT_API_TOKEN", "HH_ROOT_TLS_CERT", "HH_ROOT_TLS_KEY",
     "HH_ROOT_PROVIDER_ORIGINS", "HH_CHAT_HOST_GRANT", "HH_CHAT_EXTENSION_HOST_TOKEN",
-    "HH_CHAT_EXTENSION_HOST_URL", "HH_HOST_RUNTIME_URL", "HH_HOST_RUNTIME_TOKEN", "HH_HOST_RUNTIME_WEB_TOKEN", "ELECTRON_RUN_AS_NODE"]) delete env[name]
+    "HH_CHAT_EXTENSION_HOST_URL", "HH_HOST_RUNTIME_URL", "HH_HOST_RUNTIME_TOKEN", "HH_HOST_RUNTIME_WEB_TOKEN",
+    "HH_WORKSPACE_FRONTEND_URL","HH_WORKSPACE_FRONTEND_CONTROL_TOKEN","HH_VENDOR_FRONTEND_ORIGIN","HH_VENDOR_FRONTEND_GRANT","HH_CODEX_FRONTEND_GRANT","HH_ANTIGRAVITY_FRONTEND_GRANT","ELECTRON_RUN_AS_NODE"]) delete env[name]
 
   if (!isolatedCheck) {
     prepareManualLaunchStorage(root, env)
@@ -219,7 +220,7 @@ async function main() {
   if (env.HH_ROOT_MAX_REQUEST_RETRIES !== undefined)
     rootArgs.push("--max-request-retries", env.HH_ROOT_MAX_REQUEST_RETRIES)
 
-  let rootProcess, chatProcess, vendorProcess, desktopProcess, hostProcess
+  let rootProcess, chatProcess, vendorProcess, desktopProcess, hostProcess, frontendProcess
 
   let interrupted
   const cancelled = new Promise(resolveCancel => { interrupted = resolveCancel })
@@ -287,8 +288,21 @@ async function main() {
 
     {
       const hostToken = randomBytes(32).toString("hex")
-
-      const hostEnv = { ...env, HH_HOST_RUNTIME_TOKEN: hostToken }
+      const frontendToken=randomBytes(32).toString("hex")
+      const vendorGrants={HH_CODEX_FRONTEND_GRANT:randomBytes(32).toString("hex"),HH_ANTIGRAVITY_FRONTEND_GRANT:randomBytes(32).toString("hex")}
+      frontendProcess=start("Chat Frontend",process.execPath,[
+        resolve(root,"workspace-frontend/server.mjs"),"--workspace-url",new URL("/chat/index.html",chatUrl).href,
+        "--assets",resolve(root,"workspace-frontend/dist"),"--control-token",frontendToken,"--supervised","--service-ready"
+      ],{...inherited,...vendorGrants},true)
+      const frontendUrl=await Promise.race([waitForReady(frontendProcess,"workspace_frontend_ready",value=>{
+        try{const url=new URL(value);return url.protocol==="http:"&&url.hostname==="127.0.0.1"&&!!url.port&&url.pathname==="/chat-container.html"&&!!url.searchParams.get("cap")}catch{return false}
+      },15000),cancelled.then(()=>{throw Error("Da huy khoi dong")})])
+      env.HH_WORKSPACE_FRONTEND_URL=frontendUrl
+      env.HH_WORKSPACE_FRONTEND_CONTROL_TOKEN=frontendToken
+      console.log("[Chat Frontend] San sang: "+new URL(frontendUrl).origin)
+      const hostEnv = { ...env, HH_HOST_RUNTIME_TOKEN: hostToken, ...vendorGrants, HH_VENDOR_FRONTEND_ORIGIN:new URL(frontendUrl).origin }
+      delete hostEnv.HH_WORKSPACE_FRONTEND_URL
+      delete hostEnv.HH_WORKSPACE_FRONTEND_CONTROL_TOKEN
       const hostArgs = ["--root", root, "--node", process.execPath, "--chat-model-url", chatUrl, "--runtime-config", desktopRuntime]
       if (env.HH_DESKTOP_PROFILE) hostArgs.push("--profile", env.HH_DESKTOP_PROFILE)
       console.log("[Host Runtime] Khoi dong Rust doc lap...")
@@ -313,6 +327,7 @@ async function main() {
         rootProcess.exited.then(result => ({ name: "Root", result })),
         chatProcess.exited.then(result => ({ name: "Chat", result })),
         hostProcess.exited.then(result => ({ name: "Host Runtime", result })),
+        frontendProcess.exited.then(result => ({ name: "Chat Frontend", result })),
         ...(vendorProcess ? [vendorProcess.exited.then(result => ({ name: "Vendor", result }))] : []),
         cancelled,
       ])
@@ -339,6 +354,7 @@ async function main() {
       rootProcess.exited.then(result => ({ name: "Root", result })),
       chatProcess.exited.then(result => ({ name: "Chat", result })),
       ...(hostProcess ? [hostProcess.exited.then(result => ({ name: "Host Runtime", result }))] : []),
+      ...(frontendProcess ? [frontendProcess.exited.then(result => ({ name: "Chat Frontend", result }))] : []),
       ...(vendorProcess ? [vendorProcess.exited.then(result => ({ name: "Vendor", result }))] : []),
       cancelled,
     ]
@@ -358,10 +374,11 @@ async function main() {
     await stopOwned(desktopProcess)
 
     await stopOwned(hostProcess)
+    await stopOwned(frontendProcess)
     await stopOwned(chatProcess)
     await stopOwned(rootProcess)
     await stopOwned(vendorProcess)
-    if (isolatedCheck && [hostProcess, chatProcess, rootProcess].some(state => state && state.result?.code !== 0))
+    if (isolatedCheck && [hostProcess, frontendProcess, chatProcess, rootProcess].some(state => state && state.result?.code !== 0))
       throw Error("Backend check did not shut down cleanly")
     console.log("[Stack] Da dung cac tien trinh do script tao.")
   }

@@ -1,5 +1,5 @@
 import { normalize_error } from "@hh/error-contract";
-import type { HHError } from "@hh/plugin";
+import type { HHError } from "@hh/error-contract";
 
 type Waiter = { resolve: () => void; reject: (error: HHError) => void };
 

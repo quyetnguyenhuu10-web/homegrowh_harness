@@ -26,7 +26,6 @@
     "build:ui-sdk": "npm --prefix ../../package/error_contract run build && npm --prefix ../../package/desktop_protocol run build && npm --prefix ../../package/file-explorer-icons run build && npm --prefix ../../package/composer-selection-core run build && npm --prefix ../../package/chat-client run build && npm --prefix ../../package/chat-presentation-core run build && npm --prefix ../../package/chat-ui-react run build && node ../../scripts/bootstrap-dependencies.mjs --sync-renderer-sdks"
   },
   "dependencies": {
-    "@hh/plugin": "file:../../package/plugin",
     "@hh/desktop-protocol": "file:../../package/desktop_protocol",
     "@hh/chat-ui-react": "file:../../package/chat-ui-react",
     "@hh/conversation-timeline": "file:../../package/conversation-timeline",

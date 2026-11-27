@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { join, resolve, relative, sep, isAbsolute } from "node:path";
 import { sourceRoot } from "./audit.mjs";
-import { openExecutionSmoke } from "./execution-worker-smoke.mjs";
+import { openStandaloneSmoke } from "./standalone-http-smoke.mjs";
 
 const directoryIndex = process.argv.indexOf("--directory");
 const nameIndex = process.argv.indexOf("--name");
@@ -25,9 +25,8 @@ const node = join(stage, "resources/runtime/bin/node/node.exe");
 const helper = join(app, "plugins/codex_gateway/dist/backend/native-credential.mjs");
 const gatewayModule = join(app, "plugins/codex_gateway/dist/backend/gateway.mjs");
 const pluginModule = join(app, "plugins/codex_gateway/dist/backend/plugin.public.mjs");
-const worker = join(app, "host/runtime/runtime/execution_worker.mjs");
-const manifest = join(app, "plugins/codex_gateway/plugin.json");
-for (const file of [node, native, helper, gatewayModule, pluginModule, worker, manifest])
+const entry = join(app, "plugins/codex_gateway/direct-entry.mjs");
+for (const file of [node, native, helper, gatewayModule, pluginModule, entry])
   assert.ok(existsSync(file), `Missing packaged artifact ${file}`);
 assert.equal(existsSync(join(app, "scripts/runtime-install.mjs")), false);
 
@@ -86,15 +85,15 @@ try {
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /codex-packaged-runtime-ok/);
-  adapter = await openExecutionSmoke({ executable: node, worker, manifest, cwd: app, environment });
-  assert.equal(adapter.manifest.id, "codex-gateway");
-  const described = await adapter.invoke("describe");
-  assert.equal(described.error, null, JSON.stringify(described.error));
-  assert.equal(described.value.pluginId, "codex-gateway");
+  adapter = await openStandaloneSmoke({ executable: node, entry, cwd: app, environment });
+  const opened=await adapter.request("/open",{});
+  assert.equal((await fetch(opened.url,{signal:AbortSignal.timeout(5000)})).status,200);
+  const models=await adapter.request("/models");
+  assert.ok(Array.isArray(models)&&models.every(model=>model.model_id.startsWith("codex/")));
 } finally {
   await adapter?.close();
   await rm(fixture, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
 }
 console.log(JSON.stringify({ ok: true, nativeFromToml: true, databaseFromToml: true,
-  syntheticQuotaRead: true, executionWorkerStarted: true, descriptorRead: true,
+  syntheticQuotaRead: true, standaloneHttpStarted: true, metadataRead: true,
   realAccountUsed: false, inferenceStarted: false }));

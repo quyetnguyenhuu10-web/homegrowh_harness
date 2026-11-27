@@ -72,7 +72,7 @@ test("ordinary, repository and menu conversation titles fade and scroll instead 
     expect(overrides).toMatch(/\.hh-ui \.left-panel__conversation-row:is\(:hover, :focus-within\) > \.left-panel__conversation,[\s\S]*?padding-right: 34px;/)
     expect(overrides).toMatch(/\.hh-ui \.left-panel__conversation-actions-button\s*\{[^}]*pointer-events: none;/)
     expect(overrides).toMatch(/@media \(hover: none\)\s*\{[^}]*padding-right: 34px;/)
-    const host = readFileSync(new URL("../../../host/desktop/src/extension_tabs.owner.ts", import.meta.url), "utf8")
+    const host = readFileSync(new URL("../../../host/renderer/src/extension_tabs.owner.ts", import.meta.url), "utf8")
     expect(host).toContain("TAB_TITLE_SPEED_PX_PER_SECOND = 36")
   } finally {
     await act(async () => { root.unmount() })

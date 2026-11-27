@@ -1,4 +1,5 @@
 #include "broker.h"
+#include "daemon_scope.shared_leaf.h"
 #include <tool/wide.shared_leaf.h>
 #include <message_hub/message_hub.h>
 #include <error/error.shared_leaf.h>
@@ -196,7 +197,7 @@ bool inside_workspace(const std::filesystem::path& workspace, const std::filesys
     return true;
 }
 void launch_daemon(const std::string& name, const RuntimeRequirements& runtime,
-                   const std::filesystem::path& workspace)
+                   const std::filesystem::path& workspace, const std::string& delta_endpoint)
 {
     const auto& executable = runtime.terminal_runtime.path;
     if (!std::filesystem::is_regular_file(executable))
@@ -220,6 +221,8 @@ void launch_daemon(const std::string& name, const RuntimeRequirements& runtime,
     for (const auto& argument : runtime.terminal_runtime.arguments)
         command += L" " + quote_windows_arg(wide(argument));
     command += L" " + quote_windows_arg(std::wstring(name.begin(), name.end()));
+    if (!delta_endpoint.empty())
+        command += L" " + quote_windows_arg(wide(delta_endpoint));
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -283,7 +286,7 @@ bool missing_endpoint(const message_hub::Error& error)
 std::unique_ptr<message_hub::Client> connect_daemon(const std::string& name,
                                                     const RuntimeRequirements& runtime,
                                                     const std::filesystem::path& workspace,
-                                                    TerminalHubConnector hub_connect)
+                                                    TerminalHubConnector hub_connect, const std::string& delta_endpoint)
 {
     // Cross-Session/process mutex prevents two Hosts from racing to
     // start the same owner's daemon. Never steal an existing pipe.
@@ -322,7 +325,7 @@ std::unique_ptr<message_hub::Client> connect_daemon(const std::string& name,
     // Only a missing endpoint is a reason to create a new daemon.
     if (!missing_endpoint(*connected.error))
         throw ErrorException(hub_error(*connected.error));
-    launch_daemon(name, runtime, workspace);
+    launch_daemon(name, runtime, workspace, delta_endpoint);
     for (int attempt = 0; attempt < 100; ++attempt)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -368,8 +371,9 @@ nlohmann::json TerminalBroker::execute_remote(const nlohmann::json& plan,
                                               account_sandbox::network_access network,
                                               bool trusted_unsandboxed)
 {
+    (void)endpoint(owner_id_);
     std::unique_ptr<message_hub::Client> connection;
-    connection = connect_daemon(endpoint(owner_id_), runtime_, workspace_, hub_connect_);
+    connection = connect_daemon(terminal_daemon_scope::endpoint(owner_id_, delta_endpoint_, delta_address_), runtime_, workspace_, hub_connect_, delta_endpoint_);
     const auto id = request_id();
     const auto reply_address = "terminal." + owner_id_ + ".reply." + id;
     const auto reply_handle = require_hub(connection->register_address(reply_address));
@@ -397,13 +401,13 @@ nlohmann::json TerminalBroker::execute_remote(const nlohmann::json& plan,
             grants.push_back(utf8(path));
         request["session_write_grants"] = std::move(grants);
         if (!runtime_.write_paths.empty())
-            request["session_grant_capability"] = grant_capability(endpoint(owner_id_));
+            request["session_grant_capability"] = grant_capability(terminal_daemon_scope::endpoint(owner_id_, delta_endpoint_, delta_address_));
         if (trusted_unsandboxed)
         {
             // A separate authenticated message field, never part of the
             // model/ToolWorker plan. The daemon validates this capability.
             request["terminal_unsandboxed"] = true;
-            request["session_unsandboxed_capability"] = grant_capability(endpoint(owner_id_));
+            request["session_unsandboxed_capability"] = grant_capability(terminal_daemon_scope::endpoint(owner_id_, delta_endpoint_, delta_address_));
         }
     }
     require_hub(connection->send("terminal." + owner_id_ + ".commands", nlohmann::json::to_cbor(request),
@@ -463,7 +467,8 @@ bool TerminalBroker::await_remote_completion(const std::string& terminal_id,
                                    "Session cancelled before native completion subscription",
                                    {},
                                    {}});
-    auto connection = connect_daemon(endpoint(owner_id_), runtime_, workspace_, hub_connect_);
+    (void)endpoint(owner_id_);
+    auto connection = connect_daemon(terminal_daemon_scope::endpoint(owner_id_, delta_endpoint_, delta_address_), runtime_, workspace_, hub_connect_, delta_endpoint_);
     const auto id = request_id();
     const auto reply_address = "terminal." + owner_id_ + ".reply." + id;
     const auto signal_address = "terminal." + owner_id_ + ".c." + id;

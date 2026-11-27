@@ -29,7 +29,7 @@ const buildFiles = [
 const manifests = [
   "package/session-persistence/package.json",
   "workspace-frontend/package.json",
-  "host/runtime/package.json",
+  "host/desktop/package.json",
 ]
 const forbidden = [
   /@hh\/desktop-event-dispatcher/,

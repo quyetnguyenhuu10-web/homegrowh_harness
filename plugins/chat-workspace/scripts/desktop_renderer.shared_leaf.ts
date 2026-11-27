@@ -9,9 +9,8 @@ import type * as Esbuild from "esbuild"
  * @shared-leaf-alternatives: Importing another executable's .mjs entry from
  * preview couples two independent build lifecycles and hides the source graph.
  */
-export async function buildDesktopRenderer({ build, transform, browserReactPeers }: {
+export async function buildDesktopRenderer({ build, browserReactPeers }: {
   build: typeof Esbuild.build
-  transform: typeof Esbuild.transform
   browserReactPeers: Esbuild.Plugin
 }): Promise<void> {
   const assetLoader = { ".svg": "file", ".png": "file",
@@ -24,9 +23,7 @@ export async function buildDesktopRenderer({ build, transform, browserReactPeers
 
   const stage = await mkdtemp(resolve(root, "dist/.desktop-stage-"))
   await mkdir(resolve(stage, "chunks"), { recursive: true })
-  const pluginSource = await readFile(resolve(root, "src/plugin.public.ts"), "utf8")
-  const descriptor = await transform(pluginSource, { loader: "ts", format: "esm", target: "node24" })
-  await writeFile(resolve(root, "dist/plugin.mjs"), descriptor.code)
+  await rm(resolve(root, "dist/plugin.mjs"), { force: true })
   const skeleton = JSON.stringify(await readFile(
     resolve(root, "../../package/chat-ui-react/dist/desktop-skeleton.html"), "utf8"))
 

@@ -1,5 +1,5 @@
 import { normalize_error } from "@hh/error-contract";
-import type { HHError } from "@hh/plugin";
+import type { HHError } from "@hh/error-contract";
 
 export async function runSessionLanes<T>(
     items: readonly T[],

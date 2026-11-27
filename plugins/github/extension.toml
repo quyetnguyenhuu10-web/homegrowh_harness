@@ -1,0 +1,15 @@
+id = "github"
+entry = "direct-entry.mjs"
+
+[endpoints]
+info = "/info"
+open = "/open"
+close = "/close"
+
+[operations.repository_update]
+method = "POST"
+path = "/repository/update"
+
+[operations.overview]
+method = "POST"
+path = "/overview"

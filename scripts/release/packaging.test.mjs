@@ -5,28 +5,29 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { bundleVcRuntime } from "./bundle-vc-runtime.mjs";
 import { productionModuleClosure } from "./trim-modules.mjs";
-import { releaseExtensionConfig, appPackages, requiredFiles, sourceRoot } from "./audit.mjs";
+import { appPackages, requiredFiles, sourceRoot } from "./audit.mjs";
 import { include } from "./stage.mjs";
 import { pruneBrowserChunks } from "./prune-browser-chunks.mjs";
-import { parse } from "smol-toml";
+import { extensionBuildDirectories } from "../extension-build-inputs.mjs";
 
 test("release excludes development diagnostics and private screenshots while retaining current renderer entries", () => {
   for (const file of ["plugins/chat-workspace/dist/.audit", "plugins/chat-workspace/dist/production-web",
     "plugins/chat-workspace/dist/computer-observation.png", "plugins/github/node-compile-cache"])
     assert.equal(include(file.split("/").at(-1), "app", join(sourceRoot, file)), false, file);
   assert.equal(include("pebr-3-process-too-wide-in-lane.ddlt.spec.d.ts", "modules"), false);
-  for (const file of ["plugins/chat-workspace/dist/desktop", "plugins/chat-workspace/dist/plugin.mjs",
-    "package/plugin/dist/process_buffer.public.js", "package/plugin/runtime/process_buffer.mjs",
-    "host/runtime/runtime/execution_worker.mjs", "host/runtime/target/release/hh-host-runtime.exe"])
+  for (const file of ["plugins/chat-workspace/dist/desktop", "plugins/camera/direct-entry.mjs",
+    "plugins/camera/dist/standalone-http.mjs", "plugins/camera/icon.svg", "plugins/terminal/extension.toml", "host/desktop/configs/extensions.toml", "host/runtime/target/release/hh-host-runtime.exe"])
     assert.equal(include(file.split("/").at(-1), "app", join(sourceRoot, file)), true, file);
   for (const file of ["host/runtime/dist", "host/runtime/dist/main.public.js", "host/runtime/src", "host/runtime/runtime/managed_worker.mjs",
+    "host/runtime/runtime/execution_worker.mjs", "package/plugin/dist/process_buffer.public.js",
+    "plugins/chat-workspace/dist/plugin.mjs", "plugins/camera/plugin.json",
     "host/desktop/runtime/managed_worker.mjs", "plugins/chat-workspace/dist/backend", "package/chat-workspace/src/backend", "workspace-frontend/src/ui/runtime.public.tsx"])
     assert.equal(include(file.split("/").at(-1), "app", join(sourceRoot, file)), false, file);
   assert.ok(requiredFiles.includes("host/runtime/target/release/hh-host-runtime.exe"));
   assert.ok(requiredFiles.includes("vendor-backend/target/release/hh-vendor-backend.exe"));
   assert.ok(requiredFiles.includes("workspace-frontend/server.mjs"));
   assert.ok(requiredFiles.includes("workspace-frontend/surface-process.mjs"));
-  assert.ok(requiredFiles.includes("host/runtime/runtime/execution_worker.mjs"));
+  assert.ok(!requiredFiles.includes("host/runtime/runtime/execution_worker.mjs"));
   assert.ok(!requiredFiles.some(file => file.startsWith("host/runtime/dist/") || file.endsWith("managed_worker.mjs")));
   for (const file of ["plugins/chat-workspace/cli", "plugins/chat-workspace/bunfig.toml",
     "plugins/chat-workspace/scripts/build.ts", "plugins/chat-workspace/scripts/build-desktop.ts",
@@ -38,7 +39,7 @@ test("release excludes development diagnostics and private screenshots while ret
   assert.equal(include("build", "app", join(sourceRoot, "plugins/github/build")), false);
 });
 
-test("execution worker retains schema loader dependencies without a TS Host package", async () => {
+test("direct process dependencies are retained without a TS plugin loader", async () => {
   const root = await mkdtemp(join(tmpdir(), "hh-execution-closure-"));
   try {
     const put = async (name, text) => {
@@ -47,13 +48,14 @@ test("execution worker retains schema loader dependencies without a TS Host pack
     for (const name of ["ajv", "cbor-x", "smol-toml", "react", "react-dom", "esbuild"])
       await put(`node_modules/${name}/package.json`, JSON.stringify({ name }));
     await put("host/desktop/node_modules/electron/package.json", JSON.stringify({ name: "electron" }));
-    await put("host/runtime/runtime/execution_worker.mjs", "// fixture");
-    assert.ok(productionModuleClosure(root).missing.includes(join("host", "runtime", "runtime") + " -> @hh/plugin"));
+    await put("plugins/camera/package.json", JSON.stringify({dependencies:{"@hh/error-contract":"1"}}));
+    await put("plugins/camera/direct-entry.mjs", "// fixture");
+    assert.ok(productionModuleClosure(root).missing.includes(join("plugins", "camera") + " -> @hh/error-contract"));
     await put("node_modules/@hh/plugin/package.json", JSON.stringify({ dependencies: { ajv: "1" } }));
     await put("node_modules/@hh/error-contract/package.json", "{}");
     const closure = productionModuleClosure(root);
     assert.deepEqual(closure.missing, []);
-    assert.ok(closure.wanted.has(join(root, "node_modules/@hh/plugin")));
+    assert.ok(!closure.wanted.has(join(root, "node_modules/@hh/plugin")));
     assert.ok(closure.wanted.has(join(root, "node_modules/@hh/error-contract")));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -76,12 +78,17 @@ test("release chunk pruning retains static, dynamic and transitive imports, but 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("release preinstalls real shipped extensions including Terminal, without MCP server packages", () => {
-  const ids = parse(releaseExtensionConfig).extension.map(item => item.id).sort();
-  assert.deepEqual(ids, ["antigravity", "browser", "camera", "codex-gateway", "github", "open-file", "terminal"]);
-  assert.ok(appPackages.includes("plugins/camera"));
-  assert.ok(appPackages.includes("plugins/terminal"));
-  assert.ok(!appPackages.includes("plugins/native-mcp"));
+test("release ships each direct extension app; Rust owns installation defaults", () => {
+  assert.deepEqual([...extensionBuildDirectories].sort(), ["antigravity","browser","camera","codex_gateway","github","native-mcp","open-file","terminal"]);
+  for(const directory of extensionBuildDirectories) {
+    const pkg="plugins/"+directory;
+    assert.ok(appPackages.includes(pkg));
+    assert.ok(requiredFiles.includes(pkg+"/direct-entry.mjs"));
+    assert.ok(requiredFiles.includes(pkg+"/extension.toml"));
+    assert.ok(requiredFiles.includes(pkg+"/dist/standalone-http.mjs"));
+    assert.ok(requiredFiles.includes(pkg+"/icon.svg"));
+  }
+  assert.ok(!appPackages.includes("package/plugin"));
 });
 
 test("app-local CRT rejects missing/wrong-architecture binaries and copies only x64 redist DLLs", async () => {

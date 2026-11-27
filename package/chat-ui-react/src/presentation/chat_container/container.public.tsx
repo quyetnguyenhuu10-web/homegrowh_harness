@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Fragment, createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import type { ReactElement, ReactNode } from "react"
 import { runningSweepPlaybackRate, finishSweepPlaybackRate, remainingSweepMs } from "./sweep_velocity.shared_leaf.js"
@@ -19,7 +19,6 @@ import { menuItems } from "./menu_data.js"
 export { menuItems }
 import { useComposerDock } from "./composer_dock.js"
 import { useChatScrollController } from "./scroll_controller.js"
-import { createMonotonicHeight } from "./monotonic_height.js"
 import { createTranscriptLayout } from "./transcript_layout.js"
 import { createTranscriptGeometry } from "./transcript_geometry.js"
 import { attachInstantWheelScroll, insideNestedScroller, scrollEdgeReached } from "./wheel_scroll.js"
@@ -30,7 +29,7 @@ import { createPageWheelGate } from "./page_wheel_gate.js"
 import { capturePageAnchor, pageAnchorTarget, createScrollCorrectionTracker } from "./page_anchor.js"
 import type { ChatScrollMechanics } from "./scroll_controller.contract.js"
 import { TranscriptCommitBoundary } from "./transcript_commit.js"
-import { createTokenStreamHeight, createTokenStreamHeightBatch, type CaptureTokenHeight } from "./token_stream_height.js"
+import { createSessionCompensation, type CompensationScope } from "./token_stream_height.js"
 import { ToolWorkspaceContext, fileName } from "../tools/file_path.shared_leaf.js"
 import { ToolFileIconContext } from "../tools/file_icon.shared_leaf.js"
 import { WorkspaceAccessInline } from "./workspace_access_inline.js"
@@ -132,7 +131,6 @@ function ChatPagePlaceholder({ phase, direction, onRetry }: {
 /** Public ChatContainer owns the composition boundary; the scroll hook retains
  * every original mounted DOM, page, ResizeObserver and input lifecycle. */
 const scrollMechanics: ChatScrollMechanics = {
-  createMonotonicHeight,
   createPageTransaction,
   createPageWheelGate,
   createTranscriptLayout: (viewport, inner, onResize) =>
@@ -164,18 +162,19 @@ export function chatRowReactKey(item: ChatRenderItem, rowId: string): string {
 }
 
 /** Public transcript composition: call the independent tool/thinking presenters. */
-function VisibleThinkingRow({ item, captureHeight }: {
+const ActivityUnconfirmedContext = createContext(false)
+function VisibleThinkingRow({ item }: {
   item: Extract<ChatRenderItem, { type: "thinking" }>
-  captureHeight?: CaptureTokenHeight
 }) {
   const visible = useThinkingVisible()
+  const unconfirmed = useContext(ActivityUnconfirmedContext)
   // Never remove the row from the transcript or native history. Only suspend
   // its expensive presentation subtree while the user hides thinking.
-  return visible ? <ThinkingRow item={item} captureHeight={captureHeight}/> : null
+  return visible ? <ThinkingRow item={item} unconfirmed={unconfirmed}/> : null
 }
 
 function renderChatItem(item: ChatRenderItem, terminalRequestBuffer?: TerminalRequestBuffer,
-  fadeReply = false, copyText?: (text: string) => Promise<void>, captureHeight?: CaptureTokenHeight,
+  fadeReply = false, copyText?: (text: string) => Promise<void>,
   imageUrl?: (id: string) => string, onCopyError?: (error: unknown) => void,
   onUndoFiles?: (conversationId: string, sendId: string) => Promise<void>,
   onCopySession?: ChatContainerOptions["onCopySession"],
@@ -226,7 +225,7 @@ function renderChatItem(item: ChatRenderItem, terminalRequestBuffer?: TerminalRe
       return <RenderToolRow item={item} terminalRequestBuffer={terminalRequestBuffer} copyText={copyText}
         renderWorkspaceAccess={(payload, status) => <WorkspaceAccessInline payload={payload} status={status}/>}/>
     case "thinking":
-      return <VisibleThinkingRow item={item} captureHeight={captureHeight}/>
+      return <VisibleThinkingRow item={item}/>
     case "reply":
       return <div className="message assistant"><div className="assistant-mark">✳</div>
         <StreamdownReply content={item.content} streaming={fadeReply} copyText={copyText}
@@ -296,7 +295,7 @@ export function initialReplyFade(item: ChatRenderItem, streamAnimation?: "flowto
     && (!!item.tokenStream || !!item.activeSessionId)
 }
 const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, streamAnimation,
-  copyText, captureHeight, imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession,
+  copyText, imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession,
   sendUserStarts, animateToolEntrance }: {
   item: ChatRenderItem
   rowId: string
@@ -304,7 +303,6 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
   streamAnimation?: "flowtoken-fade"
   copyText?: (text: string) => Promise<void>
   onCopyError?: (error: unknown) => void
-  captureHeight: CaptureTokenHeight
   imageUrl?: (id: string) => string
   onUndoFiles?: (conversationId: string, sendId: string) => Promise<void>
   onCopySession?: ChatContainerOptions["onCopySession"]
@@ -312,8 +310,6 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
   sendUserStarts?: ReadonlyMap<string, number>
   animateToolEntrance: boolean
 }) {
-  const element = useRef<HTMLDivElement>(null)
-  const heightOwner = useRef<ReturnType<typeof createTokenStreamHeight> | null>(null)
   const tokenStream = item.type === "reply" || item.type === "thinking" ? item.tokenStream : undefined
   const streamingReply = item.type === "reply" && streamAnimation === "flowtoken-fade"
   // Some providers deliver successive content snapshots rather than token
@@ -347,56 +343,73 @@ const ChatRow = memo(function ChatRow({ item, rowId, terminalRequestBuffer, stre
     const timer = setTimeout(() => setFadeTail(false), 400)
     return () => clearTimeout(timer)
   }, [streamingReply, liveReply, tokenStream?.ownerId, tokenStream?.frame, fadeTail])
-  useLayoutEffect(() => {
-    const node = element.current
-    if (!node) return
-    heightOwner.current ??= createTokenStreamHeight(node)
-    // Thinking owns its floor inside the disclosure body. A floor on this
-    // outer row would prevent a user from collapsing the thinking content.
-    captureHeight(heightOwner.current, item.type === "reply" ? tokenStream : undefined)
-  }, [tokenStream?.ownerId, tokenStream?.frame])
-  return <div ref={element} data-row-id={rowId}
+  return <div data-row-id={rowId}
     data-tool-status={item.type === "tool" ? item.lifecycle?.status : undefined}
     data-tool-entering={toolEntering ? "true" : undefined}
     className={`transcript-row transcript-row--${item.type} transcript-row--${item.type === "user" ? "user-bubble-group" : "ai-bubble-group"}`}>
     {renderChatItem(item, terminalRequestBuffer, streamingReply && (liveReply || fadeTail),
-      copyText, captureHeight, imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession,
+      copyText, imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession,
       sendUserStarts)}
   </div>
 })
 
 /** Execute parent metadata is a presentation header, never a child tool row.
  * The tool renderer/scroll owner stays attached to the children only. */
-function ExecuteReasonSection({ group, rowId, animated, enterOnMount, superseded, children }: {
+const CompensationContext = createContext<{ owner: ReturnType<typeof createSessionCompensation>; scope: CompensationScope; tailIds: ReadonlySet<string> } | null>(null)
+function ExecuteReasonSection({ group, rowId, animated, enterOnMount, superseded, nextLiveBoundary, children }: {
   group: ReasonSegment; rowId: (item: ChatRenderItem) => string
-  animated: boolean; enterOnMount: boolean; superseded: boolean; children: ReactNode
+  animated: boolean; enterOnMount: boolean; superseded: boolean; nextLiveBoundary?: string; children: ReactNode
 }) {
   // At first mount, all default-collapsed tool disclosures are closed.
   // Apply the same chronological rule to restored history and live batches.
   const [expanded, setExpanded] = useState(() => !superseded)
+  const compensation = useContext(CompensationContext)
+  const branch = useRef<HTMLElement>(null)
   const content = useRef<HTMLDivElement>(null)
+  const label = useRef<HTMLButtonElement>(null)
+  const intent = useRef(expanded)
   const wasSuperseded = useRef(superseded)
+  const change = (open: boolean, automatic = false) => {
+    const node = content.current, button = label.current
+    if (branch.current && compensation) {
+      if (automatic && nextLiveBoundary && compensation.tailIds.has(nextLiveBoundary)
+        && compensation.tailIds.has(rowId(group.parent))) compensation.owner.beginCollapse(compensation.scope.key, branch.current)
+      else compensation.owner.stopCollapse(branch.current)
+    }
+    intent.current = open
+    if (!open && node?.contains(document.activeElement)) button?.focus({ preventScroll: true })
+    // Disclosure and the incoming message commit immediately. Compensation
+    // still observes the exact automatic collapse, without a visual tween.
+    setExpanded(open)
+  }
+  useLayoutEffect(() => {
+    if (!expanded && branch.current) compensation?.owner.settleCollapse(branch.current)
+  }, [expanded])
   useLayoutEffect(() => {
     const justSuperseded = superseded && !wasSuperseded.current
     wasSuperseded.current = superseded
     // A later Execute, reply or thinking row may auto-collapse this branch.
     // A manually opened, default-collapsed tool keeps its branch visible;
     // default-open previews and unrelated nested controls do not qualify.
-    if (justSuperseded && !content.current?.querySelector('[data-tool-default-collapsed="true"][aria-expanded="true"]'))
-      setExpanded(false)
-  }, [superseded])
+    if (justSuperseded && intent.current && !content.current?.querySelector('[data-tool-default-collapsed="true"][aria-expanded="true"]')) {
+      change(false, true)
+    }
+  }, [superseded, nextLiveBoundary])
   const contentId = useId()
-  return <section className="execute-reason-branch" data-row-id={rowId(group.parent)}
-    data-execute-status-message={group.statusMessage} data-execute-parent-count={group.parentRows.length}>
-    <span className="execute-reason-marker" aria-hidden="true">
+  // Chronological activity, not manual disclosure, owns the Goal and rail.
+  const activeGoal = animated && !superseded
+  return <section ref={branch} className="execute-reason-branch" data-row-id={rowId(group.parent)}
+    data-execute-status-message={group.statusMessage} data-execute-parent-count={group.parentRows.length}
+    data-execute-active={activeGoal ? "true" : "false"}>
+    {activeGoal && <span className="execute-reason-marker" aria-hidden="true">
       <GoalFlagIcon animated={animated} enterOnMount={enterOnMount}/>
-    </span>
-    <button type="button" className="execute-reason-label" aria-expanded={expanded}
-      aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
+    </span>}
+    <button ref={label} type="button" className="execute-reason-label" aria-expanded={expanded}
+      aria-controls={contentId} onClick={() => change(!intent.current)}>
       {group.statusMessage}
     </button>
-    <div id={contentId} ref={content} className="execute-reason-children" hidden={!expanded}>
-      {children}
+    <div id={contentId} ref={content} className="execute-reason-children" hidden={!expanded} inert={!expanded} aria-hidden={!expanded}>
+      <div className="execute-reason-children-body">{children}</div>
     </div>
   </section>
 }
@@ -439,9 +452,21 @@ function ExecuteReasonRun({ live, children }: { live: boolean; children: ReactNo
  * an unrelated live row or composer status updates. Rows in the render buffer
  * are immutable; only a run containing a replaced row needs another render. */
 const EMPTY_LIVE_ROWS: ReadonlySet<string> = new Set()
+/** A visible Execute may first appear on a later child append. Test the raw
+ * buffer identity, not the synthetic :read/:command rows of its presenter. */
+function liveReasonBoundary(group: ReasonSegment, sourceRows: readonly ChatRenderItem[],
+  liveRows: ReadonlySet<string>, rowId: (row: ChatRenderItem) => string): string | undefined {
+  if (!liveRows.size) return undefined
+  const calls = new Set(group.parentRows.map(row => row.callId).filter(Boolean))
+  return group.parentRows.some(row => liveRows.has(rowId(row))) || sourceRows.some(row => {
+    if (row.type !== "tool" || !row.callId || !liveRows.has(rowId(row))) return false
+    const marker = row.callId.lastIndexOf("/child/")
+    return marker > 0 && calls.has(row.callId.slice(0, marker))
+  }) ? rowId(group.parent) : undefined
+}
 const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActive,
-  renderRowId, captureHeight, streamAnimation, terminalRequestBuffer, copyText,
-  activeExecuteCallId, liveRun, hasLaterBoundary, liveRowIds,
+  renderRowId, streamAnimation, terminalRequestBuffer, copyText,
+  activeExecuteCallId, liveRun, hasLaterBoundary, liveRowIds, nextLiveBoundary,
   imageUrl, onCopyError, onUndoFiles, onCopySession, onRateSession, sendUserStarts,
 }: {
   items: readonly ChatRenderItem[]
@@ -450,8 +475,8 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
   liveRun: boolean
   hasLaterBoundary: boolean
   liveRowIds: ReadonlySet<string>
+  nextLiveBoundary?: string
   renderRowId: (item: ChatRenderItem) => string
-  captureHeight: CaptureTokenHeight
   streamAnimation?: ChatContainerOptions["streamAnimation"]
   terminalRequestBuffer?: TerminalRequestBuffer
   copyText?: (text: string) => Promise<void>
@@ -469,14 +494,14 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
   const enteringIds = new Set(expandReadToolRows(items.filter(item => liveRowIds.has(renderRowId(item)))).map(renderRowId))
   const renderItems = (rows: readonly ChatRenderItem[]) => rows.map(item =>
     <ChatRow key={chatRowReactKey(item, renderRowId(item))}
-    rowId={renderRowId(item)} item={item} captureHeight={captureHeight}
+    rowId={renderRowId(item)} item={item}
     animateToolEntrance={streamAnimation === "flowtoken-fade" && item.type === "tool" && enteringIds.has(renderRowId(item))}
     streamAnimation={streamAnimation} terminalRequestBuffer={terminalRequestBuffer}
     copyText={copyText} imageUrl={imageUrl} onCopyError={onCopyError} onUndoFiles={onUndoFiles}
     onCopySession={onCopySession} onRateSession={onRateSession} sendUserStarts={sendUserStarts}/>)
   const reasonSegments = groupExecuteReasonRows(visibleItems)
   if (reasonSegments) {
-    const lastExecute = visibleItems.filter(item => item.type === "tool" && item.name === "execute_reason").at(-1)
+    const lastExecute = reasonSegments.filter(segment => segment.kind === "reason").at(-1)
     // A rejected Execute may contain only parent metadata; it must not
     // manufacture an empty tool run or a 12px boundary in the transcript.
     if (reasonSegments.length === 0) return null
@@ -499,8 +524,7 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
       data-row-id={rowId}>
       {sections.map(section => section.kind === "reasons"
       ? <ExecuteReasonRun key={renderRowId(section.groups[0].kind === "reason" ? section.groups[0].parent : section.groups[0].row)}
-          live={liveRun && (section === sections.at(-1) || section.groups.some(group => group.kind === "reason"
-            && group.parentRows.some(row => row.callId === activeExecuteCallId)))}>
+          live={liveRun && section === sections.at(-1) && !section.groups.some(group => group.kind === "reason")}>
           {section.groups.map(group => group.kind === "error"
             ? <SendErrorRow key={renderRowId(group.row)} rowId={renderRowId(group.row)} item={group.row}
                 copyText={copyText} onCopyError={onCopyError}/>
@@ -517,7 +541,11 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
             : <ExecuteReasonSection key={renderRowId(group.parent)}
             group={group} rowId={renderRowId}
             enterOnMount={liveRun}
-            superseded={hasLaterBoundary || (lastExecute !== undefined && !group.parentRows.some(row => row === lastExecute))}
+            nextLiveBoundary={(() => {
+              const following = reasonSegments.slice(reasonSegments.indexOf(group) + 1).find(segment => segment.kind === "reason")
+              return following?.kind === "reason" ? liveReasonBoundary(following, items, liveRowIds, renderRowId) : nextLiveBoundary
+            })()}
+            superseded={hasLaterBoundary || (lastExecute !== undefined && group !== lastExecute)}
             animated={activeExecuteCallId !== null
               && group.parentRows.some(row => row.callId === activeExecuteCallId)}>
             {group.children.length > 0 && <ToolGroupScroll
@@ -544,7 +572,7 @@ const ChatTranscriptGroup = memo(function ChatTranscriptGroup({ items, sweepActi
 
 /** Composition root only; transcript, composer, menus and banner own their logic. */
 export function ChatContainer(options: ChatContainerOptions) {
-  const { t } = useLocale()
+  const { t, locale } = useLocale()
   const userBubbleColor = useUserBubbleColor()
   const textAppearance = useTextAppearance()
   const webKeywordColor = useWebKeywordColor()
@@ -557,8 +585,8 @@ export function ChatContainer(options: ChatContainerOptions) {
   const [banner] = useState(() => options.errorBanner ?? createErrorBanner())
   const onCopyError = useCallback((cause: unknown) => banner.show(
     "Sao chép thất bại", cause instanceof Error ? cause.message : String(cause), "error"), [banner])
-  const [tokenHeights] = useState(createTokenStreamHeightBatch)
-  useEffect(() => () => tokenHeights.clear(), [tokenHeights])
+  const [compensationOwner] = useState(createSessionCompensation)
+  useLayoutEffect(() => () => compensationOwner.clear(), [compensationOwner])
   const transcript = useChatScrollController(options, banner, scrollMechanics)
   const composerDock = useComposerDock(transcript.onOverlayResize)
   const workspaceAccessApprovals = approvalsForToolGroup(transcript.rows, options.pendingWorkspaceAccess ?? [])
@@ -627,8 +655,11 @@ export function ChatContainer(options: ChatContainerOptions) {
   // it owns the *approximate* clock before Host/Session assigns an active ID.
   const pendingUser = [...transcript.rows].reverse().find(row => row.type === "user"
     && row.activeSessionId && (row.inputId === row.activeSessionId || row.id === row.activeSessionId))
-  const activeWorkSendId = options.activeSession?.sendId ?? (pendingUser?.type === "user"
+  const livePresentationSuspended = options.activityUnconfirmed || options.activityEnded
+  const candidateSendId = options.activeSession?.sendId ?? (pendingUser?.type === "user"
     ? pendingUser.activeSessionId : undefined)
+  const activeWorkSendId = livePresentationSuspended || !candidateSendId
+    || options.isSendLive && !options.isSendLive(candidateSendId) ? undefined : candidateSendId
   // Native EOF may settle the active Session/user marker before its precise
   // session_duration row reaches the viewport. Keep the already mounted clock
   // for that SAME Send during this transport gap. A duration row is native EOF
@@ -636,16 +667,27 @@ export function ChatContainer(options: ChatContainerOptions) {
   const lastSeenWork = useRef<{ conversationId?: string; sendId: string; startedAtMs: number } | null>(null)
   const latestUser = [...transcript.rows].reverse().find(row => row.type === "user")
   const remembered = lastSeenWork.current
-  const waitingForNativeDuration = !activeWorkSendId && remembered !== null
+  const finalization = options.finalizingSend
+  // Finalizing is explicit normal-completion evidence, not inferred from an
+  // ended/cancelled activity. A newer Send fences an old finalization even
+  // while the owner is replacing its projection.
+  const finalizing = finalization && finalization.sendId
+    && (!options.activeSession || options.activeSession.sendId === finalization.sendId)
+    && (!latestUser?.activeSessionId || latestUser.activeSessionId === finalization.sendId)
+    && (!latestUser || latestUser.inputId === finalization.sendId || latestUser.id === finalization.sendId
+      || !transcript.rows.some(row => row.type === "user" && (row.inputId === finalization.sendId || row.id === finalization.sendId)))
+    ? finalization : undefined
+  const waitingForNativeDuration = !livePresentationSuspended && !activeWorkSendId && remembered !== null
+    && (!options.isSendLive || options.isSendLive(remembered.sendId))
     && remembered.conversationId === options.conversationId
     && latestUser?.type === "user"
     && (latestUser.inputId === remembered.sendId || latestUser.id === remembered.sendId)
     && !transcript.rows.some(row => row.type === "session_duration" && row.sendId === remembered.sendId)
-  const workSendId = activeWorkSendId ?? (waitingForNativeDuration ? remembered?.sendId : undefined)
+  const workSendId = finalizing?.sendId ?? activeWorkSendId ?? (waitingForNativeDuration ? remembered?.sendId : undefined)
   const workUser = workSendId ? transcript.rows.find(row => row.type === "user"
     && (row.inputId === workSendId || row.id === workSendId)) : undefined
   const candidateWorkStart = workUser?.type === "user" && typeof workUser.timestampMs === "number"
-    ? workUser.timestampMs : options.activeSession?.startedAtMs
+    ? workUser.timestampMs : options.activeSession?.sendId === workSendId ? options.activeSession?.startedAtMs : undefined
   // The provisional user row records the Send click, while the later Host
   // user echo may be delayed by preflight. Never move a running approximate
   // clock forwards just because that authoritative row replaces the pending
@@ -658,19 +700,68 @@ export function ChatContainer(options: ChatContainerOptions) {
         sendId: activeWorkSendId, startedAtMs: candidateWorkStart }
     else if (candidateWorkStart < previously.startedAtMs)
       previously.startedAtMs = candidateWorkStart
-  } else if (!waitingForNativeDuration) lastSeenWork.current = null
+  } else if (!waitingForNativeDuration && !finalizing) lastSeenWork.current = null
   const retainedWorkStart = lastSeenWork.current
-  const workStartedAtMs = retainedWorkStart !== null && workSendId !== undefined
-    && retainedWorkStart.sendId === workSendId
-    ? retainedWorkStart.startedAtMs : candidateWorkStart
+  const workStartedAtMs = finalizing?.startedAtMs ?? (retainedWorkStart !== null && workSendId !== undefined
+    && retainedWorkStart.sendId === workSendId && retainedWorkStart.conversationId === options.conversationId
+    ? retainedWorkStart.startedAtMs : candidateWorkStart)
   const hasExactWorkDuration = !!workSendId && transcript.rows.some(row =>
     row.type === "session_duration" && row.sendId === workSendId)
+  const latestUserId = latestUser?.type === "user" ? latestUser.inputId ?? latestUser.id : undefined
+  const compensationSend = latestUserId && candidateSendId && latestUserId !== candidateSendId
+    && transcript.rows.some(row => row.type === "user" && (row.inputId === candidateSendId || row.id === candidateSendId))
+    ? latestUserId : candidateSendId ?? finalizing?.sendId ?? latestUserId ?? remembered?.sendId
+  const compensationTail = useMemo(() => {
+    const tailIds = new Set<string>(), groupIds = new Set<string>()
+    if (!compensationSend) return { tailIds, groupIds }
+    let start = transcript.rows.length - 1
+    for (; start >= 0; start--) {
+      const row = transcript.rows[start]!
+      if (row.type === "user" && (row.inputId === compensationSend || row.id === compensationSend)) break
+    }
+    for (let index = transcript.rows.length - 1; index >= Math.max(start, 0); index--) {
+      const row = transcript.rows[index]!
+      const owner = row.sendId ?? row.activeSessionId
+      if (row.type === "user" && index !== start || row.sendId !== undefined && row.sendId !== compensationSend
+        || row.activeSessionId !== undefined && row.activeSessionId !== compensationSend) break
+      if (owner === compensationSend || start >= 0) tailIds.add(renderRowId(row))
+      else break
+    }
+    for (const group of toolRuns) {
+      if (group.every(row => tailIds.has(renderRowId(row)))) groupIds.add(renderRowId(group[0]!))
+    }
+    return { tailIds, groupIds }
+  }, [compensationSend, transcript.rows, toolRuns, renderRowId])
+  const compensationScope: CompensationScope | undefined = options.conversationId && compensationSend
+    && !options.transcriptLoading && !transcript.hasNewer && !transcript.stagedPage
+    && (!options.requestBuffer || transcript.edgeProof)
+    && !["requested", "delayed", "received"].includes(transcript.pageProgress.phase)
+    ? { key: JSON.stringify([options.conversationId, compensationSend, transcript.activePane, transcript.windowRevision]),
+      sendId: compensationSend, live: activeWorkSendId === compensationSend && !finalizing && !hasExactWorkDuration,
+      rows: compensationTail.groupIds } : undefined
+  const syncCompensation = (tokens?: readonly import("./token_stream_height.js").TokenShrinkReceipt[]) => {
+    const inner = transcript.scroll.current?.querySelector<HTMLElement>(".transcript-inner")
+    compensationOwner.sync(compensationScope, inner, inner?.querySelector<HTMLElement>(":scope > .session-compensation-spacer"), tokens)
+  }
+  useLayoutEffect(() => { syncCompensation() })
   const showLiveWorkDuration = !!workSendId && !hasExactWorkDuration
-    && typeof workStartedAtMs === "number" && Number.isSafeInteger(workStartedAtMs)
+    && (!!finalizing || typeof workStartedAtMs === "number" && Number.isSafeInteger(workStartedAtMs))
   // Until native EOF, this selected conversation's active Send owns its live
   // tail. Reply/tool fragments can arrive without sendId; never pin the timer
   // beside an earlier correlated tool while new content is still appended.
-  const workAfterGroup = showLiveWorkDuration ? toolRuns.length - 1 : -1
+  // A footer is a keyed presentation sibling, never an invented buffer row.
+  // The same Send keeps its component when content appends, EOF supplies the
+  // real duration row and the SQLite seal unlocks its actions.
+  const workFooter = (sendId: string, row?: Extract<ChatRenderItem, { type: "session_duration" }>, active = true) =>
+    <div key={`work-footer:${JSON.stringify([options.conversationId, sendId])}`}
+      className="transcript-row transcript-row--session_duration transcript-row--ai-bubble-group"
+      data-row-id={row ? renderRowId(row) : undefined}>
+      <WorkDurationRow sendId={sendId}
+        startAtMs={row ? resolveFinishedSendStart(row, (active ? sendUserStarts : stagedSendUserStarts).get(sendId)) : workStartedAtMs}
+        endedAtMs={row ? row.sessionEndedAtMs : finalizing?.endedAtMs}
+        finalizing={!row && !!finalizing} finalized={row?.finalized} rating={row?.rating}
+        onCopySession={options.onCopySession} onRateSession={options.onRateSession} onActionError={onCopyError}/>
+    </div>
   useLayoutEffect(() => { previousRuns.current = toolRuns }, [toolRuns])
   // The scroll owner recreates the source callback during render. The stable
   // ref-backed forwarding callback above lets memoized groups reuse the same
@@ -710,16 +801,35 @@ export function ChatContainer(options: ChatContainerOptions) {
     // The latest Execute in the current tail owns the only moving Goal.
     // Thinking/Reply (and a new User) terminate that tool run immediately.
     // Hidden staged pages never run an independent animation loop.
-    const activeExecuteCallId = active ? latestAnimatedExecuteCallId(items) : null
+    const activeExecuteCallId = active && !livePresentationSuspended ? latestAnimatedExecuteCallId(items) : null
     // An Execute, reply or thinking row is a chronological boundary for the
     // preceding status. Keep this separate from the moving Goal's lifetime.
+    // Parent-only Execute metadata is not a visible StatusMessage yet. In
+    // particular a retained paging boundary can put it in another run.
+    // Use the same visible-reason grouping as the presenter for both collapse
+    // and the incoming motion receipt.
+    const executeBoundaries = groups.map(group => {
+      if (!group.some(item => item.type === "tool" && item.name === "execute_reason")) return undefined
+      const reason = groupExecuteReasonRows(group)?.find(segment => segment.kind === "reason")
+      return reason?.kind === "reason" ? reason : undefined
+    })
     let lastBoundaryGroup = -1
     for (let index = groups.length - 1; index >= 0; index--) {
-      if (groups[index]!.some(item => item.type === "reply" || item.type === "thinking"
-        || (item.type === "tool" && item.name === "execute_reason"))) {
+      if (executeBoundaries[index] || groups[index]!.some(item => item.type === "reply" || item.type === "thinking")) {
         lastBoundaryGroup = index
         break
       }
+    }
+    const motionRows = active && !livePresentationSuspended && !options.transcriptLoading && !transcript.stagedPage && !transcript.hasNewer
+      ? transcript.liveRowIds : EMPTY_LIVE_ROWS
+    const nextBoundaries = new Map<number, string>()
+    let nextBoundary: string | undefined
+    for (let index = groups.length - 1; index >= 0; index--) {
+      if (nextBoundary) nextBoundaries.set(index, nextBoundary)
+      const boundary = groups[index]!.find(item => item.type === "reply" || item.type === "thinking")
+      const execute = executeBoundaries[index]
+      if (execute) nextBoundary = liveReasonBoundary(execute, groups[index]!, motionRows, renderRowId)
+      else if (boundary) nextBoundary = motionRows.has(renderRowId(boundary)) ? renderRowId(boundary) : undefined
     }
     // The same presentation owner that admits the moving Goal also admits
     // its entrance and connector. Session metadata can arrive after the
@@ -735,8 +845,17 @@ export function ChatContainer(options: ChatContainerOptions) {
       onScrollEnd={active ? transcript.onScrollEnd : undefined}
       onKeyDown={active ? transcript.onScrollKeyDown : undefined}>
       <TranscriptCommitBoundary rows={items}
-        capture={active ? transcript.captureBeforeRowsCommit : () => null}
-        committed={active ? transcript.rowsCommitted : () => {}}>
+        capture={() => {
+          if (!active) return null
+          const tokens = compensationScope?.live ? compensationOwner.beforeTokens(compensationScope.key,
+            new Set([...transcript.liveTokenIds].filter(id => compensationTail.tailIds.has(id)))) : undefined
+          return { scroll: transcript.captureBeforeRowsCommit(), tokens }
+        }}
+        committed={snapshot => {
+          if (!active) return
+          syncCompensation(snapshot.tokens)
+          if (snapshot.scroll) transcript.rowsCommitted(snapshot.scroll)
+        }}>
       <div className="transcript-inner">
         {active && pageDirection === "older" && <ChatPagePlaceholder phase={pagePhase as "requested" | "delayed" | "received" | "rejected"}
           direction="older" onRetry={transcript.retryPage}/>}
@@ -763,31 +882,34 @@ export function ChatContainer(options: ChatContainerOptions) {
               </p>
             : <p>{t("chat.startNew")}</p>}
         </div>)}
-        {groups.map((group, groupIndex) => <Fragment key={renderRowId(group[0]!)}>
-          <ChatTranscriptGroup items={group} sweepActive={sweeps[groupIndex] ?? false}
+        <CompensationContext.Provider value={active && compensationScope?.live ? { owner: compensationOwner, scope: compensationScope, tailIds: compensationTail.tailIds } : null}>
+        {[...groups.map((group, groupIndex) => {
+          const first = group[0]!
+          if (first.type === "session_duration") return workFooter(first.sendId, first, active)
+          return <Fragment key={renderRowId(first)}>
+          <ChatTranscriptGroup items={group} sweepActive={!livePresentationSuspended && (sweeps[groupIndex] ?? false)}
             hasLaterBoundary={groupIndex < lastBoundaryGroup}
-            liveRowIds={active && !options.transcriptLoading && !transcript.stagedPage && !transcript.hasNewer
+            nextLiveBoundary={nextBoundaries.get(groupIndex)}
+            liveRowIds={active && !livePresentationSuspended && !options.transcriptLoading && !transcript.stagedPage && !transcript.hasNewer
               && group.some(item => transcript.liveRowIds.has(renderRowId(item))) ? transcript.liveRowIds : EMPTY_LIVE_ROWS}
-            liveRun={active && ((activeExecuteCallId !== null && group.some(item => item.type === "tool"
+            liveRun={active && !livePresentationSuspended && ((activeExecuteCallId !== null && group.some(item => item.type === "tool"
                   && item.name === "execute_reason" && item.callId === activeExecuteCallId))
               || (!!options.activeSession && !transcript.hasNewer && !transcript.stagedPage
                 && !options.transcriptLoading && groupIndex === groups.length - 1))}
             activeExecuteCallId={activeExecuteCallId !== null && group.some(item =>
               item.type === "tool" && item.name === "execute_reason"
                 && item.callId === activeExecuteCallId) ? activeExecuteCallId : null}
-            renderRowId={renderRowId} captureHeight={tokenHeights.capture}
-            streamAnimation={options.streamAnimation}
+            renderRowId={renderRowId}
+            streamAnimation={livePresentationSuspended ? undefined : options.streamAnimation}
             terminalRequestBuffer={options.terminalRequestBuffer} copyText={options.copyText}
             imageUrl={options.imageUrl} onCopyError={onCopyError} onUndoFiles={options.onUndoFiles}
             onCopySession={options.onCopySession} onRateSession={options.onRateSession}
             sendUserStarts={active ? sendUserStarts : stagedSendUserStarts}/>
-          {active && groupIndex === workAfterGroup && workStartedAtMs !== undefined
-            && <WorkDurationRow startAtMs={workStartedAtMs}/>}
-        </Fragment>)}
-        {active && showLiveWorkDuration && workAfterGroup < 0 && workStartedAtMs !== undefined
-          && <WorkDurationRow startAtMs={workStartedAtMs}/>}
+        </Fragment>}), ...(active && showLiveWorkDuration && workSendId ? [workFooter(workSendId)] : [])]}
+        </CompensationContext.Provider>
         {active && pageDirection === "newer" && <ChatPagePlaceholder phase={pagePhase as "requested" | "delayed" | "received" | "rejected"}
           direction="newer" onRetry={transcript.retryPage}/>}
+        <div className="session-compensation-spacer" aria-hidden="true" inert/>
       </div>
       </TranscriptCommitBoundary>
     </div>
@@ -801,7 +923,9 @@ export function ChatContainer(options: ChatContainerOptions) {
   const ChatComposer = options.composerComponent
   return <ToolWorkspaceContext.Provider value={options.workspacePath}>
     <ToolFileIconContext.Provider value={options.resolveFileIcon}>
+    <ActivityUnconfirmedContext.Provider value={!!livePresentationSuspended}>
     <div className="hh-chat-container" data-conversation-id={options.conversationId ?? undefined}
+      data-activity-unconfirmed={options.activityUnconfirmed ? "true" : undefined}
       data-show-thinking={showThinking}
       style={{ "--md-user-bubble": userBubbleColor,
         "--chat-ai-font": textAppearance.ai.fontFamily || undefined,
@@ -830,6 +954,9 @@ export function ChatContainer(options: ChatContainerOptions) {
     {options.transcriptOverlay}
     </div>
     <div className="chat-composer-dock" ref={composerDock}>
+    {options.activityUnconfirmed && <div role="status" className="chat-activity-unconfirmed">
+      {locale === "en" ? "Session activity unconfirmed" : "Chưa xác nhận được trạng thái phiên"}
+    </div>}
     <ChatComposer selectionCore={options.selectionCore} key={options.composerSelectionKey} composerItems={composerItems} inputBuffer={inputBuffer}
       queuedDrafts={options.queuedDrafts}
       recoveredSend={options.recoveredSend} imageUrl={options.imageUrl}
@@ -864,6 +991,7 @@ export function ChatContainer(options: ChatContainerOptions) {
     </div>
     <ErrorBanner banner={banner} copyText={options.copyText} persistenceWarning={options.persistenceWarning}/>
     </div>
+    </ActivityUnconfirmedContext.Provider>
     </ToolFileIconContext.Provider>
   </ToolWorkspaceContext.Provider>
 }
@@ -1192,6 +1320,7 @@ export function RenderToolRow({ item, terminalRequestBuffer, copyText, renderWor
   // Every mounted tool row subscribes to the language preference. Historical
   // rows keep their raw call/results and change presentation immediately.
   useLocale()
+  const unconfirmed = useContext(ActivityUnconfirmedContext)
   const summaryRunning = item.name === "summary"
     && (item.payload.status === "running" || item.payload.status === "runing")
   const running = item.lifecycle?.status === "running" || (item.lifecycle === undefined && summaryRunning)
@@ -1204,7 +1333,7 @@ export function RenderToolRow({ item, terminalRequestBuffer, copyText, renderWor
   const refreshLineSweep = useRef<() => void>(() => {})
   useLayoutEffect(() => {
     const root = sweepRoot.current
-    const target = sweepVisible ? root?.querySelector<HTMLElement>(animatedHeading) : null
+    const target = sweepVisible && !unconfirmed ? root?.querySelector<HTMLElement>(animatedHeading) : null
     if (!target || typeof target.animate !== "function"
       || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return undefined
     const clear = () => {
@@ -1244,11 +1373,12 @@ export function RenderToolRow({ item, terminalRequestBuffer, copyText, renderWor
       refreshLineSweep.current = () => {}
       clear()
     }
-  }, [sweepVisible, item.name])
+  }, [sweepVisible, item.name, unconfirmed])
   // Text can change with identical box dimensions (e.g. elapsed seconds), so
   // also re-read Range geometry after React paints an updated tool heading.
   useLayoutEffect(() => refreshLineSweep.current?.())
   useLayoutEffect(() => {
+    if (unconfirmed) { wasRunning.current = false; setSweepVisible(false); return undefined }
     const root = sweepRoot.current
     const cssAnimation = root?.getAnimations?.({ subtree: true }).find((entry): entry is CSSAnimation =>
       typeof CSSAnimation !== "undefined" && entry instanceof CSSAnimation && [
@@ -1292,17 +1422,17 @@ export function RenderToolRow({ item, terminalRequestBuffer, copyText, renderWor
       clearTimeout(fallback)
       root?.removeEventListener("animationiteration", onIteration)
     }
-  }, [running, sweepVisible])
+  }, [running, sweepVisible, unconfirmed])
   const hasClock = item.name === "summary" || item.name === "shell" || item.name === "Shell"
     || item.name === "TerminalRun" || item.name === "TerminalWrite"
     || (item.name === "Terminal" && (item.payload.action === "run" || item.payload.action === "write"))
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!running || !hasClock) return undefined
+    if (!running || !hasClock || unconfirmed) return undefined
     setNow(Date.now())
     const ticker = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(ticker)
-  }, [running, hasClock])
+  }, [running, hasClock, unconfirmed])
 
   const start = item.lifecycle?.startedAtMs ?? (summaryRunning && item.name === "summary"
     && "startedAtMs" in item.payload ? item.payload.startedAtMs : undefined)
@@ -1354,7 +1484,7 @@ export function RenderToolRow({ item, terminalRequestBuffer, copyText, renderWor
   } else {
     content = renderTool(item.name, item.payload, terminalRequestBuffer, undefined, copyText)
   }
-  return <div className="tool-sweep" data-tool-sweep={sweepVisible ? "active" : undefined} ref={sweepRoot}
+  return <div className="tool-sweep" data-tool-sweep={sweepVisible && !unconfirmed ? "active" : undefined} ref={sweepRoot}
     onMouseOver={event => {
       if (!(event.target instanceof Element)) return
       const header = event.target.closest<HTMLElement>(".tool-header, .workspace-access-inline__header")

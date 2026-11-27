@@ -1,0 +1,7 @@
+id = "camera"
+entry = "direct-entry.mjs"
+
+[endpoints]
+info = "/info"
+open = "/open"
+close = "/close"

@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test"
 import { Window } from "happy-dom"
-import { createExtensionNotifications } from "../src/extension_notifications.owner.js"
+import { createExtensionNotifications } from "../../renderer/src/extension_notifications.owner.js"
 import { is_hh_error, normalize_error } from "@hh/error-contract"
 
 test("extension install/uninstall banner uses Chat Workspace warning, success and persistent error states", () => {

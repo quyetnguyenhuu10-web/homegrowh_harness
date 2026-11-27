@@ -29,7 +29,12 @@ pub type ControlFuture<'a> = Pin<Box<dyn Future<Output = HostResult<Value>> + Se
 
 pub trait HostControlPort: Send + Sync + 'static {
     fn request(&self, input: Value) -> ControlFuture<'_>;
-    fn reset_panels(&self) -> ControlFuture<'_>;
+    fn extensions(&self) -> ControlFuture<'_>;
+    fn open_extension(&self, input: Value) -> ControlFuture<'_>;
+    fn close_extension(&self, input: Value) -> ControlFuture<'_>;
+    fn extension_operation(&self, input: Value) -> ControlFuture<'_>;
+    fn extension_catalog(&self) -> ControlFuture<'_>;
+    fn extension_installation(&self, input: Value, install: bool) -> ControlFuture<'_>;
 }
 
 pub trait AgentControlPort: Send + Sync + 'static {
@@ -55,6 +60,18 @@ fn reply(status: StatusCode, result: HostResult<Value>) -> Response<ControlBody>
 }
 fn bad(operation: &str, message: &str) -> Response<ControlBody> {
     reply(StatusCode::BAD_REQUEST, Err(err(operation, message)))
+}
+fn manager_reply(result: HostResult<Value>) -> Response<ControlBody> {
+    match result {
+        Ok(value) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-store")
+            .header("X-Content-Type-Options", "nosniff")
+            .body(Full::new(Bytes::from(value.to_string())))
+            .expect("static response headers"),
+        Err(error) => reply(StatusCode::BAD_GATEWAY, Err(error)),
+    }
 }
 
 // An accepted command has its own lifecycle. A lost HTTP receipt must not
@@ -258,6 +275,31 @@ async fn host_handler(
             Err(err(HOST, "Unauthorized Host client")),
         );
     }
+    if desktop && request.method() == Method::GET && matches!(path.as_str(),"/extensions"|"/extensions/catalog") {
+        return tracker
+            .dispatch(
+                HOST,
+                async move { manager_reply(if path=="/extensions" {runtime.extensions().await} else {runtime.extension_catalog().await}) },
+            )
+            .await;
+    }
+    if desktop && request.method() == Method::POST && matches!(path.as_str(), "/extensions/open" | "/extensions/close" | "/extensions/request" | "/extensions/install" | "/extensions/uninstall") {
+        let input = match read_json(request, HOST, HOST_BODY, false).await {
+            Ok(input) => input,
+            Err(error) => return reply(StatusCode::BAD_REQUEST, Err(error)),
+        };
+        return tracker
+            .dispatch(HOST, async move {
+                manager_reply(match path.as_str() {
+                    "/extensions/open" => runtime.open_extension(input).await,
+                    "/extensions/close" => runtime.close_extension(input).await,
+                    "/extensions/install" => runtime.extension_installation(input,true).await,
+                    "/extensions/uninstall" => runtime.extension_installation(input,false).await,
+                    _ => runtime.extension_operation(input).await,
+                })
+            })
+            .await;
+    }
     if request.method() != Method::POST || path != "/v1/host/request" {
         return reply(StatusCode::NOT_FOUND, Err(err(HOST, "Unknown endpoint")));
     }
@@ -279,18 +321,9 @@ async fn host_handler(
 async fn host_dispatch(runtime: Arc<dyn HostControlPort>, input: Value) -> Response<ControlBody> {
     let method = input.get("method").and_then(Value::as_str).unwrap_or("");
     match method {
-        "entry" | "chat_request" => reply(StatusCode::OK, runtime.request(input).await),
-        "extension_command" | "set_lifecycle" | "reset_panels" => match method {
-            "extension_command" => reply(StatusCode::OK, runtime.request(input).await),
-            "set_lifecycle" => match runtime.request(input).await {
-                Ok(_) => reply(StatusCode::OK, Ok(json!(true))),
-                Err(error) => reply(StatusCode::BAD_REQUEST, Err(error)),
-            },
-            _ => match runtime.reset_panels().await {
-                Ok(_) => reply(StatusCode::OK, Ok(json!(true))),
-                Err(error) => reply(StatusCode::BAD_REQUEST, Err(error)),
-            },
-        },
+        "entry" | "chat_request" | "vendor_conversation" | "refresh_models" => {
+            reply(StatusCode::OK, runtime.request(input).await)
+        }
         "web_vendor_create" => {
             let Some(extension) = input
                 .get("extensionId")
@@ -302,13 +335,13 @@ async fn host_dispatch(runtime: Arc<dyn HostControlPort>, input: Value) -> Respo
             let Some(repository) = input.get("repositoryPath").and_then(Value::as_str) else {
                 return bad("vendor_conversation", "Invalid vendor creation request");
             };
-            let created = match runtime.request(json!({"method":"extension_command","request":{"method":"vendor_conversation","action":"create","extensionId":extension,"repositoryPath":repository}})).await {
+            let created = match runtime.request(json!({"method":"vendor_conversation","action":"create","extensionId":extension,"repositoryPath":repository})).await {
                 Ok(value) => value, Err(error) => return reply(StatusCode::OK, Err(error)),
             };
             let Some(conversation) = created.get("conversationId").and_then(Value::as_str) else {
                 return bad("vendor_conversation", "Invalid creation receipt");
             };
-            reply(StatusCode::OK, runtime.request(json!({"method":"extension_command","request":{"method":"vendor_conversation","action":"authorize","extensionId":extension,"conversationId":conversation}})).await)
+            reply(StatusCode::OK, runtime.request(json!({"method":"vendor_conversation","action":"authorize","extensionId":extension,"conversationId":conversation})).await)
         }
         _ => bad(HOST, "Unknown Host operation"),
     }
@@ -593,27 +626,41 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         calls: Mutex<Vec<Value>>,
-        resets: AtomicUsize,
-        reset_error: Mutex<Option<HhError>>,
+        opens: AtomicUsize,
+        open_error: Mutex<Option<HhError>>,
     }
     impl HostControlPort for Mock {
         fn request(&self, input: Value) -> ControlFuture<'_> {
             Box::pin(async move {
                 self.calls.lock().unwrap().push(input.clone());
-                if input["request"]["action"] == "create" {
+                if input["action"] == "create" {
                     return Ok(json!({"conversationId":"new"}));
                 }
                 Ok(json!(true))
             })
         }
-        fn reset_panels(&self) -> ControlFuture<'_> {
+        fn extensions(&self) -> ControlFuture<'_> {
+            Box::pin(async { Ok(json!([{"id":"fixture","title":"Fixture","icon":"package"}])) })
+        }
+        fn open_extension(&self, input: Value) -> ControlFuture<'_> {
             Box::pin(async move {
-                self.resets.fetch_add(1, Ordering::SeqCst);
-                match self.reset_error.lock().unwrap().clone() {
+                assert_eq!(input["id"], "fixture");
+                self.opens.fetch_add(1, Ordering::SeqCst);
+                match self.open_error.lock().unwrap().clone() {
                     Some(e) => Err(e),
-                    None => Ok(json!(true)),
+                    None => Ok(json!({"url":"http://127.0.0.1:1234/"})),
                 }
             })
+        }
+        fn close_extension(&self, input: Value) -> ControlFuture<'_> {
+            Box::pin(async move { self.calls.lock().unwrap().push(input); Ok(json!(true)) })
+        }
+        fn extension_operation(&self, input: Value) -> ControlFuture<'_> {
+            Box::pin(async move { self.calls.lock().unwrap().push(input.clone()); Ok(input["input"].clone()) })
+        }
+        fn extension_catalog(&self) -> ControlFuture<'_> { self.extensions() }
+        fn extension_installation(&self, input: Value, install: bool) -> ControlFuture<'_> {
+            Box::pin(async move { self.calls.lock().unwrap().push(json!({"input":input,"install":install})); Ok(json!([])) })
         }
     }
     impl AgentControlPort for Mock {
@@ -751,14 +798,14 @@ mod tests {
             StatusCode::FORBIDDEN
         );
         assert!(mock.calls.lock().unwrap().is_empty());
-        assert_eq!(mock.resets.load(Ordering::SeqCst), 0);
+        assert_eq!(mock.opens.load(Ordering::SeqCst), 0);
 
         // No prior GET, connection identity or attachment is needed.
         let commands = [
             json!({"method":"entry"}),
             json!({"method":"chat_request","request":{"method":"bootstrap"}}),
-            json!({"method":"extension_command","request":{"method":"list"}}),
-            json!({"method":"set_lifecycle","extensionId":"git","switchLifecycle":"retain"}),
+            json!({"method":"refresh_models","extensionId":"codex-gateway"}),
+            json!({"method":"vendor_conversation","extensionId":"codex-gateway","action":"repositories"}),
         ];
         for command in &commands {
             let response = post(DESKTOP, command.clone()).send().await.unwrap();
@@ -769,7 +816,7 @@ mod tests {
             );
         }
         assert_eq!(mock.calls.lock().unwrap().as_slice(), &commands);
-        assert_eq!(mock.resets.load(Ordering::SeqCst), 0);
+        assert_eq!(mock.opens.load(Ordering::SeqCst), 0);
         let response=post(WEB,json!({"method":"web_vendor_create","extensionId":"codex-gateway","repositoryPath":"D:/fixture"})).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
@@ -779,36 +826,75 @@ mod tests {
         assert_eq!(
             &mock.calls.lock().unwrap()[commands.len()..],
             &[
-                json!({"method":"extension_command","request":{"method":"vendor_conversation","action":"create","extensionId":"codex-gateway","repositoryPath":"D:/fixture"}}),
-                json!({"method":"extension_command","request":{"method":"vendor_conversation","action":"authorize","extensionId":"codex-gateway","conversationId":"new"}})
+                json!({"method":"vendor_conversation","action":"create","extensionId":"codex-gateway","repositoryPath":"D:/fixture"}),
+                json!({"method":"vendor_conversation","action":"authorize","extensionId":"codex-gateway","conversationId":"new"})
             ]
         );
 
-        let original = fault("reset", "explicit failure", vec![json!({"detail":42})]);
-        *mock.reset_error.lock().unwrap() = Some(original.clone());
-        let response = post(DESKTOP, json!({"method":"reset_panels"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(
-            response.json::<Value>().await.unwrap(),
-            json!({"value":null,"error":original})
-        );
-        assert_eq!(mock.resets.load(Ordering::SeqCst), 1);
-        *mock.reset_error.lock().unwrap() = None;
-        let response = post(DESKTOP, json!({"method":"reset_panels"}))
+        let list_url = server.url.replace("/v1/host/request", "/extensions");
+        let open_url = server.url.replace("/v1/host/request", "/extensions/open");
+        let response = client
+            .get(&list_url)
+            .bearer_auth(DESKTOP)
             .send()
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
             response.json::<Value>().await.unwrap(),
-            json!({"value":true,"error":null})
+            json!([{"id":"fixture","title":"Fixture","icon":"package"}])
         );
-        assert_eq!(mock.resets.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            client
+                .get(&list_url)
+                .bearer_auth(WEB)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        for method in ["extension_command", "reset_panels", "set_lifecycle"] {
+            assert_eq!(
+                post(DESKTOP, json!({"method":method}))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let original = fault("open", "explicit failure", vec![json!({"detail":42})]);
+        *mock.open_error.lock().unwrap() = Some(original.clone());
+        let response = client
+            .post(&open_url)
+            .bearer_auth(DESKTOP)
+            .json(&json!({"id":"fixture"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"value":null,"error":original})
+        );
+        assert_eq!(mock.opens.load(Ordering::SeqCst), 1);
+        *mock.open_error.lock().unwrap() = None;
+        let response = client
+            .post(&open_url)
+            .bearer_auth(DESKTOP)
+            .json(&json!({"id":"fixture"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"url":"http://127.0.0.1:1234/"})
+        );
+        assert_eq!(mock.opens.load(Ordering::SeqCst), 2);
         server.close().await.unwrap();
-        assert_eq!(mock.resets.load(Ordering::SeqCst), 2);
+        assert_eq!(mock.opens.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]
@@ -839,7 +925,7 @@ mod tests {
         let response = reqwest::Client::new()
             .post(&server.url)
             .bearer_auth(DESKTOP)
-            .json(&json!({"method":"extension_command","request":{"method":"list"}}))
+            .json(&json!({"method":"entry"}))
             .send()
             .await
             .unwrap();
@@ -849,7 +935,7 @@ mod tests {
             json!({"value":true,"error":null})
         );
         server.close().await.unwrap();
-        assert_eq!(mock.resets.load(Ordering::SeqCst), 0);
+        assert_eq!(mock.opens.load(Ordering::SeqCst), 0);
         assert_eq!(mock.calls.lock().unwrap().len(), 1);
     }
     #[tokio::test]

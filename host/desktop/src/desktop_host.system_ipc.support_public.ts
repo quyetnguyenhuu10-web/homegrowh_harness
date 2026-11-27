@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 import { isAbsolute } from "node:path"
 import type { Result } from "@hh/desktop-protocol/types"
 import type { createHostSearchHistory } from "./host_search_history.owner.js"
-import { createClipboardChunkOwner } from "./clipboard_stream.shared_leaf.js"
+import { createClipboardChunkOwner } from "../../renderer/src/clipboard_stream.shared_leaf.js"
 
 /** Host-mediated OS services. No renderer can choose a command to execute. */
 export function registerDesktopSystemIpc(deps: {

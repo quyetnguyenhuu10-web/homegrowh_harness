@@ -1,6 +1,6 @@
 import { isChatUIProps, isChatUIAction } from "../../../package/desktop_protocol/src/protocol.public.js"
 import { expect, test } from "bun:test"
-import { createVendorConversationOwner } from "../src/vendor_conversations.owner.js"
+import { createVendorConversationOwner } from "../../renderer/src/vendor_conversations.owner.js"
 import { isRequest } from "../../../package/desktop_protocol/src/protocol.public.js"
 import { createVendorConversationTabTitle } from "../../../package/desktop_protocol/src/vendor_title.public.js"
 

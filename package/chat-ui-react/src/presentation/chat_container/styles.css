@@ -288,6 +288,17 @@ button:disabled { cursor: not-allowed; }
   min-width: 0;
   max-width: 100%;
 }
+.session-compensation-spacer {
+  flex: none;
+  height: 0;
+  /* The global reduced-motion rule assigns a tiny transition duration to
+   * all elements. Compensation writes must remain immediate; only the
+   * explicit owner WAAPI release is allowed to animate this height. */
+  transition-property: none !important;
+  pointer-events: none;
+  overflow: clip;
+  overflow-anchor: none;
+}
 .message { display: flex; width: 100%; min-width: 0; align-items: flex-start; }
 .message.user { justify-content: flex-start; }
 .message.assistant { justify-content: flex-start; }

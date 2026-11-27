@@ -1,3 +1,3 @@
-// Stable entry for the existing Host-owned process extension loader.
-export { plugin, createAntigravityPlugin, createGateway, createAccountService,
+// Standalone app domain exports.
+export { openApplicationPanel, closeApplicationPanel, stopApplication, applicationModels, application, createAntigravityApplication, createGateway, createAccountService,
   toAntigravityRequest, createResponseTranslator } from "./plugin.public.js"

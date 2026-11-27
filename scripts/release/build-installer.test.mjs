@@ -32,7 +32,7 @@ test("release uses independent VS2022 x64 native tree and all four Rust release 
   assert.deepEqual(rust.map(step => step.args[step.args.indexOf("--manifest-path") + 1]),
     ["session-backend", "workspace-backend", "host/runtime", "vendor-backend"].map(owner => join(root, owner, "Cargo.toml")));
   assert.ok(rust.every(step => step.args.includes("--locked") && step.args.includes("--release")));
-  assert.equal(plan.installer, join(root, "build/release-dist/Homegrowh-Harness-Setup-1.0.3-win-x64.exe"));
+  assert.equal(plan.installer, join(root, "build/release-dist/Homegrowth-Harness-Setup-1.0.3-win-x64.exe"));
   assert.equal(findVcRedist({ HH_RELEASE_VC_REDIST: root }), root);
 });
 

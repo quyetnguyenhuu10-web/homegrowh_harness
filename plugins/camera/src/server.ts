@@ -69,7 +69,7 @@ export type CameraServer = {
  * normalizer. This private device transport does not resolve shared error
  * modules or alter the original HTTP cause. */
 export async function startCameraServer(assets: string,
-  normalize_error: (cause: unknown, context: { source: string; operation: string }) => unknown
+  normalize_error: (cause: unknown, context: { source: string; operation: string }) => unknown,
 ): Promise<CameraServer> {
   if (!Number.isSafeInteger(PORT) || PORT < 0 || PORT > 65535 ||
     !Number.isSafeInteger(DEVICE_PORT) || DEVICE_PORT < 0 || DEVICE_PORT > 65535 ||
@@ -502,7 +502,7 @@ export async function startCameraServer(assets: string,
   return {
     open(instanceId, rendererOrigin) {
       const prefix = "/" + randomBytes(24).toString("hex") + "/"
-      pages.set(instanceId, { prefix, rendererOrigin })
+      pages.set(instanceId, { prefix, rendererOrigin: rendererOrigin === "self" ? "http://127.0.0.1:" + port : rendererOrigin })
       return { ready: true, url: "http://127.0.0.1:" + port + prefix + "panel.html" }
     },
     closePage(instanceId) {

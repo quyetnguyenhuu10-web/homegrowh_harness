@@ -7,16 +7,16 @@ const testNotifications = (content: HTMLElement, copyRaw: (raw: string) => Promi
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { Window } from "happy-dom"
-import { createOverviewPanel } from "../src/overview_panel.owner.js"
-import { createViewContributionOwner } from "../src/view_contributions.owner.js"
-import { createHostLanguageOwner } from "../src/language_owner.js"
-import { createExtensionWorkspace } from "../src/extension_workspace.owner.js"
-import { createExtensionTabs, EXTENSION_STORE_ID } from "../src/extension_tabs.owner.js"
-import { createExtensionNotifications } from "../src/extension_notifications.owner.js"
+import { createOverviewPanel } from "../../renderer/src/overview_panel.owner.js"
+import { createViewContributionOwner } from "../../renderer/src/view_contributions.owner.js"
+import { createHostLanguageOwner } from "../../renderer/src/language_owner.js"
+import { createExtensionWorkspace } from "../../renderer/src/extension_workspace.owner.js"
+import { createExtensionTabs } from "../../renderer/src/extension_tabs.owner.js"
+import { createExtensionNotifications } from "../../renderer/src/extension_notifications.owner.js"
 
 test("Host-supplied panels use separate style/layout/paint boundaries, not a plugin CSS contract", () => {
-  const css = readFileSync(new URL("../src/host_panel_render_isolation.css", import.meta.url), "utf8")
-  const preload = readFileSync(new URL("../src/desktop_preload.public.ts", import.meta.url), "utf8")
+  const css = readFileSync(new URL("../../renderer/src/host_panel_render_isolation.css", import.meta.url), "utf8")
+  const preload = readFileSync(new URL("../../renderer/src/renderer_bootstrap.public.ts", import.meta.url), "utf8")
   expect(preload).toContain('import renderIsolationCss from "./host_panel_render_isolation.css"')
   expect(preload).toContain(' + "\\n" + renderIsolationCss')
   expect(css).toMatch(/#hh-host-shell > #hh-host-panel\s*\{\s*contain:\s*style;/)
@@ -33,8 +33,11 @@ test("Host re-renders Overview and Extension tab/catalog independently without r
   const dom = new Window()
   const oldDocument = globalThis.document
   const oldWindow = globalThis.window
+  const oldEvent=globalThis.Event, oldCustomEvent=globalThis.CustomEvent
   Object.defineProperty(globalThis, "document", { configurable: true, value: dom.document })
   Object.defineProperty(globalThis, "window", { configurable: true, value: dom })
+  Object.defineProperty(globalThis,"Event",{configurable:true,value:dom.Event})
+  Object.defineProperty(globalThis,"CustomEvent",{configurable:true,value:dom.CustomEvent})
   try {
     document.body.innerHTML = '<main id="hh-host-workspace"><section class="hh-chat-container">' +
       '<div id="center-messages">Transcript <input id="draft" value="not lost"></div>' +
@@ -58,12 +61,12 @@ test("Host re-renders Overview and Extension tab/catalog independently without r
         location: "Right Panel", icon: "package", view: "right.panel",
         capability: "panel.alpha", installed: true },
     ]
-    const extension = createExtensionWorkspace(async request => {
-      nativeRequests.push(request.method)
-      return { value: request.method === "list" ? catalog : true, error: null }
-    }, views, async () => undefined, entries => overview.setEntries(entries),
+    const extension = createExtensionWorkspace({async list() {
+      nativeRequests.push("list")
+      return { value: catalog.map(entry=>({id:entry.id,title:entry.name,icon:"http://127.0.0.1:4567/icon.svg"})), error: null }
+    },async open(){throw Error("unexpected open")},async dispose(){throw Error("unexpected dispose")}}, {...views, currentSurface:()=>undefined, surfaceOf:()=>undefined, async mount(){throw Error("unexpected mount")}, contextOf:()=>undefined,dispose(){views.clear();views.disposeRetained()}}, async () => undefined, entries => overview.setEntries(entries.map(entry=>({id:entry.id,installed:true,icon:"extension",iconUrl:entry.icon}))),
     undefined, { createTabs: createExtensionTabs, createNotifications: testNotifications,
-      extensionStoreId: EXTENSION_STORE_ID })
+    })
     try {
       await extension.refreshCatalog(true)
       await Promise.resolve()
@@ -82,7 +85,7 @@ test("Host re-renders Overview and Extension tab/catalog independently without r
         version: "1", location: "Right Panel", icon: "package",
         view: "right.panel", capability: "panel.beta", installed: true }]
       await extension.refreshCatalog(true)
-      extension.showCatalog(true)
+      extension.showCatalog()
       expect(document.getElementById("center-messages")).toBe(originalCenter)
       expect(document.getElementById("draft")).toBe(originalDraft)
       expect(draft.value).toBe("kept across right panel update")
@@ -103,6 +106,8 @@ test("Host re-renders Overview and Extension tab/catalog independently without r
   } finally {
     Object.defineProperty(globalThis, "document", { configurable: true, value: oldDocument })
     Object.defineProperty(globalThis, "window", { configurable: true, value: oldWindow })
+    Object.defineProperty(globalThis,"Event",{configurable:true,value:oldEvent})
+    Object.defineProperty(globalThis,"CustomEvent",{configurable:true,value:oldCustomEvent})
     await dom.happyDOM.close()
   }
 })

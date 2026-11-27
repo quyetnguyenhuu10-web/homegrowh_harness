@@ -1,5 +1,5 @@
 import { cp, readFile, writeFile } from "node:fs/promises"
-import { build, transform } from "esbuild"
+import { build } from "esbuild"
 import { basename, relative, resolve } from "node:path"
 import { browserReactPeers } from "./react-peers.shared_leaf.ts"
 import { servePreview } from "./preview-server.shared_leaf.ts"
@@ -10,9 +10,9 @@ const production = resolve(root, "dist/desktop")
 const destination = resolve(root, "dist/production-web")
 
 // Preview the exact same staged renderer and atomic publication consumed by Electron.
-await buildDesktopRenderer({ build, transform, browserReactPeers })
+await buildDesktopRenderer({ build, browserReactPeers })
 await cp(production, destination, { recursive: true, force: true })
-await cp(resolve(root, "../../host/desktop/src/desktop_shell.css"),
+await cp(resolve(root, "../../host/renderer/src/desktop_shell.css"),
   resolve(destination, "host-layout.css"))
 await cp(resolve(root, "src/production_web/mcp-samples.json"),
   resolve(destination, "mcp-samples.json"))

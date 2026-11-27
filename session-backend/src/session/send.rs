@@ -53,6 +53,7 @@ struct SendRun {
     allocated_native: bool,
     live_native_runtimes: HashSet<u64>,
     native_closed: bool,
+    native_exited: bool,
     pre_native_failed: bool,
     bridge_finished: bool,
     events_drained: bool,
@@ -71,6 +72,7 @@ impl SendRun {
             allocated_native: false,
             live_native_runtimes: HashSet::new(),
             native_closed: false,
+            native_exited: false,
             pre_native_failed: false,
             bridge_finished: false,
             events_drained: false,
@@ -85,6 +87,9 @@ impl SendRun {
 
     fn has_terminal_authority(&self) -> bool {
         self.native_closed && self.bridge_finished && self.live_native_runtimes.is_empty()
+    }
+    fn has_exit_authority(&self) -> bool {
+        self.native_exited && self.bridge_finished && self.events_drained && self.live_native_runtimes.is_empty()
     }
 }
 
@@ -233,6 +238,7 @@ impl RootCore {
         let run = self.run_mut(conversation, send)?;
         if runtime_id == 0
             || run.native_closed
+            || run.native_exited
             || run.pre_native_failed
             || !run.live_native_runtimes.insert(runtime_id)
         {
@@ -258,6 +264,17 @@ impl RootCore {
         Ok(())
     }
 
+    /// Verified OS exit is abnormal termination evidence, never a Native
+    /// close receipt. The coordinator must still drain and persist the run.
+    pub(crate) fn confirm_native_process_exited(&mut self, conversation: &ConversationId, send: &SendId, runtime_id: u64) -> Result<(), HHError> {
+        let run = self.run_mut(conversation, send)?;
+        if run.native_closed || run.native_exited || run.live_native_runtimes.len() != 1 || !run.live_native_runtimes.remove(&runtime_id) {
+            return Err(unconfirmed());
+        }
+        run.native_exited = true;
+        Ok(())
+    }
+
     /// Call only after Native Session has settled its own close and all
     /// allocated runtimes have reported successful closure.
     pub fn confirm_native_session_closed(
@@ -269,6 +286,7 @@ impl RootCore {
         if !run.allocated_native
             || !run.live_native_runtimes.is_empty()
             || run.native_closed
+            || run.native_exited
             || run.pre_native_failed
         {
             return Err(unconfirmed());
@@ -328,7 +346,7 @@ impl RootCore {
         send: &SendId,
     ) -> Result<(), HHError> {
         let run = self.run_mut(conversation, send)?;
-        if !run.native_closed || run.pre_native_failed {
+        if (!run.native_closed && !run.native_exited) || run.pre_native_failed {
             return Err(unconfirmed());
         }
         run.events_drained = true;
@@ -384,9 +402,9 @@ impl RootCore {
         send: &SendId,
     ) -> Result<(), HHError> {
         let run = self.run_mut(conversation, send)?;
-        if !run.has_terminal_authority()
+        if (!run.has_terminal_authority() && !run.has_exit_authority())
             || run.checkpointed
-            || (run.responded && !run.handoff_ready)
+            || (run.responded && !run.handoff_ready && !run.native_exited)
         {
             return Err(unconfirmed());
         }
@@ -444,6 +462,7 @@ impl RootCore {
     ) -> Result<(), HHError> {
         let run = self.run_mut(conversation, send)?;
         if !run.responded
+            || run.native_exited
             || !run.flushed
             || run.sealed_position.is_some()
             || through_position.is_empty()
@@ -495,7 +514,7 @@ impl RootCore {
         original_error: HHError,
     ) -> Result<TerminalMarker, HHError> {
         let run = self.run_mut(conversation, send)?;
-        if !run.has_terminal_authority() {
+        if !run.has_terminal_authority() && !(run.has_exit_authority() && run.checkpointed && run.flushed) {
             return Err(unconfirmed());
         }
         let through_position = run.sealed_position.clone();
@@ -724,6 +743,32 @@ mod tests {
             assert_eq!(error.r#type, "unavailable");
             assert_eq!(core.active_send(&conversation), Some(&send));
         }
+    }
+
+    #[test]
+    fn os_exit_authorizes_only_persisted_failure_and_new_send() {
+        let (mut core, conversation, send) = prepared_core();
+        let error = HHError::root("runtime_process", "process_error", "Native child exited");
+        core.native_runtime_started(&conversation, &send, 42).unwrap();
+        core.observe_model_response(&conversation, &send).unwrap();
+        assert!(core.confirm_native_process_exited(&conversation, &send, 43).is_err());
+        core.confirm_native_process_exited(&conversation, &send, 42).unwrap();
+        assert!(core.confirm_native_session_closed(&conversation, &send).is_err());
+        assert!(core.finish_failed(&conversation, &send, error.clone()).is_err());
+        core.confirm_bridge_finished(&conversation, &send).unwrap();
+        assert!(core.checkpoint_succeeded(&conversation, &send).is_err());
+        core.confirm_native_events_drained(&conversation, &send).unwrap();
+        assert!(core.native_eof(&conversation, &send, 1, 2, None).is_err());
+        core.checkpoint_succeeded(&conversation, &send).unwrap();
+        assert!(core.finish_failed(&conversation, &send, error.clone()).is_err());
+        core.flush_succeeded(&conversation, &send).unwrap();
+        assert!(core.record_store_seal(&conversation, &send, "12").is_err());
+        assert!(core.finish_completed(&conversation, &send).is_err());
+        let marker = core.finish_failed(&conversation, &send, error.clone()).unwrap();
+        assert_eq!(marker.error, Some(error));
+        assert_eq!(marker.status, SendStatus::Failed);
+        assert!(marker.through_position.is_none());
+        assert_eq!(core.admit_prepared_send(conversation, SendId::parse("send-next").unwrap(), "{}"), Ok(Admission::New));
     }
 
     #[test]

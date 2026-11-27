@@ -5,7 +5,7 @@ import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename,
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rcedit } from "rcedit";
-import { audit, sourceRoot, appPackages, releaseExtensionConfig } from "./audit.mjs";
+import { audit, sourceRoot, appPackages } from "./audit.mjs";
 import { trimModules } from "./trim-modules.mjs";
 import { publishOverlay } from "./publish-overlay.mjs";
 import { bundleVcRuntime } from "./bundle-vc-runtime.mjs";
@@ -46,10 +46,13 @@ export function include(name, group, fullPath) {
   if (group === "app" && (name.startsWith(".") || name === "computer-observation.png")) return false;
   if (group === "app" && fullPath) {
     const rel = relative(sourceRoot, fullPath).replaceAll("\\", "/");
+    if (rel.startsWith("plugins/") && /\/(?:plugin\.json|extension\.runtime\.toml)$/.test(rel)) return false;
     // Never ship retired backend implementations, including stale build output.
     if (rel === "host/runtime/dist" || rel.startsWith("host/runtime/dist/") ||
         rel === "host/runtime/src" || rel.startsWith("host/runtime/src/") ||
         rel === "host/runtime/runtime/managed_worker.mjs" ||
+        rel === "host/runtime/runtime/execution_worker.mjs" ||
+        rel === "package/plugin" || rel.startsWith("package/plugin/") ||
         rel === "host/desktop/runtime/managed_worker.mjs" ||
         rel === "package/chat-workspace" || rel.startsWith("package/chat-workspace/") ||
         ["src", "lib", "scripts"].some(dir => rel === "workspace-frontend/" + dir || rel.startsWith("workspace-frontend/" + dir + "/")) ||
@@ -66,7 +69,7 @@ export function include(name, group, fullPath) {
         rel === "plugins/chat-workspace/scripts/dev.ts")
       return false;
     const prefix = "plugins/chat-workspace/dist/";
-    if (rel.startsWith(prefix) && !["desktop", "plugin.mjs"].includes(rel.slice(prefix.length).split("/")[0]))
+    if (rel.startsWith(prefix) && rel.slice(prefix.length).split("/")[0] !== "desktop")
       return false;
   }
   // Only the built SDK rules and its two declared packed consumer copies are
@@ -149,7 +152,7 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     // taskbar and the Start menu use the embedded group-icon resource.
     await rcedit(join(scratch, "Homegrowh Harness.exe"), {
       icon: resolve(sourceRoot, "host/desktop/homegrowth_harness.ico"),
-      "version-string": { ProductName: "Homegrowh Harness", FileDescription: "Homegrowh Harness" },
+      "version-string": { ProductName: "Homegrowth Harness", FileDescription: "Homegrowth Harness" },
     });
     await copyTree(validation.nativeBin, join(runtime, "bin"),
       await realpath(validation.nativeBin), "runtime", copied);
@@ -167,15 +170,14 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     for (const relativeSource of [
       "COMPACTION.md", "configs/model_protocol.json", "configs/tool_results.json",
       "configs/providers.toml",
-      "configs/extension.toml", "host/desktop/homegrowth_harness.ico",
+      "host/desktop/homegrowth_harness.ico",
       // ExtensionDeploy is available inside installed releases too. Ship the
       // same source and packaging contracts the agent is instructed to read.
       "skill/add_plugin/SKILL.md", "docs/ENGINEERING_RULES.md",
       "docs/ERROR_SCHEMA.md", "AGENTS.md", "CONTRACT.md",
     ]) await copyAllowed(relativeSource);
-    await writeFile(join(app, "configs", "extension.toml"), releaseExtensionConfig);
     await writeFile(join(app, "configs", "chat-workspace.toml"),
-      '[storage]\nworkspace_db_directory = "../data/chat-workspace"\n');
+      '[storage]\nworkspace_db_directory = ""\n');
     await copyAllowed("session-backend/build/release/hh-root-transport-g4.exe", "session-backend/bin/hh-root-transport-g4.exe");
     await copyAllowed("workspace-backend/build/release/hh-chat-backend.exe", "bin/hh-chat-backend.exe");
     await copyAllowed("vendor-backend/target/release/hh-vendor-backend.exe", "bin/hh-vendor-backend.exe");
@@ -188,14 +190,10 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     for (const pkg of appPackages) await copyAllowed(pkg);
     for (const name of ["server.mjs", "surface-process.mjs", "dist"])
       await copyAllowed("workspace-frontend/" + name);
-    // Chat Workspace's descriptor and compiled renderer are delivery artifacts,
-    // not a Node backend package. Do not copy stale source or node_modules.
-    await copyAllowed("plugins/chat-workspace/plugin.json");
-    await copyAllowed("plugins/chat-workspace/dist/plugin.mjs");
+    // Chat Workspace retains only the independently served renderer assets.
     await copyAllowed("plugins/chat-workspace/dist/desktop");
     await copyAllowed("host/desktop/dist");
-    // Only the execution adapter is JavaScript; Rust owns Host lifecycle and control.
-    await copyAllowed("host/runtime/runtime/execution_worker.mjs");
+    await copyAllowed("host/desktop/configs/extensions.toml");
     // Runtime JS/Electron Node imports resolve dependencies from the package-local
     // node_modules directories. Copy these only into staging, never mutate the
     // source package or run npm install during a release stage.
@@ -229,7 +227,6 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     for (const [moduleName, source] of [
       ["desktop-protocol", "package/desktop_protocol"],
       ["error-contract", "package/error_contract"],
-      ["plugin", "package/plugin"],
       ["mcp-workspace", "lib/mcp-workspace"],
     ]) {
       await copyTree(resolve(sourceRoot, source),
@@ -251,11 +248,11 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
     await copyFile(fileURLToPath(new URL("./install-config.cjs", import.meta.url)), join(app, "install-config.cjs"));
     await writeFile(join(app, "package.json"), JSON.stringify({
       name: "homegrowh-harness", version, private: true,
-      main: "bootstrap.cjs", description: "Homegrowh Harness Windows portable distribution",
+      main: "bootstrap.cjs", description: "Homegrowth Harness Windows portable distribution",
     }, null, 2) + "\n");
     // Assert absolute local paths and explicit credentials have not entered
     // the shipped user-facing configuration.
-    for (const key of ["configs/conversation.toml", "configs/settings.toml", "configs/mcp.toml"]) {
+    for (const key of ["configs/conversation.toml", "configs/chat-workspace.toml", "configs/settings.toml", "configs/mcp.toml"]) {
       const value = await readFile(resolve(app, key), "utf8");
       if (/D:\/homegrowh_harness|D:\/hhdatabase|[A-Za-z]:\\Users\\|ngrok-free\.dev/i.test(value))
         throw new Error(`Personal development configuration leaked into ${key}`);
@@ -275,7 +272,6 @@ export async function stage({ plan = false, name = "win-x64-portable", version =
         ["workspaceFrontendServer", join(app, "workspace-frontend/server.mjs")],
         ["workspaceFrontendSurface", join(app, "workspace-frontend/surface-process.mjs")],
         ["hostRuntime", join(app, "bin/hh-host-runtime.exe")],
-        ["executionWorker", join(app, "host/runtime/runtime/execution_worker.mjs")],
         ["node", join(runtime, "bin", "node", "node.exe")],
         ["desktop", join(app, "host", "desktop", "dist", "main.cjs")],
         ["jobOwner", join(runtime, "bin", "job_owner.exe")],

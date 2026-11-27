@@ -30,7 +30,7 @@
     "check:source:cpp": "node scripts/architecture/check_source_boundaries.mjs --language cpp",
     "check:source:ts": "node scripts/architecture/check_source_boundaries.mjs --language ts",
     "verify:source": "node scripts/verify.mjs source",
-    "check:contracts": "node scripts/contracts/check_manifests.mjs && node scripts/contracts/check_config.mjs",
+    "check:contracts": "node scripts/contracts/check_extensions.mjs && node scripts/contracts/check_config.mjs",
     "check:security": "node scripts/quality/check_secrets.mjs",
     "lint": "node scripts/quality/lint_all.mjs changed",
     "lint:all": "node scripts/quality/lint_all.mjs all",
@@ -63,7 +63,6 @@
   "homepage": "https://github.com/quyetnguyenhuu10-web/homegrowh_harness#readme",
   "dependencies": {
     "@hh/error-contract": "file:package/error_contract",
-    "@hh/plugin": "file:package/plugin",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },

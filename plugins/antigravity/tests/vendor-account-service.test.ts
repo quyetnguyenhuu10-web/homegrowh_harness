@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 const generated = fileURLToPath(new URL("../dist/index.js", import.meta.url))
-const { createAccountService, createAntigravityPlugin, createGateway } = await import(pathToFileURL(generated).href)
+const { createAccountService, createAntigravityApplication, createGateway } = await import(pathToFileURL(generated).href)
 const KEY = "native-antigravity-test-key-12345678901234567890"
 const GRANT = "vendor-antigravity-control-grant-fixture"
 const A = "a".repeat(64), B = "b".repeat(64)
@@ -120,17 +120,17 @@ test("model registration activates the account service with configured remote en
   const prevUrl = process.env.HH_VENDOR_URL, prevGrant = process.env.HH_VENDOR_CONTROL_GRANT
   process.env.HH_VENDOR_URL = "https://vendor.example.test"
   process.env.HH_VENDOR_CONTROL_GRANT = GRANT
-  const owner = createAntigravityPlugin({ readKey: () => KEY,
+  const owner = createAntigravityApplication({ readKey: () => KEY,
     ensureCredential: async () => ({ created: false, credential_id: "antigravity/local" }),
     authFactory: () => f.auth, fetchImpl: f.fetchImpl })
   try {
-    const result = await owner.invoke({ api: 13, input: {} })
+    const result = await owner.request("extension_models", {})
     assert.equal(result.error, null)
     assert.ok(result.value.every((model: { active_endpoint: string }) =>
       model.active_endpoint === "https://vendor.example.test/v1/antigravity/responses"))
     assert.deepEqual(f.calls.map(call => call.path), [nativePath, authorizationPath])
   } finally {
-    await owner.invoke({ api: 4, input: {} })
+    await owner.request("stop", {})
     if (prevUrl === undefined) delete process.env.HH_VENDOR_URL; else process.env.HH_VENDOR_URL = prevUrl
     if (prevGrant === undefined) delete process.env.HH_VENDOR_CONTROL_GRANT; else process.env.HH_VENDOR_CONTROL_GRANT = prevGrant
   }

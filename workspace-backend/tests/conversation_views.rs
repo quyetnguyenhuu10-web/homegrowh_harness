@@ -582,6 +582,76 @@ async fn context_usage_survives_reopen_and_resync_without_cross_conversation_lea
 }
 
 #[tokio::test]
+async fn lifecycle_evidence_survives_renderer_reload_without_inventing_durable_status() {
+    let (owner, _, _, mut notifications) = setup();
+    owner.on_event("activity", w(json!({"conversationId":"c","sendId":"s","status":"running"})));
+    notifications.recv().await.unwrap();
+    let cancel = json!({"kind":"send_cancel_requested","conversationId":"c","sendId":"s","occurrenceId":"root:1","cancelId":"root:c","timestampMs":1,"phase":"native","activity":"request_status","trigger":"workspace_error","operation":"session_control","requestId":"chat:1"});
+    owner.on_event("send_lifecycle",w(cancel.clone()));
+    notifications.recv().await.unwrap();
+    let pending = owner.request(w(json!({"method":"activity_snapshot"}))).await.unwrap();
+    assert_eq!(field(field(&items(&pending)[0],"cancelLifecycle"),"requestId"),"chat:1");
+    assert!(items(&pending)[0].get("presentationEnded").is_none());
+    let mut confirmed = cancel.clone();
+    confirmed["kind"] = json!("send_cancel_confirmed");
+    confirmed["occurrenceId"] = json!("root:2");
+    confirmed["timestampMs"] = json!(2);
+    confirmed["stage"] = json!("settlement");
+    confirmed["proof"] = json!("native_cancel_receipt");
+    owner.on_event("send_lifecycle", w(json!({"conversationId":"c","sendId":"s","event":{"source":"sessions_v2","type":"request_finished"}})));
+    assert_eq!(field(&notifications.recv().await.unwrap(),"type"), "send_lifecycle");
+    let before = owner.request(w(json!({"method":"activity_snapshot"}))).await.unwrap();
+    assert!(items(&before)[0].get("presentationEnded").is_none());
+    owner.on_event("send_lifecycle", w(json!({"conversationId":"c","sendId":"s","kind":"native_process_exited","exitCode":1})));
+    assert_eq!(field(&notifications.recv().await.unwrap(),"kind"), "native_process_exited");
+    owner.on_event("activity", w(json!({"conversationId":"c","sendId":"s","status":"running"})));
+    let update = notifications.recv().await.unwrap();
+    assert_eq!(field(field(&update,"activity"),"presentationEnded"), &W::Bool(true));
+    let after = owner.request(w(json!({"method":"activity_snapshot"}))).await.unwrap();
+    assert_eq!(field(&items(&after)[0],"status"), "running");
+    assert_eq!(field(&items(&after)[0],"presentationEnded"), &W::Bool(true));
+    owner.on_event("send_lifecycle",w(confirmed));
+    notifications.recv().await.unwrap();
+    owner.on_event("send_lifecycle",w(cancel));
+    notifications.recv().await.unwrap();
+    let replayed = owner.request(w(json!({"method":"activity_snapshot"}))).await.unwrap();
+    assert_eq!(field(field(&items(&replayed)[0],"cancelLifecycle"),"kind"),"send_cancel_confirmed");
+    owner.on_event("activity", w(json!({"conversationId":"c","sendId":"s","status":"failed"})));
+    let terminal = notifications.recv().await.unwrap();
+    assert_eq!(field(field(&terminal,"activity"),"status"),"failed");
+    assert!(field(&terminal,"activity").get("cancelLifecycle").is_none());
+}
+
+#[tokio::test]
+async fn normal_completion_keeps_finalizing_evidence_until_terminal_receipt() {
+    let (owner, _, _, mut notifications) = setup();
+    owner.on_event("activity", w(json!({"conversationId":"c","sendId":"s","status":"running"})));
+    notifications.recv().await.unwrap();
+    let finished = w(json!({"conversationId":"c","sendId":"s","event":{"source":"sessions_v2","type":"session_finished"}}));
+    owner.on_event("send_lifecycle", finished);
+    notifications.recv().await.unwrap();
+    let snapshot = owner.request(w(json!({"method":"activity_snapshot"}))).await.unwrap();
+    assert_eq!(field(&items(&snapshot)[0],"status"), "running");
+    assert_eq!(field(&items(&snapshot)[0],"finalizing"), &w(json!({})));
+    let eof = w(json!({"conversationId":"c","sendId":"s","kind":"native_eof","sendStartedAtMs":100,"sessionEndedAtMs":4000}));
+    owner.on_event("send_lifecycle", eof.clone());
+    notifications.recv().await.unwrap();
+    owner.on_event("activity", w(json!({"conversationId":"c","sendId":"s","status":"running"})));
+    let update = notifications.recv().await.unwrap();
+    assert_eq!(field(field(&update,"activity"),"finalizing"), &w(json!({"startedAtMs":100,"endedAtMs":4000})));
+    owner.on_event("send_lifecycle", w(json!({"conversationId":"c","sendId":"s","kind":"send_aborted"})));
+    notifications.recv().await.unwrap();
+    owner.on_event("send_lifecycle", eof);
+    notifications.recv().await.unwrap();
+    let snapshot = owner.request(w(json!({"method":"activity_snapshot"}))).await.unwrap();
+    assert!(items(&snapshot)[0].get("finalizing").is_none());
+    assert_eq!(field(&items(&snapshot)[0],"presentationEnded"), &W::Bool(true));
+    owner.on_event("activity", w(json!({"conversationId":"c","sendId":"s","status":"failed"})));
+    let terminal = notifications.recv().await.unwrap();
+    assert!(field(&terminal,"activity").get("finalizing").is_none());
+}
+
+#[tokio::test]
 async fn resync_and_delete_fence_and_activity_terminal_order() {
     let (owner, ports, mut calls, mut notifications) = setup();
     initial_open(&owner, &ports, vec![w(json!({"id":"old"}))]).await;

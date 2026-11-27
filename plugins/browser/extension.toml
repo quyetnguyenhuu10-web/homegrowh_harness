@@ -1,0 +1,15 @@
+id = "browser"
+entry = "direct-entry.mjs"
+
+[endpoints]
+info = "/info"
+open = "/open"
+close = "/close"
+
+[operations.navigate]
+method = "POST"
+path = "/navigate"
+
+[operations.recent_searches]
+method = "GET"
+path = "/recent-searches"

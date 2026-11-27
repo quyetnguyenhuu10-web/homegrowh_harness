@@ -1,0 +1,143 @@
+/* Host owns the document, native topbar and generic panel allocation. */
+/* Keep the 32px native control row fixed; only the painted topbar height
+ * follows the 44px reference, without moving the window or navigation icons. */
+html, body { --hh-desktop-topbar-height: 44px; width: 100%; height: 100%; margin: 0; overflow: hidden; background: #101010; color: #ececec; }
+body > #root { position: absolute; inset: var(--hh-desktop-topbar-height) 0 0; width: auto; height: auto; min-height: 0; }
+/* Painted strip only: its height is independent of native caption buttons. */
+.desktop-titlebar { box-sizing: border-box; height: var(--hh-desktop-topbar-height); background: #222222; user-select: none; -webkit-app-region: drag; }
+/* The rail remains outside the rounded panel group; the whole allocation
+ * leaves 4px of native window background on the right and bottom. */
+#hh-host-shell { position:absolute; inset:0 4px 4px 0; display:block; min-width:0; min-height:0; overflow:hidden; border-radius:0 16px 16px 0; }
+body, .hh-workspace-outlet { background:#222222; }
+/* Only the real Right Panel affects the Host shell's horizontal allocation. */
+@property --hh-right-panel-visible-width { syntax:"<length>"; inherits:true; initial-value:0px; }
+#hh-host-shell { --hh-frame-border:#3b3b3b; --hh-panel-motion:280ms; --hh-panel-ease:cubic-bezier(.2,.8,.2,1); --hh-right-panel-split-width:4px; }
+#hh-host-shell[data-panel-resizing="true"] { transition:none; }
+.hh-workspace-outlet { position:absolute; inset:0; display:flex; min-width:0; min-height:0; overflow:hidden; background:#101010; }
+/* The right panel has its own header and tabs; no center header spans it. */
+.hh-right-panel-slot { position:absolute; z-index:30; top:0; right:0; bottom:0; display:flex; width:var(--hh-right-panel-visible-width,0px); min-width:0; min-height:0; overflow:hidden; box-sizing:border-box; border:1px solid var(--hh-frame-border); border-radius:0 16px 16px 0; background:var(--md-conversation-bg,#191919); transition:border-color 120ms ease,visibility 0s linear; }
+.hh-right-panel-split { position:absolute; z-index:31; top:0; bottom:0; right:calc(var(--hh-right-panel-visible-width,0px) - var(--hh-right-panel-split-width)); width:var(--hh-right-panel-split-width); cursor:col-resize; touch-action:none; user-select:none; background:transparent; }
+/* The first 4px of the dock belong to the Host splitter, not the native
+ * child renderer. Reserve them in layout rather than a native setBounds hack. */
+#hh-host-panel .hh-native-chat-embed {
+  box-sizing:border-box;
+  padding-left:var(--hh-right-panel-split-width);
+  background:var(--md-conversation-bg,#171717);
+}
+.hh-right-panel-split-line { position:absolute; top:0; bottom:0; left:0; width:1px; transform:translateX(-50%); background:transparent; pointer-events:none; transition:background 120ms ease,width 120ms ease; }
+.hh-right-panel-split:hover .hh-right-panel-split-line,
+.hh-right-panel-split:focus-visible .hh-right-panel-split-line,
+#hh-host-panel-split:hover > .hh-right-panel-split-line,
+#hh-host-panel-split:focus-visible > .hh-right-panel-split-line,
+#hh-host-panel-split:active > .hh-right-panel-split-line { background:#383838 !important; width:2px; }
+.hh-right-panel-split:focus-visible { outline:1px solid #888; outline-offset:-2px; }
+/* The drag handle is a sibling of the clipped panel, so it stays hittable
+ * inside the panel edge during resizing and animated width changes. */
+#hh-host-panel[data-shell-open="false"] + .hh-right-panel-split { display:none; }
+/* A closed border-box with width:0 still measures 1.6 CSS pixels at 125%
+ * scale because its two 1px borders remain. It covers the center chat's
+ * original right edge. Remove that physical box border when docked closed. */
+#hh-host-panel[data-shell-open="false"] { visibility:hidden; pointer-events:none; border-width:0; transition:none; }
+@media (prefers-reduced-motion:reduce) {
+  #hh-host-shell { transition:none; }
+  #hh-host-panel[data-shell-open="false"] { transition:none; }
+}
+.hh-workspace-topbar-outlet { position:absolute; left:68px; top:3px; height:32px; display:flex; align-items:center; -webkit-app-region:no-drag; }
+/* Restore the original frame: rail + navigation extend to the top edge,
+ * header belongs only to the middle chat pane. Reserve the Host splitter. */
+#hh-workspace-navigation-view { position:absolute; left:var(--hh-app-rail-width,52px); top:0; bottom:0;
+  width:var(--hh-navigation-visible-width,280px); pointer-events:none; }
+/* The native navigation rectangle ends before the original divider. */
+#hh-host-workspace-frame[data-navigation-open="true"] > #hh-workspace-navigation-view {
+  width:calc(var(--hh-navigation-visible-width,280px) - 1px);
+}
+/* The Host's continuous original separator must paint above its DOM
+ * header as well as the chat body. Native documents stop short of it. */
+#hh-host-workspace[data-desktop-applications="true"] #hh-host-workspace-navigation-split {
+  z-index:3;
+}
+/* These are the SDK's original Home theme tokens. The split Host no longer
+ * inherits them from the embedded React document. Restore only that scope. */
+#hh-host-workspace[data-desktop-applications="true"] {
+  --md-conversation-bg:#191919;
+  --left-panel-bg:#1d1d1d;
+  --hh-reading-text:#e2e2e2;
+}
+#hh-host-workspace[data-desktop-applications="true"] #hh-host-workspace-frame > .hh-chat-pane {
+  background:var(--md-conversation-bg);
+}
+#hh-workspace-frontend-view { position:absolute; inset:52px 0 0 0; min-width:0; min-height:0; pointer-events:none; }
+#hh-host-workspace-frame[data-navigation-open="true"] > .hh-chat-pane > #hh-workspace-frontend-view { left:6px; }
+#hh-desktop-home-view { position:absolute; top:0; left:0; right:calc(38px + max(12px,calc(54px - var(--hh-right-panel-visible-width,0px)))); height:51px; pointer-events:none; }
+#hh-host-workspace-frame[data-navigation-open="true"] #hh-desktop-home-view { left:6px; }
+#hh-host-workspace[data-desktop-applications="true"] #hh-host-workspace-app-shell,
+#hh-host-workspace[data-desktop-applications="true"] #hh-host-workspace-application-content { display:none; }
+#hh-desktop-application-view { position:absolute; inset:0; pointer-events:none; }
+#hh-host-workspace-frame[data-application-view]:not([data-application-view="home"]) #hh-host-workspace-navigation-split { visibility:hidden; }
+#hh-host-shell:has(#hh-host-workspace-frame[data-application-view]:not([data-application-view="home"])) #hh-host-right-toggle { visibility:hidden; }
+/* Header is direct Host DOM inside the original chat pane. */
+#hh-host-chat-header { position:absolute; z-index:2; top:0; left:0; right:0; height:52px; box-sizing:border-box;
+  display:flex; align-items:center; min-width:0; padding-left:24px;
+  padding-right:calc(38px + max(12px, calc(54px - var(--hh-right-panel-visible-width,0px))));
+  background:var(--md-conversation-bg,#101010); border-bottom:1px solid rgba(255,255,255,.06);
+  font-family:var(--hh-interface-font,"Segoe WPC","Segoe UI",sans-serif); }
+#hh-host-workspace-frame[data-navigation-open="true"] #hh-host-chat-header { padding-left:30px; }
+#hh-host-chat-header[hidden] { display:none!important; }
+#hh-host-chat-header .chat-header__title { flex:0 1 auto; min-width:0; margin:0; overflow:hidden; color:var(--hh-reading-text,#e2e2e2); font:400 14.5px/20px var(--hh-interface-font,"Segoe WPC","Segoe UI",sans-serif); white-space:nowrap; }
+#hh-host-chat-header .chat-header__title-text { display:inline-block; width:max-content; transform:translateX(0); }
+#hh-host-chat-header .chat-header__title.is-overflowing { mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 18px),transparent 100%); }
+#hh-host-chat-header .chat-header__title.is-overflowing:hover { mask-image:none; }
+#hh-host-chat-header .chat-header__title.is-overflowing:hover .chat-header__title-text { animation:hh-host-header-title-reveal var(--chat-header-title-duration,1200ms) linear 1 forwards; }
+@keyframes hh-host-header-title-reveal { from { transform:translateX(0); } to { transform:translateX(var(--chat-header-title-shift,0px)); } }
+#hh-host-chat-header :is(.chat-header__new-chat,.chat-header__right-panel) { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; border:0; border-radius:7px; color:#a9a9a9; background:transparent; cursor:pointer; }
+#hh-host-chat-header .chat-header__new-chat { margin:0 10px 0 -7px; }
+#hh-host-chat-header :is(.chat-header__new-chat,.chat-header__right-panel):hover { color:#d0d0d0; background:#303030; }
+#hh-host-chat-header [hidden] { display:none!important; }
+#hh-host-chat-header .chat-header__layout-actions { position:absolute; top:11px; right:max(12px,calc(54px - var(--hh-right-panel-visible-width,0px))); display:flex; align-items:center; }
+#hh-host-chat-header .chat-header__layout-icon { display:grid; place-items:center; width:20px; height:20px; }
+@media(prefers-reduced-motion:reduce) { #hh-host-chat-header .chat-header__title.is-overflowing:hover .chat-header__title-text { animation:none; transform:translateX(var(--chat-header-title-shift,0px)); } }
+#hh-host-navigation-toggle { display:grid; place-items:center; width:27px; height:26px; padding:0; border:0; border-radius:6px; color:#a9a9a9; background:transparent; cursor:pointer; -webkit-app-region:no-drag; }
+#hh-host-navigation-toggle .hh-nav-toggle-fill { fill:none; }
+#hh-host-navigation-toggle[aria-pressed="true"] .hh-nav-toggle-fill { fill:currentColor; }
+#hh-host-navigation-toggle:hover { background:#303030; color:#bdbdbd; }
+#hh-host-navigation-toggle:focus-visible { outline:1px solid #888; outline-offset:-1px; }
+#hh-host-navigation-toggle:disabled { opacity:.45; cursor:default; }
+/* Only shown after the same Chat Workspace backend opts in to LAN remote
+ * access; the bearer URL remains in trusted preload and is copied on click. */
+#hh-host-remote-link {
+  position:fixed; z-index:22; top:6px; right:158px; min-width:64px; height:29px;
+  padding:0 10px; border:1px solid #505050; border-radius:7px;
+  background:#313131; color:#e5e5e5; font:12px/1 "Segoe UI",sans-serif;
+  cursor:pointer; -webkit-app-region:no-drag;
+}
+#hh-host-remote-link:hover { background:#3c3c3c; }
+#hh-host-remote-link:focus-visible { outline:2px solid #b0becb; outline-offset:1px; }
+#hh-host-remote-link[hidden] { display:none !important; }
+@media (max-width:720px) { #hh-host-remote-link { display:none; } }
+/* Host-only correction for the shared-header rule in the embedded workspace.
+ * The existing React Overview stays in the middle header. */
+#hh-host-shell #hh-host-workspace .hh-chat-pane > .hh-chat-container > .chat-header {
+  width:100%;
+}
+/* This icon belongs to the Host shell, never the collapsible panel or React. */
+#hh-host-shell > #hh-host-right-toggle {
+  /* The Chat header starts 1px below its frame border. Overview's 30px
+   * button is at header top + 11px, so match that physical centerline. */
+  position:absolute; z-index:32; top:12px; right:12px;
+}
+/* Overview belongs to the ChatContainer header, NEVER to Right Panel.
+ * Use the center chat edge: when Right Panel is open, Overview sits 12px
+ * inside chat; when closed, leave 54px for the permanent Host toggle.
+ * max() follows the animated width and prevents a one-frame collision at
+ * the start/end of an opening or resize. */
+#hh-host-shell #hh-host-workspace .hh-chat-container > .chat-header > .chat-header__layout-actions {
+  position:absolute;
+  top:11px;
+  right:max(12px, calc(54px - var(--hh-right-panel-visible-width,0px)));
+  z-index:2;
+}
+/* Text never sits under the Overview action; the reservation is relative
+ * to the CHAT edge, not a fixed 54px Right Panel gap. */
+#hh-host-shell #hh-host-workspace .hh-chat-container > .chat-header {
+  padding-right:calc(38px + max(12px, calc(54px - var(--hh-right-panel-visible-width,0px))));
+}

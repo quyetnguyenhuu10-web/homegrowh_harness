@@ -290,6 +290,10 @@ export type ConversationActivityEvent = {
   startedAtMs?: number;
   prompt?: string;
   pauseState?: "pausing" | "paused" | "resuming";
+  /** Presentation has ended; status remains the authoritative Send receipt. */
+  presentationEnded?: true;
+  finalizing?: { startedAtMs?: number; endedAtMs?: number };
+  cancelLifecycle?: Extract<HostEvent, { type: "send_lifecycle"; kind: "send_cancel_requested" | "send_cancel_failed" | "send_cancel_confirmed" }>;
 };
 
 export type ContextUsage = {
@@ -752,10 +756,28 @@ export type DesktopResync = { conversationId: string; viewId: string; atTail: bo
   conversations: Conversation[]; usage?: ContextUsage; persistenceIssue?: PersistenceIssue | null;
   errorNotices?: { id: string; error: HHError }[] }
 
+/** Root-issued identity for a Rust cancellation attempt or abandonment. */
+type SessionLifecycleOrigin = {
+  occurrenceId: string; timestampMs: number; phase: "pre_native" | "native" | "post_native";
+  trigger: string; operation: string; activity: string; activeRequestId?: string;
+  cancelId?: string; requestId?: string; commandId?: string;
+}
+
 export type HostEvent =
   /** Renderer-local notice emitted only when EventSource reconnects. */
   | { type: "resync_required" }
   | { type: "render"; conversationId: string; viewId: string; change: ChatRenderBufferChange }
+  /** Exact Send-scoped evidence; does not authorize lease release or persistence. */
+  | ({ type: "send_lifecycle"; conversationId: string; sendId: string } & (
+      | { event: { source: string; type: string; [key: string]: unknown } }
+      | { kind: "native_eof"; sendStartedAtMs: number; sessionEndedAtMs: number; firstAiRowAtMs?: number }
+      | { kind: "send_finished"; status: "completed" | "failed"; error?: HHError; throughPosition?: string; retractUserMessage?: true; errorOccurrenceId?: string }
+      | (SessionLifecycleOrigin & { kind: "native_process_exited"; processId: number; exitCode: number | null; error: HHError })
+      | (SessionLifecycleOrigin & { kind: "send_aborted"; error: HHError })
+      | (SessionLifecycleOrigin & { kind: "send_cancel_requested"; cancelId: string; error?: HHError })
+      | (SessionLifecycleOrigin & { kind: "send_cancel_failed"; cancelId: string; stage: "submission" | "settlement"; error: HHError })
+      | (SessionLifecycleOrigin & { kind: "send_cancel_confirmed"; cancelId: string; stage: "submission" | "settlement"; proof: "native_cancel_receipt" | "no_native_session" })
+      | { kind: "workspace_send_failed"; occurrenceId: string; error: HHError }))
   /** Native EOF has already been persisted with the last conversation row. */
   | { type: "send_persisted"; conversationId: string; sendId: string;
       /** Durable SQLite row-position high-water mark from the seal transaction. */

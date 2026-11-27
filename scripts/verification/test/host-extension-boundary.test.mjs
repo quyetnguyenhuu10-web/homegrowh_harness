@@ -59,7 +59,7 @@ test("C++ includes also respect Host/extension isolation", () => fixture((root, 
 
 test("both sides may consume neutral public protocol and API packages", () => fixture((root, write) => {
   write("package/desktop_protocol/package.json", JSON.stringify({ name: "@hh/desktop-protocol" }));
-  const source = 'import type { Request } from "@hh/desktop-protocol"; import { invoke } from "@hh/plugin/protocol";';
+  const source = 'import type { Request } from "@hh/desktop-protocol"; import type { HHError } from "@hh/error-contract";';
   write("host/desktop/src/main.ts", source);
   write("plugins/probe/src/main.ts", source);
   write("host/desktop/src/local.ts", 'import "./main.js";');

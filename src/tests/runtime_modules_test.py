@@ -70,7 +70,7 @@ for response in responses:
     schema(error)
     assert error["source"] == "tool_runtime", error
 
-for args in ((), ("",), ("endpoint", "extra")):
+for args in ((), ("",), ("endpoint", ""), ("endpoint", "owner", "extra")):
     bad_terminal = call("terminal_runtime_v2", "", *args)
     assert bad_terminal.returncode == 2 and not bad_terminal.stdout, bad_terminal
     error = json.loads(bad_terminal.stderr)
@@ -104,5 +104,44 @@ finally:
     if daemon.poll() is None:
         daemon.terminate()
     daemon.communicate(timeout=5)
+
+# Production broker now supplies the owner Message Hub pipe as a second
+# argument. Exercise the actual multi-call executable, not just the standalone
+# terminal entry point (which would miss an argv dispatch regression).
+owner = "multicall-" + uuid.uuid4().hex
+owner_pipe = "\\\\.\\pipe\\hh-terminal-owner-" + owner
+import hashlib
+address = "terminal.delta.fixture"
+endpoint = "hh-terminal-v2-" + owner + "-g-" + hashlib.sha256(
+    (owner_pipe + "\0" + address).encode()).hexdigest()
+hub = subprocess.Popen([EXE, "--", "message_hub_server", owner_pipe, "3"],
+                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+scoped = None
+try:
+    def wait_pipe(path, process):
+        deadline = time.monotonic() + 10
+        while not ctypes.windll.kernel32.WaitNamedPipeW(path, 100):
+            assert process.poll() is None, process.communicate()
+            assert time.monotonic() < deadline, path
+            time.sleep(0.02)
+
+    wait_pipe(owner_pipe, hub)
+    scoped = subprocess.Popen([EXE, "--", "terminal_runtime_v2", endpoint, owner_pipe],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    wait_pipe("\\\\.\\pipe\\" + endpoint, scoped)
+    # A pipe may appear before owner binding finishes. Check that the process
+    # actually survives initialization, then verify owner loss shuts it down.
+    time.sleep(0.25)
+    assert scoped.poll() is None, scoped.communicate()
+    hub.terminate()
+    hub.communicate(timeout=5)
+    stdout, stderr = scoped.communicate(timeout=15)
+    assert scoped.returncode == 0, (scoped.returncode, stdout, stderr)
+    assert not ctypes.windll.kernel32.WaitNamedPipeW("\\\\.\\pipe\\" + endpoint, 100)
+finally:
+    for process in (scoped, hub):
+        if process is not None and process.poll() is None:
+            process.terminate()
+            process.communicate(timeout=5)
 
 print("MULTICALL_RUNTIME_MODULES=PASS")

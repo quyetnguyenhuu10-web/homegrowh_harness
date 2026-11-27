@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { Worker, MessageChannel, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { existsSync } from "node:fs";
 import { readFile, rename, mkdir } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, join, basename } from "node:path";
 import { readCredentialCommand } from "./native-credential.mts";
 
@@ -105,7 +105,9 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
 } = {}) {
   if (typeof instanceId !== "string" || !instanceId) throw invalid("open", "Invalid panel instance ID");
   if (panels.has(instanceId)) throw invalid("open", "Codex panel instance already exists");
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(rendererOrigin)) throw invalid("open", "Invalid renderer origin");
+  if (rendererOrigin !== "self" && !/^http:\/\/127\.0\.0\.1:\d+$/.test(rendererOrigin)) throw invalid("open", "Invalid renderer origin");
+  const standalone = rendererOrigin === "self";
+  const vendor = standalone ? (await import(pathToFileURL(resolve(dist,"vendor-projection.mjs")).href)).createVendorChatPage("codex-gateway",instanceId) : null;
   const prefix = "/" + randomBytes(24).toString("hex") + "/";
   const tasks = new Map(), abort = new AbortController();
   const report = (operation, cause) => {
@@ -134,8 +136,9 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
       res.end(JSON.stringify(value));
     };
+    if (vendor?.handle(req,res,route,rendererOrigin)) return;
     if (["accounts", "usage", "resets", "consume_reset", "select", "clear-selection", "disconnect", "remove", "rename", "action"].includes(route)) {
-      if (closed || req.headers.origin !== rendererOrigin ||
+      if (closed || (req.headers.origin !== rendererOrigin && !(standalone && req.method === "GET" && req.headers.origin === undefined && req.headers["sec-fetch-site"] === "same-origin")) ||
         req.headers.host !== "127.0.0.1:" + server.address()?.port) {
         res.writeHead(403); res.end(); return;
       }
@@ -236,7 +239,8 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
     server.once("error", fail);
     server.listen(0, "127.0.0.1", done);
   });
-  panels.set(instanceId, { server, tasks, cancel: () => {
+  if (rendererOrigin === "self") rendererOrigin = "http://127.0.0.1:" + server.address().port;
+  panels.set(instanceId, { server, tasks, vendor, cancel: () => {
     closed = true;
     abort.abort();
   } });
@@ -245,10 +249,10 @@ export async function openCodexSetupPanel(instanceId, rendererOrigin, {
 export async function closeCodexSetupPanel(instanceId) {
   const panel = panels.get(instanceId);
   if (!panel) return { closed: true };
-  panels.delete(instanceId);
   panel.cancel();
   panel.server.closeAllConnections();
-  await Promise.all([new Promise(done => panel.server.close(done)), ...panel.tasks.values()]);
+  await Promise.all([new Promise(done => panel.server.close(done)), ...panel.tasks.values(),panel.vendor?.close()]);
+  if(panels.get(instanceId)===panel)panels.delete(instanceId);
   return { closed: true };
 }
 
@@ -261,7 +265,7 @@ function setupStatus() {
 }
 
 /** Host-scoped owner. UI sends intent; this boundary owns setup policy and resources. */
-export function createCodexPlugin({ createGatewayImpl = createAccountService, runAction = runCodexSetupAction,
+export function createCodexApplication({ createGatewayImpl = createAccountService, runAction = runCodexSetupAction,
   readStatus = setupStatus, probe = probeCodexGatewayLive,
   openPanel = openCodexSetupPanel, closePanel = closeCodexSetupPanel, fetchImpl = fetch } = {}) {
   const errors = [];
@@ -351,23 +355,20 @@ export function createCodexPlugin({ createGatewayImpl = createAccountService, ru
     return { authorize_url: link.href };
   }
   return {
-    async invoke(request) {
-      if (request?.api === 5) return errors.splice(0);
-      const operation = ({ 1: "start", 2: "begin_login", 3: "status", 4: "stop",
-        13: "extension_models", 14: "describe", 15: "open", 16: "close",
-        17: "setup_status", 18: "setup_key", 19: "setup_start",
-        20: "setup_login", 21: "setup_stop", 22: "setup_test",
-        23: "uninstall" })[request?.api] || "invoke";
+    async shutdown() { for (const id of [...panels.keys()]) await closePanel(id); if (gateway) { await gateway.stop(); gateway=null; } },
+    async request(operation, input = {}) {
+      const request = { input };
+      if (operation === "get_error") return errors.splice(0);
       try {
-        switch (request?.api) {
-          case 13:
+        switch (operation) {
+          case "extension_models":
             // Model registration is the Host lifecycle entry. Importing this
             // module to provision the Native key has no activation side effect.
             try { await activateAccountService(); }
             catch (cause) { record(normalize_error(cause, { source: "codex_gateway", operation: "activate_account_service" })); }
             return { value: extensionModels(accountOnly ? vendorModelEndpoint() : undefined), error: null };
-          case 14: return { pluginId: "codex-gateway", entry: "panel.html" };
-          case 15: {
+          case "describe": return { pluginId: "codex-gateway", entry: "panel.html" };
+          case "open": {
             try { await activateAccountService(); }
             catch (cause) { record(normalize_error(cause, { source: "codex_gateway", operation: "activate_account_service" })); }
             return await openPanel(request.input.instanceId, request.input.rendererOrigin, {
@@ -412,34 +413,34 @@ export function createCodexPlugin({ createGatewayImpl = createAccountService, ru
             setupAction: method => serial(() => panelAction(method)),
           });
           }
-          case 16: return await closePanel(request.input.instanceId);
-          case 17: return { ...await panelStatus(),
+          case "close": return await closePanel(request.input.instanceId);
+          case "setup_status": return { ...await panelStatus(),
             oauthPending: gateway?.status().login_pending === true };
-          case 18: return await runAction("ensure-key");
-          case 19: return await serial(startPanelGateway);
-          case 20:
+          case "setup_key": return await runAction("ensure-key");
+          case "setup_start": return await serial(startPanelGateway);
+          case "setup_login":
             if (accountOnly) await serial(startPanelGateway);
             return gateway ? await gateway.beginLogin() : await commandOnLiveGateway("login");
-          case 21:
+          case "setup_stop":
             if (!gateway) return { stopped: false, externallyManaged: true };
             await gateway.stop(); gateway = null;
             return { stopped: true, externallyManaged: false };
-          case 22: return await runAction("test");
-          case 23:
+          case "setup_test": return await runAction("test");
+          case "uninstall":
             if (gateway) { await gateway.stop(); gateway = null; }
             return { uninstalled: true, message: "Đã gỡ Codex Gateway" };
-          case 1: {
+          case "start": {
             if (gateway) throw fail(operation, "Codex gateway already started");
             const apiKey = accountOnly ? (await runAction("local-key")) : undefined;
             const next = createGatewayImpl({ port: request.input?.port, onError: record, ...(accountOnly ? { apiKey, fetchImpl } : {}) });
             const value = await next.start(); gateway = next;
             return { value, error: null };
           }
-          case 2:
+          case "begin_login":
             if (!gateway) throw fail(operation, "Start gateway first");
             return { value: await gateway.beginLogin(), error: null };
-          case 3: return { value: gateway?.status() || { running: false, connected: false }, error: null };
-          case 4:
+          case "status": return { value: gateway?.status() || { running: false, connected: false }, error: null };
+          case "stop":
             if (gateway) { await gateway.stop(); gateway = null; }
             return { value: { stopped: true }, error: null };
           default: throw new TypeError("Unknown plugin API id");
@@ -451,14 +452,14 @@ export function createCodexPlugin({ createGatewayImpl = createAccountService, ru
         // { value, error } envelope as a successful payload: the plugin loader
         // would reject it as invalid output and hide the original failure.
         // Keep the HHError as the cause while preserving its message.
-        if (request?.api >= 13 && request?.api <= 23)
+        if (operation !== "start" && operation !== "begin_login" && operation !== "status" && operation !== "stop")
           throw new Error(error.message, { cause: error });
         return { value: null, error };
       }
     },
   };
 }
-export const plugin = createCodexPlugin();
+export const application = createCodexApplication();
 // Host plugin owns every isolated worker task, its error identity and mandatory termination.
 /** One task, one worker, one Result. This owner terminates it on every exit path. */
 export function runWorker(spawnWorker, { operation, workerData, signal, timeoutMs = 25000 } = {}) {
@@ -512,7 +513,7 @@ if (process.argv.includes("--generate-key")) {
   process.exit(0);
 }
 
-const start = await plugin.invoke({ api: 1, input: {} });
+const start = await application.request("start", {});
 if (start.error) {
   console.error(JSON.stringify(start.error, null, 2));
   process.exitCode = 1;
@@ -525,7 +526,7 @@ if (start.error) {
   console.log("Codex account service running; inference is owned by Vendor:", vendorModelEndpoint());
   console.log("HH credential ID: codex-gateway/local");
   if (process.argv.includes("--login")) {
-    const login = await plugin.invoke({ api: 2, input: {} });
+    const login = await application.request("begin_login", {});
     if (login.error) {
       console.error(JSON.stringify(login.error, null, 2));
     } else {
@@ -539,7 +540,7 @@ if (start.error) {
   const close = async () => {
     if (exiting) return;
     exiting = true;
-    const result = await plugin.invoke({ api: 4, input: {} });
+    const result = await application.request("stop", {});
     lifetime.port1.close();
     lifetime.port2.close();
     if (result.error) console.error(JSON.stringify(result.error, null, 2));
@@ -968,3 +969,9 @@ if (!isMainThread) {
     await runLocalKeyCommand(process.argv);
   else await runCodexCli();
 }
+
+// Standalone app entry: concrete local lifecycle functions, not RPC.
+export function openApplicationPanel(input) { return application.request("open", input); }
+export function closeApplicationPanel(instanceId) { return application.request("close", {instanceId}); }
+export function applicationModels() { return application.request("extension_models", {}); }
+export function stopApplication() { return application.shutdown(); }

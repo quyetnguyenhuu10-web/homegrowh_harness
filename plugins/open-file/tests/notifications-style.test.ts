@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 
 test("Open File banners keep the Host Extensions layout and colors", () => {
-  const host = readFileSync(new URL("../../../host/desktop/src/extension_notifications.css", import.meta.url), "utf8")
+  const host = readFileSync(new URL("../../../host/renderer/src/extension_notifications.css", import.meta.url), "utf8")
   const file = readFileSync(new URL("../src/panel/runtime.css", import.meta.url), "utf8")
   const declarations = (css: string, selector: string) => {
     const escaped = selector.replace(/[.*+?^$`{}()|[\]\\]/gu, "\\$&")

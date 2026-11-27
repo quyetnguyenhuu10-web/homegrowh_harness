@@ -233,6 +233,14 @@ struct State {
     live_overflow: std::collections::HashSet<WireText>,
     refreshing: std::collections::HashSet<WireText>,
     activities: IndexMap<Pair, W>,
+    // UI-only terminal evidence. Never turns a live lease into a sealed Send.
+    presentation_ended: std::collections::HashSet<Pair>,
+    // Normal native completion awaiting the durable Send receipt. This is
+    // presentation evidence only; it never releases the executor lease.
+    finalizing: HashMap<Pair, W>,
+    // Latest explicit cancellation evidence for an unsealed Send. Replays
+    // and viewport snapshots must not infer it from a generic HTTP failure.
+    cancel_lifecycle: HashMap<Pair, W>,
     usages: HashMap<WireText, W>,
     error_notices: HashMap<WireText, VecDeque<W>>,
     seals: IndexMap<Pair, Option<W>>,
@@ -844,6 +852,68 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
     /// identities are ignored; this owner does not perform arbitrary JS coercion.
     pub fn on_event(&self, name: &str, payload: W) {
         let mut state = self.state();
+        if name == "send_lifecycle" {
+            if let (Some(conversation), Some(send)) = (member(&payload,"conversationId"), member(&payload,"sendId")) {
+                let event = payload.get("event");
+                let source = event.and_then(|e| e.get("source")).and_then(W::as_str);
+                let kind = event.and_then(|e| e.get("type")).and_then(W::as_str);
+                let data = event.and_then(|e| e.get("data"));
+                let ended = matches!(payload.get("kind").and_then(W::as_str), Some("native_eof" | "send_finished" | "send_aborted" | "native_process_exited" | "workspace_send_failed" | "send_cancel_confirmed"))
+                    || source == Some("sessions_v2") && matches!(kind, Some("session_finished" | "failed" | "cancel_finished"))
+                    || source == Some("session_runtime") && (kind == Some("runtime_failed")
+                        || kind == Some("command_finished") && data.and_then(|d| d.get("state")).and_then(W::as_str) == Some("closed")
+                            && matches!(data.and_then(|d| d.get("command")).and_then(W::as_str), Some("close" | "cancel_session")));
+                let key = (conversation.clone(), send.clone());
+                let kind = payload.get("kind").and_then(W::as_str);
+                let is_cancel = matches!(kind, Some("send_cancel_requested" | "send_cancel_failed" | "send_cancel_confirmed"));
+                let settled = state.activities.get(&key).is_some_and(|v| v.get("status").and_then(W::as_str)!=Some("running"));
+                if ended && !settled {
+                    let normal = kind == Some("native_eof")
+                        || source == Some("sessions_v2") && event.and_then(|e| e.get("type")).and_then(W::as_str) == Some("session_finished")
+                        || source == Some("session_runtime") && event.and_then(|e| e.get("type")).and_then(W::as_str) == Some("command_finished")
+                            && data.and_then(|d| d.get("command")).and_then(W::as_str) == Some("close");
+                    if normal && (!state.presentation_ended.contains(&key) || state.finalizing.contains_key(&key)) {
+                        let mut phase = state.finalizing.get(&key).cloned().unwrap_or_else(|| obj([]));
+                        if kind == Some("native_eof") {
+                            if let (Some(start), Some(end)) = (payload.get("sendStartedAtMs"), payload.get("sessionEndedAtMs")) {
+                                put(&mut phase, "startedAtMs", start.clone());
+                                put(&mut phase, "endedAtMs", end.clone());
+                            }
+                        }
+                        state.finalizing.insert(key.clone(), phase);
+                    } else if !normal && !(kind == Some("send_finished") && payload.get("status").and_then(W::as_str) == Some("completed")) {
+                        state.finalizing.remove(&key);
+                    }
+                    state.presentation_ended.insert(key.clone());
+                    let finalizing = state.finalizing.get(&key).cloned();
+                    if let Some(activity) = state.activities.get_mut(&key) {
+                        put(activity,"presentationEnded",W::Bool(true));
+                        if let Some(phase) = finalizing { put(activity, "finalizing", phase); }
+                        else if let W::Object(fields) = activity { fields.shift_remove(&WireText::from("finalizing")); }
+                    }
+                }
+                let mut message = payload;
+                put(&mut message,"type",string("send_lifecycle"));
+                if is_cancel && !settled {
+                    // SSE delivery is ordered, but a replay must not replace
+                    // confirmed cancellation with a request/failure.
+                    let replace = state.cancel_lifecycle.get(&key).is_none_or(|old| {
+                        old.get("kind").and_then(W::as_str)!=Some("send_cancel_confirmed")
+                            && !(old.get("cancelId")==message.get("cancelId")
+                                && old.get("kind").and_then(W::as_str)==Some("send_cancel_failed")
+                                && message.get("kind").and_then(W::as_str)==Some("send_cancel_requested"))
+                    });
+                    if replace {
+                        state.cancel_lifecycle.insert(key.clone(),message.clone());
+                        if let Some(activity) = state.activities.get_mut(&key) {
+                            put(activity,"cancelLifecycle",message.clone());
+                        }
+                    }
+                }
+                self.notify(message);
+            }
+            return;
+        }
         if name == "presentation.render" {
             if let (Some(conversation), Some(row)) =
                 (member(&payload, "conversationId"), payload.get("row"))
@@ -931,6 +1001,20 @@ impl<P: ConversationViewPorts> ConversationViews<P> {
                     && payload.get("status").and_then(W::as_str) == Some("running")
                 {
                     return;
+                }
+                let mut payload = payload;
+                if state.presentation_ended.contains(&key) {
+                    put(&mut payload,"presentationEnded",W::Bool(true));
+                }
+                if payload.get("status").and_then(W::as_str) != Some("running") {
+                    state.presentation_ended.remove(&key);
+                    state.finalizing.remove(&key);
+                    state.cancel_lifecycle.remove(&key);
+                } else if let Some(frame) = state.cancel_lifecycle.get(&key) {
+                    put(&mut payload,"cancelLifecycle",frame.clone());
+                }
+                if payload.get("status").and_then(W::as_str) == Some("running") {
+                    if let Some(phase) = state.finalizing.get(&key) { put(&mut payload, "finalizing", phase.clone()); }
                 }
                 state.activities.insert(key, payload.clone());
                 self.notify(obj([("type", string("activity")), ("activity", payload)]));

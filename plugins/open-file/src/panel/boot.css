@@ -2,3 +2,12 @@
 .of-shell{position:relative;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;color:#d6d6d6;background:#101010;font:13px/18px "Segoe UI",sans-serif}
 .of-boot{position:absolute;inset:0;background:#101010}.of-boot-toolbar{height:36px;box-sizing:border-box;display:flex;gap:10px;align-items:center;padding:12px}.of-boot-toolbar span{width:155px;height:18px;background:#292929;border-radius:16px}.of-boot-columns{display:flex;height:calc(100% - 36px);margin-top:0;border-top:1px solid #252525}.of-boot-content{flex:1;padding:17px 15px;display:grid;align-content:start;gap:14px}.of-boot-content span{height:12px;width:66%;max-width:640px;background:#252525;border-radius:6px;animation:of-pulse 1.8s ease-in-out infinite}.of-boot-content span:nth-child(3n){width:45%}.of-boot-content span:nth-child(4n){width:77%}.of-boot-tree{flex:0 0 clamp(240px,250px,calc(100% - 180px));border-left:1px solid #242424;padding:12px 17px;box-sizing:border-box}.of-boot-tree span{display:block;height:12px;width:76%;margin-bottom:12px;border-radius:6px;background:#292929;animation:of-pulse 1.8s ease-in-out infinite}@keyframes of-pulse{0%,100%{opacity:.5}50%{opacity:1}}@media(prefers-reduced-motion:reduce){.of-boot-content span,.of-boot-tree span{animation:none}}
 
+
+/* Standalone extension document only; never styles the host. */
+html:has(body[data-hh-direct]),body[data-hh-direct]{margin:0;width:100%;height:100%;min-width:0;min-height:0;background:#101010;color:#ececec;font:13px "Segoe WPC","Segoe UI",sans-serif;color-scheme:dark;overflow:hidden}
+body[data-hh-direct]{position:relative;isolation:isolate;--hh-interface-font:"Segoe WPC","Segoe UI",sans-serif;--md-conversation-bg:#191919;--hh-reading-text:#e2e2e2}
+:where(body[data-hh-direct] *,body[data-hh-direct] *::before,body[data-hh-direct] *::after){box-sizing:border-box}
+:where(body[data-hh-direct] button,body[data-hh-direct] input,body[data-hh-direct] select,body[data-hh-direct] textarea){font:inherit;color:inherit}
+:where(body[data-hh-direct] button){border:0;background:transparent;cursor:pointer}
+:where(body[data-hh-direct] button:disabled){cursor:default}
+:where(body[data-hh-direct] *){scrollbar-width:thin;scrollbar-color:#ffffff26 transparent}

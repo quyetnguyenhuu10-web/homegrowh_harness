@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs"
 const source = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8")
 
 test("production Host mounts a generic contribution outlet and Git owns its named inner frame", () => {
-  const preload = source("../../../host/desktop/src/desktop_preload.public.ts")
-  const hostViews = source("../../../host/desktop/src/view_contributions.owner.ts")
-  const hostExtensions = source("../../../host/desktop/src/extension_workspace.owner.ts")
-  const hostPanel = source("../../../host/desktop/src/extension_panel.css")
+  const preload = source("../../../host/renderer/src/renderer_bootstrap.public.ts")
+  const hostViews = source("../../../host/renderer/src/view_contributions.owner.ts")
+  const hostExtensions = source("../../../host/renderer/src/extension_workspace.owner.ts")
+  const hostPanel = source("../../../host/renderer/src/extension_panel.css")
   const embedded = source("../src/panel/embedded.ts")
   const runtime = source("../src/panel/embedded.runtime.tsx")
   const layout = source("../src/panel/panel_layout.css")
@@ -53,7 +53,7 @@ test("production Host mounts a generic contribution outlet and Git owns its name
 })
 
 test("Git diff/tree splitters show a line without a grip and match Chat Workspace's idle split color", () => {
-  const host = source("../../../host/desktop/src/desktop_shell.css")
+  const host = source("../../../host/renderer/src/desktop_shell.css")
   const navigation = source("../../../package/chat-ui-react/src/presentation/navigation/split_layout.css")
   const hostLine = host.match(/\.hh-right-panel-split-line\s*\{([^}]*)\}/)?.[1] ?? ""
   const navigationLine = navigation.match(/\.hh-navigation-split-line\s*\{([^}]*)\}/)?.[1] ?? ""

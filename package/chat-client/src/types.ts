@@ -58,8 +58,16 @@ export type ClientRenderBuffer = {
   reconcileSnapshot?(next: readonly ClientRow[], direction?: "older" | "newer", response?: PageResponse): void
   clear(): void
 }
+export type ClientCancellation = { type: "send_lifecycle"; conversationId: string; sendId: string;
+  occurrenceId: string; timestampMs: number; phase: "pre_native" | "native" | "post_native";
+  trigger: string; operation: string; activity: string; activeRequestId?: string; cancelId: string; requestId?: string; commandId?: string } & (
+    | { kind: "send_cancel_requested"; error?: ClientError }
+    | { kind: "send_cancel_failed"; stage: "submission" | "settlement"; error: ClientError }
+    | { kind: "send_cancel_confirmed"; stage: "submission" | "settlement"; proof: "native_cancel_receipt" | "no_native_session" })
 export type Activity = { conversationId: string; sendId: string; status: "running" | "completed" | "failed";
-  retractUserMessage?: true; startedAtMs?: number; prompt?: string; pauseState?: "pausing" | "paused" | "resuming" }
+  retractUserMessage?: true; startedAtMs?: number; prompt?: string; pauseState?: "pausing" | "paused" | "resuming";
+  /** Live UI has ended; status remains the authoritative recovery/admission receipt. */
+  presentationEnded?: true; finalizing?: { startedAtMs?: number; endedAtMs?: number }; cancelLifecycle?: ClientCancellation }
 export type ContextUsage = { used: number; limit: number }
 export type PersistenceIssue = { pending: number; failure: ClientError }
 export type ClientEvent =
@@ -95,7 +103,7 @@ export type ResyncTrackedEvent = {
   conversationId?: string
   viewId?: string
   change?: ResyncChangeIdentity
-  activity?: { conversationId: string; sendId: string }
+  activity?: { conversationId: string; sendId: string } | string
 }
 export type ResyncSnapshotIdentity = { conversationId: string; viewId: string }
 export type NavigationPort = { open(conversationId: string | null, repositoryPath: string | null): void }

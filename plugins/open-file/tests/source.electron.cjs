@@ -3,13 +3,13 @@ const { app, BrowserWindow } = require('electron')
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const { join } = require('node:path')
-const { plugin } = require('../dist/plugin.cjs')
+const { application: plugin } = require('../dist/plugin.cjs')
 let win, root
 async function run() {
   await app.whenReady()
   root = await fs.mkdtemp(join(__dirname, '.electron-'))
   await fs.writeFile(join(root, 'sample.ts'), 'export const answer = 42;\nconsole.log(answer);\n')
-  const { url } = await plugin.invoke({ api: 3, input: { instanceId: 'electron', repositoryPath: root } })
+  const { url } = await plugin.request("open", { instanceId: 'electron', repositoryPath: root })
   win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } })
   const errors = []
   win.webContents.on('console-message', (_event, _level, message) => { if (/Error|failed/i.test(message)) errors.push(message) })
@@ -51,6 +51,6 @@ async function run() {
 run().then(async () => { await cleanup(); await fs.writeFile(join(__dirname, '.source-result.json'), JSON.stringify({ ok: true })); app.exit(0) }).catch(async cause => { console.error(cause); await cleanup(); await fs.writeFile(join(__dirname, '.source-result.json'), JSON.stringify({ ok: false, message: String(cause) })); app.exit(1) })
 async function cleanup() {
   if (win && !win.isDestroyed()) win.destroy()
-  await plugin.invoke({ api: 7 })
+  await plugin.request("uninstall")
   if (root) await fs.rm(root, { recursive: true, force: true })
 }

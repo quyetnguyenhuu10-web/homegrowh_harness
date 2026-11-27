@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icons.shared_leaf.js"
 import type { ChatRenderItem } from "../chat_container/types.contract.js";
-import { createTokenStreamHeight, type CaptureTokenHeight } from "../chat_container/token_stream_height.shared_leaf.js"
 import { runningSweepPlaybackRate, finishSweepPlaybackRate, remainingSweepMs } from "../chat_container/sweep_velocity.shared_leaf.js"
 // oxlint-disable-next-line import/no-unassigned-import -- bundled presentation stylesheet
 import "./thinking.css"
@@ -19,7 +18,9 @@ function ThinkingText({ content, tokenStream, running }: { content: string;
   const [state, setState] = useState<ThinkingTextState>(() => owner
     ? { owner, content, settled: "", recent: [{ frame: tokenStream!.frame, text: content, born: Date.now() }] }
     : { owner: null, content, settled: content, recent: [] })
-  useLayoutEffect(() => {
+  // Derive the visible text in the same commit as the token frame. A second
+  // layout-effect commit would detach its geometry from that frame receipt.
+  if (state.owner !== owner || state.content !== content) {
     setState(previous => {
       if (!owner) return previous.owner === null && previous.content === content ? previous
         : { owner: null, content, settled: content, recent: [] }
@@ -32,7 +33,7 @@ function ThinkingText({ content, tokenStream, running }: { content: string;
       return { owner, content, settled: previous.settled + expired.map(fragment => fragment.text).join(""),
         recent: [...recent, { frame: tokenStream!.frame, text: content.slice(previous.content.length), born: now }] }
     })
-  }, [content, owner, tokenStream?.frame])
+  }
   useEffect(() => {
     if (!state.recent.length) return undefined
     const timer = setTimeout(() => setState(previous => {
@@ -48,21 +49,14 @@ function ThinkingText({ content, tokenStream, running }: { content: string;
     <span className="chat-thinking__token-fade" key={`${owner}:${fragment.frame}`}>{fragment.text}</span>)}</>
 }
 
-function Thinking({ content, seconds, running, tokenStream, captureHeight }: { content: string; seconds?: number; running: boolean;
-  tokenStream?: { ownerId: string; frame: number }; captureHeight?: CaptureTokenHeight }) {
+function Thinking({ content, seconds, running, tokenStream, unconfirmed = false }: { content: string; seconds?: number; running: boolean; unconfirmed?: boolean;
+  tokenStream?: { ownerId: string; frame: number } }) {
   const [expanded, setExpanded] = useState(true)
   const [sweepVisible, setSweepVisible] = useState(running)
   const sweepRoot = useRef<HTMLElement>(null)
   const wasRunning = useRef(running)
-  const body = useRef<HTMLDivElement>(null)
-  const height = useRef<ReturnType<typeof createTokenStreamHeight> | null>(null)
   useLayoutEffect(() => {
-    if (!expanded || !body.current) { height.current = null; return }
-    height.current ??= createTokenStreamHeight(body.current)
-    if (captureHeight) captureHeight(height.current, tokenStream)
-    else height.current.capture(tokenStream)
-  }, [expanded, tokenStream?.ownerId, tokenStream?.frame])
-  useLayoutEffect(() => {
+    if (unconfirmed) { wasRunning.current = false; setSweepVisible(false); return undefined }
     const root = sweepRoot.current
     const title = root?.querySelector<HTMLElement>(".chat-thinking__title")
     const animation = title?.getAnimations?.().find((entry): entry is CSSAnimation =>
@@ -98,18 +92,18 @@ function Thinking({ content, seconds, running, tokenStream, captureHeight }: { c
       clearTimeout(fallback)
       root.removeEventListener("animationiteration", onIteration)
     }
-  }, [running, sweepVisible])
-  const label = running ? `Thinking (${seconds ?? 0}s)`
+  }, [running, sweepVisible, unconfirmed])
+  const label = running && unconfirmed ? "Thinking — unconfirmed" : running ? `Thinking (${seconds ?? 0}s)`
     : seconds === undefined ? "Thought" : `Thought for ${seconds}s`
   return <section ref={sweepRoot} className="chat-thinking tool-sweep" data-status={running ? "running" : "completed"}
-    data-tool-sweep={sweepVisible ? "active" : undefined}>
+    data-tool-sweep={sweepVisible && !unconfirmed ? "active" : undefined}>
     <button type="button" className="chat-thinking__summary"
       aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
       <span className="chat-thinking__title">{label}</span>
       <Icon name="chevron" size={14} className={`chat-thinking__chevron${expanded ? " is-open" : ""}`}/>
     </button>
-    {content && <div ref={body} className="chat-thinking__content" hidden={!expanded}>
-      <ThinkingText content={content} tokenStream={tokenStream} running={running}/>
+    {content && <div className="chat-thinking__content" hidden={!expanded}>
+      <ThinkingText content={content} tokenStream={tokenStream} running={running && !unconfirmed}/>
     </div>}
   </section>
 }
@@ -120,20 +114,20 @@ export function thinking(content: string, seconds?: number) {
 }
 
 /** The mounted row owns its timer; the buffer only receives content and lifecycle updates. */
-export function ThinkingRow({ item, captureHeight }: { item: Extract<ChatRenderItem, { type: "thinking" }>; captureHeight?: CaptureTokenHeight }) {
+export function ThinkingRow({ item, unconfirmed = false }: { item: Extract<ChatRenderItem, { type: "thinking" }>; unconfirmed?: boolean }) {
   const running = item.lifecycle?.status === "running"
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!running) return undefined
+    if (!running || unconfirmed) return undefined
     setNow(Date.now())
     const interval = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(interval)
-  }, [running])
+  }, [running, unconfirmed])
 
   const lifecycle = item.lifecycle
   const seconds = lifecycle
     ? Math.max(0, Math.floor(((running ? now : lifecycle.finishedAtMs ?? lifecycle.startedAtMs)
       - lifecycle.startedAtMs) / 1000))
     : item.seconds
-  return <Thinking content={item.content} seconds={seconds} running={running} tokenStream={item.tokenStream} captureHeight={captureHeight}/>
+  return <Thinking content={item.content} seconds={seconds} running={running} tokenStream={item.tokenStream} unconfirmed={running && unconfirmed}/>
 }

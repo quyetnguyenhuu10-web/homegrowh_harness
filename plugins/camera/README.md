@@ -222,8 +222,8 @@ hay USB Live View. Đổi lại, ảnh thiếu sáng có thể tối hơn; nên 
 ánh sáng từ phía trước. Chưa có số đo trước/sau trên bo thật cho cấu hình
 này; không thể sửa mất nét quang học hoặc nhiễu phần cứng chỉ bằng ISP.
 
-Camera extension đã khai báo trong configs/extension.toml. Cài và mở
-extension trong Harness. Cổng 18765 dành cho panel localhost và
+Camera chạy độc lập qua direct-entry.mjs; mở từ Right Panel của Harness.
+Cổng 18765 dành cho panel localhost và
 cổng 18766 dành cho WebSocket camera ở địa chỉ LAN của máy tính.
 
 Giữ hai thiết bị trên cùng mạng Wi-Fi/LAN. Nếu Firewall ngăn ESP32

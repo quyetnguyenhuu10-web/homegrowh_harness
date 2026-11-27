@@ -53,12 +53,12 @@ function fixture() {
     .replace(/import \{ TerminalSession \} from "\.\/pty_session\.js";/, "const TerminalSession = Session;")
     .replace(/import \{ terminalError \} from "\.\/error\.js";/, "const terminalError = error;")
     .replaceAll("import.meta.url", '"file:///test/plugin.mjs"')
-    .replace("export const plugin", "const plugin");
-  const plugin = runInNewContext(code + "\nplugin", { modules, Session, error: terminalError, Buffer, URL,
+    .replace(/\bexport\s+/g, "");
+  const plugin = runInNewContext(code + "\napplication", { modules, Session, error: terminalError, Buffer, URL,
     process: { env: { PATH: "C:\\bin", PRIVATE_CREDENTIAL: "not-for-child" }, once() {} }, console });
   const origin = "http://127.0.0.1:12345";
   const open = async (id = "panel-one") => {
-    const result = await plugin.invoke({ api: 3, input: { instanceId: id, rendererOrigin: origin, repositoryPath: "D:\\repo" } });
+    const result = await plugin.request("open", { instanceId: id, rendererOrigin: origin, repositoryPath: "D:\\repo" });
     assert.equal(result.ready, true); return new URL(result.url);
   };
   const issue = (url, method, options = {}) => {
@@ -82,7 +82,7 @@ function fixture() {
     };
     return { id, stream, streamUrl, messageUrl, message, disconnect: () => stream.emit("close") };
   };
-  const close = () => plugin.invoke({ api: 4, input: { instanceId: "panel-one" } });
+  const close = () => plugin.request("close", { instanceId: "panel-one" });
   return { plugin, peers, servers, open, issue, connect, close, origin };
 }
 
@@ -160,10 +160,10 @@ test("streams own separate terminals, reject invalid geometry and clean up disco
 test("repository changes affect new shells only; uninstall closes streams and server", async () => {
   const f = fixture(); const url = await f.open(); const first = f.connect(url);
   await first.message({ type: "create", cols: 80, rows: 24 });
-  await f.plugin.invoke({ api: 6, input: { instanceId: "panel-one", repositoryPath: "D:\\next" } });
+  await f.plugin.request("set_repository", { instanceId: "panel-one", repositoryPath: "D:\\next" });
   const second = f.connect(url); await second.message({ type: "create", cols: 80, rows: 24 });
   assert.equal(f.peers[0].options.cwd, "D:\\repo"); assert.equal(f.peers[1].options.cwd, "D:\\next");
-  assert.equal((await f.plugin.invoke({ api: 5, input: {} })).uninstalled, true);
+  assert.equal((await f.plugin.request("uninstall", {})).uninstalled, true);
   assert.equal(first.stream.ended, true); assert.equal(second.stream.ended, true); assert.equal(f.servers[0].closed, true);
 });
 
@@ -176,7 +176,7 @@ test("independent Host tabs snapshot the repo from the active-repository buffer 
   assert.deepEqual(f.peers.map(peer => peer.options.cwd), ["D:\\repo-A", "D:\\repo-B", "D:\\repo"]);
   assert.deepEqual([first.stream.frames[0].cwd, second.stream.frames[0].cwd, third.stream.frames[0].cwd],
     ["D:\\repo-A", "D:\\repo-B", "D:\\repo"]);
-  await f.plugin.invoke({ api: 6, input: { instanceId: "panel-one", repositoryPath: "D:\\repo-C" } });
+  await f.plugin.request("set_repository", { instanceId: "panel-one", repositoryPath: "D:\\repo-C" });
   assert.deepEqual(f.peers.map(peer => peer.options.cwd), ["D:\\repo-A", "D:\\repo-B", "D:\\repo"]);
   const fourth = f.connect(url); await fourth.message({ type: "create", cols: 80, rows: 24 });
   assert.equal(f.peers[3].options.cwd, "D:\\repo-C");
@@ -188,7 +188,7 @@ test("native exit HTTP transport overflow is recorded, stream ended and PTY disp
   await c.message({ type: "create", cols: 80, rows: 24 }); await c.message({ type: "attach" });
   c.stream.writableLength = 2 * 1024 * 1024 + 1;
   assert.doesNotThrow(() => f.peers[0].options.onExit({ exitCode: 7 }));
-  const errors = await f.plugin.invoke({ api: 1, input: {} });
+  const errors = await f.plugin.request("get_error", {});
   assert.ok(errors.some(error => error.operation === "exit_output" && /transport buffer exceeded/.test(error.message)));
   assert.equal(c.stream.ended, true); assert.equal(f.peers[0].calls.at(-1)[0], "dispose"); await f.close();
 });

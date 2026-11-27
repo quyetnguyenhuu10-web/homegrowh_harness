@@ -16,12 +16,12 @@ export const repository = resolve(fileURLToPath(new URL("..", import.meta.url)))
 
 // Install each independent owner before building and staging SDK artifacts.
 export const installOwners = Object.freeze([
-  ".", "host/desktop", "host/runtime", "package/error_contract", "package/desktop_protocol",
+  ".", "host/desktop", "host/renderer", "package/error_contract", "package/desktop_protocol",
   "package/file-explorer-icons", "package/chat-ui-react", "package/chat-client",
   "package/chat-presentation-core", "package/composer-selection-core",
   "package/conversation-timeline", "package/conversation-history-pager",
   "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/message_hub",
-  "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "package/plugin",
+  "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status",
   "lib/conversation-store", "package/session-persistence",
   "workspace-frontend", "lib/priority-transport", "lib/sequence-journal",
   "lib/sequence-replay", "package/tools", "plugins/chat-workspace", "tests/desktop-renderer",
@@ -37,11 +37,11 @@ export const sdkBuildOwners = Object.freeze([
   "package/composer-selection-core", "package/conversation-timeline",
   "package/conversation-history-pager", "package/native-file-lock",
   "package/file-change-ledger", "lib/mcp-workspace", "lib/session-runtime-v2",
-  "lib/parse-token", "lib/tool-status", "package/plugin", "lib/conversation-store",
+  "lib/parse-token", "lib/tool-status", "lib/conversation-store",
   "package/session-persistence",
   "lib/priority-transport",
   "lib/sequence-journal", "lib/sequence-replay", "package/harness-gateway",
-  "package/vendor-tab-ui", "host/runtime",
+  "package/vendor-tab-ui",
 ])
 
 export const npmCli = (root = repository, env = process.env) => {
@@ -137,7 +137,7 @@ export async function syncRendererSdkCopies({ root = repository } = {}) {
   const sdkNames = new Set(["@hh/error-contract", "@hh/desktop-protocol",
     "@hh/file-explorer-icons", "@hh/composer-selection-core",
     "@hh/chat-client", "@hh/chat-presentation-core", "@hh/chat-ui-react"])
-  for (const owner of ["workspace-frontend", "plugins/chat-workspace", "tests/desktop-renderer"])
+  for (const owner of ["host/renderer", "workspace-frontend", "plugins/chat-workspace", "tests/desktop-renderer"])
     await copyBuiltLocalDependencies(resolve(root), owner, sdkNames)
 }
 

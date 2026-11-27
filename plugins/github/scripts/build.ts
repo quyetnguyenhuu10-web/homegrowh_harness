@@ -148,3 +148,9 @@ if (!Object.keys(electronBuild.metafile.outputs).some(output =>
   throw new Error(`Electron entrypoint ${packageJson.main} does not match the built main process`)
 }
 console.log("GitHub demo built:", outdir)
+
+await (await import("node:fs/promises")).copyFile(new URL("../../standalone-http.mjs", import.meta.url), new URL("../dist/standalone-http.mjs", import.meta.url));
+
+await writeFile(resolve(outdir,"panel.html"),"<!doctype html>\n<html lang=\"vi\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GitHub</title><link rel=\"stylesheet\" href=\"./embedded.css\"><script defer src=\"./embedded.js\"></script></head><body data-hh-direct id=\"hh-extension-view\"></body></html>\n");
+
+await (await import("node:fs/promises")).rm(new URL("../dist/direct-child.mjs",import.meta.url),{force:true});

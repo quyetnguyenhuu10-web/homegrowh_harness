@@ -58,13 +58,17 @@ function Panel({ client, base, tabKey, registerRepository }: {
   const repositoryRef = useRef<string | null>(null)
   const appliedRefresh = useRef(0)
   useEffect(() => {
+    if (document.body?.hasAttribute("data-hh-direct")) {
+      if(status) void client.invoke("publish_tab_metadata",{epoch:status.epoch,name:selection?.split("/").pop()??null}).catch(onError)
+      return
+    }
     const icon = selection ? new URL("file-icon.svg", base) : null
     if (icon) icon.searchParams.set("name", selection!.split("/").pop() ?? selection!)
     window.dispatchEvent(new CustomEvent("hh:extension-tab-metadata", { detail: {
       extensionId: "open-file", tabKey, title: selection?.split("/").pop() ?? "Open File",
       faviconUrl: icon?.href ?? null, loading: false,
     } }))
-  }, [selection, base, tabKey])
+  }, [selection, base, tabKey, status, client, onError])
   const [loadKey, setLoadKey] = useState(0)
   const [refresh, setRefresh] = useState(0)
   const [fileRefresh, setFileRefresh] = useState(0)
@@ -74,6 +78,7 @@ function Panel({ client, base, tabKey, registerRepository }: {
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
     live.current = true
+    const direct = document.body?.hasAttribute("data-hh-direct")
     const load = (repositoryPath?: string) => {
       const key = repositoryPath?.replace(/\\/gu, "/").replace(/\/+$/u, "").toLowerCase()
       const force = refresh !== appliedRefresh.current
@@ -82,19 +87,21 @@ function Panel({ client, base, tabKey, registerRepository }: {
       const current = ++generation.current
       repositoryRef.current = key ?? null
       setStatus(null); setSelection(null); setChanges(null); setFilter(""); setSource(false)
-      setNoRepository(!repositoryPath)
-      if (!repositoryPath) return
+      setNoRepository(!repositoryPath && !direct)
+      if (!repositoryPath && !direct) return
       void (async () => {
         if (repositoryPath) await client.invoke("set_repository", { repositoryPath, force })
         if (current !== generation.current || !live.current) return
-        const next = await client.invoke<Status>("status")
+        const next = await client.invoke<Status | null>("status")
         if (current !== generation.current || !live.current) return
-        setStatus(next); setLoadKey(value => value + 1)
+        setStatus(next); setNoRepository(next === null); setLoadKey(value => value + 1)
       })().catch(cause => { if (live.current && current === generation.current) { repositoryRef.current = null; onError(cause) } })
     }
-    const unregister = registerRepository(value => load(value?.repositoryPath))
-    return () => { live.current = false; ++generation.current; unregister?.() }
-  }, [client, refresh, onError, registerRepository])
+    const events = direct ? new EventSource(new URL("repository-events",base)) : undefined
+    if (events) events.onmessage = () => load()
+    const unregister = direct ? undefined : registerRepository(value => load(value?.repositoryPath))
+    return () => { live.current = false; ++generation.current; unregister?.(); events?.close() }
+  }, [client, refresh, onError, registerRepository, base])
   useEffect(() => {
     if (!status) return
     let active = true
@@ -176,6 +183,11 @@ function PanelTabs({ base }: { base: string }) {
     return () => { listeners.current.delete(receive) }
   }, [])
   useLayoutEffect(() => {
+    if (document.body?.hasAttribute("data-hh-direct")) return () => {
+      for (const client of owned.values()) client.dispose()
+      owned.clear()
+      listeners.current.clear()
+    }
     const received = (value: { repositoryPath: string } | null) => {
       repositoryRef.current = value
       for (const listener of listeners.current) listener(value)

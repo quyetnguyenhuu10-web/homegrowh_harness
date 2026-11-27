@@ -37,6 +37,23 @@ function mockSource() {
   } }
 }
 
+test("transient SSE interruption invalidates activity immediately and requests catch-up on reconnect", () => {
+  const source = mockSource()
+  try {
+    const events: Array<{ type: string }> = []
+    const stop = createDesktopTransport("http://127.0.0.1:1234/token/", protocol)
+      .subscribe(event => events.push(event))
+    source.sources[0]!.onopen?.()
+    source.sources[0]!.readyState = 0
+    source.sources[0]!.onerror?.()
+    source.sources[0]!.onerror?.()
+    expect(events.map(event => event.type)).toEqual(["error"])
+    source.sources[0]!.onopen?.()
+    expect(events.map(event => event.type)).toEqual(["error", "resync_required"])
+    stop()
+  } finally { source.restore() }
+})
+
 test("large initial render is applied exactly once after all committed SSE fragments", () => {
   const source = mockSource()
   try {

@@ -6,7 +6,7 @@ import { error, object, isRequest, type Result } from "@hh/desktop-protocol"
 import { createHostEventFragmentDecoder } from "@hh/desktop-protocol/renderer-stream"
 import { normalize_error } from "@hh/error-contract"
 import { createNativeDocumentOwner } from "./native_document.owner.js"
-import type { HomePresentation } from "../renderers/application.contract.js"
+import type { HomePresentation } from "../../renderer/applications/application.contract.js"
 
 export const applicationTabs = ["home", "mcp", "personalization"] as const
 export type ApplicationTab = typeof applicationTabs[number]

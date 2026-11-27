@@ -395,7 +395,28 @@ impl SendApplication for WorkspaceSendApplication {
             };
             coordinator.agent_source(&id,"external_tool")?;
             if cancel.is_cancelled(){return Err(fault("external_tool","Send cancelled before Host operation"));}
-            self.extension_host.get().ok_or_else(||fault("extension_host","Extension Host is not bound"))?.call(command,&cancel).await
+            let result=self.extension_host.get().ok_or_else(||fault("extension_host","Extension Host is not bound"))?.call(command,&cancel).await?;
+            // A deployment receipt may carry the provider's model list. Apply
+            // it here, in the consumer that owns the catalog, rather than
+            // calling Workspace back from the independent extension process.
+            if name=="ExtensionDeploy" {
+                if let Some(models)=result.get("providerModels") {
+                    let extension=ext.ok_or_else(invalid)?;
+                    let prefix=match extension {
+                        "codex-gateway"=>"codex/",
+                        "antigravity"=>"antigravity/",
+                        _=>return Err(fault("extension_deploy","Unexpected provider models in deployment receipt")),
+                    };
+                    let owner=self.workspace.get().and_then(Weak::upgrade).ok_or_else(||fault("extension_deploy","Workspace unavailable"))?;
+                    owner.handle_host_models(&obj([
+                        ("method",st("models_register")),
+                        ("extensionId",st(extension)),
+                        ("prefixes",W::Array(vec![st(prefix)])),
+                        ("models",models.clone()),
+                    ])).await?;
+                }
+            }
+            Ok(result)
         })
     }
     fn conversation_tool(

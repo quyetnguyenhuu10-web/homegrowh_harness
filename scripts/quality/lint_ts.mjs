@@ -26,8 +26,6 @@ const groups = [
   ["Conversation Store tests", "lib/conversation-store/tests", false],
   ["Session Runtime library", "lib/session-runtime-v2/src"],
   ["Session Runtime library tests", "lib/session-runtime-v2/tests", false],
-  ["Plugin loader", "package/plugin/src"],
-  ["Plugin loader tests", "package/plugin/tests", false],
   ["Tools", "package/tools/src"],
   ["Tools tests", "package/tools/tests", false],
   ["Repo scripts", "scripts", false],

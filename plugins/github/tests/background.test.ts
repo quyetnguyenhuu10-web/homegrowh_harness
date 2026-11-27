@@ -28,7 +28,7 @@ test("Git Right Panel boot and Host-owned embedded frames match Chat Container",
   const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8")
   const theme = read("../../../package/chat-ui-react/src/presentation/chat_container/theme.css")
   const boot = read("../src/panel/boot.css")
-  const desktop = read("../../../host/desktop/src/desktop_shell.css")
+  const desktop = read("../../../host/renderer/src/desktop_shell.css")
   expect(theme).toContain("--md-conversation-bg: #101010")
   expect(boot).toMatch(/\.github-panel-boot\s*\{[^}]*background:\s*#101010;/)
   expect(desktop).toContain("background: #101010")

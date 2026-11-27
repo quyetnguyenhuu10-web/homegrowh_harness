@@ -25,7 +25,7 @@ export const installOwners = Object.freeze([
   "lib/parse-token",
   "lib/tool-status",
   "workspace-frontend",
-  "package/plugin",
+
   "plugins/chat-workspace",
   "tests/desktop-renderer",
   // The standalone native-Job CLI and OpenTUI child each own an independent
@@ -37,7 +37,7 @@ export const installOwners = Object.freeze([
 // Build SDK artifacts before packing them into the Desktop renderer and CLI.
 // Consumers never read another package's mutable source/dist via a junction.
 export const builtBeforeConsumers = new Set([
-  "package/error_contract", "package/desktop_protocol", "package/file-explorer-icons", "package/chat-ui-react", "package/chat-client", "package/chat-presentation-core", "package/composer-selection-core", "package/conversation-timeline", "package/conversation-history-pager", "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/conversation-store", "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "package/session-persistence", "package/plugin",
+  "package/error_contract", "package/desktop_protocol", "package/file-explorer-icons", "package/chat-ui-react", "package/chat-client", "package/chat-presentation-core", "package/composer-selection-core", "package/conversation-timeline", "package/conversation-history-pager", "package/native-file-lock", "package/file-change-ledger", "lib/mcp-workspace", "lib/conversation-store", "lib/session-runtime-v2", "lib/parse-token", "lib/tool-status", "package/session-persistence",
 ])
 const lockfileOwners = new Set(["lib/session-runtime-v2", "workspace-frontend", "plugins/chat-workspace", "tests/desktop-renderer"])
 /** Select before running npm, never recover from a failed ci with install.

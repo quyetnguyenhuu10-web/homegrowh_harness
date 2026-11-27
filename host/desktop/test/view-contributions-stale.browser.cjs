@@ -104,7 +104,7 @@ async function run() {
       webPreferences: { backgroundThrottling: false } })
     await win.loadURL(`${base}/host.html`)
     const bundle = buildSync({ stdin: {
-      contents: 'import { createViewContributionOwner } from "./host/desktop/src/view_contributions.owner.ts"; window.createViewContributionOwner = createViewContributionOwner;',
+      contents: 'import { createViewContributionOwner } from "./host/renderer/src/view_contributions.owner.ts"; window.createViewContributionOwner = createViewContributionOwner;',
       resolveDir: root, sourcefile: "view-contributions-test.ts", loader: "ts",
     }, bundle: true, format: "iife", platform: "browser", write: false,
     target: "chrome130" }).outputFiles[0].text

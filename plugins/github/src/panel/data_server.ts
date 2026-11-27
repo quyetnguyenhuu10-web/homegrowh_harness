@@ -3,6 +3,7 @@ import { createServer } from "node:http"
 import { readFile } from "node:fs/promises"
 import { extname, resolve, sep } from "node:path"
 import type { AddressInfo } from "node:net"
+import type { ServerResponse } from "node:http"
 import type { GitPanelServer } from "./data_server.contract.js";
 
 
@@ -22,6 +23,7 @@ export async function openGitPanelServer(
     ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
     ".woff2": "font/woff2", ".json": "application/json; charset=utf-8",
   }
+  const repositoryStreams = new Set<ServerResponse>()
   const server = createServer((request, response) => {
     const origin = request.headers.origin
     if (rendererOrigin && origin === rendererOrigin) {
@@ -37,6 +39,14 @@ export async function openGitPanelServer(
       const url = new URL(request.url ?? "/", "http://127.0.0.1")
       if (!url.pathname.startsWith(prefix)) { send(404, "Not found", "text/plain"); return }
       const relativePath = url.pathname.slice(prefix.length)
+      if (request.method === "GET" && relativePath === "repository-events") {
+        if (request.headers["sec-fetch-site"] !== "same-origin" || (origin !== undefined && origin !== rendererOrigin)) { send(403,"Forbidden","text/plain"); return }
+        response.writeHead(200,{"Content-Type":"text/event-stream","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.write("data: changed\n\n")
+        repositoryStreams.add(response)
+        response.on("close",()=>{repositoryStreams.delete(response)})
+        return
+      }
       if (relativePath === "api" && request.method === "OPTIONS") {
         if (!rendererOrigin || origin !== rendererOrigin ||
           request.headers["access-control-request-method"] !== "POST") {
@@ -96,9 +106,13 @@ export async function openGitPanelServer(
     })
   } catch (cause) { server.close(); throw cause }
   const address = server.address() as AddressInfo
+  if (rendererOrigin === "self") rendererOrigin = "http://127.0.0.1:" + address.port
   return {
     url: `http://127.0.0.1:${address.port}${prefix}panel.html`,
+    repositoryChanged() { for (const stream of repositoryStreams) stream.write("data: changed\n\n") },
     close: () => new Promise<void>((done, reject) => {
+      for (const stream of repositoryStreams) stream.end()
+      repositoryStreams.clear()
       server.close(error => error ? reject(error) : done())
       server.closeAllConnections()
     }),

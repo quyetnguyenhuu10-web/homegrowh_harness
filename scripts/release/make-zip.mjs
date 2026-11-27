@@ -14,7 +14,7 @@ const directory = join(parent, name);
 const manifest = JSON.parse(await readFile(join(directory, "distribution-manifest.json"), "utf8"));
 if (manifest.distribution !== "portable-preview" || manifest.platform !== "win32-x64")
   throw new Error("Not a verified Windows portable staging directory");
-const output = join(parent, `Homegrowh-Harness-${name}.zip`);
+const output = join(parent, `Homegrowth-Harness-${name}.zip`);
 if (existsSync(output)) throw new Error(`Archive already exists, refusing overwrite: ${output}`);
 const run = promisify(execFile);
 await run("tar.exe", ["-a", "-c", "-f", output, "-C", parent, name],

@@ -4,19 +4,6 @@ let parse
 import {location} from './source_inventory.mjs'
 
 const staticString=node=>node?.type==='StringLiteral'?node.value:node?.type==='TemplateLiteral'&&node.expressions.length===0?node.quasis.map(q=>q.value.cooked??q.value.raw).join(''):null
-// The plugin manifest loader necessarily resolves new modules at runtime.
-// This is ONE reviewed boundary, not a general exception for import(expr).
-// Require the exact owned file, enclosing operation, awaited module binding,
-// and pathToFileURL(entryPath).href expression; changed/new loaders fail closed.
-function approvedManifestPluginImport(file,source,ancestors){
- if(file.file!=='package/plugin/src/loader/registry.ts')return false
- if(source?.type!=='MemberExpression'||source.computed||source.property?.name!=='href')return false
- const call=source.object
- if(call?.type!=='CallExpression'||call.callee?.type!=='Identifier'||call.callee.name!=='pathToFileURL'||call.arguments.length!==1||call.arguments[0]?.type!=='Identifier'||call.arguments[0].name!=='entryPath')return false
- const awaitNode=ancestors.at(-1),binding=ancestors.at(-2)
- if(awaitNode?.type!=='AwaitExpression'||binding?.type!=='VariableDeclarator'||binding.id?.type!=='Identifier'||binding.id.name!=='module'||binding.init!==awaitNode)return false
- return ancestors.some(n=>n.type==='FunctionDeclaration'&&n.id?.name==='loadPlugin')
-}
 function pureType(node){
  if(!node)return true
  if(node.type==='VariableDeclaration'&&node.declare===true)return node.declarations.every(d=>d.init===null)
@@ -36,15 +23,9 @@ export function parseTypeScript(file,add){
  file.facadeOnly=ast.program.body.every(n=>['ImportDeclaration','ExportAllDeclaration','EmptyStatement'].includes(n.type)||n.type==='ExportNamedDeclaration'&&!n.declaration)
  const refs=[],importAliases=new Map(),requireNames=new Set(['require']),loaderNames=new Set(['eval','Function']),opaqueNames=new Set()
  const parentStack=[]
- let acceptedManifestImport=false
  const ref=(node,kind,typeOnly=false)=>{
   const specifier=staticString(node)
   if(specifier===null){
-   if(kind==='dynamic-import'&&!acceptedManifestImport&&approvedManifestPluginImport(file,node,parentStack)){
-    acceptedManifestImport=true
-    file.approvedExceptions=[{rule:'TS_DYNAMIC_DEPENDENCY',line:node.loc?.start.line??1,kind,reason:'Validated plugin manifest entry loaded by PluginRegistry.loadPlugin'}]
-    return
-   }
    add('TS_DYNAMIC_DEPENDENCY',file.file,node?.loc?.start.line??1,'Computed module dependency cannot be checked soundly',{kind});return
   }
   refs.push({specifier,kind,typeOnly,line:node.loc?.start.line??1,column:node.loc?.start.column+1||1})

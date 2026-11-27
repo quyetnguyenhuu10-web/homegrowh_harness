@@ -18,18 +18,18 @@ const staticFiles = new Map([
   ["/homegrowth_harness.svg", "homegrowth_harness.svg"],
 ]);
 const sourceCss = new Map([
-  ["/source/desktop_shell.css", "host/desktop/src/desktop_shell.css"],
+  ["/source/desktop_shell.css", "host/renderer/src/desktop_shell.css"],
   ["/source/browser.css", "plugins/browser/src/panel/embedded.css"],
-  ["/source/extension_tabs.css", "host/desktop/src/extension_tabs.css"],
-  ["/source/extension_workspace.css", "host/desktop/src/extension_workspace.css"],
+  ["/source/extension_tabs.css", "host/renderer/src/extension_tabs.css"],
+  ["/source/extension_workspace.css", "host/renderer/src/extension_workspace.css"],
 ]);
 const sourceFiles = new Map([
-  ["tabs", "host/desktop/src/extension_tabs.css"],
+  ["tabs", "host/renderer/src/extension_tabs.css"],
   ["rail", "package/chat-ui-react/src/presentation/navigation/home_rail.css"],
   ["browser", "plugins/browser/src/panel/embedded.ts"],
   ["chat", "package/chat-ui-react/src/presentation/chat_container/theme.css"],
   ["review", "plugins/github/src/changes/changes.public.tsx"],
-  ["shell", "host/desktop/src/desktop_shell.css"],
+  ["shell", "host/renderer/src/desktop_shell.css"],
 ]);
 function asset(path) {
   if (staticFiles.has(path)) {

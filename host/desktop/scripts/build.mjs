@@ -1,10 +1,10 @@
 import { build } from "esbuild"
 import { existsSync } from "node:fs"
-import { cp, copyFile, mkdir, readFile, realpath } from "node:fs/promises"
+import { cp, copyFile, mkdir, realpath } from "node:fs/promises"
 import { spawn, spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
-import { parse } from "smol-toml"
+import { extensionBuildDirectories } from "../../../scripts/extension-build-inputs.mjs"
 import { installedBinDirectory } from "../../../scripts/runtime-install.mjs"
 import { syncRendererSdkCopies } from "../../../scripts/bootstrap-dependencies.mjs"
 const root = fileURLToPath(new URL("..", import.meta.url))
@@ -24,17 +24,14 @@ const npmBuild = cwd => new Promise((done, fail) => {
   child.once("close", (code, signal) => code === 0 ? done() :
     fail(Error(`Build failed in ${cwd}: exit=${code}, signal=${signal}`)))
 })
-// Build independent Session/SQLite/MCP libraries. Only the Chat Workspace
-// descriptor is a plugin; native Session/PTY workers retain real IPC.
-// The managed worker imports @hh/plugin/dist; rebuild its loader and manifest
-// schema before launching any extension (including standalone process mode).
+// Build independent Session/SQLite/MCP libraries and direct extension apps.
 await npmBuild(`${root}/../../package/error_contract`)
 // npm file: dependencies can be copied, rather than symlinked, on Windows.
 // Keep the Host's public protocol artifact synchronized before bundling its
 // main/preload pair (especially the draft-surface/selection contract).
 const protocolPackage = resolve(root, "../../package/desktop_protocol")
 await npmBuild(protocolPackage)
-for (const owner of [root, resolve(root, "../runtime"), resolve(root, "../../workspace-frontend"),
+for (const owner of [root, resolve(root, "../renderer"), resolve(root, "../../workspace-frontend"),
   resolve(root, "../../plugins/chat-workspace")]) {
   const installedProtocol = resolve(owner, "node_modules/@hh/desktop-protocol")
   if (existsSync(installedProtocol) && await realpath(installedProtocol) !== await realpath(protocolPackage)) {
@@ -42,8 +39,6 @@ for (const owner of [root, resolve(root, "../runtime"), resolve(root, "../../wor
     await cp(resolve(protocolPackage, "dist"), resolve(installedProtocol, "dist"), { recursive: true, force: true })
   }
 }
-await npmBuild(`${root}/../../package/plugin`)
-await npmBuild(resolve(root, "../runtime"))
 await npmBuild(`${root}/../../lib/session-runtime-v2`)
 await npmBuild(`${root}/../../lib/conversation-store`)
 // The native Tool Runtime launches the deployed worker in the installed bin/, NOT
@@ -66,18 +61,7 @@ for (const relativePath of [
   await copyFile(resolve(toolPackage, relativePath), resolve(deployedToolWorker, relativePath))
 }
 await copyFile(resolve(toolPackage, "package.json"), resolve(deployedToolWorker, "package.json"))
-const extensionConfig = parse(await readFile(resolve(root, "../../configs/extension.toml"), "utf8"))
-if (extensionConfig.version !== 1 || !Array.isArray(extensionConfig.extension))
-  throw Error("Invalid configs/extension.toml")
-const extensionNames = new Set()
-for (const item of extensionConfig.extension) {
-  if (typeof item?.id !== "string" || !/^[a-z][a-z0-9-]*$/.test(item.id) ||
-    extensionNames.has(item.id)) throw Error("Invalid or duplicate extension package id")
-  extensionNames.add(item.id)
-  if (item.view === "service.models") continue // Data-only provider, no UI assets.
-  // Build each declared extension at its own package boundary.
-  const packageDirectory = typeof item.directory === "string"
-    && /^[a-z][a-z0-9_-]*$/.test(item.directory) ? item.directory : item.id
+for (const packageDirectory of extensionBuildDirectories) {
   await npmBuild(resolve(root, "../../plugins", packageDirectory))
 }
 await mkdir(`${root}/dist`, { recursive: true })

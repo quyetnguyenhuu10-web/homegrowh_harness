@@ -1,9 +1,9 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { readFile, readdir, writeFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { constants, createReadStream, existsSync } from "node:fs";
+import { copyFile, readFile, readdir, writeFile } from "node:fs/promises";
+import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceRoot } from "./audit.mjs";
 
@@ -35,7 +35,6 @@ const criticalPaths = {
   workspaceBackend: join(stage, "resources/app/bin/hh-chat-backend.exe"),
   vendorBackend: join(stage, "resources/app/bin/hh-vendor-backend.exe"),
   hostRuntime: join(stage, "resources/app/bin/hh-host-runtime.exe"),
-  executionWorker: join(stage, "resources/app/host/runtime/runtime/execution_worker.mjs"),
   workspaceFrontend: join(stage, "resources/app/workspace-frontend/dist/index.html"),
   workspaceFrontendServer: join(stage, "resources/app/workspace-frontend/server.mjs"),
   workspaceFrontendSurface: join(stage, "resources/app/workspace-frontend/surface-process.mjs"),
@@ -72,8 +71,12 @@ const version = manifest.appVersion;
 if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version))
   throw new Error("Unsupported installer version");
 // Every release has an explicit version and never overwrites earlier Setup files.
-const output = resolve(sourceRoot, "build/release-dist", `Homegrowh-Harness-Setup-${version}-win-x64.exe`);
-if (existsSync(output)) throw new Error(`Installer already exists: ${output}`);
+const output = resolve(sourceRoot, "build/release-dist", `Homegrowth-Harness-Setup-${version}-win-x64.exe`);
+const legacyOutput = resolve(sourceRoot, "build/release-dist", `Homegrowh-Harness-Setup-${version}-win-x64.exe`);
+// Older installed updaters look for the misspelled asset name. Publish a
+// byte-identical compatibility copy; never replace a previous release.
+for (const file of [output, `${output}.sha256`, legacyOutput, `${legacyOutput}.sha256`])
+  if (existsSync(file)) throw new Error(`Installer artifact already exists: ${file}`);
 const script = fileURLToPath(new URL("./installer.nsi", import.meta.url));
 const numericVersion = version.split("-")[0].split(".").map(Number);
 if (numericVersion.some(part => part > 65535)) throw new Error("Windows version fields exceed 65535");
@@ -99,4 +102,6 @@ await new Promise((done, fail) => {
 });
 const digest = await sha(output);
 await writeFile(`${output}.sha256`, `${digest} *${output.split(/[\\/]/).at(-1)}\n`, { flag: "wx" });
-console.log(JSON.stringify({ ok: true, output, sha256: digest, source: stage }, null, 2));
+await copyFile(output, legacyOutput, constants.COPYFILE_EXCL);
+await writeFile(`${legacyOutput}.sha256`, `${digest} *${basename(legacyOutput)}\n`, { flag: "wx" });
+console.log(JSON.stringify({ ok: true, output, legacyOutput, sha256: digest, source: stage }, null, 2));

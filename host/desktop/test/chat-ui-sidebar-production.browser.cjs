@@ -62,7 +62,7 @@ async function run(){
   app.setPath("userData",resolve(temp,"profile-"+vendorId))
   const bundle=(src,dest)=>buildSync({entryPoints:[resolve(root,src)],
     bundle:true,format:"cjs",platform:"node",external:["electron","bun:sqlite"],
-    loader:{".css":"text"},outfile:resolve(temp,dest)})
+    loader:{".css":"text",".svg":"dataurl"},outfile:resolve(temp,dest)})
   bundle("host/desktop/src/desktop_preload.public.ts","preload.cjs")
   bundle("host/desktop/src/chat_surface_preload.public.ts","chat_surface_preload.cjs")
   bundle("host/desktop/src/workspace_frontend_preload.public.ts","workspace_frontend_preload.cjs")

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { Window } from "happy-dom"
-import { createExtensionTabs } from "../src/extension_tabs.owner.js"
-import { installRightPanelHeaderToggle } from "../src/right_panel_header.owner.js"
-import type { ExtensionEntry } from "../src/extension_catalog.owner.js"
+import { createExtensionTabs } from "../../renderer/src/extension_tabs.owner.js"
+import { installRightPanelHeaderToggle } from "../../renderer/src/right_panel_header.owner.js"
+type ExtensionEntry = {id:string;name:string;icon:string;installed?:boolean;iconUrl?:string;[key:string]:unknown}
+const updateTabs = (tabs: ReturnType<typeof createExtensionTabs>, entries: ExtensionEntry[]) => tabs.update(entries.filter(e=>e.installed!==false).map(e=>({id:e.id,title:e.name,icon:e.iconUrl??"http://127.0.0.1:4567/icon.svg"})))
 
 test("Host tabs navigate installed extensions, expose a New tab directory, and keep distinct tab identities", () => {
   const win = new Window()
@@ -21,8 +22,9 @@ test("Host tabs navigate installed extensions, expose a New tab directory, and k
       home: () => { calls.push("home"); select(null) },
       refresh: () => { calls.push("refresh") },
       close: id => { calls.push("close:" + id) },
+      searchClose: () => {}, searchActivate: () => {}, searchSubmit: () => {},
     })
-    tabs.update([
+    updateTabs(tabs, [
       { id: "github", name: "Git View", description: "Diff", icon: "git",
         view: "right.panel", installed: true, overview: { label: "Changes" } },
       { id: "terminal", name: "Terminal", description: "Shell", icon: "terminal",
@@ -32,7 +34,6 @@ test("Host tabs navigate installed extensions, expose a New tab directory, and k
     ] as ExtensionEntry[])
     expect(document.querySelectorAll(".hh-extension-home-entry")).toHaveLength(3)
     expect(document.querySelector(".hh-extension-home-entry")?.textContent).toBe("Changes")
-    expect(document.querySelector('.hh-extension-home-entry[data-extension-id="extensions"]')?.textContent).toBe("Extensions")
     expect(document.querySelectorAll(".hh-extension-tab")).toHaveLength(1)
     expect(document.querySelector(".hh-extension-tab-select > svg")?.childElementCount).toBe(4)
     expect(document.getElementById("hh-extension-home")?.textContent).not.toContain("Tools")
@@ -52,17 +53,10 @@ test("Host tabs navigate installed extensions, expose a New tab directory, and k
     expect(calls).toContain("close:terminal")
     expect(document.querySelectorAll(".hh-extension-tab")).toHaveLength(1)
     expect(document.querySelector('.hh-extension-tab[data-active="true"]')?.textContent).toBe("Git View")
-    document.querySelector<HTMLButtonElement>(".hh-extension-tab-add")!.click()
-    document.querySelector<HTMLButtonElement>('.hh-extension-home-entry[data-extension-id="extensions"]')!.click()
-    expect(calls.at(-1)).toBe("extensions")
-    expect(document.querySelectorAll(".hh-extension-tab")).toHaveLength(2)
-    expect(document.querySelector('.hh-extension-tab[data-active="true"]')?.textContent).toBe("Extensions")
-    document.querySelector<HTMLButtonElement>('.hh-extension-tab[data-active="true"] .hh-extension-tab-close')!.click()
-    expect(calls).not.toContain("close:extensions")
     expect(document.querySelector(".hh-extension-search-button")).toBeNull()
     expect(document.querySelector(".hh-extension-search-settings")).toBeNull()
     expect(document.querySelector(".hh-extension-searchbar")?.children).toHaveLength(2)
-    const chrome = readFileSync(new URL("../src/extension_tabs.css", import.meta.url), "utf8")
+    const chrome = readFileSync(new URL("../../renderer/src/extension_tabs.css", import.meta.url), "utf8")
     expect(chrome).toMatch(/\.hh-extension-navigation\s*\{[^}]*height:34px/)
     expect(chrome).toMatch(/#hh-host-panel \.hh-extension-nav-button\s*\{[^}]*width:28px; height:28px/)
     expect(chrome).toMatch(/#hh-host-panel \.hh-extension-searchbar input\s*\{[^}]*height:34px/)
@@ -72,7 +66,7 @@ test("Host tabs navigate installed extensions, expose a New tab directory, and k
     }
     document.querySelector<HTMLButtonElement>(".hh-extension-nav-button:last-child")!.click()
     expect(calls.at(-1)).toBe("refresh")
-    tabs.update([{ id: "terminal", name: "Terminal", description: "", icon: "terminal",
+    updateTabs(tabs, [{ id: "terminal", name: "Terminal", description: "", icon: "terminal",
       view: "right.panel", installed: true }] as ExtensionEntry[])
     expect(document.querySelectorAll(".hh-extension-tab")).toHaveLength(1)
     expect(document.querySelector(".hh-extension-tab")?.textContent).toContain("New tab")
@@ -105,7 +99,7 @@ test("Overview activation preserves the current Host tab and reopening returns t
       searchActivate: () => undefined,
       searchClose: () => undefined,
     })
-    tabs.update(["alpha", "beta"].map(id => ({
+    updateTabs(tabs, ["alpha", "beta"].map(id => ({
       id, name: id.toUpperCase(), description: id, icon: "git", installed: true,
       view: "right.panel",
     })) as ExtensionEntry[])
@@ -168,7 +162,7 @@ test("independent registration permits multiple keyed Open File tabs and X close
       searchClose: (id, key) => { pages.push("close:" + id + ":" + key) },
       tabModeOf: id => id === "open-file" ? "independent" : undefined,
     })
-    tabs.update([{ id: "open-file", name: "Open File", description: "files", icon: "file",
+    updateTabs(tabs, [{ id: "open-file", name: "Open File", description: "files", icon: "file",
       installed: true, view: "right.panel", tabMode: "independent", switchLifecycle: "dispose" }] as ExtensionEntry[])
     tabs.select("open-file")
     const first = document.querySelector<HTMLElement>('.hh-extension-tab[data-active="true"]')!.dataset.tabKey!
@@ -222,7 +216,7 @@ test("Overview opens a fresh independent page without blanking or replacing the 
       searchClose: (id, key) => { closed.push(id + ":" + key) },
       tabModeOf: id => id === "alpha" ? "independent" : undefined,
     })
-    tabs.update([{ id: "alpha", name: "Alpha", description: "", icon: "file",
+    updateTabs(tabs, [{ id: "alpha", name: "Alpha", description: "", icon: "file",
       installed: true, view: "right.panel", tabMode: "independent", switchLifecycle: "dispose" }] as ExtensionEntry[])
     expect(tabs.openNewPage("alpha")).toBe(true)
     const first = document.querySelector<HTMLElement>('.hh-extension-tab[data-active="true"]')!.dataset.tabKey!
@@ -275,7 +269,7 @@ test("Host retains the URL of a normal Browser tab for remount recovery, with X 
       searchClose: (_id, key) => { closed.push(key) },
       lifecycleOf: () => "dispose",
     })
-    tabs.update([{ id: "browser", name: "Browser", description: "Web", icon: "browser",
+    updateTabs(tabs, [{ id: "browser", name: "Browser", description: "Web", icon: "browser",
       installed: true, view: "right.panel", capability: "panel.browser", switchLifecycle: "dispose" },
     { id: "other", name: "Other", description: "", icon: "git",
       installed: true, view: "right.panel" }] as ExtensionEntry[])
@@ -312,7 +306,7 @@ test("Host retains the URL of a normal Browser tab for remount recovery, with X 
   }
 })
 
-test("Browser uninstall erases its Host tab URL/title and reinstall starts empty", () => {
+test("Browser process disappearance clears its Host tab URL/title and reappearance starts empty", () => {
   const win = new Window()
   const previous = globalThis.document
   Object.defineProperty(globalThis, "document", { configurable: true, value: win.document })
@@ -329,9 +323,9 @@ test("Browser uninstall erases its Host tab URL/title and reinstall starts empty
       view: "right.panel", capability: "panel.browser", installed,
       switchLifecycle: "dispose",
     }] as ExtensionEntry[]
-    tabs.update(browser(false))
-    expect(document.querySelectorAll(".hh-extension-home-entry")).toHaveLength(1) // Extensions store only.
-    tabs.update(browser(true))
+    updateTabs(tabs, browser(false))
+    expect(document.querySelectorAll(".hh-extension-home-entry")).toHaveLength(1)
+    updateTabs(tabs, browser(true))
     expect(document.querySelectorAll(".hh-extension-home-entry")).toHaveLength(2)
     tabs.select("browser")
     const key = tabs.activeBrowserPage("browser")!.key
@@ -341,10 +335,10 @@ test("Browser uninstall erases its Host tab URL/title and reinstall starts empty
       url: "https://www.youtube.com/watch?v=old",
     } }))
     expect(tabs.activeBrowserPage("browser")!.url).toBe("https://www.youtube.com/watch?v=old")
-    tabs.update(browser(false))
+    updateTabs(tabs, browser(false))
     expect(tabs.activeBrowserPage("browser")).toBeNull()
     expect(document.querySelector(".hh-extension-tab")?.textContent).toContain("New tab")
-    tabs.update(browser(true))
+    updateTabs(tabs, browser(true))
     tabs.select("browser")
     expect(tabs.activeBrowserPage("browser")!.url).toBeUndefined()
     expect(document.querySelector(".hh-extension-tab")?.textContent).toContain("Tab mới")
@@ -373,9 +367,9 @@ test("One Host tab owner enforces retain/dispose for all ordinary and search tab
         searchSubmit: (id, key) => { calls.push("create:" + id + ":" + key) },
         searchActivate: (id, key) => { calls.push("activate:" + id + ":" + key) },
         searchClose: (id, key) => { calls.push("dispose-page:" + id + ":" + key) },
-        lifecycleOf: id => id === "browser" ? mode : undefined,
+        lifecycleOf: () => mode,
       })
-      tabs.update([{ id: "browser", name: "Browser", description: "Web", icon: "browser",
+      updateTabs(tabs, [{ id: "browser", name: "Browser", description: "Web", icon: "browser",
         installed: true, searchFallback: true, view: "right.panel", switchLifecycle: mode },
       { id: "other", name: "Other", description: "", icon: "git",
         installed: true, view: "right.panel", switchLifecycle: mode }] as ExtensionEntry[])
@@ -411,14 +405,14 @@ test("One Host tab owner enforces retain/dispose for all ordinary and search tab
 })
 
 test("Host owns one fixed Right Panel action outside its collapsible panel and ChatContainer", () => {
-  const source = readFileSync(new URL("../src/desktop_preload.public.ts", import.meta.url), "utf8")
-  const panel = readFileSync(new URL("../src/extension_panel.css", import.meta.url), "utf8")
-  const chrome = readFileSync(new URL("../src/extension_tabs.css", import.meta.url), "utf8")
-  const host = readFileSync(new URL("../src/desktop_shell.css", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../../renderer/src/renderer_bootstrap.public.ts", import.meta.url), "utf8")
+  const panel = readFileSync(new URL("../../renderer/src/extension_panel.css", import.meta.url), "utf8")
+  const chrome = readFileSync(new URL("../../renderer/src/extension_tabs.css", import.meta.url), "utf8")
+  const host = readFileSync(new URL("../../renderer/src/desktop_shell.css", import.meta.url), "utf8")
   expect(source).toContain('id="hh-extension-tabs"')
   expect(source).toContain('id="hh-host-right-toggle"')
   expect(source).toMatch(/<div class="hh-right-panel-split"[\s\S]*?<\/div>\s*<button id="hh-host-right-toggle"/)
-  const toggle = readFileSync(new URL("../src/right_panel_header.owner.ts", import.meta.url), "utf8")
+  const toggle = readFileSync(new URL("../../renderer/src/right_panel_header.owner.ts", import.meta.url), "utf8")
   expect(source).toContain('installRightPanelHeaderToggle')
   expect(toggle).toContain("hh:host-right-panel-toggle")
   expect(toggle).not.toContain("original.click()")
@@ -428,9 +422,7 @@ test("Host owns one fixed Right Panel action outside its collapsible panel and C
   expect(chrome).toMatch(/\.extension-home\s*\{[^}]*background:var\(--md-conversation-bg,#101010\)/)
   expect(chrome).toMatch(/\.hh-extension-home-entry\s*\{[^}]*background:#292929/)
   expect(chrome).toContain('.hh-extension-home-entry:hover { background:#383838; }')
-  const catalog = readFileSync(new URL("../src/extension_workspace.css", import.meta.url), "utf8")
-  expect(catalog).toMatch(/#hh-extension-catalog \.extension-entry\s*\{[^}]*background: transparent/)
-  expect(catalog).toMatch(/#hh-extension-catalog \.extension-entry:hover:not\(:has\(\.extension-install-button:hover\)\)\s*\{ background: transparent; \}/)
+  const catalog = readFileSync(new URL("../../renderer/src/extension_workspace.css", import.meta.url), "utf8")
   expect(chrome).not.toContain("#171717")
   // Tabs divide the available strip equally up to 156px, shrink no further
   // than 122px, and fade/scroll only their clipped labels.
@@ -439,7 +431,7 @@ test("Host owns one fixed Right Panel action outside its collapsible panel and C
   expect(chrome).toContain(".hh-extension-tab-title.is-overflowing")
   expect(chrome).toContain("hh-extension-tab-title-reveal")
   expect(chrome).toContain("calc(100% - 18px)")
-  const tabs = readFileSync(new URL("../src/extension_tabs.owner.ts", import.meta.url), "utf8")
+  const tabs = readFileSync(new URL("../../renderer/src/extension_tabs.owner.ts", import.meta.url), "utf8")
   expect(tabs).toContain("TAB_TITLE_SPEED_PX_PER_SECOND = 36")
   expect(tabs).toContain("text.scrollWidth - viewport.clientWidth")
   expect(tabs).toContain('new ResizeObserver(syncTitleOverflow)')

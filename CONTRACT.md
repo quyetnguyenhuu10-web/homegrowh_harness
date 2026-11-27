@@ -211,6 +211,20 @@ Native child chỉ nhận các biến hệ thống Windows cùng PATH/PATHEXT đ
 home/cache/temp được đặt trong workspace, không copy môi trường credential của host.
 Terminal vẫn thuộc resident runtime/conversation và sống qua việc đóng Session.
 
+**Terminal resident generation/lifetime (Windows).** Khi có Desktop delta route,
+pipe resident là `hh-terminal-v2-<conversation>-g-<sha256(endpoint + NUL + address)>`;
+SHA-256 dùng byte UTF-8 và hex thường. Native Broker và Workspace terminal control
+phải dùng cùng phép định danh. Không reconnect/rebind daemon của generation cũ.
+Broker truyền thêm delta endpoint làm startup argument sau tên pipe; resident
+pin OS process HANDLE của named-pipe server đó, không nhận PID từ model.
+Hub do Workspace sở hữu: khi Hub process kết thúc (kể cả EOF sau backend crash),
+resident phát cancellation cho worker của chính nó, đánh thức IPC và thực hiện
+registry cleanup tuần tự. Không polling, không kill daemon của installation khác.
+Client/Session disconnect không phải owner exit. Client không có delta route giữ
+pipe/lifecycle CLI độc lập trước đây. Giữ nguyên wire envelope version 1, kiểm tra
+owner/workspace/runtime/route và quyền sandbox; phải rebuild/deploy đồng bộ Broker,
+resident/multicall image và Workspace khi cập nhật quy tắc pipe/startup này.
+
 ### Native processing-loop correlation
 
 Mỗi lần native Session V2 `register_session` cấp một `loop_id` opaque mới bằng
@@ -319,128 +333,19 @@ Không được trả đồng thời một success value có nghĩa và một er
 - [`lib/sandbox/include/sandbox_error_contract.h`](lib/sandbox/include/sandbox_error_contract.h)
 - [`lib/secrets/include/secrets`](lib/secrets/include/secrets)
 - [`package/error_contract/error.mjs`](package/error_contract/error.mjs)
-- [`package/plugin/src/result.ts`](package/plugin/src/result.ts)
-- [`package/plugin/src/error.ts`](package/plugin/src/error.ts)
-- [`plugins/session-api/src/error.ts`](plugins/session-api/src/error.ts)
 - [`lib/message_hub/tests/message_hub_tests.cpp`](lib/message_hub/tests/message_hub_tests.cpp) — IPC transport regressions.
 
-## 3. Plugin phải tuân thủ giao thức plugin
+## 3. Extension độc lập qua HTTP
 
-Plugin không phải code được host hiểu riêng. Plugin phải tự khai báo cách host
-gọi nó qua `plugin.json`, và implementation phải tuân thủ manifest đó.
+Mỗi extension là một tiến trình độc lập tự sở hữu HTTP server loopback, UI, tài nguyên và API nghiệp vụ. Manager khởi chạy tiến trình trực tiếp và đọc đúng một dòng JSON startup `{"origin":"http://127.0.0.1:<port>"}`. Đóng stdin của tiến trình yêu cầu shutdown; không dùng stdin/stdout để gọi RPC.
 
-Contract tối thiểu:
-
-```text
-plugin.json
-  -> id/version/api_version
-  -> execution/lifecycle/sandbox/references
-  -> apis[]: id + name + input schema + output schema
-  -> data
-
-module entry
-  -> export const plugin
-  -> plugin.invoke({ api, input })
-```
-
-Luật:
-
-- `plugin.json` là public machine-readable contract của plugin.
-- Manifest phải hợp lệ theo schema chung; không thêm giao thức riêng ngoài
-  contract rồi bắt generic host phải hiểu implementation.
-- `api_version` phải tương thích host.
-- API `id` và `name` phải duy nhất.
-- Host resolve API từ manifest và validate `input`/`output`; host không đọc
-  implementation để đoán cách gọi.
-- Module entry phải export `plugin.invoke(request)`.
-- `execution.entry` phải nằm trong thư mục plugin.
-- Mọi plugin phải có `get_error` đúng contract loader yêu cầu: input object rỗng,
-  output là array lỗi theo HHError contract.
-- API đặc thù nằm trong `apis[]`/`data`; phần generic không được hardcode từng plugin.
-
-### Local plugin composition — đích chuyển Chat Workspace sang package
-
-- Đích kiến trúc là `package/chat-workspace` compose public API của các plugin
-  độc lập. Trong giai đoạn chuyển tiếp, Chat Workspace hiện có được gọi public
-  local facade của plugin qua package/root entry được công bố, không import
-  `src/`, `dist/` chi tiết hoặc dùng private registry. Không bắt buộc một lời gọi
-  trong cùng process phải vòng qua Plugin Service/Message Hub.
-- Local facade phải khai báo input/output/error và owner/lifecycle rõ ràng;
-  callback trong cùng scope được phép. Manifest và `plugin.invoke` vẫn là
-  contract cho Loader/Service; không loại bỏ validation hoặc đổi Session policy.
-  Quy định Service phía dưới tiếp tục áp dụng cho các client dùng Service.
-- Plugin độc lập không phụ thuộc implementation/state của Chat Workspace.
-  Composition giữ session flow đúng owner hiện hành. IPC vẫn bắt buộc tại các
-  boundary process có protocol riêng (native Session, MCP runtime, PTY).
-- Bước MCP: `lib/mcp-workspace` sở hữu config/connection choice, catalog,
-  revision/generation và lifecycle peer; public local API `createMcpManager`
-  được Chat Workspace gọi trực tiếp. MCP không còn manifest plugin; Host không
-  import thư viện này và native peer do `package/chat-workspace` inject.
-
-### Host ↔ extension: không có source dependency
-
-- `host/**` và `plugins/**` không được import/include mã của nhau ở cả hai
-  chiều, kể cả public entry của extension/Host, type-only import, re-export,
-  dynamic import, require hoặc mã test. Không dùng barrel trung gian để lách.
-- Hai bên giao tiếp bằng API công khai: capability/`invoke`, Host bridge hoặc
-  IPC có contract rõ ràng. Các type/protocol dùng chung thuộc public package
-  trung lập (ví dụ `@hh/desktop-protocol`, `@hh/plugin/protocol`), không re-export
-  implementation hay type riêng của Host/extension.
-- Host được resolve manifest/assets và yêu cầu Plugin Service nạp extension theo
-  lifecycle; đây không phải quyền import trực tiếp implementation vào Host.
-- `check:architecture` / `verify:quick` / `verify:semantic` chặn dependency trực
-  tiếp qua ownership gate; `check:source` còn kiểm tra graph qua facade/contract.
-
-### Plugin Service capability boundary (V2 Host)
-
-- `package/plugin/src/service/` là **owner của capability registry và các plugin instance**;
-  `package/plugin/src/loader/` cùng các public Loader API là implementation
-  của cùng package `@hh/plugin`; Host không gọi trực tiếp các Loader API.
-  Host/Session client **không import Plugin Loader**, kể cả Loader-specific types.
-- Manifest được phép khai báo `capabilities.provides[]` và `capabilities.requires[]`.
-  Mỗi capability trong `provides[]` phải liệt kê danh sách `apis[]` được phép gọi
-  (tên operation); mỗi API plugin thuộc đúng một capability. Service kiểm tra
-  danh sách ở startup và không cho handle của capability này gọi API của
-  capability khác, kể cả khi hai capability cùng do một plugin cung cấp.
-  Plugin không khai báo `capabilities` vẫn hợp lệ với Loader cũ, nhưng không
-  được tự suy diễn thành provider của Service.
-- Service phát hiện provider từ manifest; **mỗi capability có đúng một provider**.
-  Không chọn tùy tiện khi trùng provider, thiếu dependency, sai phiên bản hoặc
-  gặp dependency cycle. Khi có `version`, đối chiếu chính xác; không ngầm áp dụng
-  range/fallback. Phiên bản cung cấp mặc định là `manifest.version`.
-- Client gửi `resolve(capability, version?)` qua Message Hub đến
-  `plugin.service.requests`. Kết quả là API descriptors theo capability và
-  opaque `instance_id` + `generation`, **không trả manifest path hoặc Loader
-  handle**. Mỗi capability có một instance identity riêng, dù chung plugin.
-  `invoke(operation, inputObject)` là thao tác gọi Service **duy nhất**; input
-  phải là object với field có tên, được Loader validate theo JSON Schema, không
-  nhận tham số vị trí. Request phải mang cả `instance_id`, `generation` và
-  capability khớp handle đã cấp. Handle stale hoặc operation không thuộc
-  capability phải bị từ chối.
-- Service trả đúng **một** `Result<T> = {value,error}`: nếu Loader thành công
-  nhưng plugin trả một kết quả `{value,error}` hợp lệ thì Service trải lớp
-  kết quả này ra, giữ nguyên `HHError` gốc trong nhánh lỗi. Không trả
-  `Result<Result<T>>`. Public Loader API cũ có thể tiếp tục hỗ trợ
-  `PluginHandle.call()` cho code ngoài Service trong thời gian chuyển đổi;
-  **Host không dùng** đường gọi positional này.
-- `@hh/plugin/protocol` (source: `package/plugin/src/protocol.ts`) là
-  public contract TypeScript/wire dùng
-  chung cho Service và clients. Message Hub chỉ chuyển bytes, address và receipt;
-  `accepted`/`delivered` **không chứng minh plugin API đã xử lý thành công**.
-  Mọi business result/lỗi phải đi qua correlated reply, theo nguyên schema HHError
-  sáu trường và giữ nguyên `causes[]`.
-- `resolve` chỉ là lựa chọn capability; Session vẫn sở hữu policy, approval,
-  tool loop và orchestration. Plugin Service không cấp sandbox permission, không
-  tự khởi động lại Session hay retry ngầm khi một plugin lỗi.
-
-Đọc chi tiết trước khi viết hoặc sửa plugin:
-
-1. [`package/plugin/src/plugin.schema.json`](package/plugin/src/plugin.schema.json) — manifest schema chuẩn.
-2. [`package/plugin/src/plugin.ts`](package/plugin/src/plugin.ts) — public TypeScript contract.
-3. [`package/plugin/src/loader/manifest.ts`](package/plugin/src/loader/manifest.ts) — invariant loader bắt buộc.
-4. [`package/plugin/src/loader/invoke.ts`](package/plugin/src/loader/invoke.ts) — input/output validation khi gọi API.
-5. [`package/plugin/plugin.json`](package/plugin/plugin.json) — plugin tối thiểu tham chiếu.
-6. [`lib/session-runtime-v2/src/index.ts`](lib/session-runtime-v2/src/index.ts) — public library entry Session V2; không còn manifest plugin.
+- Mỗi extension tự sở hữu `extension.toml` với id, entry, [endpoints] info/open/close và [operations.<name>] method/path. Chỉ chấp nhận đường dẫn HTTP tương đối thuộc chính origin của app; không có URL tùy ý, khai báo dependency ngược, loader, capability registry, lease hay framed RPC.
+- Manager dùng `GET /extensions`, `POST /extensions/open` (trả {url,pageId}), `POST /extensions/close` ({id,pageId}) và `POST /extensions/request` ({id,endpoint,input}) để chuyển tiếp endpoint đã khai báo. Catalog/install/uninstall chỉ quản lý trạng thái cài đặt và tiến trình; không sở hữu UI. Desktop đóng guest cục bộ và yêu cầu app đóng đúng pageId.
+- Desktop là owner của active repository: khi đổi hội thoại, Desktop chủ động gửi repository_update cho các extension đã khai báo thao tác đó; repositoryPath=null xóa context. Desktop chủ động gọi overview với context hiện tại và render UI gốc; bỏ kết quả stale. Không listener đăng ký ngược, callback hay polling.
+- Đồ thị owner bắt buộc DAG: Desktop/Workspace adapter và Workspace Backend là consumer của Rust Extension Manager độc lập; Manager chỉ gọi ứng dụng extension, không gọi Workspace, Desktop hoặc Root. Adapter Workspace có thể gọi cả Workspace và Manager, nhưng Workspace không gọi lại adapter. Các model trả theo receipt để consumer áp dụng vào catalog của nó.
+- Hai nhánh Chat độc lập: Desktop -> Chat Frontend -> Chat Backend (hội thoại chính); Desktop -> Rust Extension Manager -> vendor extension -> Chat Frontend -> Chat Backend (hội thoại vendor). Chat Frontend do launcher khởi động trước các consumer. Desktop chọn và xác thực hội thoại, gọi embed_chat với {pageId,conversationId}; vendor extension tự POST /v1/surfaces để nhận URL, nhúng và DELETE đúng surface khi đóng. Desktop không spawn/close vendor child; chỉ kiểm tra URL được Chat Frontend cấp cho đúng extension/page. Grant vendor chỉ cho phép cấp và đóng surface của chính owner đó, không điều khiển Chat chính. Không có đường gọi ngược từ Frontend vào extension hoặc Desktop.
+- Không import/include implementation giữa Host và extension ở cả hai chiều, kể cả test, type-only, dynamic import hoặc re-export; dùng HTTP API và các package trung lập cho contract độc lập. Root, Chat, Session V2 và Native giữ các API/protocol riêng theo owner; không thay đổi tool execution, sandbox hay approval để phục vụ extension manager.
+- Guardrails: `npm run check:contracts`, `npm run check:architecture`, `node --test plugins/direct-entry.test.mjs` sau khi build tám ứng dụng. Không dùng polling; không thêm giao thức framework thay thế.
 
 ## 4. Streaming request và cấp phép tool
 

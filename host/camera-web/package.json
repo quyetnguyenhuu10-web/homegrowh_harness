@@ -1,0 +1,12 @@
+{
+  "name": "@hh/camera-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node ../../scripts/start-camera-web.mjs",
+    "start:lan": "node ../../scripts/start-camera-web.mjs --lan",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node test/browser.cjs"
+  },
+  "engines": { "node": ">=22" }
+}

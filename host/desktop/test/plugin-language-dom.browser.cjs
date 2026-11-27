@@ -33,7 +33,7 @@ async function run() {
     await win.loadURL("http://127.0.0.1:" + server.address().port)
     const bundle = buildSync({ stdin: {
       contents: 'import {createPluginLanguage} from "./package/desktop_protocol/src/plugin_language.public.ts"; ' +
-        'import {createHostLanguageOwner} from "./host/desktop/src/language_owner.ts"; ' +
+        'import {createHostLanguageOwner} from "./host/renderer/src/language_owner.ts"; ' +
         'window.createHostLanguageOwner = createHostLanguageOwner; window.createPluginLanguage = createPluginLanguage;',
       resolveDir: root, sourcefile: "plugin-language-test.ts", loader: "ts",
     }, bundle: true, format: "iife", platform: "browser", write: false,

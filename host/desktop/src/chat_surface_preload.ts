@@ -2,7 +2,7 @@ import type { ChatUISnapshot, ChatUIEvent } from "@hh/desktop-protocol/types"
 /** Scoped Chat Workspace renderer inside Host-owned DOM webview: no Host panel,
  * navigation, extension controls or unrestricted Node APIs are exposed. */
 import { contextBridge, ipcRenderer } from "electron"
-import { INLINE_CLIPBOARD_CHARS, copyTextWithChunks } from "./clipboard_stream.shared_leaf.js"
+import { INLINE_CLIPBOARD_CHARS, copyTextWithChunks } from "../../renderer/src/clipboard_stream.shared_leaf.js"
 import type { ChatSurfaceDescriptor, ChatSurfaceNavigationIntent, Result, ProtocolError } from "@hh/desktop-protocol/types"
 
 /** The real Electron preload Public entry injects the canonical error owner.

@@ -194,7 +194,7 @@ pub trait SendRuntime: Send + Sync + 'static {
     fn deny_approvals(&self, id: &SendIdentity) -> R<()>;
     fn bind_unsent(&self, id: &SendIdentity) -> R<()>;
     fn discard_finished_drafts(&self, id: &SendIdentity) -> R<()>;
-    fn submit_cancel(&self, id: SendIdentity) -> BoxFuture<'_, R<()>>;
+    fn submit_cancel(&self, id: SendIdentity, reason: &'static str, request_id: String) -> BoxFuture<'_, R<()>>;
     fn after_terminal(&self, receipt: TerminalReceipt, request: W) -> BoxFuture<'_, R<()>>;
 }
 /// Concrete composition of the already migrated owners. A future Native
@@ -331,12 +331,14 @@ impl SendRuntime for ComposedSendRuntime {
     fn discard_finished_drafts(&self, id: &SendIdentity) -> R<()> {
         self.events.discard_finished_drafts(id)
     }
-    fn submit_cancel(&self, id: SendIdentity) -> BoxFuture<'_, R<()>> {
+    fn submit_cancel(&self, id: SendIdentity, reason: &'static str, request_id: String) -> BoxFuture<'_, R<()>> {
         Box::pin(async move {
             self.root.control(obj([
                 ("action", st("cancel")),
                 ("conversationId", tx(&id.conversation_id)),
                 ("sendId", tx(&id.send_id)),
+                ("reason", st(reason)),
+                ("requestId", st(&request_id)),
             ]), &CancellationToken::new()).await?;
             Ok(())
         })
@@ -928,9 +930,13 @@ impl SendCoordinator {
     /// Stop is a local intent receipt. Latch it before waiting for Root's
     /// admission, then submit once against the exact admitted Send identity.
     pub fn request_cancel(self: &Arc<Self>, conversation: &WireText) -> R<SendIdentity> {
+        self.request_cancel_matching(conversation, None, "user", format!("chat:{}", uuid::Uuid::new_v4()))
+    }
+    fn request_cancel_matching(self: &Arc<Self>, conversation: &WireText, expected: Option<&SendIdentity>, reason: &'static str, request_id: String) -> R<SendIdentity> {
         let (job, first) = {
             let state = self.state.lock().unwrap();
             let job = state.jobs.values().find(|j| &j.id.conversation_id == conversation
+                && expected.is_none_or(|id| &j.id == id)
                 && { let s = j.state.lock().unwrap(); s.terminal.is_none() &&
                     matches!(s.phase, SendPhase::Preparing | SendPhase::Handoff | SendPhase::Accepted | SendPhase::Uncertain) })
                 .cloned().ok_or_else(|| err("cancel", "state_error", "No matching active Send owned by Chat"))?;
@@ -956,7 +962,7 @@ impl SendCoordinator {
                             || status.phase == SendPhase::Uncertain)
                 };
                 if submit {
-                    if let Err(e) = owner.runtime.submit_cancel(job.id.clone()).await {
+                    if let Err(e) = owner.runtime.submit_cancel(job.id.clone(), reason, request_id).await {
                         let ended = job.state.lock().unwrap().terminal.is_some();
                         if !ended { owner.report(e); }
                     }
@@ -1023,22 +1029,39 @@ impl SendCoordinator {
         put(&mut payload, "initial", W::Bool(true));
         self.runtime.emit("presentation.render", payload)
     }
-    fn local_error(&self, job: &Job, error: &WireHhError) {
-        let occurrence = WireText::from(format!("chat:{}", uuid::Uuid::new_v4()));
-        if let Err(e) = self.render_error(&job.id, &occurrence, error_wire(error)) {
+    fn local_error(&self, job: &Job, error: &WireHhError) -> String {
+        let occurrence = format!("chat:{}", uuid::Uuid::new_v4());
+        let mut lifecycle = identity_wire(&job.id);
+        put(&mut lifecycle, "kind", st("workspace_send_failed"));
+        put(&mut lifecycle, "occurrenceId", st(&occurrence));
+        put(&mut lifecycle, "error", error_wire(error));
+        if let Err(e) = self.runtime.emit("send_lifecycle", lifecycle) {
             self.report(e);
         }
+        if let Err(e) = self.render_error(&job.id, &WireText::from(occurrence.clone()), error_wire(error)) {
+            self.report(e);
+        }
+        occurrence
     }
-    pub fn stream_failed(&self, error: &WireHhError) {
+    pub fn stream_failed(self: &Arc<Self>, error: &WireHhError) {
         let jobs:Vec<_>=self.state.lock().unwrap().jobs.values().cloned().collect();
         for job in jobs {
             let state=job.state.lock().unwrap();
-            if state.native_acceptance.is_none() && state.terminal.is_none()
-                && matches!(state.phase,SendPhase::Handoff|SendPhase::Accepted|SendPhase::Uncertain) {
-                self.local_error(&job,error);
-                job.native_receipt.send_if_modified(|v| {
-                    if v.is_none(){*v=Some(Err(error.clone()));true}else{false}
-                });
+            if state.terminal.is_none()
+                && matches!(state.phase,SendPhase::Preparing|SendPhase::Handoff|SendPhase::Accepted|SendPhase::Uncertain) {
+                let pending = state.native_acceptance.is_none();
+                drop(state);
+                let occurrence = self.local_error(&job,error);
+                if pending {
+                    job.native_receipt.send_if_modified(|v| {
+                        if v.is_none(){*v=Some(Err(error.clone()));true}else{false}
+                    });
+                }
+                // Stop the exact affected job through the normal admission
+                // fence. Never turn a transport error into a durable seal.
+                if let Err(e) = self.request_cancel_matching(&job.id.conversation_id, Some(&job.id), "workspace_error", occurrence) {
+                    if job.state.lock().unwrap().terminal.is_none() { self.report(e); }
+                }
             }
         }
     }
@@ -1199,7 +1222,7 @@ impl SendCoordinator {
                 Err(e)
             },
             Err(e) if handed && (root_accepted || !definitive(&e)) => {
-                self.local_error(&job, &e);
+                let occurrence = self.local_error(&job, &e);
                 {
                     let mut state=job.state.lock().unwrap();
                     state.phase=SendPhase::Uncertain;
@@ -1210,6 +1233,12 @@ impl SendCoordinator {
                     }
                 }
                 self.try_release_terminal(job.clone());
+                // The UI has failed while Root may already own the Send.
+                // Request cancellation after the admission fence, retaining
+                // ownership until Root supplies its terminal receipt.
+                if job.state.lock().unwrap().terminal.is_none() {
+                    if let Err(cancel) = self.request_cancel_matching(&job.id.conversation_id, Some(&job.id), "workspace_error", occurrence) { self.report(cancel); }
+                }
                 Err(e)
             }
             Err(e) => {
@@ -1553,7 +1582,7 @@ mod tests {
             self.record("discard_drafts");
             Ok(())
         }
-        fn submit_cancel(&self, _: SendIdentity) -> BoxFuture<'_, R<()>> {
+        fn submit_cancel(&self, _: SendIdentity, _: &'static str, _: String) -> BoxFuture<'_, R<()>> {
             Box::pin(async move { self.record("cancel"); self.cancel_submitted.notify_one(); Ok(()) })
         }
         fn after_terminal(&self, _: TerminalReceipt, _: W) -> BoxFuture<'_, R<()>> {
@@ -1680,6 +1709,24 @@ mod tests {
         assert_eq!(&log[finish..finish+5], ["finish", "workspace_error", "files", "presentation.render", "send_persisted"]);
         assert!(log.iter().position(|v| v == "release").unwrap() > finish + 4);
         assert_eq!(log.iter().filter(|v| v.as_str() == "files").count(), 1);
+    }
+    #[tokio::test]
+    async fn accepted_send_stream_failure_notifies_ui_and_cancels_without_releasing_lease() {
+        let (runtime, ack) = Runtime::new();
+        let c = SendCoordinator::new(runtime.clone());
+        let id = send_model::request_identity(&request()).unwrap();
+        let t = tokio::spawn({let c = c.clone(); async move { c.send(request()).await }});
+        runtime.entered.notified().await;
+        ack.send(Ok(w(r#"{"accepted":true,"sendId":"s"}"#))).unwrap();
+        t.await.unwrap().unwrap();
+        c.on_native_accepted(&w(r#"{"kind":"send_accepted","conversationId":"c","sendId":"s","commandId":"1","receipt":{"state":"request","result":{"state":"request"}}}"#)).unwrap();
+        c.stream_failed(&fault("lost presentation stream"));
+        tokio::time::timeout(std::time::Duration::from_secs(2), runtime.cancel_submitted.notified()).await.unwrap();
+        assert!(c.owns_send(&id));
+        assert!(runtime.log.lock().unwrap().contains(&"send_lifecycle".into()));
+        assert!(!runtime.log.lock().unwrap().contains(&"release".into()));
+        c.on_terminal(&terminal()).unwrap();
+        c.wait_finished(&id).await.unwrap();
     }
     #[tokio::test]
     async fn ambiguous_http_error_keeps_lease_until_terminal_and_release_failure_is_not_success() {

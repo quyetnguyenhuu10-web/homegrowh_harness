@@ -1,5 +1,11 @@
 # Agent hot extension — real Electron recording
 
+**Historical recording; reproduction retired.** This demonstration used the
+removed manifest-based publication and installation mechanism. Its recordings
+and local output are preserved. The old launcher, scripted provider and
+manifest template have been removed. Current standalone applications expose
+HTTP /info and /open; see host/runtime/README.md and skill/add_plugin/SKILL.md.
+
 The demo records the actual production Electron Host + Chat Workspace while
 running native Session V2, native file tools, real Host deployment permission,
 live extension installation and panel activation. **Only the model provider is
@@ -22,18 +28,10 @@ dated output directory. Its own private runtime settings select a local mock
 model and dummy local credential. The launcher does not edit canonical
 configs/settings.toml or existing conversations.
 
-## Reproduction
+## Historical recording tooling
 
-From the repository root, use:
-
-    node scripts/demo-hot-extension/run.mjs
-
-The demo requires that plugins/agent-demo-spark does not already exist. Its
-launcher intentionally refuses to overwrite a plugin. To repeat, explicitly
-archive the generated source and then manually remove only that demo plugin
-after inspecting its files. Never delete unrelated plugins or your actual Host
-profile. Option --no-build skips rebuilding production UI/Host; option
---no-record exercises the same native path without capturing video.
+The former publication scenario is no longer reproducible on the current
+architecture. The standalone recording utility is retained.
 
 Portable ffmpeg is installed locally in the demo folder's
 node_modules/@ffmpeg-installer/win32-x64/ subtree. The recorder consumes

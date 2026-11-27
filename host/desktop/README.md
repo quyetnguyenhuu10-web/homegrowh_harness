@@ -11,7 +11,7 @@ thoại, đọc dữ liệu hoặc chạy Session. Root và Chat có vòng đờ
 - `cargo build --offline --locked --release --manifest-path host/runtime/Cargo.toml` tạo Rust Host Runtime.
 - `npm --prefix host/desktop run build:js` tạo Desktop và renderer. Native executable được build riêng.
 
-Desktop Host sở hữu rail, layout và ba renderer ứng dụng độc lập trong `host/desktop/renderers/` (Home, MCP, Personalization). `scripts/build-app-renderers.mjs` build các document cục bộ vào `dist/applications/` và cấm dependency sang Workspace Frontend. MCP và Personalization dùng Host IPC giới hạn phạm vi tới Workspace Backend; không qua frontend server. Home chứa title/new-chat và được Host bố trí cạnh hai WebContentsView hội thoại. [Workspace Frontend](../../workspace-frontend/README.md) chỉ sở hữu Conversation Navigation và ChatContainer. Các SDK độc lập sở hữu client state, presentation, selection và public wire contract. Renderer chỉ sử dụng Workspace HTTP/SSE và Host IPC đúng phạm vi; không import backend. Asset path `plugins/chat-workspace/dist/desktop` giữ nguyên để tương thích với backend và manifest.
+Shared Host Renderer sở hữu rail, layout và ba renderer ứng dụng độc lập trong `host/renderer/applications/` (Home, MCP, Personalization). `scripts/build-app-renderers.mjs` build các document cục bộ vào `dist/applications/` và cấm dependency sang Workspace Frontend. MCP và Personalization dùng Host IPC giới hạn phạm vi tới Workspace Backend; không qua frontend server. Home chứa title/new-chat và được Host bố trí cạnh hai WebContentsView hội thoại. [Workspace Frontend](../../workspace-frontend/README.md) chỉ sở hữu Conversation Navigation và ChatContainer. Các SDK độc lập sở hữu client state, presentation, selection và public wire contract. Renderer chỉ sử dụng Workspace HTTP/SSE và Host IPC đúng phạm vi; không import backend. Asset path `plugins/chat-workspace/dist/desktop` giữ nguyên để tương thích với backend và manifest.
 
 ## Cấu hình và chạy
 
@@ -24,12 +24,12 @@ Launcher quản lý Vendor, Session Backend, Workspace Backend, Rust Host Runtim
 ## Production extension layout
 
 The production Host uses **one renderer** for Chat Workspace and installed
-extension views. `src/desktop_preload.public.ts` allocates the generic workspace outlet,
-right panel, extension rail and splitter. `src/view_contributions.owner.ts`
+extension views. `../renderer/src/renderer_bootstrap.public.ts` allocates the generic workspace outlet,
+right panel, extension rail and splitter. `../renderer/src/view_contributions.owner.ts`
 validates extension identities and mounts their declared scripts and styles,
-with lifecycle cleanup. `src/extension_workspace.owner.ts` owns the extension
+with lifecycle cleanup. `../renderer/src/extension_workspace.owner.ts` owns the extension
 catalog, installation controls, selection and panel visibility.
-`src/host_panel_layout.owner.ts` owns the outer panel splitter. Git contributes its
+`../renderer/src/host_panel_layout.owner.ts` owns the outer panel splitter. Git contributes its
 independently bundled view from `plugins/github/src/panel/embedded.ts`, owns
 its toolbar, tree, diff and inner splitter, and runs its data backend under
 the Host-managed extension process. Chat Workspace never imports Git; Host
@@ -50,34 +50,14 @@ bounds IPC or separate panel preload is involved.
 `dist/preload.cjs`. The Host Public owner starts exactly once when its bundle
 executes, composes independently owned operations, and implements startup,
 shutdown and authorized request policy. The Preload Public owner keeps
-`contextBridge` authority and composes renderer-side view and buffer owners.
+`contextBridge` authority and injects its IPC transport into the shared Renderer.
 The old `main.ts` and `preload.ts` forwarding entries were retired. The
 independent Chat Workspace startup fixture now bundles the same authoritative
 Public preload source as production, exercising its actual contextBridge API.
 `src/desktop_protocol.public.ts` is the Host's thin re-export of the
 canonical `package/desktop_protocol` contract.
 
-The scoped Host support modules are named
-`desktop_host.<responsibility>.support_public.ts`: `workspace_runtime`
-owns only Desktop's connection to the external Root/Chat HTTP boundaries, `panel_lifecycle` alone
-owns active/retained panels, revisions, teardown and repository handoffs,
-`extension_package` validates and builds extension packages, `models`
-registers provider models through the Host, `extension_setup` owns
-configuration IPC, `extension_commands` handles renderer extension
-requests, `agent_deploy` handles agent deployment/open operations with
-its serialized mutation queue, `agent_renderer` owns correlated renderer
-ACKs, and `system_ipc` exposes narrow OS clipboard/repository operations.
-Each support group receives explicit inputs from the Public composition
-boundary, rather than reading another support group's private state.
-
-Separate long-lived capability owners use `*.owner.ts` and a name that
-identifies **what** they own: the extension catalog, execution runtime, agent
-control listener, extension workspace, contributed views, navigation history,
-active-repository buffer, and Host panel layout. The pure reuse predicate is
-`extension_panel_reuse.ts` (not an owner). Stylesheets are named for their
-visual domain: `desktop_shell.css`, `extension_panel.css`,
-`extension_workspace.css` and `navigation_history.css`. CSS module typing
-is declared once in `css_modules.d.ts`.
+The shared Renderer owns UI composition; Desktop owns its native view lifecycle. The independent Rust Host Runtime owns extension registry, installation and execution; Desktop uses `host_runtime_client.public.ts` for authenticated finite HTTP operations. No legacy TypeScript runtime is compiled or loaded.
 
 This arrangement follows `docs/ENGINEERING_RULES.md`: responsibility is in
 the filename, orchestration remains at Public/Support level, and there is no
@@ -88,7 +68,7 @@ Verify using:
 `bun test plugins/github/tests/embedded_layout.test.ts` (production shell,
 Git-owned frame and splitter contracts),
 
-`bun test host/desktop/test/extension-catalog.test.ts host/desktop/test/extension-runtime.test.ts`
+`cargo test --locked --offline --manifest-path host/runtime/Cargo.toml`
 (production extension registration and process ownership),
 
 `node host/desktop/test/chat-workspace.e2e.mjs` (non-repository), and

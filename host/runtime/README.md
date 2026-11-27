@@ -1,76 +1,37 @@
-# Shared Host Runtime
+# Rust Host Runtime
 
-`host/runtime` owns extension discovery, installation, plugin execution,
-model registration, panel lifecycle, and agent extension control. It is a Node
-process, not a Workspace or Session backend. The supervised Desktop calls
-its private authenticated loopback HTTP endpoint using finite requests. Web and Mobile
-send normal chat RPC/SSE directly to Workspace through the browser gateway;
-only authorized vendor creation is forwarded to Host Runtime.
+The Rust Host is a process launcher and HTTP router. Every extension is an
+independent HTTP application. The only common extension routes are:
 
-```powershell
-npm --prefix host/runtime run build
-npm --prefix host/runtime test
-node scripts/start-all.mjs --mobile --lan-ip 192.168.1.204
-```
+- GET /extensions — ask running children GET /info, return [{id,title,icon}].
+  The id comes from the process locator; the child supplies the other fields.
+- POST /extensions/open — accept {id,...context}, forward context to that
+  child's POST /open, return {url}. Desktop embeds the complete URL.
 
-Use the PC's actual private LAN address. `--web` enables Web PC;
-`--with-desktop` additionally launches Electron. Closing Desktop normally
-does not stop the other frontends in combined mode. Ctrl+C stops the owned
-stack. Keep tokenized LAN links private: this is not an Internet-facing TLS
-service.
+The routes use the existing Desktop bearer grant on the loopback Host
+listener. Success is raw JSON; errors use the repository HHError envelope.
+The runtime has no plugin manifest, capability registry, instance leases,
+artifact publication, or framed request pipe. It starts the known applications
+from their direct-entry.mjs locations; each writes one private JSON ready line
+{origin:"http://127.0.0.1:<port>"}. Stdin EOF is lifecycle-only. Rust waits for
+child exit and owns OS process-tree cleanup. No background polling or retry.
 
-The supervisor retains the existing Desktop profile location to preserve
-installed extensions. The ordinary supervised and installed launchers use
-one independent Runtime; legacy direct Desktop startup explicitly composes
-the same canonical owner in-process. An unavailable configured external
-Runtime is an error, never a reason to start another owner.
+Workspace entry/chat requests, provider model registration and vendor
+conversation operations remain distinct business calls on /v1/host/request.
+Codex and Antigravity provide their own GET /models. The existing Workspace
+agent /extension-control endpoint is a separate approved build/deploy business
+adapter: list uses live info, deploy builds a known source package and optionally
+restarts its process. There is no published catalog or persisted install
+revision. The --profile argument is accepted for launcher compatibility only.
 
-Web vendor account management remains Desktop-only. Each authorized panel
-operation is an explicit caller request. Runtime does not track frontend
-presence, attach renderers, send unsolicited UI commands or wait for UI ACKs.
-Deployment returns a publication/installation receipt; the frontend decides
-when to read the catalog again (for example, via its Refresh button).
-Extension panel activation is a user-facing Host operation; the former
-agent `ExtensionOpen` tool has been removed.
-The legacy direct Runtime agent `open` route does not activate frontend UI.
-Private model-registration and extension-control capabilities
-are not granted to browsers. Transport closure has no panel lifecycle effect;
-the Desktop explicitly requests cleanup at navigation/shutdown.
-
-Physical isolated smoke tests (no provider inference or production data):
+Verification:
 
 ```powershell
-node --test scripts/verification/rust-desktop-startup.test.mjs
+cargo test --locked --offline -j 1 --manifest-path host/runtime/Cargo.toml
+cargo build --locked --offline -j 1 --manifest-path host/runtime/Cargo.toml
+node --test host/runtime/test/direct-runtime.test.mjs
 ```
 
-## Rust migration candidate
-
-The independent Cargo crate owns the catalog, durable extension state,
-resident lifecycle, staged package deployment, model registration, renderer
-panel lifecycle, request validation, and authenticated control ports. The
-JavaScript execution adapter in `runtime/execution_worker.mjs` invokes the
-existing plugin loader only; it does not run the TypeScript Host owner.
-
-The normal launchers still select the existing TypeScript owner. The Rust
-candidate can be selected explicitly with `node scripts/start-all.mjs --rust-host`
-or in isolated frontend startup checks; there is no automatic fallback from
-Rust to TypeScript.
-
-```powershell
-cargo test --locked --offline --manifest-path host/runtime/Cargo.toml
-cargo build --locked --offline --manifest-path host/runtime/Cargo.toml
-npm --prefix host/runtime run build
-node --test host/runtime/test/*.test.mjs
-$env:HH_CHECK_RUST_HOST_RUNTIME='1'
-node --test scripts/verification/rust-desktop-startup.test.mjs
-Remove-Item Env:HH_CHECK_RUST_HOST_RUNTIME
-```
-
-Promotion requires real shipped-extension lifecycle and release-package
-verification, not merely fixture equivalence. In particular, an unresponsive
-plugin may keep an accepted operation outstanding during graceful shutdown;
-the shutdown-only termination policy must be settled and tested before
-production cutover. Existing embedded JavaScript plugins execute in a separate
-worker in the candidate, and the process adapter uses bounded JSON frames
-instead of Node's advanced serialization. Verify those differences against
-the real plugin contracts before removing the TypeScript reference owner.
+The executable integration test uses independent HTTP fixture children and a
+mock Workspace, not an actual Desktop or provider. Actual application and
+installer smoke tests are separate.

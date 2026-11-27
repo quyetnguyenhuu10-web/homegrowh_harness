@@ -104,6 +104,10 @@ impl ResidentPool {
             token,
             armed: true,
         };
+        let previous = match previous {
+            Some(Slot::Idle(r)) if r.confirmed_exit_error()?.is_some() => None,
+            other => other,
+        };
         let reused = matches!(previous, Some(Slot::Idle(_)));
         let mut runtime = match previous {
             Some(Slot::Idle(mut r)) => {
@@ -112,14 +116,19 @@ impl ResidentPool {
                 }
                 r
             }
-            None => Box::new(
-                NativeRuntime::open(
+            None => match NativeRuntime::open(
                     &self.inner.executable,
                     HubTransportLayout::Multicall,
                     &[OsString::from("--"), OsString::from("session_runtime_v2")],
                 )
-                .await?,
-            ),
+                .await {
+                    Ok(runtime) => Box::new(runtime),
+                    Err(e) if e.source == "native_session_runtime" && e.operation == "runtime_process" && e.r#type == "process_error" => {
+                        reservation.retire()?;
+                        return Err(e);
+                    }
+                    Err(e) => return Err(e),
+                },
             _ => unreachable!("reservation under pool lock"),
         };
         runtime.bind_resident(&owner, &self.inner.policy);
@@ -174,7 +183,9 @@ impl ResidentPool {
         };
         let mut runtime = runtime;
         // Reserve the owner through transport shutdown.
-        runtime.shutdown_resident(Duration::from_secs(10)).await?;
+        if runtime.confirmed_exit_error()?.is_none() {
+            runtime.shutdown_resident(Duration::from_secs(10)).await?;
+        }
         self.inner
             .state
             .lock()
@@ -209,6 +220,17 @@ struct Reservation {
     owner: ConversationId,
     token: Uuid,
     armed: bool,
+}
+impl Reservation {
+    fn retire(&mut self) -> Result<(), HHError> {
+        let mut state = self.inner.state.lock().map_err(|_| fault("Resident pool poisoned"))?;
+        if !matches!(state.slots.get(&self.owner), Some(Slot::Busy {token,..}) if *token == self.token) {
+            return Err(fault("Resident reservation identity changed"));
+        }
+        state.slots.remove(&self.owner);
+        self.armed = false;
+        Ok(())
+    }
 }
 fn fence_token(inner: &Inner, owner: &ConversationId, token: Uuid) {
     if let Ok(mut state) = inner.state.lock() {
@@ -260,6 +282,21 @@ impl ResidentLease {
         state
             .slots
             .insert(self.owner.clone(), Slot::Idle(self.runtime.take().unwrap()));
+        Ok(())
+    }
+    /// Retire an OS-confirmed dead process after the sole EventPort reader
+    /// has drained accepted events. This does not return a reusable Session.
+    pub(crate) fn retire_exited(mut self) -> Result<(), HHError> {
+        let runtime = self.runtime.as_mut().expect("owned lease");
+        if runtime.confirmed_exit_error()?.is_none() {
+            return Err(fault("Cannot retire resident without OS exit evidence"));
+        }
+        let mut state = self.inner.state.lock().map_err(|_| fault("Resident pool poisoned"))?;
+        if !matches!(state.slots.get(&self.owner),Some(Slot::Busy{token,send}) if *token == self.token && send == &self.send) {
+            return Err(fault("Resident lease identity changed"));
+        }
+        drop(self.runtime.take());
+        state.slots.remove(&self.owner);
         Ok(())
     }
 }

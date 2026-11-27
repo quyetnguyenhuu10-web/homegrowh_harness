@@ -13,6 +13,9 @@ export async function checkSource(root = resolve(import.meta.dirname, "..")): Pr
       const file = join(directory, entry.name);
       if (entry.isDirectory()) {
         await visit(file);
+      } else if (file === join(root,"direct-entry.mjs")) {
+        // Explicit direct Node process entry, not a generated TS module.
+        continue;
       } else if (/\.(?:[cm]?js|jsx|[cm]ts)$/.test(entry.name) && !/\.tsx?$/.test(entry.name)) {
         throw Error("Browser requires TypeScript source (no JS/MJS/CJS/MTS/CTS): " + file);
       }

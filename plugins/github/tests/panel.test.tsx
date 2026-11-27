@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
-import { plugin } from "../src/panel/plugin.public.js"
+import { application as plugin } from "../src/panel/plugin.public.js"
 import { GitHubErrorBanner } from "../src/panel/error_banner.js"
 import { clearPanelError, panelError, panelErrorStore, reportPanelError } from "../src/panel/panel_view.public.js"
 import { invokePanel } from "../src/panel/client.js"
@@ -20,7 +20,7 @@ test("Git panel opens non-Git directories without Git errors or watcher", async 
   const previousCeiling = process.env.GIT_CEILING_DIRECTORIES
   process.env.GIT_CEILING_DIRECTORIES = tmpdir()
   try {
-    const mounted = await plugin.invoke({ api: 3, input: { instanceId, repositoryPath: path } })
+    const mounted = await plugin.request("open", { instanceId, repositoryPath: path })
     expect("ready" in mounted && mounted.ready).toBe(true)
     if (!("url" in mounted) || !mounted.url) throw Error("Missing plugin-owned Git URL")
     expect(mounted.url.startsWith("http://127.0.0.1:")).toBe(true)
@@ -41,7 +41,7 @@ test("Git panel opens non-Git directories without Git errors or watcher", async 
         expect(reason.data.length).toBeGreaterThan(0)
       }
     }
-    expect(await plugin.invoke({ api: 5, input: { instanceId } })).toEqual({ closed: true })
+    expect(await plugin.request("close", { instanceId })).toEqual({ closed: true })
   } finally {
     if (previousCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES
     else process.env.GIT_CEILING_DIRECTORIES = previousCeiling
@@ -52,7 +52,7 @@ test("Git panel opens non-Git directories without Git errors or watcher", async 
 test("repository startup errors are retained by GitHub, not returned as Host resolution errors", async () => {
   const path = join(tmpdir(), "hh-missing-github-repository-" + crypto.randomUUID())
   const instanceId = "git-startup-failure"
-  const mounted = await plugin.invoke({ api: 3, input: { instanceId, repositoryPath: path } })
+  const mounted = await plugin.request("open", { instanceId, repositoryPath: path })
   expect("ready" in mounted && mounted.ready).toBe(true)
   if (!("url" in mounted) || !mounted.url) throw Error("Missing plugin-owned Git URL")
   expect(mounted.url.startsWith("http://127.0.0.1:")).toBe(true)
@@ -66,7 +66,7 @@ test("repository startup errors are retained by GitHub, not returned as Host res
       data: expect.any(Array), causes: [],
     })
   } finally {
-    expect(await plugin.invoke({ api: 5, input: { instanceId } })).toEqual({ closed: true })
+    expect(await plugin.request("close", { instanceId })).toEqual({ closed: true })
   }
 })
 
@@ -76,7 +76,7 @@ test("Git buffer-driven repository switch stays in the same instance and recover
   const missing = join(tmpdir(), "hh-github-repo-missing-" + crypto.randomUUID())
   const instanceId = "github-repo-event-" + crypto.randomUUID()
   try {
-    const mounted = await plugin.invoke({ api: 3, input: { instanceId, repositoryPath: first } })
+    const mounted = await plugin.request("open", { instanceId, repositoryPath: first })
     if (!("url" in mounted) || !mounted.url) throw Error("Missing Git plugin-owned URL")
     const url = mounted.url
     const rpc = async (operation: string, args: Record<string, unknown> = {}) => {
@@ -107,7 +107,7 @@ test("Git buffer-driven repository switch stays in the same instance and recover
         .toMatchObject({ root: { path: await (await import("node:fs/promises")).realpath(first) } })
       expect(mounted.url).toBe(url)
     } finally {
-      expect(await plugin.invoke({ api: 5, input: { instanceId } })).toEqual({ closed: true })
+      expect(await plugin.request("close", { instanceId })).toEqual({ closed: true })
     }
   } finally {
     await Promise.all([rm(first, { recursive: true, force: true }),

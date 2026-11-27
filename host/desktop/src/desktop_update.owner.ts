@@ -9,7 +9,7 @@ import { Transform } from "node:stream"
 import { promisify } from "node:util"
 import type { BrowserWindow } from "electron"
 import type { ProtocolError as HHError } from "@hh/desktop-protocol/types"
-import type { DesktopUpdateStatus as UpdateStatus } from "./desktop_update.contract.js"
+import type { DesktopUpdateStatus as UpdateStatus } from "../../renderer/src/desktop_update.contract.js"
 
 type DesktopUpdateStatus = UpdateStatus<HHError>
 type NormalizeError = (cause: unknown, context: { source: string; operation: string;
@@ -56,7 +56,7 @@ export function compareReleaseVersions(left: string, right: string): number {
 
 export function setupFileName(version: string): string {
   if (!parseReleaseVersion(version)) throw new Error("Invalid setup version")
-  return `Homegrowh-Harness-Setup-${version}-win-x64.exe`
+  return `Homegrowth-Harness-Setup-${version}-win-x64.exe`
 }
 
 export function parseSetupChecksum(raw: string, filename: string): string {
@@ -207,7 +207,14 @@ function candidateFromRelease(input: unknown, normalize_error: NormalizeError): 
   if (release.draft || typeof release.tag_name !== "string" || !Array.isArray(release.assets)) return null
   const version = parseReleaseVersion(release.tag_name)
   if (!version) return null
-  const filename = setupFileName(version)
+  const canonical = setupFileName(version)
+  const legacy = `Homegrowh-Harness-Setup-${version}-win-x64.exe`
+  // Prefer the corrected spelling; accept legacy releases only as a complete
+  // installer/checksum pair. Never mix checksum filenames across spellings.
+  const filename = [canonical, legacy].find(name =>
+    release.assets.some(asset => asset?.name === name) &&
+    release.assets.some(asset => asset?.name === name + ".sha256"))
+  if (!filename) return null
   const installer = release.assets.find(asset => asset?.name === filename)
   const checksum = release.assets.find(asset => asset?.name === filename + ".sha256")
   if (!installer || !checksum || !Number.isSafeInteger(installer.size) ||
@@ -416,7 +423,7 @@ export function createDesktopUpdateOwner(deps: {
   const download = async (): Promise<DesktopUpdateStatus> => {
     if (busy || !selected || state.phase !== "available") return state
     busy = true
-    const candidate = selected, filename = setupFileName(candidate.version)
+    const candidate = selected, filename = candidate.installer.name
     const destination = join(updateDir, filename)
     const temporary = join(updateDir, `${filename}.${randomUUID()}.part`)
     let step = "prepare_download"

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { createActiveRepositoryBuffer } from "../src/active_repository_buffer.owner.js"
+import { createActiveRepositoryBuffer } from "../../renderer/src/active_repository_buffer.owner.js"
 
 test("active repository buffer works in Electron sandboxed preload without Node builtins", () => {
-  const source = readFileSync(new URL("../src/active_repository_buffer.owner.ts", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../../renderer/src/active_repository_buffer.owner.ts", import.meta.url), "utf8")
   expect(source).not.toMatch(/(?:from|require\()\s*["']node:/)
   expect(source).not.toContain("process.platform")
 })

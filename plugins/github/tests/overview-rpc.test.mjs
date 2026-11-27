@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
-const { plugin } = require('../dist/plugin.cjs')
+const { application: plugin } = require('../dist/plugin.cjs')
 const { exec } = require('dugite')
 const git = async (path, args) => { const result=await exec(args,path);assert.equal(result.exitCode,0,result.stderr) }
 const commit = path => git(path,['-c','user.name=Test','-c','user.email=t@invalid.example','commit','-m','fixture'])
@@ -27,7 +27,7 @@ test('existing Git panel RPC uses real selected diffs across Git -> Git -> non-G
     await writeFile(join(a,'file.txt'),'feature\nworking\n')
     await git(b,['init','-b','main']);await writeFile(join(b,'file.txt'),'base\n');await git(b,['add','.']);await commit(b)
     await writeFile(join(b,'file.txt'),'base\none\ntwo\nthree\n')
-    const mounted=await plugin.invoke({api:3,input:{instanceId,repositoryPath:a}});opened=true
+    const mounted=await plugin.request("open", {instanceId,repositoryPath:a});opened=true
     assert.equal(mounted.ready,true)
     const rpc=async(operation,args={})=>{
       const response=await fetch(new URL('api',mounted.url),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,args})})
@@ -55,7 +55,7 @@ test('existing Git panel RPC uses real selected diffs across Git -> Git -> non-G
     assert.equal((await rpc('repository_status')).root.path,a)
     assert.deepEqual(await counts('branch','main'),[5,1])
   } finally {
-    if(opened) assert.deepEqual(await plugin.invoke({api:5,input:{instanceId}}),{closed:true})
+    if(opened) assert.deepEqual(await plugin.request("close", {instanceId}),{closed:true})
     if(previous===undefined)delete process.env.GIT_CEILING_DIRECTORIES;else process.env.GIT_CEILING_DIRECTORIES=previous
     await rm(fixture,{recursive:true,force:true,maxRetries:8,retryDelay:100})
   }

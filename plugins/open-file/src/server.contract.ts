@@ -2,5 +2,6 @@
 
 export type FilePanelServer = {
   url: string;
+  repositoryChanged(): void;
   close(): Promise<void>;
 };

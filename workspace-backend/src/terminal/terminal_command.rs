@@ -8,6 +8,7 @@ use crate::dependencies::{
     message_hub_channel::HubClient, message_hub_wire::FrameKind,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -140,6 +141,19 @@ pub fn terminal_endpoint(conversation_id: &str, windows: bool) -> String {
         format!("/tmp/hh-terminal-v2-{conversation_id}.sock")
     }
 }
+/// Same byte-level scope as Native: SHA-256(endpoint + NUL + address).
+/// Route generations get independent residents; no existing daemon is rebound.
+pub fn terminal_endpoint_for_route(conversation_id: &str, windows: bool, delta_endpoint: &str, delta_address: &str) -> String {
+    if delta_endpoint.is_empty() && delta_address.is_empty() {
+        return terminal_endpoint(conversation_id, windows);
+    }
+    let mut hash = Sha256::new();
+    hash.update(delta_endpoint.as_bytes());
+    hash.update([0]);
+    hash.update(delta_address.as_bytes());
+    let scoped = format!("{conversation_id}-g-{:x}", hash.finalize());
+    terminal_endpoint(&scoped, windows)
+}
 fn request_wire(
     input: &TerminalCommandInput,
     address: &str,
@@ -224,7 +238,7 @@ pub async fn run_chat_terminal_command<C: TerminalCommandConnector>(
     connector: &C,
 ) -> Result<TerminalCommandReply, HhError> {
     validate_terminal_command(input)?;
-    let endpoint = terminal_endpoint(&input.conversation_id, cfg!(windows));
+    let endpoint = terminal_endpoint_for_route(&input.conversation_id, cfg!(windows), &input.delta_endpoint, &input.delta_address);
     let mut hub = connector.connect(&endpoint, &input.executable).await?;
     let result = async {
         let address = format!("chat.terminal.reply.{}", Uuid::new_v4());
@@ -288,7 +302,7 @@ mod tests {
     impl TerminalCommandConnector for Connector {
         type Hub = Hub;
         async fn connect(&self, endpoint: &str, _: &str) -> Result<Hub, HhError> {
-            assert_eq!(endpoint, terminal_endpoint("c_1", cfg!(windows)));
+            assert_eq!(endpoint, terminal_endpoint_for_route("c_1", cfg!(windows), "ep", "addr"));
             self.0.lock().unwrap().connects += 1;
             Ok(Hub(self.0.clone()))
         }
@@ -457,6 +471,16 @@ mod tests {
             assert!(t.closed);
             assert_eq!(t.receives, 1);
         }
+    }
+    #[test]
+    fn route_generation_scope_is_stable_and_unambiguous() {
+        let route = terminal_endpoint_for_route("c_1", true, "ep", "addr");
+        assert_eq!(route, terminal_endpoint_for_route("c_1", true, "ep", "addr"));
+        assert!(route.starts_with(r"\\.\pipe\hh-terminal-v2-c_1-g-"));
+        for (owner, ep, address) in [("c_2", "ep", "addr"), ("c_1", "ep2", "addr"), ("c_1", "ep", "addr2"), ("c_1", "epa", "ddr")] {
+            assert_ne!(route, terminal_endpoint_for_route(owner, true, ep, address));
+        }
+        assert_eq!(terminal_endpoint_for_route("c_1", true, "", ""), terminal_endpoint("c_1", true));
     }
     #[tokio::test]
     async fn invalid_plan_never_connects() {

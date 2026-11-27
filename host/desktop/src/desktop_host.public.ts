@@ -1,13 +1,15 @@
 import { app, BrowserWindow, ipcMain, type WebContents } from "electron"
 import { randomBytes, randomUUID } from "node:crypto"
 import { spawn } from "node:child_process"
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs"
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { normalize_error } from "@hh/error-contract"
-import { createHostRuntime } from "../../runtime/src/runtime.public.js"
-import { createRemoteHostRuntime } from "../../runtime/src/client.public.js"
+import { createRemoteHostRuntime } from "./host_runtime_client.public.js"
 import { registerDesktopSystemIpc } from "./desktop_host.system_ipc.support_public.js"
-import { registerDesktopExtensionCommands } from "./desktop_host.extension_commands.support_public.js"
+import { extensionList, extensionOpenContext, extensionBusinessRequest, extensionCatalog, extensionHandle } from "../../renderer/src/extension_surface.contract.js"
+import { createExtensionSurfaceOwner } from "./extension_surface.owner.js"
+import { createVendorChildSurfaceOwner, isVendorExtension } from "./vendor_child_surface.owner.js"
+import { parseExtensionEmbedding } from "./extension_embedding.contract.js"
 import { desktopJobOwner } from "./desktop_host.job_owner.support_public.js"
 import { createDesktopShutdown } from "./desktop_shutdown.owner.js"
 import { createDesktopUpdateOwner } from "./desktop_update.owner.js"
@@ -15,7 +17,7 @@ import { createHostSearchHistory } from "./host_search_history.owner.js"
 import { registerChatSurfaceNativeOwner } from "./chat_surface_native.owner.js"
 import { createWorkspaceFrontendNativeOwner } from "./workspace_frontend_native.owner.js"
 import { createDesktopApplicationOwner, applicationTabs, type ApplicationTab } from "./desktop_application.owner.js"
-import type { HomePresentation } from "../renderers/application.contract.js"
+import type { HomePresentation } from "../../renderer/applications/application.contract.js"
 import { startWorkspaceHeaderHttp } from "./workspace_header_http.owner.js"
 import { registerDesktopUpdateNativeOwner } from "./desktop_update_native.owner.js"
 import { error, object, isRequest, isChatUIProps, isChatUIAction, type Result } from "@hh/desktop-protocol"
@@ -108,23 +110,18 @@ app.setPath("userData", profile)
 
 let window: BrowserWindow | null = null
 let chatUrl = ""
-let workspaceEntry: { pluginId: string; url: string; remoteUrl?: string;
-  embeddedScript: string; embeddedStyle: string } | null = null
+let workspaceEntry: { pluginId: string; url: string; remoteUrl?: string } | null = null
 let closeWorkspace: (() => Promise<void>) | undefined
 let exitCode = 0
 const searchHistory = createHostSearchHistory(profile)
 const resultError = (cause: unknown, operation: string): Result => ({
   value: null, error: normalize_error(cause, { source: "desktop", operation }),
 })
-// A supervised Desktop consumes the independent Host Runtime. Direct legacy
-// launchers explicitly compose the same canonical owner in-process; there is
-// no fallback if an external runtime was configured but unavailable.
+// Desktop is a consumer of the independent Rust owner, never a fallback
+// implementation of the extension backend.
 async function connectHostRuntime() {
-  if (hostRuntimeUrl !== undefined || hostRuntimeToken !== undefined) {
-    if (!hostRuntimeUrl || !hostRuntimeToken) throw error("host_control", "Incomplete Host Runtime capability")
-    return createRemoteHostRuntime(hostRuntimeUrl, hostRuntimeToken)
-  }
-  return createHostRuntime({ root, profile, argument, extensionHostToken })
+  if (!hostRuntimeUrl || !hostRuntimeToken) throw error("host_control", "Missing Rust Host Runtime capability")
+  return createRemoteHostRuntime(hostRuntimeUrl, hostRuntimeToken)
 }
 const report = (cause: unknown, operation: string) =>
   process.stderr.write(`${JSON.stringify(resultError(cause, operation).error)}\n`)
@@ -148,6 +145,7 @@ const shutdown = createDesktopShutdown({
 })
 
 async function run() {
+  const embedding=parseExtensionEmbedding(readFileSync(resolve(root,"host/desktop/configs/extensions.toml"),"utf8"))
   let frontend = frontendConfiguration()
   const runtime = await connectHostRuntime()
   closeWorkspace = () => runtime.close()
@@ -172,6 +170,76 @@ async function run() {
     if (!process.argv.includes("--hidden") && !window?.isDestroyed()) window?.show()
   })
   const contents = window.webContents
+  // Allocation client for Desktop's own Chat surfaces.
+  const spawnFrontend=async(conversationId:string)=>{
+    const config=frontend
+    if(!config)throw error("chat_surface_open","Workspace Frontend unavailable")
+    const headers={Authorization:"Bearer "+config.token,"Content-Type":"application/json"}
+    const response=await fetch(new URL("/v1/surfaces",config.origin),{
+      method:"POST",headers,body:JSON.stringify({conversationId}),redirect:"error",signal:AbortSignal.timeout(15000),
+    })
+    const value:unknown=await response.json()
+    if(!response.ok||!object(value)||typeof value.surfaceId!=="string"||!/^[a-f0-9]{64}$/.test(value.surfaceId)||
+      typeof value.url!=="string"||typeof value.pid!=="number"||!Number.isSafeInteger(value.pid)||value.pid<=0)
+      throw error("chat_surface_open","Workspace Frontend did not allocate a child process",[{status:response.status}])
+    const {surfaceId,url,pid}=value
+    let released=false
+    const close=async()=>{
+      if(released)return
+      const receipt=await fetch(new URL("/v1/surfaces/"+surfaceId,config.origin),{
+        method:"DELETE",headers,redirect:"error",signal:AbortSignal.timeout(10000),
+      })
+      if(!receipt.ok)throw error("chat_surface_close","Workspace Frontend did not release the child process",[{status:receipt.status}])
+      released=true
+    }
+    return {surfaceId,url,pid,close}
+  }
+  const vendorChildren=createVendorChildSurfaceOwner({
+    async describe(surfaceId){
+      const config=frontend
+      if(!config)throw error("vendor_surface_verify","Workspace Frontend unavailable")
+      const response=await fetch(new URL("/v1/surfaces/"+surfaceId,config.origin),{
+        headers:{Authorization:"Bearer "+config.token},redirect:"error",signal:AbortSignal.timeout(10000),
+      })
+      if(response.status===404)return null
+      if(!response.ok)throw error("vendor_surface_verify","Workspace Frontend verification failed",[{status:response.status}])
+      return await response.json()
+    },
+    request:(id,endpoint,input)=>runtime.requestExtension({id,endpoint,input}),
+    conversation:(extensionId,action,input)=>runtime.vendorConversation({...input,action,extensionId}),
+  })
+  const vendorIntents=new Map<string,symbol>()
+  const extensionSurfaces = createExtensionSurfaceOwner(window, {
+    kindOf: embedding.kindOf,
+    async browserNavigate(pageId,query){
+      const receipt=await runtime.requestExtension({id:"browser",endpoint:"navigate",input:{pageId,query}})
+      if(receipt.error)throw receipt.error
+      if(!object(receipt.value)||typeof receipt.value.url!=="string")throw Error("Invalid Browser navigation receipt")
+      return receipt.value.url
+    },
+    authorizeChatChild:(id,pageId,url)=>vendorChildren.allows({id,pageId},url),
+    verifyChatChild:(id,pageId,url)=>vendorChildren.verify({id,pageId},url),
+    closePage: async (id,pageId) => {vendorIntents.delete(JSON.stringify([id,pageId]));await vendorChildren.close({id,pageId});const result=await runtime.closeExtension({id,pageId});if(result.error)throw result.error},
+    async vendorIntent(id,pageId,intent){
+      const page={id,pageId}
+      if(intent.action==="close"){await vendorChildren.detach(page,intent.conversationId);return}
+      const key=JSON.stringify([id,pageId]),revision=Symbol()
+      vendorIntents.set(key,revision)
+      try{
+        const conversation=intent.action==="create"?await vendorChildren.create(page,intent.repositoryPath):
+          await vendorChildren.authorize(page,intent.conversationId)
+        const handle=extensionSurfaces.handleForPage(id,pageId)
+        if(handle&&vendorIntents.get(key)===revision&&!contents.isDestroyed())
+          contents.send("desktop:vendor-intent-selection",{conversation,handle})
+      }catch(cause){
+        if(vendorIntents.get(key)===revision&&extensionSurfaces.handleForPage(id,pageId))
+          await vendorChildren.reportError(page,cause).catch(reportCause=>report(reportCause,"vendor_projection"))
+        throw cause
+      }
+    },
+    publishBrowser: state=>{if(!contents.isDestroyed())contents.send("desktop:extension-browser-state",state)},
+    report: cause => report(cause,"extension_surface"),
+  })
   contents.on("render-process-gone", (_event, details) => {
     report(error("renderer", "Desktop renderer exited", [{ reason: details.reason, exitCode: details.exitCode }]), "renderer")
   })
@@ -215,38 +283,27 @@ async function run() {
     },
   }) : undefined
   let stopHeaderHttp: (() => void) | undefined
-  // Secure Chat Surface grants are exact once-use URL+partition capabilities.
-  // All generic Extension browsers retain their original stripped-preload rule.
+  // Chat and extension surfaces both require an exact once-use grant.
   contents.on("will-attach-webview", (event, preferences, params) => {
     if (frontend && params.partition === frontend.partition) { event.preventDefault(); return }
     const chat = chatSurfaceOwner?.authorizeWebview(preferences, params)
     if (chat === "allow") return
     if (chat === "deny") { event.preventDefault(); return }
-    const url = (() => { try { return new URL(params.src) } catch { return null } })()
-    if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password) {
-      event.preventDefault()
-      return
-    }
-    delete preferences.preload
-    preferences.nodeIntegration = false
-    preferences.contextIsolation = true
-    preferences.sandbox = true
-    preferences.webSecurity = true
-    preferences.allowRunningInsecureContent = false
+    const extension = extensionSurfaces.authorizeWebview(preferences,params)
+    if (extension === "allow") return
+    if (extension === "deny") { event.preventDefault(); return }
+    event.preventDefault()
   })
   contents.on("did-attach-webview", (_event, guest) => {
     if (chatSurfaceOwner?.bindWebview(guest)) return
-    guest.setWindowOpenHandler(() => ({ action: "deny" }))
-    guest.session.setPermissionRequestHandler((_sender, _permission, done) => done(false))
+    if (extensionSurfaces.bindWebview(guest)) return
+    guest.close({waitForBeforeUnload:false})
   })
   contents.setWindowOpenHandler(() => ({ action: "deny" }))
   contents.on("will-navigate", event => event.preventDefault())
   contents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
     if (!isMainFrame || isInPlace) return
-    // A new renderer restarts its local switch counter. The old DOM is gone,
-    // so release its panel and invalidate in-flight opens before that new
-    // renderer sends revisions starting from 1.
-    void runtime.resetPanels().catch(cause => report(cause, "extension_navigation"))
+    void extensionSurfaces.clear().catch(cause => report(cause,"extension_navigation"))
   })
   contents.session.setPermissionRequestHandler((_sender, _permission, done) => done(false))
   const sender = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => {
@@ -444,39 +501,123 @@ async function run() {
       return { value: frontend ? { ...workspaceEntry, independentFrontend: true } : workspaceEntry, error: null }
     } catch (cause) { return resultError(cause, "workspace_entry") }
   })
-  ipcMain.on("desktop:extension-lifecycle", (event, request: unknown) => {
+  ipcMain.handle("desktop:extensions-list", async event => {
+    try { sender(event); const result=await runtime.listExtensions(); return result.error?result:{value:extensionList(result.value),error:null} }
+    catch(cause){return resultError(cause,"extensions_list")}
+  })
+  ipcMain.handle("desktop:extensions-catalog",async event=>{
+    try{sender(event);const result=await runtime.catalogExtensions();return result.error?result:{value:extensionCatalog(result.value),error:null}}
+    catch(cause){return resultError(cause,"extensions_catalog")}
+  })
+  ipcMain.handle("desktop:extensions-install",async(event,raw:unknown)=>{
+    try{
+      sender(event);const id=extensionHandle(raw),result=await runtime.installExtension(id)
+      if(result.error)return result
+      if(id==="codex-gateway"||id==="antigravity"){const refresh=await runtime.refreshModels(id);if(refresh.error)report(refresh.error,"refresh_models")}
+      return {value:extensionCatalog(result.value),error:null}
+    }
+    catch(cause){return resultError(cause,"extensions_install")}
+  })
+  ipcMain.handle("desktop:extensions-uninstall",async(event,raw:unknown)=>{
+    try{
+      sender(event);const id=extensionHandle(raw)
+      await extensionSurfaces.closeExtension(id)
+      const result=await runtime.uninstallExtension(id)
+      if(result.error)return result
+      if(id==="codex-gateway"||id==="antigravity"){const refresh=await runtime.refreshModels(id);if(refresh.error)report(refresh.error,"refresh_models")}
+      return {value:extensionCatalog(result.value),error:null}
+    }catch(cause){return resultError(cause,"extensions_uninstall")}
+  })
+  ipcMain.handle("desktop:extensions-open", async (event,raw:unknown) => {
     try {
       sender(event)
-      if (!object(request)) throw error("extension_lifecycle", "Invalid lifecycle registration")
-      void Promise.resolve(runtime.setLifecycle(request.extensionId, request.switchLifecycle))
-        .catch(cause => report(cause, "extension_lifecycle"))
-    } catch (cause) { report(cause, "extension_lifecycle") }
+      const input=extensionOpenContext(raw), epoch=extensionSurfaces.epoch()
+      const result=await runtime.openExtension(input)
+      if(result.error)return result
+      const surface=await extensionSurfaces.accept(input.id,result.value,epoch)
+      if(isVendorExtension(input.id)){
+        const page={id:input.id,pageId:extensionSurfaces.pageId(surface.handle,input.id)}
+        // The page has its own snapshot/SSE. Catalog projection must not block
+        // opening its renderer or the account controls.
+        void vendorChildren.project(page).catch(async cause=>{
+          if(!extensionSurfaces.pageIds(input.id).includes(page.pageId))return
+          report(cause,"vendor_projection")
+          await vendorChildren.reportError(page,cause).catch(error=>report(error,"vendor_projection"))
+        })
+      }
+      return {value:surface,error:null}
+    } catch(cause){return resultError(cause,"extensions_open")}
   })
-  registerDesktopExtensionCommands({ sender, resultError, handle: runtime.extensionCommand })
+  ipcMain.handle("desktop:extensions-request", async (event,raw:unknown)=>{
+    try {sender(event);return await runtime.requestExtension(extensionBusinessRequest(raw))}
+    catch(cause){return resultError(cause,"extensions_request")}
+  })
+  ipcMain.handle("desktop:extensions-repository",async(event,raw:unknown)=>{
+    try{
+      sender(event)
+      if(!object(raw)||Object.keys(raw).length!==3||
+        (raw.conversationId!==null&&typeof raw.conversationId!=="string")||
+        (raw.repositoryPath!==null&&typeof raw.repositoryPath!=="string"))throw error("extensions_repository","Invalid repository context")
+      const id=extensionHandle(raw.id)
+      const input={conversationId:raw.conversationId,repositoryPath:raw.repositoryPath}
+      const pageIds=extensionSurfaces.pageIds(id)
+      // Existing app pages are identified only in Main, never by renderer data.
+      const receipts=await Promise.all((pageIds.length?pageIds:[undefined]).map(pageId=>
+        runtime.requestExtension({id,endpoint:"repository_update",input:{...input,...(pageId?{pageId}:{})}})))
+      for(const receipt of receipts)if(receipt.error)throw receipt.error
+      return {value:true,error:null}
+    }catch(cause){return resultError(cause,"extensions_repository")}
+  })
+  ipcMain.handle("desktop:vendor-conversation",async(event,raw:unknown)=>{
+    try {sender(event);if(!object(raw))throw error("vendor_conversation","Invalid vendor request");return await runtime.vendorConversation(raw)}
+    catch(cause){return resultError(cause,"vendor_conversation")}
+  })
+  ipcMain.handle("desktop:vendor-projection-refresh",async event=>{
+    try{
+      sender(event)
+      await Promise.all(["codex-gateway","antigravity"].flatMap(id=>extensionSurfaces.pageIds(id).map(pageId=>vendorChildren.project({id,pageId}))))
+      return {value:true,error:null}
+    }catch(cause){return resultError(cause,"vendor_projection")}
+  })
+  ipcMain.handle("desktop:refresh-models",async(event,id:unknown)=>{
+    try {sender(event);if(typeof id!=="string")throw error("refresh_models","Invalid provider id");return await runtime.refreshModels(id)}
+    catch(cause){return resultError(cause,"refresh_models")}
+  })
+  ipcMain.handle("desktop:extension-surface", async (event, request: unknown) => {
+    try {
+      sender(event)
+      if (!object(request)) throw error("extension_surface","Invalid surface request")
+      switch(request.method) {
+        case "allocate": return {value:extensionSurfaces.allocate(request.handle),error:null}
+        case "ready": return {value:await extensionSurfaces.awaitReady(request.handle),error:null}
+        case "geometry": return {value:extensionSurfaces.geometry(request.handle,request.bounds),error:null}
+        case "vendor-select": {
+          if(typeof request.id!=="string"||!isVendorExtension(request.id)||typeof request.conversationId!=="string")
+            throw error("vendor_conversation","Invalid vendor selection")
+          const pageId=extensionSurfaces.pageId(request.handle,request.id)
+          await vendorChildren.select({id:request.id,pageId},request.conversationId)
+          return {value:true,error:null}
+        }
+        case "browser": {
+          if(request.action==="navigate"){
+            if(typeof request.url!=="string"||request.url.length>8192)throw error("browser_navigate","Invalid query")
+            const pageId=extensionSurfaces.pageId(request.handle,"browser")
+            const receipt=await runtime.requestExtension({id:"browser",endpoint:"navigate",input:{pageId,query:request.url}})
+            if(receipt.error)return receipt
+            if(!object(receipt.value)||typeof receipt.value.url!=="string")throw error("browser_navigate","Invalid navigation receipt")
+            return {value:await extensionSurfaces.browserAction(request.handle,"navigate",receipt.value.url),error:null}
+          }
+          return {value:await extensionSurfaces.browserAction(request.handle,request.action),error:null}
+        }
+        case "close": await extensionSurfaces.close(request.handle);return {value:true,error:null}
+        default: throw error("extension_surface","Unknown surface request")
+      }
+    } catch(cause) {return resultError(cause,"extension_surface")}
+  })
   registerDesktopSystemIpc({sender, workspaceSystemSender, resultError, searchHistory, error})
   chatSurfaceOwner = registerChatSurfaceNativeOwner({
     window, url: () => chatUrl, assertParentSender: sender, resultError,
-    ...(frontend ? { spawnFrontend: async (conversationId: string) => {
-      const config = frontend!
-      const headers = { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" }
-      const response = await fetch(new URL("/v1/surfaces", config.origin), {
-        method: "POST", headers, body: JSON.stringify({ conversationId }),
-        redirect: "error", signal: AbortSignal.timeout(15000),
-      })
-      const value: unknown = await response.json()
-      if (!response.ok || !object(value) || typeof value.surfaceId !== "string"
-        || !/^[a-zA-Z0-9_-]{1,160}$/.test(value.surfaceId)
-        || typeof value.url !== "string" || !Number.isSafeInteger(value.pid) || Number(value.pid) <= 0)
-        throw error("chat_surface_open", "Workspace Frontend did not allocate a child process", [{ status: response.status }])
-      const close = async () => {
-        const receipt = await fetch(new URL("/v1/surfaces/" + value.surfaceId, config.origin), {
-          method: "DELETE", headers, redirect: "error", signal: AbortSignal.timeout(10000),
-        })
-        if (!receipt.ok) throw error("chat_surface_close", "Workspace Frontend did not release the child process",
-          [{ status: receipt.status }])
-      }
-      return { url: value.url, close }
-    } } : {}),
+    ...(frontend ? {spawnFrontend} : {}),
     protocol: { error, object, isChatUIProps, isChatUIAction },
   })
   ipcMain.handle("desktop:chat-request", async (event, request: unknown) => {
@@ -503,14 +644,15 @@ async function run() {
   applications?.start()
   workspaceEntry = workspace.entry
   closeWorkspace = async () => {
-    try { await chatSurfaceOwner?.closeAll() }
+    try { await extensionSurfaces.clear() }
+    finally { try { await chatSurfaceOwner?.closeAll() }
     finally {
       stopHeaderHttp?.()
       workspaceNative?.close()
       navigationNative?.close()
       applications?.close()
-      try { await runtime.resetPanels() }
-      finally { try { await frontendProcess?.close() } finally { await runtime.close() } }
+      try { await frontendProcess?.close() } finally { await runtime.close() }
+    }
     }
   }
   await window.loadURL(chatUrl)

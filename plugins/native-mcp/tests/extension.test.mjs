@@ -89,17 +89,17 @@ test('HHError identity is retained and OS diagnostics survive normalization', ()
 })
 
 test('built plugin opens/closes independent panel instances without starting a tunnel', async () => {
-  const { plugin } = await import('../dist/plugin.mjs')
-  assert.deepEqual(await plugin.invoke({ api: 2 }), { pluginId: 'native-mcp', entry: 'panel.html' })
-  const invalid = await plugin.invoke({ api: 3, input: { instanceId: 'bad', rendererOrigin: 'https://attacker.invalid' } })
+  const { application: plugin } = await import('../dist/plugin.mjs')
+  assert.deepEqual(await plugin.request("describe"), { pluginId: 'native-mcp', entry: 'panel.html' })
+  const invalid = await plugin.request("open", { instanceId: 'bad', rendererOrigin: 'https://attacker.invalid' })
   assert.equal(invalid.error.source, 'native_mcp_extension')
-  const opened = await plugin.invoke({ api: 3, input: { instanceId: 'test-panel', rendererOrigin: 'http://127.0.0.1:3210' } })
+  const opened = await plugin.request("open", { instanceId: 'test-panel', rendererOrigin: 'http://127.0.0.1:3210' })
   assert.equal(opened.ready, true)
   try {
     const asset = await fetch(new URL('embedded.js', opened.url)); assert.equal(asset.status, 200)
     assert.match(await asset.text(), /native-mcp.manager/)
-    const duplicate = await plugin.invoke({ api: 3, input: { instanceId: 'test-panel', rendererOrigin: 'http://127.0.0.1:3210' } })
+    const duplicate = await plugin.request("open", { instanceId: 'test-panel', rendererOrigin: 'http://127.0.0.1:3210' })
     assert.ok(duplicate.error)
-  } finally { assert.deepEqual(await plugin.invoke({ api: 4, input: { instanceId: 'test-panel' } }), { closed: true }) }
-  assert.deepEqual(await plugin.invoke({ api: 4, input: { instanceId: 'test-panel' } }), { closed: true })
+  } finally { assert.deepEqual(await plugin.request("close", { instanceId: 'test-panel' }), { closed: true }) }
+  assert.deepEqual(await plugin.request("close", { instanceId: 'test-panel' }), { closed: true })
 })

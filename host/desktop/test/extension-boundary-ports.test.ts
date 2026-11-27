@@ -1,9 +1,9 @@
 import { test, expect } from "bun:test"
 import { Window } from "happy-dom"
-import { extensionIcon as workspaceIcon } from "../src/extension_workspace.owner.js"
-import { extensionIcon as sharedIcon } from "../src/extension_icon.shared_leaf.js"
-import { createHostLanguageOwner } from "../src/language_owner.js"
-import type { HostLanguageOwner } from "../src/language_owner.contract.js"
+import { extensionIcon as workspaceIcon } from "../../renderer/src/extension_workspace.owner.js"
+import { extensionIcon as sharedIcon } from "../../renderer/src/extension_icon.shared_leaf.js"
+import { createHostLanguageOwner } from "../../renderer/src/language_owner.js"
+import type { HostLanguageOwner } from "../../renderer/src/language_owner.contract.js"
 
 test("the Extension Store and Overview retain the exact same DOM icon factory", async () => {
   expect(workspaceIcon).toBe(sharedIcon)

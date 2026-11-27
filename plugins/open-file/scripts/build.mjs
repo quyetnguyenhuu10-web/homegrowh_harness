@@ -20,7 +20,11 @@ if (!allJs.some(text => text.includes("adoptedStyleSheets")) || !allJs.some(text
 if (!sourceBundle.includes("pierre-dark-vibrant")) throw Error("Source renderer theme missing")
 await build({ ...common, entryPoints: { plugin: "src/plugin.public.ts" }, platform: "node", target: "node22",
   format: "cjs", outExtension: { ".js": ".cjs" }, minify: false })
-await writeFile(resolve(outdir, "panel.html"), '<!doctype html><html><head><meta charset="utf-8"><title>Open File</title></head><body><p>Open File is an embedded panel. Open it through the Extensions menu.</p></body></html>')
+await writeFile(resolve(outdir,"panel.html"),"<!doctype html>\n<html lang=\"vi\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Open File</title><link rel=\"stylesheet\" href=\"./embedded.css\"><script defer src=\"./embedded.js\"></script></head><body data-hh-direct id=\"hh-extension-view\"></body></html>\n")
 if ((await readFile(resolve(outdir, "embedded.js"))).byteLength > 12 * 1024) throw Error("Boot adapter exceeds 12 KiB")
 if ((await readFile(resolve(outdir, "embedded.runtime.js"))).byteLength > 512 * 1024) throw Error("Heavy icon/Markdown data entered the initial UI runtime")
 console.log("Open File built; Markdown/highlighting are split from first-paint runtime.")
+
+await (await import("node:fs/promises")).copyFile(new URL("../../standalone-http.mjs", import.meta.url), new URL("../dist/standalone-http.mjs", import.meta.url));
+
+await (await import("node:fs/promises")).rm(new URL("../dist/direct-child.mjs",import.meta.url),{force:true});

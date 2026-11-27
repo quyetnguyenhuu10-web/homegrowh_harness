@@ -1,4 +1,4 @@
-//! Replay of a fsynced Session journal through bounded RAM staging and one
+//! Replay of a fsynced Session journal through RAM staging and one
 //! atomic per-conversation SQLite transaction. Never manufactures Native close,
 //! dispatcher flush ACK, or a Send seal receipt.
 
@@ -117,7 +117,7 @@ fn prepare_chunks<P: DurableEventProjection>(
         .len()
         .div_ceil(MAX_BATCH_DELIVERIES)
         .max(record.terminal_frames.len().div_ceil(MAX_BATCH_TERMINALS));
-    if count == 0 || count > crate::staging::MAX_STAGED_CHUNKS {
+    if count == 0 {
         return Err(error("Invalid pending Session journal batch size"));
     }
     let mut chunks = Vec::with_capacity(count);

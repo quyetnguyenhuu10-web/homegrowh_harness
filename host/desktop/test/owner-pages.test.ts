@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Window } from "happy-dom"
-import { createExtensionTabs } from "../src/extension_tabs.owner.js"
+import { createExtensionTabs } from "../../renderer/src/extension_tabs.owner.js"
 import type { HostPageCommand } from "../src/desktop_protocol.public.js"
 
 test("generic owner pages share Host tabs, retain DOM on switching, and X releases only its page", () => {

@@ -72,13 +72,6 @@ export function productionModuleClosure(appRoot = defaultAppRoot) {
   // Browser keeps its development Electron runner, not the packaged Host EXE.
   enqueue(resolve(appRoot, "host/desktop"), "electron");
   for (const dependency of extraRuntimeModules) enqueue(appRoot, dependency);
-  // The Rust Host execution adapter has no npm package of its own. Retain its
-  // direct schema-loader/error imports and their complete dependency closure.
-  const workerRoot = resolve(appRoot, "host/runtime/runtime");
-  if (existsSync(join(workerRoot, "execution_worker.mjs"))) {
-    enqueue(workerRoot, "@hh/plugin");
-    enqueue(workerRoot, "@hh/error-contract");
-  }
   for (let i = 0; i < queue.length; i++) {
     const path = queue[i];
     const pkg = manifest(path);

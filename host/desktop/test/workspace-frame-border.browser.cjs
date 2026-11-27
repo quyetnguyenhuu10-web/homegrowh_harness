@@ -24,7 +24,7 @@ async function run() {
   const win = new BrowserWindow({width:1100,height:700,show:false,
     paintWhenInitiallyHidden:true, webPreferences:{backgroundThrottling:false}})
   try {
-    const css = ["host/desktop/src/desktop_shell.css", "host/desktop/src/workspace_frame.css"]
+    const css = ["host/renderer/src/desktop_shell.css", "host/renderer/src/workspace_frame.css"]
       .map(path => readFileSync(join(root,path),"utf8")).join("\n")
     const html = `<!doctype html><meta charset="utf-8"><style>${css}
       #hh-host-workspace { width:100%; height:100%; }

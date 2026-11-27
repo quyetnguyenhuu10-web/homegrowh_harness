@@ -449,6 +449,15 @@ export type ChatContainerOptions = {
   onResume?: () => Promise<void>
   /** Trusted active Session metadata; never infer a new Session from historical rows. */
   activeSession?: ActiveConversationSession | null
+  /** The lifecycle owner has lost proof of current activity. Preserve rows, suspend live presentation. */
+  activityUnconfirmed?: boolean
+  /** The application owns exact Send liveness, including optimistic intents. */
+  isSendLive?: (sendId: string) => boolean
+  /** Terminal evidence stopped the live presentation; a durable seal may still be pending. */
+  activityEnded?: boolean
+  /** Normal Session finish awaiting native EOF/durable projection. The lifecycle
+   * owner withdraws this exact Send on failure, cancellation or replacement. */
+  finalizingSend?: { sendId: string; startedAtMs?: number; endedAtMs?: number }
   renderBuffer: ChatRenderBuffer
   /** Backend-authorized file Undo request; presentation never reads or edits files. */
   onUndoFiles?: (conversationId: string, sendId: string) => Promise<void>
@@ -467,9 +476,6 @@ export type ChatContainerOptions = {
   streamAnimation?: "flowtoken-fade"
   /** Follow TUI's pinned-bottom/anchor scroll behavior and retain the status row. */
   scrollMode?: "tui"
-  /** Independent layout floor: prevent short-lived Markdown reflows from
-   * shrinking the transcript. Does not control scrolling or follow-bottom. */
-  monotonicMinHeight?: boolean
   terminalRequestBuffer?: TerminalRequestBuffer
   inputBuffer: ChatInputBuffer
   queuedDrafts?: ChatQueuedDrafts

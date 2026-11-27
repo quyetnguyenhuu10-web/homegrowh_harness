@@ -14,7 +14,7 @@ declare global {
 /** Only registration and DOM mount semantics live in this private adapter.
  * Public entry chooses the language implementation once per browser runtime. */
 export function registerOpenFilePanel(locale: OpenFilePanelLanguage): void {
-window.hostViewRegistry.register({
+const contribution: Parameters<Window["hostViewRegistry"]["register"]>[0] = {
   extensionId: "open-file", viewIds: ["open-file.content", "open-file.explorer"],
   switchLifecycle: "dispose", tabMode: "independent",
   language: locale.language,
@@ -64,5 +64,10 @@ window.hostViewRegistry.register({
       script.remove(); stylesheet.remove(); shell.remove()
     }
   },
-})
+}
+if (document.body?.hasAttribute("data-hh-direct")) {
+  const dispose = contribution.mount({runtimeId:"hh-extension-view",assetBase:new URL("./",location.href).href});
+  window.addEventListener("pagehide",dispose,{once:true});
+} else window.hostViewRegistry?.register(contribution)
+
 }

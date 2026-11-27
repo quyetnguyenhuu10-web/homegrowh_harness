@@ -2,7 +2,7 @@
 
 ## Scope / ownership
 
-- Host popup and action: `host/desktop/src/overview_panel.owner.ts`, `overview_panel.css`.
+- Host popup and action: `host/renderer/src/overview_panel.owner.ts`, `overview_panel.css`.
 - Integration: `desktop_preload.public.ts`, `extension_workspace.owner.ts`, `view_contributions.owner.ts`.
 - Contract and TOML validator: `package/desktop_protocol/src/protocol.public.ts`, `host/desktop/src/extension_catalog.owner.ts`, `configs/extension.toml`.
 - Workspace grants a DOM anchor: `package/chat-workspace/src/presentation/chat_container/container.public.tsx`, `package/chat-workspace/src/ui/transport.ts`.

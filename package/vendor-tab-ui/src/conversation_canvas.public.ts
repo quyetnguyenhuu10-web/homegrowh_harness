@@ -9,8 +9,12 @@ export type ConversationCanvasAPI = {
   /** One-shot authoritative reconciliation after create or stale-owner errors. */
   query(): Promise<Conversation[]>;
   subscribeConversations(listener: (entries: Conversation[]) => void): () => void;
-  create(input: { repositoryPath: string }): Promise<{ conversationId: string }>;
-  open(input: { conversationId: string; target: "extension_panel" }): Promise<void>;
+  create?(input: { repositoryPath: string }): Promise<{ conversationId: string }>;
+  open?(input: { conversationId: string; target: "extension_panel" }): Promise<void>;
+  /** Independent extension documents only emit navigation intentions. Their
+   * real catalog/selection is later supplied by the conversation owner. */
+  requestCreate?(repositoryPath: string): void;
+  requestOpen?(conversationId: string): void;
 };
 export type ConversationCanvasOptions = {
   vendorId?: string;
@@ -86,7 +90,7 @@ export function createConversationNavigationUI(outlet: HTMLElement, api: Convers
 
   let disposed = false, revision = 0, busy = false, openedId = "";
   let entries: Conversation[] = [], repositories: Repository[] = [];
-  let repositoryRevision = 0, repositoryReady = false;
+  let repositoryRevision = 0, repositoryReady = false, dirty = true;
   const pending = new Map<string, Conversation>();
   const invalidIds = new Set<string>();
   const positions = new Map<string, Point>();
@@ -160,6 +164,14 @@ export function createConversationNavigationUI(outlet: HTMLElement, api: Convers
   };
   const open = async (id: string) => {
     if (busy || disposed || pending.has(id) || invalidIds.has(id)) return;
+    if (api.requestOpen) {
+      // Only presentation changes locally. Backend allocation and authorization
+      // still follow the Desktop intent; the Chat viewport shows pending state.
+      options.onOpen(id);
+      api.requestOpen(id);
+      return;
+    }
+    if (!api.open) return;
     busy = true;
     try {
       await api.open({ conversationId: id, target: "extension_panel" });
@@ -182,6 +194,8 @@ export function createConversationNavigationUI(outlet: HTMLElement, api: Convers
   };
   const create = async (path: string) => {
     if (busy || disposed || !repositories.some(repo => repo.path === path)) return;
+    if (api.requestCreate) { setStatus("Đang tạo hội thoại…"); api.requestCreate(path); return; }
+    if (!api.create) return;
     busy = true;
     try {
       const result = await api.create({ repositoryPath: path });
@@ -242,14 +256,22 @@ export function createConversationNavigationUI(outlet: HTMLElement, api: Convers
 
   function render() {
     if (disposed) return;
+    if (panel.hidden) {dirty=true;return;}
+    dirty=false;
     nodes.replaceChildren(); svg.replaceChildren(); edges.length = 0;
     const filter = search.value.trim().toLocaleLowerCase();
     const all = new Map<string, Conversation>();
     for (const entry of pending.values()) all.set(entry.id, entry);
     for (const entry of entries) if (!invalidIds.has(entry.id)) all.set(entry.id, entry);
+    const byRepo = new Map<string,Conversation[]>();
+    for(const entry of all.values()){
+      let group=byRepo.get(entry.repositoryPath);
+      if(!group){group=[];byRepo.set(entry.repositoryPath,group);}
+      group.push(entry);
+    }
     let y = 60, shown = 0;
     for (const repo of repositories) {
-      const conversations = [...all.values()].filter(entry => entry.repositoryPath === repo.path);
+      const conversations = byRepo.get(repo.path) ?? [];
       const matchesRepo = `${repo.name} ${repo.path}`.toLocaleLowerCase().includes(filter);
       if (filter && !matchesRepo) continue;
       const visible = conversations;
@@ -349,7 +371,7 @@ export function createConversationNavigationUI(outlet: HTMLElement, api: Convers
       if (disposed) return;
       panel.hidden = false;
       const current = ++revision;
-      if (repositoryReady) { render(); return; }
+      if (repositoryReady) { if(dirty)render();else if(!hasFit)fit();return; }
       setStatus("Đang tải repository…");
       const expectedRepositoryRevision = repositoryRevision;
       try {

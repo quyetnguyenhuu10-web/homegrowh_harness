@@ -29,18 +29,19 @@ export function createSurfaceProcesses({ workspaceUrl, assets }) {
     })()
     return entry.stop
   }
-  async function open(conversationId, signal) {
+  async function open(conversationId, signal, owner = "desktop", pageId = null) {
     if (closing || signal.aborted) throw new Error("Surface owner is closing")
     const surfaceId = randomBytes(32).toString("hex")
     const child = fork(fileURLToPath(new URL("./server.mjs", import.meta.url)), [
       "--workspace-url", workspaceUrl, "--assets", assets, "--port", "0",
       "--control-token", randomBytes(32).toString("hex"),
       "--conversation-id", conversationId, "--surface-id", surfaceId,
-    ], { stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true, execArgv: [] })
+    ], { stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true, execArgv: [],
+      env:Object.fromEntries(Object.entries(process.env).filter(([key])=>!["HH_CODEX_FRONTEND_GRANT","HH_ANTIGRAVITY_FRONTEND_GRANT"].includes(key))) })
     let resolveExit, rejectReady, resolveReady
     const exited = new Promise(done => { resolveExit = done })
     const ready = new Promise((done, reject) => { resolveReady = done; rejectReady = reject })
-    const entry = { child, exited, stop: null, ready: false }
+    const entry = { child, exited, stop: null, ready: false, owner, pageId, conversationId, descriptor:null }
     entries.set(surfaceId, entry)
     const onExit = (code, signalName) => {
       if (entries.get(surfaceId) === entry) entries.delete(surfaceId)
@@ -80,6 +81,7 @@ export function createSurfaceProcesses({ workspaceUrl, assets }) {
       if (closing || signal.aborted || entry.stop || child.exitCode !== null || child.signalCode !== null)
         throw new Error("Surface closed before allocation")
       entry.ready = true
+      entry.descriptor = descriptor
       return descriptor
     } catch (cause) {
       try { await stop(entry) } catch (cleanup) {
@@ -90,9 +92,14 @@ export function createSurfaceProcesses({ workspaceUrl, assets }) {
       signal.removeEventListener("abort", cancel)
     }
   }
-  async function remove(surfaceId) {
+  function describe(surfaceId, owner) {
+    const entry=entries.get(surfaceId)
+    if (!entry?.ready || entry.stop || (owner!==undefined && entry.owner!==owner)) return null
+    return {...entry.descriptor,owner:entry.owner,pageId:entry.pageId,conversationId:entry.conversationId}
+  }
+  async function remove(surfaceId, owner, pageId) {
     const entry = entries.get(surfaceId)
-    if (!entry?.ready) return false
+    if (!entry?.ready || (owner!==undefined && entry.owner!==owner) || (pageId!==undefined && entry.pageId!==pageId)) return false
     await stop(entry)
     return true
   }
@@ -100,5 +107,5 @@ export function createSurfaceProcesses({ workspaceUrl, assets }) {
     closing = true
     await Promise.all([...entries.values()].map(stop))
   }
-  return { open, remove, close }
+  return { open, remove, describe, close }
 }

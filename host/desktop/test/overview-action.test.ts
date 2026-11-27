@@ -4,16 +4,17 @@ const testViewProtocol = { error, object, normalizeError: normalize_error }
 import { test, expect } from "bun:test"
 import { readFileSync } from "node:fs"
 import { Window } from "happy-dom"
-import { createOverviewPanel } from "../src/overview_panel.owner.js"
-import { createViewContributionOwner } from "../src/view_contributions.owner.js"
-import { createHostLanguageOwner } from "../src/language_owner.js"
-import type { ExtensionEntry } from "../src/extension_catalog.owner.js"
+import { createOverviewPanel } from "../../renderer/src/overview_panel.owner.js"
+import { createViewContributionOwner } from "../../renderer/src/view_contributions.owner.js"
+import { createHostLanguageOwner } from "../../renderer/src/language_owner.js"
+import type { OverviewContribution } from "@hh/desktop-protocol/types"
+type ExtensionEntry = {id:string;name:string;icon:string;installed?:boolean;iconUrl?:string;overview?:OverviewContribution;[key:string]:unknown}
 
 test("native primary Overview suppresses only the duplicate Host painted box", async () => {
   const dom = new Window()
   try {
     const stylesheet = dom.document.createElement("style")
-    stylesheet.textContent = readFileSync(new URL("../src/overview_panel.css", import.meta.url), "utf8")
+    stylesheet.textContent = readFileSync(new URL("../../renderer/src/overview_panel.css", import.meta.url), "utf8")
     dom.document.head.append(stylesheet)
     dom.document.body.innerHTML = '<main id="hh-host-workspace">' +
       '<section class="hh-chat-container" data-host-overview-open="true">' +

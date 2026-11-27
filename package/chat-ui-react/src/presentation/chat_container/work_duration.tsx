@@ -46,10 +46,11 @@ export function resolveFinishedSendStart(
   return sources.length ? Math.min(...sources) : duration.firstAiRowAtMs
 }
 
-export function WorkDurationRow({ startAtMs, endedAtMs, finalized, sendId, rating,
+export function WorkDurationRow({ startAtMs, endedAtMs, finalizing, finalized, sendId, rating,
   onCopySession, onRateSession, onActionError }: {
-  startAtMs: number
+  startAtMs?: number
   endedAtMs?: number
+  finalizing?: boolean
   finalized?: boolean
   sendId?: string
   rating?: SessionRating
@@ -60,6 +61,7 @@ export function WorkDurationRow({ startAtMs, endedAtMs, finalized, sendId, ratin
   const { t } = useLocale()
   const [now, setNow] = useState(Date.now)
   const ended = endedAtMs !== undefined
+  const settling = ended || finalizing === true
   // Native EOF and history projection are NOT a committed database boundary.
   // Feedback and whole-session copying unlock only after the backend proves
   // that the final AI row and the durable Session seal have been persisted.
@@ -95,15 +97,23 @@ export function WorkDurationRow({ startAtMs, endedAtMs, finalized, sendId, ratin
     if (!sealed) setCopied(false)
   }, [sealed])
   useEffect(() => {
-    if (ended) return
+    if (settling || startAtMs === undefined) return
     setNow(Date.now())
     const id = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(id)
-  }, [ended, startAtMs])
-  const end = ended ? endedAtMs : Math.max(now, startAtMs)
-  if (!Number.isSafeInteger(startAtMs) || startAtMs < 0
-    || !Number.isSafeInteger(end) || end < startAtMs) return null
-  const duration = formatWorkDuration(Math.floor((end - startAtMs) / 1000))
+  }, [settling, startAtMs])
+  const lastElapsed = useRef<{ sendId?: string; seconds: number } | null>(null)
+  const end = ended ? endedAtMs : !settling && startAtMs !== undefined ? Math.max(now, startAtMs) : undefined
+  const exactSeconds = typeof startAtMs === "number" && Number.isSafeInteger(startAtMs) && startAtMs >= 0
+    && typeof end === "number" && Number.isSafeInteger(end) && end >= startAtMs
+    ? Math.floor((end - startAtMs) / 1000) : undefined
+  const seconds = exactSeconds ?? (settling && !ended && lastElapsed.current?.sendId === sendId
+    ? lastElapsed.current?.seconds : undefined)
+  useEffect(() => {
+    if (!settling && exactSeconds !== undefined) lastElapsed.current = { sendId, seconds: exactSeconds }
+  }, [settling, sendId, exactSeconds])
+  if (seconds === undefined && (!settling || sealed)) return null
+  const duration = seconds === undefined ? undefined : formatWorkDuration(seconds)
   const copySession = async () => {
     if (!sealed || !sendId || !onCopySession || copying.current) return
     copying.current = true
@@ -151,14 +161,14 @@ export function WorkDurationRow({ startAtMs, endedAtMs, finalized, sendId, ratin
     void persistRating()
   }
   return <div className="chat-work-duration"
-    data-duration-mode={sealed ? "finalized" : ended ? "finalizing" : "approximate"}>
+    data-duration-mode={sealed ? "finalized" : settling ? "finalizing" : "approximate"} data-send-id={sendId}>
     <div className="chat-work-duration__caption" role="status" aria-live="off">
       <span className="chat-work-duration__timing">
         {sealed
           ? <img className="chat-work-duration__icon" src={alarmIcon} alt="" aria-hidden="true"/>
-          : !ended && <img className="chat-work-duration__icon" src={bouncingBallSrc} alt="" aria-hidden="true"/>}
-        <span>{sealed ? duration : ended ? `Đang chốt phiên · ${duration}`
-          : t("chat.workDuration.running", { duration })}</span>
+          : !settling && <img className="chat-work-duration__icon" src={bouncingBallSrc} alt="" aria-hidden="true"/>}
+        <span>{sealed ? duration : settling ? (duration === undefined ? "Đang chốt phiên" : `Đang chốt phiên · ${duration}`)
+          : t("chat.workDuration.running", { duration: duration! })}</span>
       </span>
       {sealed && sendId && <span className="chat-work-duration__actions" role="group" aria-label="Thao tác với phiên đã lưu">
         {onCopySession && <button className="chat-work-duration__action" type="button"

@@ -36,9 +36,9 @@ test("Extension icon fills its panel only when selected", () => {
 })
 
 test("Host separates hidden rail from hidden extension content", () => {
-  const preload = read("../../../host/desktop/src/desktop_preload.public.ts")
-  const layout = read("../../../host/desktop/src/host_panel_layout.owner.ts")
-  const css = read("../../../host/desktop/src/extension_panel.css")
+  const preload = read("../../../host/renderer/src/renderer_bootstrap.public.ts")
+  const layout = read("../../../host/renderer/src/host_panel_layout.owner.ts")
+  const css = read("../../../host/renderer/src/extension_panel.css")
   const bridge = read("../../../package/chat-ui-react/src/presentation/navigation/navigation.public.tsx")
   expect(preload).toContain("panel.dataset.railVisible = String(state.rail)")
   expect(preload).toContain('panel.dataset.shellOpen = String(state.panel !== "closed" || state.rail)')
@@ -51,7 +51,7 @@ test("Host separates hidden rail from hidden extension content", () => {
 
 test("Desktop starts closed, header toggles rail and closes content on collapse", () => {
   const runtime = read("../../../workspace-frontend/src/ui/runtime.public.tsx")
-  const shell = read("../../../host/desktop/src/desktop_preload.public.ts")
+  const shell = read("../../../host/renderer/src/renderer_bootstrap.public.ts")
   expect(runtime).toContain("useState<{ loading: boolean } | null>(null)")
   expect(runtime).toContain("const [extensionRailOpen, setExtensionRailOpen] = useState(false)")
   expect(shell).toContain('data-panel-phase="closed" data-rail-visible="false" data-shell-open="false"')
@@ -67,7 +67,7 @@ test("Desktop starts closed, header toggles rail and closes content on collapse"
 })
 
 test("Every extension action toggles close on repeat and switches on another selection", () => {
-  const extension = read("../../../host/desktop/src/extension_workspace.owner.ts")
+  const extension = read("../../../host/renderer/src/extension_workspace.owner.ts")
   const runtime = read("../../../workspace-frontend/src/ui/runtime.public.tsx")
   expect(extension).toContain("let desired: string | null = null")
   const click = extension.slice(extension.indexOf('action.addEventListener("click"'), extension.indexOf("actions.append(action)"))

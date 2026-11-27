@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import {
   CLIPBOARD_CHUNK_CHARS, INLINE_CLIPBOARD_CHARS,
   createClipboardChunkOwner, copyTextWithChunks,
-} from "../src/clipboard_stream.shared_leaf.js"
+} from "../../renderer/src/clipboard_stream.shared_leaf.js"
 
 const token = () => "550e8400-e29b-41d4-a716-446655440000"
 

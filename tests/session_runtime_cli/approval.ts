@@ -1,7 +1,7 @@
 import { createInterface, type Interface } from "node:readline";
 import type { Readable } from "node:stream";
 import { normalize_error } from "@hh/error-contract";
-import type { HHError } from "@hh/plugin";
+import type { HHError } from "@hh/error-contract";
 
 type ToolIdentity = { turn_id: number | bigint; tool_index: number | bigint };
 

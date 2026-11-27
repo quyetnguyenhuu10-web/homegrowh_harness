@@ -10,7 +10,6 @@ export type ChatScrollOptions = {
   requestBuffer?: ChatRequestBuffer;
   scrollMode?: "tui";
   transcriptLoading?: boolean;
-  monotonicMinHeight?: boolean;
 };
 
 /**
@@ -32,9 +31,6 @@ export type ChatScrollMechanics = {
     request(): void
     settled(at: number): void
     freshInput(): boolean
-  }
-  createMonotonicHeight(content: Pick<HTMLElement, "scrollHeight" | "style">): {
-    capture(): void; reset(): void
   }
   createTranscriptLayout(viewport: HTMLElement, inner: HTMLElement, onResize: () => void): {
     geometry: {

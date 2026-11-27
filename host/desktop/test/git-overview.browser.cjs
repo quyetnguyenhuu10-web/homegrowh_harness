@@ -12,7 +12,7 @@ async function run() {
     import React from 'react';import {createRoot} from 'react-dom/client';import{flushSync}from'react-dom';window.flushSync=flushSync;
     import {GitPanel} from './plugins/github/src/panel/panel_view.public.tsx';
     import {GitHubChanges} from './plugins/github/src/review.public.tsx';
-    import {createActiveRepositoryBuffer} from './host/desktop/src/active_repository_buffer.owner.ts';
+    import {createActiveRepositoryBuffer} from './host/renderer/src/active_repository_buffer.owner.ts';
     window.mountGit=()=>{const root=createRoot(document.getElementById('react'));
       flushSync(()=>root.render(React.createElement(GitPanel,{setLayoutMode(){},loadChanges:async()=>GitHubChanges,publishOverview:value=>window.summaries.push(value)})));
       return ()=>root.unmount()};

@@ -108,8 +108,6 @@ function VendorTabs({value, label, extensionId, onChange, onAccountDoubleClick,
   // A collapsed account double-click first expands the pill immediately.
   // Its second click acts on the account without collapsing the brand again.
   const collapsedBrandFirstClickAt = useRef(0);
-  const accountClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (accountClickTimer.current) clearTimeout(accountClickTimer.current); }, []);
   const defaultRightPending = useRef(false);
   const storageKey = `hh.vendorPill.position.${vendor}`;
 
@@ -233,18 +231,10 @@ function VendorTabs({value, label, extensionId, onChange, onAccountDoubleClick,
   const clickTab = (event: ReactMouseEvent<HTMLButtonElement>, next: VendorTabValue) => {
     click(event, () => {
       collapsedBrandFirstClickAt.current = 0;
-      if (next !== 'accounts' || event.detail === 0) {
-        if (next !== value) onChange(next);
-      } else if (accountClickTimer.current) {
-        clearTimeout(accountClickTimer.current);
-        accountClickTimer.current = null;
-        onAccountDoubleClick?.();
-      } else {
-        accountClickTimer.current = setTimeout(() => {
-          accountClickTimer.current = null;
-          if (next !== value) onChange(next);
-        }, 500);
-      }
+      // Single-click selection is immediate. A second native click may also
+      // inspect the account; it must never delay or cancel the first paint.
+      if (next === 'accounts' && event.detail === 2) onAccountDoubleClick?.();
+      else if (next !== value) onChange(next);
     });
   };
   const keyNav = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -317,6 +307,8 @@ function mount(target: HTMLElement, options: VendorTabMount): MountedVendorTabs 
     setValue(next) { if (!disposed && value !== next) {value=next;render();} },
     setState(next, updated) {
       if (disposed) return;
+      if (value===next && chats.length===updated.length && chats.every((chat,index)=>
+        chat.id===updated[index]?.id && chat.title===updated[index]?.title)) return;
       value = next; chats = updated; render();
     },
     setAccountIndicator(next) {

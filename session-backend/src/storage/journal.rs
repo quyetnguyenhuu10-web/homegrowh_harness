@@ -1,4 +1,4 @@
-//! Portable, bounded and crash-recoverable Session commit receipts.
+//! Portable and crash-recoverable Session commit receipts.
 //!
 //! The *record* contract is version 1; the independent JSON graph *wire*
 //! format is version 2. Neither a provider EOF nor journal publication is a
@@ -27,9 +27,7 @@ const FORMAT: &str = "hh-journal-graph";
 const WIRE_VERSION: u64 = 2;
 const RECORD_VERSION: u32 = 1;
 const JS_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
-const MAX_NODE_COUNT: usize = 200_000;
-const MAX_REPLAY_FILES: usize = 4096;
+// Structural recursion protection, not a limit on the number or size of events.
 const MAX_DEPTH: usize = 128;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -179,32 +177,23 @@ fn is_receipt_name(name: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
 }
 
-fn read_bounded(path: &Path) -> Result<Vec<u8>, HHError> {
+fn read_journal_file(path: &Path) -> Result<Vec<u8>, HHError> {
     let metadata =
         fs::symlink_metadata(path).map_err(|e| io_error("read_session_journal", path, e))?;
-    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES as u64 {
+    if !metadata.is_file() {
         return Err(with_path(
             invalid(
                 "read_session_journal",
-                "Not a regular bounded Session journal file",
+                "Not a regular Session journal file",
             ),
             path,
         ));
     }
-    let file = File::open(path).map_err(|e| io_error("read_session_journal", path, e))?;
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    file.take((MAX_FILE_BYTES + 1) as u64)
+    let mut file = File::open(path).map_err(|e| io_error("read_session_journal", path, e))?;
+    let mut bytes = Vec::new();
+    file
         .read_to_end(&mut bytes)
         .map_err(|e| io_error("read_session_journal", path, e))?;
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(with_path(
-            invalid(
-                "read_session_journal",
-                "Session journal exceeds file size limit",
-            ),
-            path,
-        ));
-    }
     Ok(bytes)
 }
 
@@ -323,12 +312,6 @@ fn encode_token(value: &Value, nodes: &mut Vec<Value>, depth: usize) -> Result<V
             }
         }
         Value::Array(values) => {
-            if nodes.len() >= MAX_NODE_COUNT || values.len() > MAX_NODE_COUNT {
-                return Err(invalid(
-                    "encode_session_journal",
-                    "Graph node/array limit exceeded",
-                ));
-            }
             let id = nodes.len();
             nodes.push(Value::Null);
             let mut entries = Vec::with_capacity(values.len());
@@ -344,12 +327,6 @@ fn encode_token(value: &Value, nodes: &mut Vec<Value>, depth: usize) -> Result<V
         Value::Object(fields) => {
             if let Some(bigint) = tagged_bigint(value)? {
                 return Ok(serde_json::json!({"t":"bigint","value":bigint}));
-            }
-            if nodes.len() >= MAX_NODE_COUNT || fields.len() > MAX_NODE_COUNT {
-                return Err(invalid(
-                    "encode_session_journal",
-                    "Graph node/object limit exceeded",
-                ));
             }
             let id = nodes.len();
             nodes.push(Value::Null);
@@ -377,12 +354,6 @@ fn encode_graph(value: &Value) -> Result<Vec<u8>, HHError> {
     });
     let body =
         serde_json::to_vec(&graph).map_err(|e| invalid("encode_session_journal", e.to_string()))?;
-    if body.len() + MAGIC.len() + 65 > MAX_FILE_BYTES {
-        return Err(invalid(
-            "encode_session_journal",
-            "Encoded journal exceeds file size limit",
-        ));
-    }
     let digest = hex_sha256(&body);
     let mut output = Vec::with_capacity(MAGIC.len() + 65 + body.len());
     output.extend_from_slice(MAGIC);
@@ -485,9 +456,6 @@ impl GraphDecoder<'_> {
                     .get("entries")
                     .and_then(Value::as_array)
                     .ok_or_else(|| invalid(operation, "Invalid object entries"))?;
-                if entries.len() > MAX_NODE_COUNT {
-                    return Err(invalid(operation, "Object entries limit exceeded"));
-                }
                 let mut fields = Map::new();
                 for pair in entries {
                     let pair = pair
@@ -514,9 +482,6 @@ impl GraphDecoder<'_> {
                     .ok_or_else(|| invalid(operation, "Missing graph array length"))?;
                 let length = usize::try_from(length)
                     .map_err(|_| invalid(operation, "Array length overflow"))?;
-                if length > MAX_NODE_COUNT {
-                    return Err(invalid(operation, "Array size limit exceeded"));
-                }
                 let entries = node
                     .get("entries")
                     .and_then(Value::as_array)
@@ -565,10 +530,10 @@ impl GraphDecoder<'_> {
 
 fn decode_graph(bytes: &[u8]) -> Result<Value, HHError> {
     let operation = "decode_session_journal";
-    if bytes.len() < MAGIC.len() + 65 || bytes.len() > MAX_FILE_BYTES || !bytes.starts_with(MAGIC) {
+    if bytes.len() < MAGIC.len() + 65 || !bytes.starts_with(MAGIC) {
         return Err(invalid(
             operation,
-            "Missing or oversized portable Session journal",
+            "Missing portable Session journal",
         ));
     }
     let hash = &bytes[MAGIC.len()..MAGIC.len() + 64];
@@ -598,9 +563,6 @@ fn decode_graph(bytes: &[u8]) -> Result<Value, HHError> {
         .get("nodes")
         .and_then(Value::as_array)
         .ok_or_else(|| invalid(operation, "Missing Session journal graph nodes"))?;
-    if nodes.len() > MAX_NODE_COUNT {
-        return Err(invalid(operation, "Journal graph node limit exceeded"));
-    }
     let mut decoder = GraphDecoder {
         nodes,
         state: vec![0; nodes.len()],
@@ -681,9 +643,6 @@ fn record_from_value(value: &Value) -> Result<SessionCommitJournal, HHError> {
         .get("terminalFrames")
         .and_then(Value::as_array)
         .ok_or_else(|| invalid(operation, "Missing terminalFrames array"))?;
-    if raw_frames.len() > MAX_NODE_COUNT {
-        return Err(invalid(operation, "Terminal frame limit exceeded"));
-    }
     for entry in raw_frames {
         let outer = strict_fields(entry, &["streamId", "cursor", "frame"], operation)?;
         let frame = strict_fields(
@@ -725,14 +684,11 @@ fn validate_record(record: &SessionCommitJournal) -> Result<(), HHError> {
     }
     if record.owner.is_empty()
         || record.run_id.is_empty()
-        || record.run_id.len() > MAX_FILE_BYTES
         || record.created_at_ms > JS_SAFE_INTEGER
-        || record.events.len() > MAX_NODE_COUNT
-        || record.terminal_frames.len() > MAX_NODE_COUNT
     {
         return Err(invalid(
             operation,
-            "Invalid owner, runId, createdAtMs or batch size",
+            "Invalid owner, runId or createdAtMs",
         ));
     }
     for item in &record.terminal_frames {
@@ -743,12 +699,6 @@ fn validate_record(record: &SessionCommitJournal) -> Result<(), HHError> {
             || !matches!(item.frame.kind.as_str(), "output" | "completed")
         {
             return Err(invalid(operation, "Invalid terminal stream receipt"));
-        }
-        if item.frame.bytes_base64.len() > MAX_FILE_BYTES {
-            return Err(invalid(
-                operation,
-                "Terminal bytesBase64 length exceeds limit",
-            ));
         }
         let decoded = BASE64
             .decode(item.frame.bytes_base64.as_bytes())
@@ -816,7 +766,7 @@ impl SessionJournal {
                 .map_err(|e| io_error("sync_session_journal", &temp, e))?;
             // Close the writable handle before opening a separate reader.
             drop(file);
-            let on_disk = read_bounded(&temp)?;
+            let on_disk = read_journal_file(&temp)?;
             if on_disk != bytes {
                 return Err(with_path(
                     invalid(
@@ -865,7 +815,7 @@ impl SessionJournal {
         }
         let path = self.journal_path(run_id);
         check_folder(&self.directory.join(FOLDER), "read_session_journal")?;
-        let bytes = read_bounded(&path)?;
+        let bytes = read_journal_file(&path)?;
         let record = decode_record(&bytes).map_err(|e| with_path(e, &path))?;
         if record.owner != owner || record.run_id != run_id {
             return Err(with_path(
@@ -897,12 +847,6 @@ impl SessionJournal {
             let name = entry.file_name();
             if let Some(name) = name.to_str() {
                 if is_receipt_name(name) {
-                    if filenames.len() >= MAX_REPLAY_FILES {
-                        return Err(invalid(
-                            "read_session_journals",
-                            "Session journal file count exceeds recovery limit",
-                        ));
-                    }
                     filenames.push(name.to_owned());
                 }
             }
@@ -912,7 +856,7 @@ impl SessionJournal {
         for name in filenames {
             let path = dir.join(&name);
             let decoded = (|| -> Result<SessionCommitJournal, HHError> {
-                let bytes = read_bounded(&path)?;
+                let bytes = read_journal_file(&path)?;
                 let record = decode_record(&bytes).map_err(|e| with_path(e, &path))?;
                 if record.owner != owner || name_for(&record.run_id) != name {
                     return Err(with_path(
@@ -1215,7 +1159,7 @@ mod tests {
     }
 
     #[test]
-    fn large_journal_and_malformed_numeric_marker_are_bounded_and_rejected() {
+    fn large_journal_roundtrips_and_malformed_numeric_marker_is_rejected() {
         let fixture = Fixture::new();
         let mut record = Fixture::record("large", 9);
         record.events.push(json!({"raw":"x".repeat(2_000_000)}));
@@ -1232,5 +1176,12 @@ mod tests {
             .push(json!({"sequence":{"$hh_type":"bigint","value":"00"}}));
         assert!(fixture.journal.write(&record).is_err());
         assert!(fixture.journal.journal_path("large").exists());
+    }
+
+    #[test]
+    fn graph_codec_accepts_more_than_200000_nodes() {
+        let graph = Value::Array((0..200_001).map(|_| Value::Array(Vec::new())).collect());
+        let bytes = encode_graph(&graph).unwrap();
+        assert_eq!(decode_graph(&bytes).unwrap(), graph);
     }
 }

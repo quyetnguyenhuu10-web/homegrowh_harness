@@ -14,12 +14,12 @@ test("capture button's API sends a request and receives a correlated JPEG", asyn
   const folder = await mkdtemp(join(tmpdir(), "hh-camera-test-"))
   process.env.APPDATA = folder
   process.env.HH_CAMERA_PORT = "0"
-  const { plugin } = require("../dist/plugin.cjs")
+  const { application: plugin } = require("../dist/plugin.cjs")
   const origin = "http://127.0.0.1:30987"
   let client
   try {
-    assert.deepEqual(await plugin.invoke({ api: 2 }), { pluginId: "camera", entry: "panel.html" })
-    const opened = await plugin.invoke({ api: 3, input: { instanceId: "test", rendererOrigin: origin } })
+    assert.deepEqual(await plugin.request("describe"), { pluginId: "camera", entry: "panel.html" })
+    const opened = await plugin.request("open", { instanceId: "test", rendererOrigin: origin })
     assert.equal(opened.ready, true)
     const statusUrl = new URL("status", opened.url)
     const captureUrl = new URL("capture", opened.url)
@@ -352,11 +352,11 @@ test("capture button's API sends a request and receives a correlated JPEG", asyn
     assert.equal(current.imageBytes, fastJpeg.length)
     assert.deepEqual(Buffer.from(await (await fetch(imageUrl, opts)).arrayBuffer()), fastJpeg)
 
-    assert.deepEqual(await plugin.invoke({ api: 4, input: { instanceId: "test" } }), { closed: true })
+    assert.deepEqual(await plugin.request("close", { instanceId: "test" }), { closed: true })
     assert.equal((await fetch(statusUrl, opts)).status, 404)
   } finally {
     client?.terminate()
-    await plugin.invoke({ api: 5 })
+    await plugin.request("uninstall")
     if (originalAppData === undefined) delete process.env.APPDATA
     else process.env.APPDATA = originalAppData
     if (originalPort === undefined) delete process.env.HH_CAMERA_PORT

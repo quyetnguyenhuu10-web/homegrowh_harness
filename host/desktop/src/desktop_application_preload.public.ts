@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron"
-import type { ApplicationBridge, ApplicationEvent } from "../renderers/application.contract.js"
+import type { ApplicationBridge, ApplicationEvent } from "../../renderer/applications/application.contract.js"
 const bridge: ApplicationBridge = {
   request: request => ipcRenderer.invoke("desktop:application-request", request),
   font: request => ipcRenderer.invoke("desktop:application-font", request),

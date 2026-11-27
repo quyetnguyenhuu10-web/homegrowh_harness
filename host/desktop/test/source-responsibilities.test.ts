@@ -24,94 +24,55 @@ test("Electron bundles Public owners directly, with one Host startup and one pre
   expect(preload).toContain('contextBridge.exposeInMainWorld("desktopNative"')
 })
 
-test("only Public composition imports support groups; support groups never import each other", () => {
-  const files = readdirSync(directory).filter(name => name.endsWith(".ts"))
-  const supportName = /^desktop_host\.[a-z][a-z_]*\.support_public\.ts$/
-  const supports = files.filter(name => supportName.test(name))
-  const shared = [
-    "desktop_host.agent_deploy.support_public.ts",
-    "desktop_host.extension_package.support_public.ts",
-    "desktop_host.models.support_public.ts",
-    "desktop_host.panel_lifecycle.support_public.ts",
-    "desktop_host.workspace_runtime.support_public.ts",
-  ]
-  const desktopOnly = [
-    "desktop_host.extension_commands.support_public.ts",
+test("Desktop support groups never import each other; Rust is the sole runtime owner", () => {
+  const files = readdirSync(directory)
+  const supports = files.filter(name => /^desktop_host\.[a-z][a-z_]*\.support_public\.ts$/.test(name))
+  expect(supports.sort()).toEqual([
     "desktop_host.job_owner.support_public.ts",
     "desktop_host.system_ipc.support_public.ts",
-  ]
-  expect(supports.sort()).toEqual([...shared, ...desktopOnly].sort())
-  expect(readdirSync(runtimeDirectory).filter(name => supportName.test(name)).sort()).toEqual(shared)
-  const publicHost = source("desktop_host.public.ts")
-  const runtime = runtimeSource("runtime.public.ts")
-  for (const name of desktopOnly) {
-    expect(publicHost).toContain("./" + name.replace(/\.ts$/, ".js"))
-    expect(runtime).not.toContain(name.replace(/\.ts$/, ".js"))
+  ])
+  const main = source("desktop_host.public.ts")
+  for (const name of supports) {
+    expect(main).toContain("./" + name.replace(/\.ts$/, ".js"))
     expect(source(name)).not.toMatch(/from\s+["'][^"']*desktop_host\.[^"']+\.support_public\.js["']/)
   }
-  for (const name of shared) {
-    const js = name.replace(/\.ts$/, ".js")
-    expect(runtime).toContain("./" + js)
-    expect(publicHost).not.toContain(js)
-    // Existing imports may use the compatibility entry, but it contains no
-    // second implementation or independent state owner.
-    expect(source(name).replace(/^\/\/.*$/gm, "").trim()).toBe(`export * from "../../runtime/src/${js}"`)
-    expect(runtimeSource(name)).not.toMatch(/from\s+["'][^"']*desktop_host\.[^"']+\.support_public\.js["']/)
-  }
-  expect(publicHost).toContain('from "../../runtime/src/runtime.public.js"')
-  expect(publicHost).toContain('from "../../runtime/src/client.public.js"')
-  expect(runtime).not.toMatch(/from\s+["']electron["']/)
-  expect(runtimeSource("desktop_host.panel_lifecycle.support_public.ts"))
-    .toContain("const retainedPanels = new Map<string, DesktopPanel>()")
-  expect(publicHost).not.toContain("const retainedPanels =")
-  expect(publicHost).not.toContain("let panelSwitchRevision")
-  expect(publicHost).not.toContain("let repositoryDispatch")
-})
-
-test("Desktop connects to external Root and Chat instead of owning their process lifecycle", () => {
-  const publicHost = source("desktop_host.public.ts")
-  const runtime = runtimeSource("runtime.public.ts")
-  const client = runtimeSource("client.public.ts")
-  const workspace = runtimeSource("desktop_host.workspace_runtime.support_public.ts")
-  expect(publicHost).toContain("await runtime.start()")
-  expect(publicHost).toContain("return createRemoteHostRuntime(hostRuntimeUrl, hostRuntimeToken)")
-  expect(publicHost).toContain("return createHostRuntime({ root, profile, argument, extensionHostToken })")
+  expect(readdirSync(runtimeDirectory).filter(name => /\.[cm]?[jt]sx?$/.test(name))).toEqual([])
+  expect(existsSync(join(runtimeDirectory,"../package.json"))).toBe(false)
+  expect(existsSync(join(runtimeDirectory,"../tsconfig.json"))).toBe(false)
+  expect(existsSync(join(runtimeDirectory,"../Cargo.toml"))).toBe(true)
+  expect(main).toContain('from "./host_runtime_client.public.js"')
+  expect(main).not.toMatch(/createHostRuntime|\.\.\/\.\.\/runtime\/src|const retainedPanels =|let panelSwitchRevision|let repositoryDispatch/)
+  const client = source("host_runtime_client.public.ts")
+  expect(client).not.toMatch(/spawn\(|node:child_process|node:fs|node:http|createServer\(/)
+  expect(main).toContain("Missing Rust Host Runtime capability")
+  expect(main).toContain("return createRemoteHostRuntime(hostRuntimeUrl, hostRuntimeToken)")
+  expect(main).toContain("await runtime.start()")
+  const workspace = runtimeSource("workspace.rs")
+  expect(workspace).toContain('join("/chat/index.html")')
+  expect(workspace).toContain('join("/v1/chat/requests")')
+  expect(workspace).not.toMatch(/std::process::Command|tokio::process|\.spawn\(/)
   for (const removed of ["/v1/host/renderer", "notifyRenderer", "onDisconnect", "host_runtime_disconnect", "extension-agent-ack"]) {
-    expect(publicHost + client + runtime).not.toContain(removed)
-  }
-  expect(runtime).toContain("await launchWorkspace()")
-  expect(workspace).toContain("async function launchWorkspace()")
-  // --backend-url was retired before extraction; the current model endpoint
-  // remains mandatory and the renderer URL derives from the same origin.
-  expect(workspace).toContain('argument("--chat-model-url")')
-  expect(workspace).toContain('new URL("/chat/index.html", endpoint)')
-  for (const implementation of [workspace, runtime, client]) {
-    expect(implementation).not.toContain("spawn(")
-    expect(implementation).not.toContain("node:child_process")
-    expect(implementation).not.toContain("desktopJobOwner(")
-    expect(implementation).not.toContain("job_owner.support_public")
+    expect(main + client + runtimeSource("runtime.rs")).not.toContain(removed)
   }
 })
 
-test("Desktop extension IPC authenticates the sender and delegates to the single Runtime owner", () => {
+test("Desktop extension IPC authenticates main-owned HTTP requests and closes local surfaces", () => {
   const main = source("desktop_host.public.ts")
-  const adapter = source("desktop_host.extension_commands.support_public.ts")
-  const runtime = runtimeSource("runtime.public.ts")
-  const commands = runtimeSource("extension_commands.public.ts")
-  expect(main).toContain("registerDesktopExtensionCommands({ sender, resultError, handle: runtime.extensionCommand })")
-  expect(main).toContain("const sendChat = runtime.chatRequest")
-  expect(main).toContain("runtime.setLifecycle(request.extensionId, request.switchLifecycle)")
-  expect(adapter).toContain('ipcMain.handle("desktop:extension-command"')
-  expect(adapter).toMatch(/deps\.sender\(event\);\s*return await deps\.handle\(request\)/)
-  expect(adapter).not.toMatch(/createExtensionCatalog|createExtensionRuntimeOwner|registerOwnedModels|uninstallExtensionTransaction/)
-  expect(runtime).toContain("const extensionCommand = createExtensionCommands(")
-  expect(commands).toContain('request.method === "install"')
-  expect(commands).toContain('request.method === "uninstall"')
-  expect(commands).toContain('request.method === "vendor_conversation"')
+  const client = source("host_runtime_client.public.ts")
+  for (const channel of ["desktop:extensions-list", "desktop:extensions-open", "desktop:extension-surface"]) {
+    expect(main).toContain('ipcMain.handle("'+channel+'"')
+    expect(main.slice(main.indexOf('ipcMain.handle("'+channel+'"'),main.indexOf('ipcMain.handle("'+channel+'"')+1000)).toContain("sender(event)")
+  }
+  expect(client).toContain('extensionHttp("/extensions")')
+  expect(client).toContain('extensionHttp("/extensions/open",input)')
+  expect(main+client).not.toMatch(/extension_command|instance_request|extensionCommand/)
+  expect(client).toContain('extensionHttp("/extensions/close",input)')
+  expect(client).toContain('extensionHttp("/extensions/request",input)')
+  expect(client).toContain('"vendor_conversation"')
+  expect(client).toContain('"refresh_models"')
 })
-
 test("Desktop Host role names and stylesheets have one canonical owner", () => {
-  const files = readdirSync(directory)
+  const files = [...readdirSync(directory), ...readdirSync(resolve(directory, "../../renderer/src"))]
   for (const retired of [
     "protocol.ts", "layout.owner.ts", "extension_catalog.ts", "extension_agent_control.ts",
     "extension_panel_lifetime.ts", "active_repository_buffer.ts", "layout.css",
@@ -119,8 +80,8 @@ test("Desktop Host role names and stylesheets have one canonical owner", () => {
   ]) expect(files).not.toContain(retired)
   for (const current of [
     "desktop_protocol.public.ts", "desktop_host.public.ts", "desktop_preload.public.ts",
-    "host_panel_layout.owner.ts", "extension_catalog.owner.ts",
-    "extension_agent_control.owner.ts", "extension_panel_reuse.ts",
+    "host_panel_layout.owner.ts", "host_runtime_client.public.ts",
+    "extension_surface.owner.ts", "extension_surface.contract.ts",
     "active_repository_buffer.owner.ts", "desktop_shell.css",
     "extension_panel.css", "extension_workspace.css", "css_modules.d.ts",
   ]) expect(files).toContain(current)

@@ -29,7 +29,7 @@ const jobs = profile === "source" ? [
   ["Composer Selection Core SDK boundary", "node", ["package/composer-selection-core/scripts/check-source.mjs"]],
   ["Cross-library boundaries", "node", ["scripts/architecture/check_lib_boundaries.mjs"]],
   ["Ownership / CMake dependencies", "node", ["scripts/architecture/check_ownership.mjs"]],
-  ["Plugin contracts", "node", ["scripts/contracts/check_manifests.mjs"]],
+  ["Standalone extension contracts", "node", ["scripts/contracts/check_extensions.mjs"]],
   ["Config invariants", "node", ["scripts/contracts/check_config.mjs"]],
   ["Secret scan", "node", ["scripts/quality/check_secrets.mjs"]],
   ["Oxlint syntax regression gate", "node", ["scripts/quality/lint_ts.mjs", "syntax"]],
@@ -70,7 +70,7 @@ if (profile === "full" || profile === "semantic") {
     ["MCP Workspace TypeScript", "npm", ["run", "typecheck"], "lib/mcp-workspace"],
     ["MCP Workspace build", "npm", ["run", "build"], "lib/mcp-workspace"],
     ["MCP Workspace library contracts", "npm", ["run", "test:contracts"], "lib/mcp-workspace"],
-    ["Plugin loader contract tests", "npm", ["test"], "package/plugin"],
+    ["Standalone extension HTTP tests", "node", ["--test", "plugins/direct-entry.test.mjs"]],
     // The V1 static-config/events tests were removed with plugins/session-api.
     // V2's fake-transport peer tests exercise the current IPC ownership without
     // requiring a native executable. Native handoff belongs to native tests.

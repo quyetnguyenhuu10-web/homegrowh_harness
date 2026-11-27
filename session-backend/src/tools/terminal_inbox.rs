@@ -72,9 +72,6 @@ impl TerminalOwnership {
                 {
                     return Ok(());
                 }
-                if self.calls.len() >= 8192 {
-                    return Err(fault("Terminal ownership capacity exceeded"));
-                }
                 let args = &tool["function"]["arguments"];
                 let parsed = args
                     .as_str()
@@ -211,9 +208,6 @@ fn bind_result(call: &mut Call, raw: &Value) -> Result<(), HHError> {
                 .or_else(|| terminal_id(&value["terminalId"]))
             {
                 ids.insert(id.to_owned());
-            }
-            if ids.len() > 8192 {
-                return Err(fault("Terminal result capacity exceeded"));
             }
         }
     }

@@ -54,13 +54,13 @@ async function main() {
     await win.loadURL("data:text/html;charset=UTF-8," + encodeURIComponent(html))
     for (const asset of [
       "package/chat-ui-react/src/presentation/chat_container/styles.css",
-      "host/desktop/src/desktop_shell.css",
-      "host/desktop/src/extension_tabs.css",
-      "host/desktop/src/extension_panel.css",
+      "host/renderer/src/desktop_shell.css",
+      "host/renderer/src/extension_tabs.css",
+      "host/renderer/src/extension_panel.css",
       "package/chat-ui-react/src/presentation/navigation/split_layout.css",
     ]) await win.webContents.insertCSS(readFileSync(resolve(root, asset), "utf8"))
     const script = buildSync({ stdin: {
-      contents: `import {installRightPanelHeaderToggle} from "./host/desktop/src/right_panel_header.owner.ts";
+      contents: `import {installRightPanelHeaderToggle} from "./host/renderer/src/right_panel_header.owner.ts";
         window.installRightPanelHeaderToggle=installRightPanelHeaderToggle;`,
       resolveDir: root, sourcefile: "fixed-toggle-test.ts", loader: "ts",
     }, bundle: true, platform: "browser", format: "iife", write: false }).outputFiles[0].text

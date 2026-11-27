@@ -6,13 +6,12 @@ const testNotifications = (content: HTMLElement, copyRaw: (raw: string) => Promi
     normalizeError: (cause, operation) => normalize_error(cause, { source: "desktop", operation }) })
 import { expect, test } from "bun:test"
 import { Window } from "happy-dom"
-import { createHostOverlayStack, HOST_OVERLAY_LAYER } from "../src/host_overlay_stack.owner.js"
-import { createOverviewPanel } from "../src/overview_panel.owner.js"
-import { createViewContributionOwner } from "../src/view_contributions.owner.js"
-import { createHostLanguageOwner } from "../src/language_owner.js"
-import { createExtensionWorkspace } from "../src/extension_workspace.owner.js"
-import { createExtensionTabs, EXTENSION_STORE_ID } from "../src/extension_tabs.owner.js"
-import { createExtensionNotifications } from "../src/extension_notifications.owner.js"
+import { createHostOverlayStack, HOST_OVERLAY_LAYER } from "../../renderer/src/host_overlay_stack.owner.js"
+import { createOverviewPanel } from "../../renderer/src/overview_panel.owner.js"
+import { createViewContributionOwner } from "../../renderer/src/view_contributions.owner.js"
+import { createHostLanguageOwner } from "../../renderer/src/language_owner.js"
+import { createExtensionTabs } from "../../renderer/src/extension_tabs.owner.js"
+import { createExtensionNotifications } from "../../renderer/src/extension_notifications.owner.js"
 
 const escape = (win: Window) => {
   const event = new win.KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true })
@@ -62,60 +61,6 @@ test("Host controls Overview and Right Panel Escape priority without plugins", a
   }
 })
 
-test("Host-owned Extension catalog popup dismisses before parent without changing tab lifecycle", async () => {
-  const win = new Window()
-  const oldDocument = globalThis.document
-  const oldWindow = globalThis.window
-  Object.defineProperty(globalThis, "document", { configurable: true, value: win.document })
-  Object.defineProperty(globalThis, "window", { configurable: true, value: win })
-  try {
-    document.body.innerHTML = '<div id="hh-host-panel"><div id="hh-extension-tabs"></div>' +
-      '<div id="hh-extension-content"><section id="hh-extension-view"></section></div>' +
-      '<nav id="hh-extension-rail"></nav></div>'
-    const stack = createHostOverlayStack(document)
-    let rightClosed = 0
-    const right = stack.register({ id: "host:right-panel", layer: HOST_OVERLAY_LAYER.rightPanel,
-      onDismiss() { rightClosed++ } })
-    right.activate()
-    const views = createViewContributionOwner({ protocol: testViewProtocol })
-    const nativeCalls: string[] = []
-    const ui = createExtensionWorkspace(async request => {
-      nativeCalls.push(request.method)
-      return { value: request.method === "list" ? [] : true, error: null }
-    }, views, async () => {}, undefined, undefined, {
-      createTabs: createExtensionTabs, createNotifications: testNotifications,
-      extensionStoreId: EXTENSION_STORE_ID, overlays: stack,
-      overlayLayers: { catalogMenu: HOST_OVERLAY_LAYER.catalogMenu,
-        tabSearchHistory: HOST_OVERLAY_LAYER.tabSearchHistory },
-    })
-    await ui.refreshCatalog(true)
-    ui.showCatalog(true)
-    const more = document.querySelector<HTMLButtonElement>(".extension-header-more button")!
-    const menu = document.querySelector<HTMLElement>(".extension-more-menu")!
-    more.click()
-    expect(menu.hidden).toBe(false)
-    expect(more.getAttribute("aria-expanded")).toBe("true")
-    expect(escape(win).defaultPrevented).toBe(true)
-    expect(menu.hidden).toBe(true)
-    expect(more.getAttribute("aria-expanded")).toBe("false")
-    expect(right.isActive()).toBe(true)
-    expect(rightClosed).toBe(0)
-    more.click()
-    expect(menu.hidden).toBe(false)
-    right.deactivate()
-    expect(menu.hidden).toBe(true)
-    more.click() // A collapsed Host panel cannot expose an orphan popup.
-    expect(menu.hidden).toBe(true)
-    expect(escape(win).defaultPrevented).toBe(false)
-    expect(nativeCalls).not.toContain("close")
-    ui.dispose(); right.destroy(); stack.destroy()
-  } finally {
-    Object.defineProperty(globalThis, "document", { configurable: true, value: oldDocument })
-    Object.defineProperty(globalThis, "window", { configurable: true, value: oldWindow })
-    await win.happyDOM.close()
-  }
-})
-
 test("Host search history dropdown is under the Right Panel overlay, not a plugin", async () => {
   const win = new Window()
   const oldDocument = globalThis.document
@@ -136,8 +81,7 @@ test("Host search history dropdown is under the Right Panel overlay, not a plugi
       overlays: stack, overlayLayer: HOST_OVERLAY_LAYER.tabSearchHistory,
     })
     await Promise.resolve()
-    tabs.update([{ id: "browser", name: "Browser", description: "Search", icon: "globe",
-      installed: true, view: "right.panel", capability: "panel.browser", searchFallback: true }])
+    tabs.update([{id:"browser",title:"Browser",icon:"http://127.0.0.1:4567/icon.svg"}])
     const search = document.querySelector<HTMLInputElement>(".hh-extension-search-field input")!
     search.focus()
     const menu = document.querySelector<HTMLElement>(".hh-extension-search-history")!

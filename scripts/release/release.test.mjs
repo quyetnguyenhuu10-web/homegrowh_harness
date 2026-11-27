@@ -23,7 +23,7 @@ test("bootstrap uses per-user state instead of bundled developer databases", () 
   const setup = readFileSync(resolve(sourceRoot, "scripts/release/first-run.cjs"), "utf8");
   assert.match(bootstrap, /LOCALAPPDATA/);
   assert.doesNotMatch(setup, /--db-root/,
-    "Installed Chat Workspace reads its database location from conversation.toml");
+    "Installed Session Backend database location comes from conversation.toml via the release bootstrap");
   assert.match(setup, /conversation\.toml/);
   assert.match(setup, /--mcp-config/);
   assert.match(bootstrap, /HH_EXECUTABLE_DIR/);
@@ -138,8 +138,6 @@ test("first run relocates native paths and subsequent launch preserves user mode
     mkdirSync(join(runtimeRoot, "configs"), { recursive: true });
     mkdirSync(join(appRoot, "configs"), { recursive: true });
     writeFileSync(join(appRoot, "COMPACTION.md"), "Test compaction");
-    writeFileSync(join(appRoot, "configs", "extension.toml"),
-      'version = 1\n[[extension]]\nid = "browser"\n[[extension]]\nid = "terminal"\n');
     writeFileSync(join(appRoot, "configs", "providers.toml"),
       '[[provider]]\nid = "openai"\ntransport = "http_sse"\n');
     writeFileSync(join(runtimeRoot, "configs", "runtimev2.toml"),
@@ -169,8 +167,7 @@ test("first run relocates native paths and subsequent launch preserves user mode
     assert.equal(readFileSync(mcp, "utf8"), "custom MCP config\n");
     assert.ok(existsSync(join(stateRoot, "workspace")));
     const extensionState = join(stateRoot, "profile", "extensions-installed.json");
-    assert.deepEqual(JSON.parse(readFileSync(extensionState, "utf8")),
-      { version: 1, installed: ["browser", "terminal"] });
+    assert.equal(existsSync(extensionState), false, "Installer must not create a second extension registry");
     writeFileSync(extensionState, JSON.stringify({ version: 1, installed: [] }));
     prepareUserState({ appRoot, runtimeRoot, stateRoot });
     assert.deepEqual(JSON.parse(readFileSync(extensionState, "utf8")).installed, []);
@@ -187,6 +184,7 @@ test("Setup keeps application and configs at the selected path, deploying only r
     const stateRoot = join(temp, "local app data", "Homegrowh Harness");
     const config = join(appRoot, "configs");
     const databaseRoot = join(temp, "selected database");
+    const workspaceDatabaseRoot = join(temp, "selected workspace database");
     mkdirSync(config, { recursive: true });
     mkdirSync(join(runtimeRoot, "configs"), { recursive: true });
     mkdirSync(join(runtimeRoot, "bin"), { recursive: true });
@@ -196,7 +194,7 @@ test("Setup keeps application and configs at the selected path, deploying only r
     writeFileSync(join(config, "extension.toml"), 'version = 1\nextension = []\n');
     writeFileSync(join(config, "providers.toml"), "# providers\n");
     writeFileSync(join(appRoot, "COMPACTION.md"), "compaction");
-    const result = installConfiguration({ appRoot, runtimeRoot, stateRoot, databaseRoot });
+    const result = installConfiguration({ appRoot, runtimeRoot, stateRoot, databaseRoot, workspaceDatabaseRoot });
     const runtime = parse(readFileSync(join(config, "runtimev2.toml"), "utf8"));
     const expectedBin = join(stateRoot, "runtime", "bin");
     assert.equal(result.bin, expectedBin);
@@ -209,10 +207,20 @@ test("Setup keeps application and configs at the selected path, deploying only r
     assert.equal(JSON.parse(readFileSync(join(appRoot, "installed-runtime.json"), "utf8")).runtimeRoot,
       join(stateRoot, "runtime"));
     const conversation = readFileSync(join(config, "conversation.toml"), "utf8");
+    assert.equal(parse(conversation).storage.conversation_db_directory,
+      databaseRoot.replaceAll("\\", "/"));
+    assert.ok(existsSync(databaseRoot));
+    const workspaceFile = join(config, "chat-workspace.toml");
+    const workspaceSelection = readFileSync(workspaceFile, "utf8");
+    assert.equal(parse(workspaceSelection).storage.workspace_db_directory, workspaceDatabaseRoot.replaceAll("\\", "/"));
+    assert.ok(existsSync(workspaceDatabaseRoot));
+    writeFileSync(join(workspaceDatabaseRoot, "keep-metadata"), "unchanged");
     writeFileSync(join(config, "settings.toml"), "custom model\n");
     writeFileSync(join(runtimeRoot, "bin", "homegrowth_harness.exe"), "runtime v2");
     installConfiguration({ appRoot, runtimeRoot, stateRoot });
     assert.equal(readFileSync(join(config, "conversation.toml"), "utf8"), conversation);
+    assert.equal(readFileSync(workspaceFile, "utf8"), workspaceSelection);
+    assert.equal(readFileSync(join(workspaceDatabaseRoot, "keep-metadata"), "utf8"), "unchanged");
     assert.equal(readFileSync(join(config, "settings.toml"), "utf8"), "custom model\n");
     assert.equal(readFileSync(join(expectedBin, "homegrowth_harness.exe"), "utf8"), "runtime v2");
     // The extracted portable template uses an empty locator. A direct first
@@ -225,6 +233,13 @@ test("Setup keeps application and configs at the selected path, deploying only r
     writeFileSync(join(config, "conversation.toml"), conversation);
     prepareUserState({ appRoot, runtimeRoot, stateRoot, configRoot: config });
     assert.equal(readFileSync(join(config, "conversation.toml"), "utf8"), conversation);
+    assert.equal(readFileSync(workspaceFile, "utf8"), workspaceSelection);
+    // Upgrading a pre-selection release must retain its effective old metadata directory.
+    writeFileSync(workspaceFile, '[storage]\nworkspace_db_directory = "../data/chat-workspace"\n');
+    prepareUserState({ appRoot, runtimeRoot, stateRoot, configRoot: config });
+    assert.equal(parse(readFileSync(workspaceFile, "utf8")).storage.workspace_db_directory,
+      join(stateRoot, "data", "chat-workspace").replaceAll("\\", "/"));
+    assert.throws(() => prepareUserState({ appRoot, runtimeRoot, stateRoot, configRoot: config, workspaceDatabaseRoot: databaseRoot }), /different database directories/);
     writeFileSync(join(config, "settings.toml"),
       "# User model settings are seeded under LOCALAPPDATA.\n");
     prepareUserState({ appRoot, runtimeRoot, stateRoot, configRoot: config });
@@ -239,6 +254,16 @@ test("NSIS provides a directory page with safe per-user installation lifecycle",
   const nsis = readFileSync(resolve(sourceRoot, "scripts/release/installer.nsi"), "utf8");
   assert.match(nsis, /!insertmacro MUI_PAGE_DIRECTORY/);
   assert.match(nsis, /Page custom DatabasePageCreate DatabasePageLeave/);
+  assert.match(nsis, /MUI_HEADER_TEXT "Session Backend - Database"/);
+  assert.match(nsis, /Session Backend DB directory:/);
+  assert.match(nsis, /Catalog file: \$DBDir\\catalog\.sqlite/);
+  assert.match(nsis, /NSD_OnChange\} \$DBField DatabasePathChanged/);
+  assert.match(nsis, /Page custom WorkspaceDatabasePageCreate WorkspaceDatabasePageLeave/);
+  assert.match(nsis, /MUI_HEADER_TEXT "Workspace Backend - Database"/);
+  assert.match(nsis, /Workspace file: \$WorkspaceDBDir\\workspace\.sqlite/);
+  assert.match(nsis, /\/WORKSPACEDBDIR=/);
+  assert.match(nsis, /Call ValidateWorkspaceDatabaseDirectory/);
+  assert.match(nsis, /install-config\.cjs[^\r\n]*"\$DBDir" "\$WorkspaceDBDir"/);
   assert.match(nsis, /NSD_CreateDirRequest/);
   assert.match(nsis, /NSD_CreateBrowseButton/);
   // conversation.toml persists paths as D:/folder; Browse returns D:\\folder.

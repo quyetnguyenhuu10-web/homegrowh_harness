@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url"
 import { startWorkspaceFrontend } from "../server.mjs"
 
 const token = "a".repeat(64)
-async function fixture(t, ackTimeoutMs = 1000, onApi) {
+async function fixture(t, ackTimeoutMs = 1000, onApi, vendorGrants) {
   const dir = await mkdtemp(join(tmpdir(), "hh-frontend-"))
   await writeFile(join(dir, "index.html"), "<html>workspace</html>")
   await writeFile(join(dir, "app.js"), "export {}")
@@ -35,7 +35,7 @@ async function fixture(t, ackTimeoutMs = 1000, onApi) {
   })
   await new Promise(done => upstream.listen(0, "127.0.0.1", done))
   const app = await startWorkspaceFrontend({ workspaceUrl: "http://127.0.0.1:" + upstream.address().port + "/chat/index.html",
-    assets: dir, controlToken: token, ackTimeoutMs })
+    assets: dir, controlToken: token, ackTimeoutMs, vendorGrants })
   t.after(async () => {
     await app.close()
     await new Promise(done => { upstream.close(done); upstream.closeAllConnections() })
@@ -356,6 +356,15 @@ test("surface allocation authenticates exact input and isolates real child proce
   }
   const a = await openChild(f, "conversation-a")
   const b = await openChild(f, "conversation-b")
+  const contextUrl = new URL("/surface-context", a.url)
+  contextUrl.searchParams.set("cap", new URL(a.url).searchParams.get("cap"))
+  assert.equal((await fetch(contextUrl)).status,403)
+  assert.equal((await fetch(contextUrl,{headers:{Cookie:b.cookie}})).status,403)
+  assert.deepEqual(await (await fetch(contextUrl,{headers:{Cookie:a.cookie}})).json(),{
+    surfaceId:a.surfaceId,slotId:a.surfaceId,conversationId:"conversation-a",kind:"vendor",
+  })
+  contextUrl.searchParams.set("conversationId","conversation-b")
+  assert.equal((await fetch(contextUrl,{headers:{Cookie:a.cookie}})).status,403)
   assert.notEqual(a.pid, b.pid)
   assert.notEqual(a.origin, b.origin)
   assert.notEqual(a.cookie, b.cookie)
@@ -387,6 +396,27 @@ test("surface allocation authenticates exact input and isolates real child proce
   assert.equal((await fetch(b.url)).status, 200)
   await f.close()
   assert.throws(() => process.kill(b.pid, 0), { code: "ESRCH" })
+})
+
+test("vendor surface grants are independent from Desktop and other vendor pages", { timeout: 30000 }, async t => {
+  const codex="b".repeat(64),antigravity="c".repeat(64)
+  const f=await fixture(t,1000,undefined,{"codex-gateway":codex,antigravity})
+  const headers=(grant,pageId)=>({Authorization:"Bearer "+grant,...(pageId?{"X-HH-Extension-Page":pageId}:{})})
+  assert.equal((await allocate(f,{conversationId:"vendor-c"},headers(codex))).status,400)
+  const response=await allocate(f,{conversationId:"vendor-c"},headers(codex,"page-a"))
+  assert.equal(response.status,201)
+  const child=await response.json()
+  const read=()=>fetch(f.origin+"/v1/surfaces/"+child.surfaceId,{headers:f.auth})
+  assert.deepEqual(await(await read()).json(),{...child,owner:"codex-gateway",pageId:"page-a",conversationId:"vendor-c"})
+  assert.equal((await fetch(f.origin+"/workspace-control/title",{headers:headers(codex,"page-a")})).status,403)
+  assert.equal((await fetch(f.origin+"/v1/surfaces/"+child.surfaceId,{headers:headers(codex,"page-a")})).status,403)
+  assert.equal((await remove(f,child.surfaceId,headers(antigravity,"page-a"))).status,404)
+  assert.equal((await remove(f,child.surfaceId,headers(codex,"page-b"))).status,404)
+  assert.equal((await remove(f,child.surfaceId,f.auth)).status,404)
+  assert.equal((await fetch(child.url)).status,200)
+  assert.equal((await remove(f,child.surfaceId,headers(codex,"page-a"))).status,204)
+  assert.equal((await read()).status,404)
+  assert.throws(()=>process.kill(child.pid,0),{code:"ESRCH"})
 })
 
 test("abrupt parent process death closes child pipe and child HTTP stream", { timeout: 30000 }, async t => {

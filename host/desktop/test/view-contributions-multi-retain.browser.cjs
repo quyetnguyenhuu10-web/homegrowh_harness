@@ -60,7 +60,7 @@ async function run() {
       webPreferences: { backgroundThrottling: false } })
     await win.loadURL(base + "/host.html")
     const bundle = buildSync({ stdin: {
-      contents: 'import { createViewContributionOwner } from "./host/desktop/src/view_contributions.owner.ts"; import {createHostLanguageOwner} from "./host/desktop/src/language_owner.ts"; window.createOwner = () => {window.language=createHostLanguageOwner(); return createViewContributionOwner({language:window.language})};',
+      contents: 'import { createViewContributionOwner } from "./host/renderer/src/view_contributions.owner.ts"; import {createHostLanguageOwner} from "./host/renderer/src/language_owner.ts"; window.createOwner = () => {window.language=createHostLanguageOwner(); return createViewContributionOwner({language:window.language})};',
       resolveDir: root, sourcefile: "multi-retain.ts", loader: "ts",
     }, bundle: true, format: "iife", platform: "browser", write: false,
     target: "chrome130" }).outputFiles[0].text

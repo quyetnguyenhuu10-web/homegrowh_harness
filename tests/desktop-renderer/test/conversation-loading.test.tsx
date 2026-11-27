@@ -168,7 +168,7 @@ test("the initial HTML and React fallback share a noninteractive skeleton", () =
   expect(skeleton).not.toContain("<button")
   expect(skeleton).not.toContain("data-row-id=")
   expect(css).toContain('html[data-desktop-shell-ready="true"] .desktop-startup')
-  const hostCss = readFileSync(new URL("../../../host/desktop/src/desktop_shell.css", import.meta.url), "utf8")
+  const hostCss = readFileSync(new URL("../../../host/renderer/src/desktop_shell.css", import.meta.url), "utf8")
   expect(hostCss).toContain('body > #root')
 })
 

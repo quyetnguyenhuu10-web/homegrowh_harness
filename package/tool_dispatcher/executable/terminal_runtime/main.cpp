@@ -13,6 +13,9 @@
 #include <Windows.h>
 #include "live_stream.h"
 #include "delta_forwarder.h"
+#include "owner_lifetime.h"
+#include <native/tool/terminal/daemon_scope.shared_leaf.h>
+#include <stop_token>
 
 // Resident process: owner of PTY handles, sandbox workers and per-command
 // logs for a conversation. Session disconnect only ends an IPC client;
@@ -29,7 +32,7 @@ int main(int argc, char** argv)
         static_cast<decltype(EventPortCapabilities::read_operation)>(&event_port::port),
         static_cast<decltype(EventPortCapabilities::emit_operation)>(&event_port::port),
         static_cast<decltype(EventPortCapabilities::close_operation)>(&event_port::port)};
-    if (argc != 2)
+    if (argc != 2 && argc != 3)
         return 2;
     if (GetEnvironmentVariableW(L"HH_CLI_JOB_BOUND", nullptr, 0) != 0)
     {
@@ -41,6 +44,7 @@ int main(int argc, char** argv)
         }
     }
     const std::string endpoint = argv[1];
+    const std::string lifetime_endpoint = argc == 3 ? argv[2] : "";
     const auto pipe = R"(\\.\pipe\)" + endpoint;
     message_hub::Config config;
     config.endpoint = pipe;
@@ -53,7 +57,9 @@ int main(int argc, char** argv)
         return 4;
     auto receiver = std::move(*receiver_result.value);
     auto hub = std::make_shared<tool_dispatcher_terminal::LiveStream>();
-    const auto stream_owner = endpoint.substr(std::string("hh-terminal-v2-").size());
+    const auto stream_identity = endpoint.substr(std::string("hh-terminal-v2-").size());
+    const auto marker = stream_identity.rfind("-g-");
+    const auto stream_owner = lifetime_endpoint.empty() ? stream_identity : stream_identity.substr(0, marker);
     const auto commands = "terminal." + stream_owner + ".commands";
     const auto command_handle = receiver->register_address(commands);
     if (!command_handle.ok())
@@ -72,11 +78,48 @@ int main(int argc, char** argv)
     std::shared_ptr<tool_dispatcher_terminal::DeltaForwarder> desktop_deltas;
     std::string desktop_endpoint, desktop_address;
     std::string owner;
+    std::stop_source owner_stop;
+    std::atomic<DWORD> owner_wait_error{ERROR_SUCCESS};
+    std::optional<std::stop_callback<std::function<void()>>> stop_registry;
+    std::unique_ptr<terminal_owner_lifetime::Watch> owner_watch;
+    if (!lifetime_endpoint.empty())
+    {
+        try
+        {
+            owner_watch = std::make_unique<terminal_owner_lifetime::Watch>(lifetime_endpoint, [&](DWORD error) {
+                owner_wait_error.store(error);
+                owner_stop.request_stop();
+                // Interrupt transport at the server boundary. Client::close()
+                // resets its transport and must not race a concurrent send/ACK.
+                server.stop();
+            });
+        }
+        catch (...)
+        {
+            std::cerr << json(exception_error("terminal_owner_lifetime", std::current_exception())).dump() << '\n';
+            return 10;
+        }
+    }
     for (;;)
     {
         auto received = receiver->receive(*command_handle.value);
         if (!received.ok())
-            return 7;
+        {
+            if (!owner_stop.stop_requested()) return 7;
+            // Only this serialized executor mutates the registry during cleanup.
+            try { if (registry) registry->shutdown(); }
+            catch (...) {
+                std::cerr << json(exception_error("terminal_owner_cleanup", std::current_exception())).dump() << '\n';
+                return 11;
+            }
+            if (const auto code = owner_wait_error.load(); code != ERROR_SUCCESS)
+            {
+                std::cerr << json(Error{"terminal_runtime", "terminal_owner_lifetime", "system_error",
+                    "Owner process wait failed", {{{"api", "WaitForMultipleObjects"}, {"code", code}}}, {}}).dump() << '\n';
+                return 12;
+            }
+            return 0;
+        }
         if (received.value->kind != message_hub::MessageKind::data)
             continue;
         json result;
@@ -102,15 +145,8 @@ int main(int argc, char** argv)
                                            "Unsupported terminal protocol",
                                            {},
                                            {}});
-            if (request.contains("terminal_log_directory") || request.contains("conversation_db_path"))
-                throw ErrorException(Error{"terminal_runtime",
-                                           "request",
-                                           "protocol_error",
-                                           "Terminal log path is derived from trusted chat-workspace.toml, not IPC",
-                                           {},
-                                           {}});
             const auto claimed_owner = request.at("owner_id").get<std::string>();
-            if (endpoint != "hh-terminal-v2-" + claimed_owner || claimed_owner.empty())
+            if (claimed_owner != stream_owner || claimed_owner.empty())
                 throw ErrorException(Error{"terminal_runtime",
                                            "owner",
                                            "permission_denied",
@@ -193,6 +229,8 @@ int main(int argc, char** argv)
             // open the same directory through a symlink or lexical alias.
             const auto workspace = std::filesystem::canonical(
                 std::filesystem::u8path(request.at("workspace").get<std::string>()));
+            const auto conversation_db_path =
+                std::filesystem::u8path(request.at("conversation_db_path").get<std::string>());
             const auto conversation_id = request.value("conversation_id", std::string{});
             const auto delta_endpoint = request.value("terminal_delta_endpoint", std::string{});
             const auto delta_address = request.value("terminal_delta_address", std::string{});
@@ -205,19 +243,22 @@ int main(int argc, char** argv)
                                            "Invalid conversation identity or Desktop delta route",
                                            {},
                                            {}});
+            if (delta_endpoint != lifetime_endpoint ||
+                endpoint != terminal_daemon_scope::endpoint(claimed_owner, delta_endpoint, delta_address))
+                throw ErrorException(Error{"terminal_runtime", "owner", "permission_denied",
+                    "Terminal daemon belongs to another backend generation",
+                    {{{"field", "terminal_delta_address"}}}, {}});
+            if (conversation_db_path.empty() || !conversation_db_path.is_absolute() ||
+                conversation_db_path.filename() != std::filesystem::path(claimed_owner))
+                throw ErrorException(Error{"terminal_runtime",
+                                           "conversation_db_path",
+                                           "permission_denied",
+                                           "Terminal log directory must belong to this conversation",
+                                           {},
+                                           {}});
             const auto runtime_path = std::filesystem::u8path(request.at("runtime_path").get<std::string>());
             const auto timeout = request.at("timeout_ms").get<std::uint32_t>();
             auto runtime = load_runtime_requirements(runtime_path);
-            const auto& plan = request.at("plan");
-            const auto operation = plan.at("operation").get<std::string>();
-            // The Terminal daemon, not Session, dispatcher JSONL or the model,
-            // owns storage lookup. Re-resolve on each non-shutdown operation
-            // so changing chat-workspace.toml cannot redirect an ACTIVE owner.
-            // Shutdown intentionally uses its already-pinned directory: even
-            // a deleted or invalid config must not prevent process teardown.
-            const auto owner_log_directory = operation == "terminal_shutdown"
-                ? std::filesystem::path{}
-                : resolve_terminal_owner_log_directory(runtime.runtime_path, claimed_owner);
             const auto selected_network = request.at("network").get<std::string>();
             if (selected_network != "none" && selected_network != "internet_client")
                 throw ErrorException(Error{
@@ -241,6 +282,8 @@ int main(int argc, char** argv)
                                            {},
                                            {}});
             const bool host_loopback = request.value("host_loopback", false);
+            const auto& plan = request.at("plan");
+            const auto operation = plan.at("operation").get<std::string>();
             bool trusted_unsandboxed = false;
             if (request.contains("terminal_unsandboxed") ||
                 request.contains("session_unsandboxed_capability"))
@@ -338,16 +381,14 @@ int main(int argc, char** argv)
             {
                 const auto mismatches = registry->policy_mismatches(workspace, runtime);
                 if (owner != claimed_owner || !mismatches.empty() ||
-                    (operation != "terminal_shutdown" &&
-                     !registry->owns_log_directory(owner_log_directory)) ||
+                    !registry->owns_conversation_path(conversation_db_path) ||
                     desktop_endpoint != delta_endpoint || desktop_address != delta_address)
                 {
                     nlohmann::json data = nlohmann::json::array();
                     if (owner != claimed_owner)
                         data.push_back({{"field", "terminal_owner_id"}});
-                    if (operation != "terminal_shutdown" &&
-                        !registry->owns_log_directory(owner_log_directory))
-                        data.push_back({{"field", "chat-workspace.storage.workspace_db_directory"}});
+                    if (!registry->owns_conversation_path(conversation_db_path))
+                        data.push_back({{"field", "conversation_db_path"}});
                     if (desktop_endpoint != delta_endpoint || desktop_address != delta_address)
                         data.push_back({{"field", "terminal_delta_address"}});
                     for (const auto& field : mismatches)
@@ -372,13 +413,17 @@ int main(int argc, char** argv)
                 desktop_address = delta_address;
                 registry.emplace(
                     port, workspace, runtime, timeout,
-                    [hub, desktop_deltas](const std::string& id, std::string_view bytes, bool completed)
+                    [hub, desktop_deltas](const std::string& id, std::string_view bytes, bool completed,
+                                          TerminalRegistry::CompletionTimes completion_times)
                     {
                         hub->publish(id, bytes, completed);
                         if (desktop_deltas)
-                            desktop_deltas->publish(id, bytes, completed);
+                            desktop_deltas->publish(id, bytes, completed, completion_times);
                     },
-                    owner_log_directory);
+                    conversation_db_path);
+                stop_registry.emplace(owner_stop.get_token(), std::function<void()>([&] {
+                    registry->request_shutdown();
+                }));
                 owner = claimed_owner;
             }
             else if (operation != "terminal_list" && operation != "terminal_snapshot" &&
@@ -406,6 +451,7 @@ int main(int argc, char** argv)
                 {
                     cleanup_error = exception_error("terminal_shutdown", std::current_exception());
                 }
+                stop_registry.reset();
                 registry.reset();
                 if (desktop_deltas)
                 {
@@ -437,10 +483,16 @@ int main(int argc, char** argv)
             }
             else
             {
+                // A permanently failed delta owner cannot silently accept a new
+                // terminal. Management/kill still remain available for cleanup.
+                if (desktop_deltas && operation == "terminal_run")
+                    desktop_deltas->check();
                 result = {{"ok", true},
-                          {"value", registry->execute(plan, {}, network, host_loopback, command_grants,
+                          {"value", registry->execute(plan, owner_stop.get_token(), network, host_loopback, command_grants,
                                                       trusted_unsandboxed)},
                           {"error", nullptr}};
+                if (desktop_deltas && operation == "terminal_run")
+                    desktop_deltas->check();
             }
         }
         catch (...)

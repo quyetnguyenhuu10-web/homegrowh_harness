@@ -1,75 +1,10 @@
-import { error as catalogError, object as catalogObject } from "@hh/desktop-protocol"
-const testCatalogProtocol = { error: catalogError, object: catalogObject }
 import { test, expect } from "bun:test"
 import { Window } from "happy-dom"
 import { readFileSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { createExtensionTabs } from "../src/extension_tabs.owner.js"
-import { tabThrobberAngles, tabThrobberPath } from "../src/tab_throbber.owner.js"
-import { createExtensionCatalog } from "../src/extension_catalog.owner.js"
-import type { ExtensionEntry } from "../src/extension_catalog.owner.js"
-
-test("installed Browser receives Host Enter search using shipped extension registration", async () => {
-  const profile = await mkdtemp(join(tmpdir(), "hh-host-browser-search-"))
-  const win = new Window()
-  const previous = globalThis.document
-  Object.defineProperty(globalThis, "document", { configurable: true, value: win.document })
-  try {
-    const catalog = await createExtensionCatalog(resolve(import.meta.dir,
-      "../../../configs/extension.toml"), profile, testCatalogProtocol)
-    const declaration = (await catalog.list()).find(item => item.id === "browser")!
-    expect(declaration.installed).toBe(false)
-    expect(declaration.searchFallback).toBe(true)
-    document.body.innerHTML = '<div id="hh-host-panel"><div id="hh-extension-tabs"></div>' +
-      '<div id="hh-extension-content"><section id="hh-extension-view"></section></div></div>'
-    const contributed: Array<{ mount(context: { runtimeId: string }): () => void }> = []
-    ;(win as unknown as { hostViewRegistry: unknown }).hostViewRegistry = {
-      register: (spec: typeof contributed[number]) => contributed.push(spec),
-    }
-    const browserSource = readFileSync(new URL("../../../plugins/browser/src/panel/embedded.ts",
-      import.meta.url), "utf8")
-    new Function("window", "document", new Bun.Transpiler({ loader: "ts", target: "browser" })
-      .transformSync(browserSource))(win, document)
-    const dispose = contributed[0]!.mount({ runtimeId: "hh-extension-view" })
-    let submitted = 0
-    const tabs = createExtensionTabs({
-      icon: () => document.createElementNS("http://www.w3.org/2000/svg", "svg"),
-      open: () => {}, home: () => {}, close: () => {}, refresh: () => {},
-      searchSubmit: (id, key, query) => {
-        submitted++
-        win.dispatchEvent(new win.CustomEvent("hh:extension-tab-command", { detail: {
-          extensionId: id, tabKey: key, action: "open", query,
-        } }))
-      },
-      searchActivate: () => {}, searchClose: () => {},
-    })
-    try {
-      tabs.update(await catalog.list())
-      const input = document.querySelector<HTMLInputElement>(".hh-extension-searchbar input")!
-      const enter = (query: string) => {
-        input.value = query
-        input.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-      }
-      enter("before install")
-      expect(submitted).toBe(0)
-      await catalog.install("browser")
-      tabs.update(await catalog.list())
-      enter("robot PID")
-      expect(submitted).toBe(1)
-      expect(document.querySelector("webview")?.getAttribute("src"))
-        .toBe("https://www.google.com/search?q=robot%20PID")
-    } finally {
-      tabs.dispose()
-      dispose()
-    }
-  } finally {
-    Object.defineProperty(globalThis, "document", { configurable: true, value: previous })
-    await win.happyDOM.close()
-    await rm(profile, { recursive: true, force: true })
-  }
-})
+import { createExtensionTabs } from "../../renderer/src/extension_tabs.owner.js"
+import { tabThrobberAngles, tabThrobberPath } from "../../renderer/src/tab_throbber.owner.js"
+type ExtensionEntry = {id:string;name:string;icon:string;installed?:boolean;iconUrl?:string;[key:string]:unknown}
+const updateTabs = (tabs: ReturnType<typeof createExtensionTabs>, entries: ExtensionEntry[]) => tabs.update(entries.filter(e=>e.installed!==false).map(e=>({id:e.id,title:e.name,icon:e.iconUrl??"http://127.0.0.1:4567/icon.svg"})))
 
 test("desktop image policy permits website favicons without opening remote scripts or connections", () => {
   const html = readFileSync(new URL("../../../workspace-frontend/src/ui/index.html", import.meta.url), "utf8")
@@ -96,7 +31,7 @@ test("search suggestions require a click; Enter delegates untouched query to dec
       searchActivate: (id, key) => { emitted.push({ action: "activate", id, key }) },
       searchClose: (id, key) => { emitted.push({ action: "close-page", id, key }) },
     })
-    tabs.update([
+    updateTabs(tabs, [
       { id: "browser", name: "Browser", description: "Web", icon: "browser",
         installed: true, searchFallback: true, builtIn: true, view: "right.panel" },
       { id: "codex", name: "OpenAI Codex", description: "Codex models",
@@ -183,7 +118,7 @@ test("Chromium-style tab throbber replaces favicon only during Browser page load
       open: () => {}, home: () => {}, close: () => {}, refresh: () => {},
       searchSubmit: () => {}, searchActivate: () => {}, searchClose: () => {},
     })
-    const css = readFileSync(new URL("../src/extension_tabs.css", import.meta.url), "utf8")
+    const css = readFileSync(new URL("../../renderer/src/extension_tabs.css", import.meta.url), "utf8")
     const browserCss = readFileSync(new URL("../../../plugins/browser/src/panel/embedded.css", import.meta.url), "utf8")
     expect(css).toMatch(/\.hh-extension-searchbar input\s*\{[^}]*font:13px/)
     expect(css).toMatch(/\.hh-extension-home-name\s*\{[^}]*font-size:13px/)
@@ -197,7 +132,7 @@ test("Chromium-style tab throbber replaces favicon only during Browser page load
     try {
       const entries = [{ id: "browser", name: "Browser", description: "", icon: "browser",
         installed: true, searchFallback: true, view: "right.panel" }] as ExtensionEntry[]
-      tabs.update(entries)
+      updateTabs(tabs, entries)
       tabs.select("browser")
       const firstKey = Number(document.querySelector<HTMLElement>(".hh-extension-tab")!.dataset.tabKey)
       const send = (loading: boolean, title: string, faviconUrl = "https://example.com/favicon.ico",
@@ -218,7 +153,7 @@ test("Chromium-style tab throbber replaces favicon only during Browser page load
       expect(document.querySelector(".hh-extension-tab-title")?.textContent).toBe("Updated while loading")
       const firstWrapper = document.querySelector<HTMLElement>(
         `.hh-extension-tab[data-tab-key="${firstKey}"]`)!
-      tabs.update(entries)
+      updateTabs(tabs, entries)
       expect(document.querySelector(".hh-extension-tab-throbber")).toBe(spinner)
       expect(document.querySelector(`.hh-extension-tab[data-tab-key="${firstKey}"]`)).toBe(firstWrapper)
       document.querySelector<HTMLButtonElement>(".hh-extension-tab-add")!.click()
@@ -315,7 +250,7 @@ test("Host drives a single shared throbber frame loop and cancels it when loadin
     try {
       const entries = [{ id: "browser", name: "Browser", icon: "browser",
         view: "right.panel", installed: true }] as ExtensionEntry[]
-      tabs.update(entries)
+      updateTabs(tabs, entries)
       tabs.select("browser")
       dispatch(true)
       expect(pending.size).toBe(1)
@@ -326,7 +261,7 @@ test("Host drives a single shared throbber frame loop and cancels it when loadin
       callback(win.performance.now() + 400)
       expect(path.getAttribute("d")).not.toBe(firstShape)
       expect(pending.size).toBe(1)
-      tabs.update(entries)
+      updateTabs(tabs, entries)
       dispatch(true)
       expect(document.querySelector(".hh-extension-tab-throbber path")).toBe(path)
       expect(pending.size).toBe(1)

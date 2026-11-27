@@ -9,7 +9,7 @@ function seedOnce(file, contents) {
 const tomlPath = value => value.replace(/\\/g, "/");
 const quote = value => JSON.stringify(tomlPath(value));
 
-function prepareUserState({ appRoot, runtimeRoot, stateRoot, databaseRoot,
+function prepareUserState({ appRoot, runtimeRoot, stateRoot, databaseRoot, workspaceDatabaseRoot,
   runtimeTemplateRoot = runtimeRoot, configRoot = path.join(stateRoot, "config") }) {
   const bin = path.join(runtimeRoot, "bin");
   const config = configRoot;
@@ -18,8 +18,8 @@ function prepareUserState({ appRoot, runtimeRoot, stateRoot, databaseRoot,
   const workspace = path.join(stateRoot, "workspace");
   for (const dir of [config, data, profile, workspace]) fs.mkdirSync(dir, { recursive: true });
   // The installer owns the database selection. Once selected, the same
-  // conversation.toml is read by Chat Workspace on every launch; never
-  // redirect the user's database through a command-line override.
+  // conversation.toml is read by the release bootstrap on every launch;
+  // the selected directory is the Session Backend database root.
   const conversationPath = path.join(config, "conversation.toml");
   if (databaseRoot !== undefined) {
     if (typeof databaseRoot !== "string" || !path.isAbsolute(databaseRoot) ||
@@ -40,6 +40,30 @@ function prepareUserState({ appRoot, runtimeRoot, stateRoot, databaseRoot,
     else if (existing.replace(/\r\n/g, "\n") === '[storage]\nconversation_db_directory = ""\n')
       fs.writeFileSync(conversationPath, initial, "utf8");
   }
+  const { parse, stringify } = require("smol-toml");
+  const workspacePath = path.join(config, "chat-workspace.toml");
+  let workspaceText;
+  try { workspaceText = fs.readFileSync(workspacePath, "utf8"); }
+  catch (e) { if (e.code !== "ENOENT") throw e; }
+  const workspaceConfig = workspaceText === undefined ? {} : parse(workspaceText);
+  const savedWorkspaceRoot = workspaceConfig.storage?.workspace_db_directory;
+  // Older releases shipped ../data/chat-workspace but their supervisor
+  // always used LOCALAPPDATA/data/chat-workspace. Preserve that real DB.
+  const legacyPlaceholder = savedWorkspaceRoot === "../data/chat-workspace";
+  const selectedWorkspaceRoot = workspaceDatabaseRoot ?? (savedWorkspaceRoot === undefined || savedWorkspaceRoot === "" || legacyPlaceholder
+    ? path.join(data, "chat-workspace") : savedWorkspaceRoot);
+  if (typeof selectedWorkspaceRoot !== "string" || !path.isAbsolute(selectedWorkspaceRoot) || selectedWorkspaceRoot.includes("\0"))
+    throw new Error("Workspace Backend DB directory must be an absolute local path");
+  const workspaceRoot = path.resolve(selectedWorkspaceRoot);
+  const sessionRoot = parse(fs.readFileSync(conversationPath, "utf8")).storage.conversation_db_directory;
+  const samePath = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+  if (typeof sessionRoot !== "string" || !path.isAbsolute(sessionRoot) || samePath(path.resolve(sessionRoot), workspaceRoot))
+    throw new Error("Session Backend and Workspace Backend must use different database directories");
+  fs.mkdirSync(workspaceRoot, { recursive: true });
+  if (workspaceDatabaseRoot !== undefined || workspaceText === undefined || savedWorkspaceRoot === undefined || savedWorkspaceRoot === "" || legacyPlaceholder) {
+    workspaceConfig.storage = { ...workspaceConfig.storage, workspace_db_directory: tomlPath(workspaceRoot) };
+    fs.writeFileSync(workspacePath, stringify(workspaceConfig), "utf8");
+  }
   const template = fs.readFileSync(path.join(runtimeTemplateRoot, "configs", "runtimev2.toml"), "utf8");
   let relocated = template
     .replaceAll("../bin/", `${tomlPath(bin)}/`)
@@ -47,7 +71,6 @@ function prepareUserState({ appRoot, runtimeRoot, stateRoot, databaseRoot,
     .replaceAll("../package/tools/src/", `${tomlPath(path.join(bin, "tool_runtime_tools", "src"))}/`);
   if (/\.\.\/(?:bin|executable|package\/tools\/src)\//.test(relocated))
     throw new Error("Unresolved runtime executable locator in release configuration");
-  const { parse } = require("smol-toml");
   const templateRoots = parse(template).permissions?.read_execute_roots;
   if (Array.isArray(templateRoots)) {
     // Do not carry a nonexistent developer D: drive onto a C:-only PC. Keep
@@ -62,15 +85,7 @@ function prepareUserState({ appRoot, runtimeRoot, stateRoot, databaseRoot,
   // Generated locators belong to this installation, not to user preferences.
   // Regenerate on launch so moving/reinstalling the app cannot retain old paths.
   fs.writeFileSync(path.join(config, "runtimev2.toml"), relocated, "utf8");
-  const catalog = parse(fs.readFileSync(path.join(appRoot, "configs", "extension.toml"), "utf8"));
-  if (catalog.version !== 1 || !Array.isArray(catalog.extension))
-    throw new Error("Invalid release extension catalog");
-  const installed = catalog.extension.map(entry => entry.id);
-  if (installed.some(id => typeof id !== "string" || !/^[a-z][a-z0-9-]*$/.test(id)) ||
-      new Set(installed).size !== installed.length) throw new Error("Invalid release extension identities");
-  // First-run defaults only. Never re-enable an extension the user uninstalled.
-  seedOnce(path.join(profile, "extensions-installed.json"),
-    JSON.stringify({ version: 1, installed: installed.sort() }, null, 2) + "\n");
+  // The Rust extension registry alone owns first-run installation defaults.
 
   const settings = [
     `tool_definitions_path = ${quote(path.join(bin, "tool_runtime_tools", "src", "tool_groups", "standard.json"))}`,

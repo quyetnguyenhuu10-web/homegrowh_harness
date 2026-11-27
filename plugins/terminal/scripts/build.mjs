@@ -15,3 +15,7 @@ const css = await Promise.all(["third_party/xterm/css/xterm.css", "src/panel/emb
 await writeFile(new URL("../dist/embedded.css", import.meta.url), css.join("\n"));
 await copyFile(new URL("../src/panel/panel.html", import.meta.url), new URL("../dist/panel.html", import.meta.url));
 console.log("Terminal built (offline vendored node-pty 1.1.0, xterm 6.0.0, fit 0.11.0; HTTP streaming).");
+
+await (await import("node:fs/promises")).copyFile(new URL("../../standalone-http.mjs", import.meta.url), new URL("../dist/standalone-http.mjs", import.meta.url));
+
+await (await import("node:fs/promises")).rm(new URL("../dist/direct-child.mjs",import.meta.url),{force:true});

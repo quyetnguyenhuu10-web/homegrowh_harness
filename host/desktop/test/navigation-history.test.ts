@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createNavigationHistory } from "../src/navigation_history.owner.js"
+import { createNavigationHistory } from "../../renderer/src/navigation_history.owner.js"
 
 const home = (conversationId: string) => ({ view: "home" as const, conversationId })
 const mcp = (conversationId: string) => ({ view: "mcp" as const, conversationId })

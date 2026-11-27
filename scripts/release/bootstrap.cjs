@@ -51,7 +51,10 @@ async function main() {
   if (typeof databaseRoot !== "string" || !path.isAbsolute(databaseRoot))
     throw Error("Invalid installed conversation database locator");
   const extensionToken = randomBytes(32).toString("hex");
-  const workspaceRoot = path.join(stateRoot, "data", "chat-workspace");
+  const workspaceRoot = parse(fs.readFileSync(path.join(configRoot, "chat-workspace.toml"), "utf8"))
+    .storage.workspace_db_directory;
+  if (typeof workspaceRoot !== "string" || !path.isAbsolute(workspaceRoot))
+    throw Error("Invalid installed Workspace Backend database locator");
   // The installed bootstrap is the grant issuer. Discard stale inherited grants
   // before any child is launched; only the private Desktop entry receives Host control.
   const backends = await startReleaseBackends({ appRoot, bin, configRoot, databaseRoot,
@@ -86,12 +89,18 @@ async function main() {
     if (backends.vendorUrl) process.env.HH_VENDOR_URL = backends.vendorUrl;
     process.env.HH_HOST_RUNTIME_URL = backends.hostRuntimeUrl;
     process.env.HH_HOST_RUNTIME_TOKEN = backends.hostRuntimeToken;
+    if(backends.frontendUrl&&backends.frontendToken){
+      process.env.HH_WORKSPACE_FRONTEND_URL=backends.frontendUrl;
+      process.env.HH_WORKSPACE_FRONTEND_CONTROL_TOKEN=backends.frontendToken;
+    }
     require("./host/desktop/dist/main.cjs");
   }
   catch (cause) { await backends.close(); throw cause; }
   finally {
     delete process.env.HH_HOST_RUNTIME_URL;
     delete process.env.HH_HOST_RUNTIME_TOKEN;
+    delete process.env.HH_WORKSPACE_FRONTEND_URL;
+    delete process.env.HH_WORKSPACE_FRONTEND_CONTROL_TOKEN;
     delete process.env.HH_VENDOR_URL;
   }
 }

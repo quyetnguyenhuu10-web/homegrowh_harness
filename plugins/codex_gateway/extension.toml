@@ -1,0 +1,23 @@
+id = "codex-gateway"
+entry = "direct-entry.mjs"
+
+[endpoints]
+info = "/info"
+open = "/open"
+close = "/close"
+
+[operations.models]
+method = "GET"
+path = "/models"
+
+[operations.embed_chat]
+method = "POST"
+path = "/chat/embed"
+
+[operations.detach_chat]
+method = "POST"
+path = "/chat/detach"
+
+[operations.chat_projection]
+method = "POST"
+path = "/chat/projection"

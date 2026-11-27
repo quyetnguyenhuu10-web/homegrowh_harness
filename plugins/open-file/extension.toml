@@ -1,0 +1,15 @@
+id = "open-file"
+entry = "direct-entry.mjs"
+
+[endpoints]
+info = "/info"
+open = "/open"
+close = "/close"
+
+[operations.repository_update]
+method = "POST"
+path = "/repository/update"
+
+[operations.tab_metadata]
+method = "POST"
+path = "/tab/metadata"

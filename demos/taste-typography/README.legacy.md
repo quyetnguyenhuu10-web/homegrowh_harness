@@ -40,8 +40,8 @@ Màu chữ được chia primary / secondary / metadata / active / state positiv
 
 ## Các nguồn giao diện để tham chiếu (chỉ đọc)
 
-- `host/desktop/src/desktop_shell.css`
-- `host/desktop/src/extension_tabs.css`, `extension_workspace.css`, `overview_panel.css`
+- `host/renderer/src/desktop_shell.css`
+- `host/renderer/src/extension_tabs.css`, `extension_workspace.css`, `overview_panel.css`
 - `package/chat-workspace/src/presentation/navigation/{home_rail.css,split_layout.css,styles.css,LeftPanel.css}`
 - `package/chat-workspace/src/presentation/chat_container/{styles.css,theme.css,composer.css}`
 

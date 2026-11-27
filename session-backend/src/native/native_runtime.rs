@@ -15,6 +15,7 @@ use crate::session_control::{Action, ControlLane, NativeControlHandle};
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
+use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::error::{HHError, JsonValue};
@@ -27,8 +28,6 @@ use crate::native_session::{
 
 const READY_DEADLINE: Duration = Duration::from_secs(60);
 const STDERR_TAIL: usize = 16 * 1024;
-const MAX_BUFFERED_EVENTS: usize = 8192;
-const MAX_BUFFERED_EVENT_BYTES: usize = 32 * 1024 * 1024;
 
 /// Result of an actual Native command_finished EventPort event. Message Hub's
 /// send receipt is retained separately and never asserted as Native closure.
@@ -61,7 +60,7 @@ struct PendingCancel {
 /// establish an eligible terminal event, shutdown and dispatcher checkpoint.
 pub struct NativeRuntime {
     hub: NativeHubEndpoint,
-    child: Child,
+    process: OwnedProcess,
     ready: NativeEvent,
     child_pid: u32,
     executable: PathBuf,
@@ -70,12 +69,64 @@ pub struct NativeRuntime {
     last_command_id: u64,
     unresolved_commands: HashSet<u64>,
     pending_events: VecDeque<NativeEvent>,
-    pending_event_bytes: usize,
     session_state: ResidentSessionState,
     registration_rejected: bool,
     control: Option<ControlLane>,
     cancel: Option<PendingCancel>,
+    cancel_attempt_id: Option<u64>,
     resident_binding: Option<(String, PathBuf)>,
+}
+
+// The process owner waits on the OS for its entire lifetime, including
+// between commands. Dropping the sole kill sender also terminates this child.
+// The cached result is a process observation, never Session close evidence.
+struct OwnedProcess {
+    exit: watch::Receiver<Option<Result<std::process::ExitStatus, HHError>>>,
+    kill: Option<oneshot::Sender<()>>,
+}
+impl OwnedProcess {
+    fn new(mut child: Child) -> Self {
+        let (exit_tx, exit) = watch::channel(None);
+        let (kill, kill_rx) = oneshot::channel();
+        tokio::spawn(async move {
+            let result = tokio::select! {
+                result = child.wait() => result.map_err(|e| with_io("runtime_process", e)),
+                _ = kill_rx => {
+                    match child.start_kill() {
+                        Ok(()) => child.wait().await.map_err(|e| with_io("runtime_process", e)),
+                        Err(e) => Err(with_io("terminate_runtime", e)),
+                    }
+                }
+            };
+            exit_tx.send_replace(Some(result));
+        });
+        Self { exit, kill: Some(kill) }
+    }
+    fn observed(&self) -> Option<Result<std::process::ExitStatus, HHError>> {
+        self.exit.borrow().clone()
+    }
+    async fn wait(&self) -> Result<std::process::ExitStatus, HHError> {
+        Self::wait_receiver(self.exit.clone()).await
+    }
+    async fn wait_receiver(mut exit: watch::Receiver<Option<Result<std::process::ExitStatus, HHError>>>) -> Result<std::process::ExitStatus, HHError> {
+        loop {
+            if let Some(result) = exit.borrow_and_update().clone() { return result; }
+            exit.changed().await.map_err(|_| fail("runtime_process", "system_error", "Native process owner ended without an exit observation"))?;
+        }
+    }
+    fn terminate(&mut self) {
+        if let Some(kill) = self.kill.take() { let _ = kill.send(()); }
+    }
+}
+
+fn process_exited(pid: u32, status: std::process::ExitStatus) -> HHError {
+    let mut error = fail("runtime_process", "process_error", "Native runtime process exited");
+    error.data.push(JsonValue::Object(std::collections::BTreeMap::from([
+        ("processId".into(), JsonValue::unsigned(u64::from(pid))),
+        ("exitCode".into(), status.code().map_or(JsonValue::Null, |code| JsonValue::integer(i64::from(code)))),
+        ("exitStatus".into(), JsonValue::String(status.to_string())),
+    ])));
+    error
 }
 
 impl NativeRuntime {
@@ -180,39 +231,45 @@ impl NativeRuntime {
             }
             Ok::<NativeEvent, HHError>(parsed)
         };
+        let mut process = OwnedProcess::new(child);
         let ready = tokio::select! {
             result = tokio::time::timeout(READY_DEADLINE + Duration::from_secs(3), handshake) => {
                 match result {
                     Ok(Ok(event)) => event,
                     Ok(Err(error)) => {
                         hub.stop();
-                        let _ = child.start_kill();
-                        let _ = child.wait().await;
+                        if let Some(Ok(status)) = process.observed() {
+                            stderr_reader.abort();
+                            let mut exit = process_exited(child_pid, status);
+                            exit.causes.push(error);
+                            return Err(exit);
+                        }
+                        process.terminate();
+                        let _ = process.wait().await;
                         stderr_reader.abort();
                         return Err(error);
                     }
                     Err(_) => {
                         hub.stop();
-                        let _ = child.start_kill();
-                        let _ = child.wait().await;
+                        process.terminate();
+                        let _ = process.wait().await;
                         stderr_reader.abort();
                         return Err(fail("open_runtime", "timeout", "Native runtime ready handshake deadline exceeded"));
                     }
                 }
             }
-            exited = child.wait() => {
+            exited = process.wait() => {
                 hub.stop();
                 stderr_reader.abort();
-                let mut error = fail("open_runtime", "process_error", "Native runtime child exited before ready");
-                if let Ok(status) = exited {
-                    error.data.push(JsonValue::String(status.to_string()));
-                }
-                return Err(error);
+                return Err(match exited {
+                    Ok(status) => process_exited(child_pid, status),
+                    Err(e) => e,
+                });
             }
         };
         Ok(Self {
             hub,
-            child,
+            process,
             ready,
             child_pid,
             executable: executable.to_path_buf(),
@@ -221,11 +278,11 @@ impl NativeRuntime {
             last_command_id: 0,
             unresolved_commands: HashSet::new(),
             pending_events: VecDeque::new(),
-            pending_event_bytes: 0,
             session_state: ResidentSessionState::Idle,
             registration_rejected: false,
             control: None,
             cancel: None,
+            cancel_attempt_id: None,
             resident_binding: None,
         })
     }
@@ -236,6 +293,11 @@ impl NativeRuntime {
     pub fn child_pid(&self) -> u32 {
         self.child_pid
     }
+    pub(crate) fn process_exit_notification(&self) -> impl std::future::Future<Output = Result<HHError, HHError>> + Send + 'static {
+        let exit = self.process.exit.clone();
+        let pid = self.child_pid;
+        async move { OwnedProcess::wait_receiver(exit).await.map(|status| process_exited(pid, status)) }
+    }
     pub fn executable(&self) -> &Path {
         &self.executable
     }
@@ -243,6 +305,7 @@ impl NativeRuntime {
         let (lane, handle) = ControlLane::new();
         self.control = Some(lane);
         self.cancel = None;
+        self.cancel_attempt_id = None;
         self.registration_rejected = false;
         handle
     }
@@ -252,6 +315,7 @@ impl NativeRuntime {
     pub(crate) fn end_control_lease(&mut self) {
         self.control = None;
         self.cancel = None;
+        self.cancel_attempt_id = None;
     }
     pub(crate) fn bind_cancel_intent(&mut self, flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         if let Some(control) = self.control.as_mut() {
@@ -275,6 +339,12 @@ impl NativeRuntime {
     }
     pub fn cancellation_pending(&self) -> bool {
         self.cancel.is_some()
+    }
+    pub(crate) fn cancel_command_id(&self) -> Option<u64> {
+        self.cancel_attempt_id
+    }
+    pub(crate) fn last_dispatched_command_id(&self) -> u64 {
+        self.last_command_id
     }
     pub(crate) fn registration_rejected(&self) -> bool {
         self.registration_rejected && self.session_state == ResidentSessionState::Idle
@@ -300,9 +370,10 @@ impl NativeRuntime {
             {
                 let id = self.next_command_id()?;
                 let command = self.control.as_mut().unwrap().prepare(id, &Action::Cancel)?;
+                self.cancel_attempt_id = Some(id);
                 let submitted = self.send_command(&command).await.map(|_| id);
                 if let Some(control) = &self.control {
-                    control.acknowledge_cancel(submitted.clone());
+                    control.acknowledge_cancel(id, submitted.clone());
                 }
                 submitted?;
                 self.cancel = Some(PendingCancel { id, finished_event: false, finished_command: false });
@@ -346,6 +417,7 @@ impl NativeRuntime {
             match self.send_command(&command).await {
                 Ok(_) => {
                     if matches!(request.action, Action::Cancel) {
+                        self.cancel_attempt_id = Some(id);
                         self.cancel = Some(PendingCancel {
                             id,
                             finished_event: false,
@@ -484,7 +556,18 @@ impl NativeRuntime {
         }
         self.last_command_id = command.command_id();
         self.unresolved_commands.insert(command.command_id());
-        self.hub.send_cbor(&bytes).await
+        // Do not cancel an in-flight Hub request on process exit. The
+        // independent OS observer publishes immediately; cancelling here
+        // would invalidate Hub request correlation and queued EventPort data.
+        let result = self.hub.send_cbor(&bytes).await;
+        match (result, self.process.observed()) {
+            (Err(cause), Some(Ok(status))) => {
+                let mut error = process_exited(self.child_pid, status);
+                error.causes.push(cause);
+                Err(error)
+            }
+            (result, _) => result,
+        }
     }
 
     /// Receive the next actual EventPort wire event and validate its schema.
@@ -492,9 +575,6 @@ impl NativeRuntime {
     /// An EventPort `command_finished` is not itself a Send terminal close.
     pub async fn next_event(&mut self, timeout: Duration) -> Result<NativeEvent, HHError> {
         if let Some(event) = self.pending_events.pop_front() {
-            self.pending_event_bytes = self
-                .pending_event_bytes
-                .saturating_sub(event_weight(&event));
             return Ok(event);
         }
         self.read_transport_event(timeout).await
@@ -510,9 +590,7 @@ impl NativeRuntime {
         let mut drained = 0;
         while let Some(event) = self.pending_events.front() {
             accept(event)?;
-            let weight = event_weight(event);
             self.pending_events.pop_front();
-            self.pending_event_bytes = self.pending_event_bytes.saturating_sub(weight);
             drained += 1;
         }
         Ok(drained)
@@ -535,7 +613,7 @@ impl NativeRuntime {
         self.service_cancel(true).await?;
         let event = self.read_transport_event(timeout).await?;
         let observed = event.clone();
-        self.buffer_event(event)?;
+        self.buffer_event(event);
         let count = self.drain_buffered_events(accept)?;
         self.observe_cancel(&observed)?;
         Ok(count)
@@ -630,6 +708,7 @@ impl NativeRuntime {
             self.registration_rejected = false;
         }
         if matches!(command, SessionCommand::CancelSession { .. }) {
+            self.cancel_attempt_id = Some(command_id);
             self.cancel = Some(PendingCancel {
                 id: command_id,
                 finished_event: false,
@@ -639,7 +718,7 @@ impl NativeRuntime {
         let submission = self.send_command(command).await;
         if matches!(command, SessionCommand::CancelSession { .. }) {
             if let Some(control) = &self.control {
-                control.acknowledge_cancel(submission.as_ref().map(|_| command_id).map_err(Clone::clone));
+                control.acknowledge_cancel(command_id, submission.as_ref().map(|_| command_id).map_err(Clone::clone));
             }
         }
         let hub_message_id = submission?;
@@ -710,7 +789,7 @@ impl NativeRuntime {
             // The original JS session layer exposes the same EventPort event
             // to streams while independently resolving its command waiter.
             let observed = event.clone();
-            self.buffer_event(event)?;
+            self.buffer_event(event);
             if let Some(sink) = accept.as_deref_mut() {
                 self.drain_buffered_events(|event| sink(Some(event)))?;
             }
@@ -768,28 +847,26 @@ impl NativeRuntime {
         }
     }
 
-    fn buffer_event(&mut self, event: NativeEvent) -> Result<(), HHError> {
-        let bytes = event_weight(&event);
-        if self.pending_events.len() >= MAX_BUFFERED_EVENTS
-            || self
-                .pending_event_bytes
-                .checked_add(bytes)
-                .is_none_or(|total| total > MAX_BUFFERED_EVENT_BYTES)
-        {
-            return Err(fail(
-                "read_events",
-                "capacity",
-                "Native EventPort buffer exceeded limits; dispatcher must drain events",
-            ));
-        }
-        self.pending_event_bytes += bytes;
+    fn buffer_event(&mut self, event: NativeEvent) {
         self.pending_events.push_back(event);
-        Ok(())
     }
 
     async fn read_transport_event(&mut self, timeout: Duration) -> Result<NativeEvent, HHError> {
-        self.ensure_running()?;
-        let bytes = self.hub.receive_application(timeout).await?;
+        // Let the sole reader finish its receive. Native may have already
+        // delivered EventPort data to the Hub before exiting. The independent
+        // process observer publishes exit without abandoning the receive.
+        let bytes = match self.hub.receive_application(timeout).await {
+            Ok(bytes) => bytes,
+            Err(cause) => {
+                if let Some(Ok(status)) = self.process.observed() {
+                    self.session_state = ResidentSessionState::Uncertain;
+                    let mut error = process_exited(self.child_pid, status);
+                    error.causes.push(cause);
+                    return Err(error);
+                }
+                return Err(cause);
+            }
+        };
         let raw = native_cbor::decode(&bytes)?;
         let event = parse_event(&raw)?;
         if matches!(event.kind.as_str(), "command_finished" | "command_failed") {
@@ -806,10 +883,31 @@ impl NativeRuntime {
     /// Only a process observation. Returning `Ok(None)` means the child still
     /// runs, NOT that its Native Session has been closed.
     pub fn observed_process_exit(&mut self) -> Result<Option<i32>, HHError> {
-        self.child
-            .try_wait()
-            .map(|status| status.map(|s| s.code().unwrap_or(-1)))
-            .map_err(|error| with_io("runtime_process", error))
+        self.process.observed().transpose().map(|status| status.map(|s| s.code().unwrap_or(-1)))
+    }
+    pub(crate) fn confirmed_exit_error(&self) -> Result<Option<HHError>, HHError> {
+        self.process.observed().transpose().map(|status| status.map(|s| process_exited(self.child_pid, s)))
+    }
+
+    /// Once OS exit is confirmed, preserve buffered and Hub client-delivered
+    /// frames. The native client Receive timeout proves its inbox was empty
+    /// at that instant; it cannot prove recovery of events in a dead producer
+    /// or across a failed transport. Do not treat a Rust transport deadline
+    /// as an empty receive, and never use this drain as Native close proof.
+    pub(crate) async fn drain_after_process_exit<F>(&mut self, mut accept: F) -> Result<(), HHError>
+    where F: FnMut(&NativeEvent) -> Result<(), HHError> {
+        if !matches!(self.process.observed(), Some(Ok(_))) { return Ok(()); }
+        self.drain_buffered_events(&mut accept)?;
+        loop {
+            match self.read_transport_event(Duration::from_millis(250)).await {
+                Ok(event) => {
+                    self.buffer_event(event);
+                    self.drain_buffered_events(&mut accept)?;
+                }
+                Err(e) if e.r#type == "process_error" && e.causes.first().is_some_and(|c| c.source == "message_hub" && c.operation == "receive" && c.r#type == "timeout") => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        }
     }
 
     /// A cancellation submitted while the request owner was between
@@ -899,10 +997,9 @@ impl NativeRuntime {
             }
         }
         let left = expires.saturating_duration_since(tokio::time::Instant::now());
-        let status = tokio::time::timeout(left, self.child.wait())
+        let status = tokio::time::timeout(left, self.process.wait())
             .await
-            .map_err(|_| fail("close_runtime", "timeout", "Resident did not exit"))?
-            .map_err(|e| with_io("close_runtime", e))?;
+            .map_err(|_| fail("close_runtime", "timeout", "Resident did not exit"))??;
         self.hub.stop();
         if !status.success() {
             return Err(fail(
@@ -918,23 +1015,14 @@ impl NativeRuntime {
     /// proof and never eligible to record a Send seal.
     pub async fn force_terminate_owned(&mut self) -> Result<(), HHError> {
         self.hub.stop();
-        self.child
-            .start_kill()
-            .map_err(|error| with_io("terminate_runtime", error))?;
-        self.child
-            .wait()
-            .await
-            .map_err(|error| with_io("terminate_runtime", error))?;
+        self.process.terminate();
+        self.process.wait().await?;
         Ok(())
     }
 
     fn ensure_running(&mut self) -> Result<(), HHError> {
-        if self.observed_process_exit()?.is_some() {
-            let mut error = fail(
-                "runtime_process",
-                "process_error",
-                "Native runtime process has already exited",
-            );
+        if let Some(status) = self.process.observed() {
+            let mut error = process_exited(self.child_pid, status?);
             let tail = self.stderr.lock().map_err(|_| {
                 fail(
                     "runtime_process",
@@ -955,21 +1043,13 @@ impl NativeRuntime {
 impl Drop for NativeRuntime {
     fn drop(&mut self) {
         // Tokio Child.kill_on_drop is set. This belongs only to OUR child PID.
-        let _ = self.child.start_kill();
+        self.process.terminate();
         self.hub.stop();
         self.stderr_reader.abort();
     }
 }
 
 type EventPump<'a> = dyn FnMut(Option<&NativeEvent>) -> Result<(), HHError> + Send + 'a;
-
-fn event_weight(event: &NativeEvent) -> usize {
-    event
-        .to_runtime_value()
-        .to_string()
-        .len()
-        .saturating_add(256)
-}
 
 fn fail(operation: &str, kind: &str, message: &str) -> HHError {
     HHError::new("native_session_runtime", operation, kind, message)
@@ -985,6 +1065,42 @@ fn with_io(operation: &str, error: std::io::Error) -> HHError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn owned_process_notifies_real_os_exit_and_replays_status() {
+        #[cfg(windows)]
+        let mut command = { let mut c = Command::new("cmd.exe"); c.args(["/d", "/c", "exit", "/b", "37"]); c };
+        #[cfg(not(windows))]
+        let mut command = { let mut c = Command::new("sh"); c.args(["-c", "exit 37"]); c };
+        let child = command.kill_on_drop(true).spawn().unwrap();
+        let pid = child.id().unwrap();
+        let process = OwnedProcess::new(child);
+        let (first, second) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(process.wait(), process.wait())
+        }).await.unwrap();
+        let status = first.unwrap();
+        assert_eq!(status.code(), Some(37));
+        assert_eq!(second.unwrap(), status);
+        assert_eq!(process.observed().unwrap().unwrap(), status);
+        let error = process_exited(pid, status);
+        let wire: Value = serde_json::from_str(&error.to_json()).unwrap();
+        assert_eq!(wire["data"][0]["processId"], pid);
+        assert_eq!(wire["data"][0]["exitCode"], 37);
+    }
+
+    #[tokio::test]
+    async fn real_native_exit_before_ready_when_executable_provided() {
+        let Some(executable) = std::env::var_os("HH_G4_NATIVE_EXE") else { return; };
+        let result = tokio::time::timeout(Duration::from_secs(15), NativeRuntime::open(
+            Path::new(&executable), HubTransportLayout::Multicall,
+            &[OsString::from("--"), OsString::from("invalid_fixture_command")],
+        )).await.expect("process exit must wake ready wait");
+        let Err(error) = result else { panic!("invalid command unexpectedly became ready") };
+        assert_eq!(error.operation, "runtime_process", "{error:?}");
+        assert_eq!(error.r#type, "process_error");
+        let wire: Value = serde_json::from_str(&error.to_json()).unwrap();
+        assert!(wire["data"][0]["processId"].as_u64().unwrap() > 0);
+    }
 
     /// Direct source-built C++ Session V2 startup through real Rust-owned Hub
     /// and EventPort, gated by explicit opt-in. It must never affect frozen

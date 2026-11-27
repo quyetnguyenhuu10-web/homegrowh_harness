@@ -30,8 +30,8 @@ async function run() {
     ].join("")
     await win.loadURL("data:text/html," + encodeURIComponent(html))
     await win.webContents.insertCSS(readFileSync(join(root, "package/chat-ui-react/src/presentation/chat_container/styles.css"), "utf8"))
-    await win.webContents.insertCSS(readFileSync(join(root, "host/desktop/src/desktop_shell.css"), "utf8"))
-    await win.webContents.insertCSS(readFileSync(join(root, "host/desktop/src/workspace_frame.css"), "utf8"))
+    await win.webContents.insertCSS(readFileSync(join(root, "host/renderer/src/desktop_shell.css"), "utf8"))
+    await win.webContents.insertCSS(readFileSync(join(root, "host/renderer/src/workspace_frame.css"), "utf8"))
     const results = await win.webContents.executeJavaScript('(() => {' +
       'const frame=document.querySelector("#hh-host-workspace-frame");' +
       'const button=document.querySelector(".chat-header__new-chat");' +

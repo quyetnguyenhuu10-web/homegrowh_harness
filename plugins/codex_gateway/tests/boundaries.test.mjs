@@ -28,7 +28,7 @@ test("Codex browser code depends on data-only protocol and presentation, never b
       "--format=iife", "--outfile=" + output], { cwd: resolve(import.meta.dirname, ".."), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(await readFile(output, "utf8"), /createGateway|createCredentialManager|oauth\/token|node:worker_threads/);
-    const manifest = JSON.parse(await readFile(new URL("../plugin.json", import.meta.url), "utf8"));
-    assert.equal(manifest.execution.entry, "./dist/index.mjs", "Loader uses compiled backend output");
+    const entry = await readFile(new URL("../direct-entry.mjs", import.meta.url), "utf8");
+    assert.match(entry, /dist\/backend\/plugin\.public\.mjs/, "Standalone app uses compiled backend output");
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

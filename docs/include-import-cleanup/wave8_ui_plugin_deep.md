@@ -21,7 +21,7 @@ the aggregate whole-repo reduction is **not** our individual score.
 
 ## Retained deep ownership change: Host composes independent Tab and Notice owners
 
-The original `host/desktop/src/extension_workspace.owner.ts` was a stateful
+The original `host/renderer/src/extension_workspace.owner.ts` was a stateful
 Workspace owner but imported and constructed two **different owners** directly:
 `extension_notifications.owner.ts` and `extension_tabs.owner.ts`.
 This caused two real `SOURCE_ROLE_BOUNDARY` owner→owner edges. The deeper
@@ -69,7 +69,7 @@ hidden transitive dependence.
 
 **Exact retained removal:** 2 pre-existing narrow
 `SOURCE_ROLE_BOUNDARY` signatures, both from
-`host/desktop/src/extension_workspace.owner.ts` to
+`host/renderer/src/extension_workspace.owner.ts` to
 `extension_notifications.owner.ts` and `extension_tabs.owner.ts`.
 There is **zero new strict indirect or direct diagnostic** from Host.
 

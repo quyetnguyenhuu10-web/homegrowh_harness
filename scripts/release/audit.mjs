@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse, stringify } from "smol-toml";
+import { extensionBuildDirectories } from "../extension-build-inputs.mjs";
 
 export const sourceRoot = resolve(import.meta.dirname, "../..");
 export const releasePaths = {
@@ -12,23 +12,9 @@ export const releasePaths = {
   desktop: join(sourceRoot, "host", "desktop"),
 };
 
-// Package the actual declared extensions, rather than maintaining a second
-// shorter hand-written list that can silently omit a required process entry.
-const extensions = parse(readFileSync(join(sourceRoot, "configs/extension.toml"), "utf8")).extension;
-if (!Array.isArray(extensions)) throw new Error("Missing configs/extension.toml extensions");
-// Terminal is distributed independently in development, but is preinstalled
-// in the internal release. Do not import a developer profile/published store.
-const terminal = parse(readFileSync(join(sourceRoot, "plugins/terminal/extension.toml"), "utf8")).extension;
-if (!extensions.some(item => item.id === "terminal")) extensions.push(...terminal);
-export const releaseExtensionConfig = stringify({ version: 1, extension: extensions });
-const extensionPackages = extensions.map(item => {
-  const directory = item.directory ?? item.id;
-  if (typeof directory !== "string" || !/^[a-z][a-z0-9_-]*$/.test(directory))
-    throw new Error("Invalid configured extension directory");
-  return "plugins/" + directory;
-});
+const extensionPackages = extensionBuildDirectories.map(directory => "plugins/" + directory);
 export const appPackages = [...new Set([
-  "package/plugin", "package/error_contract",
+  "package/error_contract",
   "package/desktop_protocol", "package/tools",
   "lib/mcp-workspace",
   "lib/message_hub", "lib/model_protocol",
@@ -41,12 +27,12 @@ export const requiredFiles = [
   "lib/parse-token/package.json", "lib/parse-token/dist/parse_token.public.js",
   "lib/parse-token/dist/parse_token.public.d.ts", "lib/parse-token/dist/token.json",
   "host/desktop/dist/main.cjs", "host/desktop/dist/preload.cjs",
+  "host/desktop/configs/extensions.toml",
   "host/desktop/dist/workspace_frontend_preload.cjs",
   "host/desktop/dist/desktop_application_preload.cjs",
   ...["home", "mcp", "personalization"].flatMap(tab => ["html", "js", "css"].map(ext => "host/desktop/dist/applications/" + tab + "." + ext)),
   "workspace-frontend/server.mjs", "workspace-frontend/surface-process.mjs", "workspace-frontend/dist/index.html",
-  "host/desktop/homegrowth_harness.ico", "plugins/chat-workspace/dist/plugin.mjs",
-  "plugins/chat-workspace/plugin.json",
+  "host/desktop/homegrowth_harness.ico",
   "plugins/chat-workspace/dist/desktop/index.html",
   "session-backend/build/release/hh-root-transport-g4.exe",
   "workspace-backend/build/release/hh-chat-backend.exe",
@@ -55,12 +41,10 @@ export const requiredFiles = [
   "session-backend/configs/protocol", "session-backend/configs/tool_results.json",
   "workspace-backend/standalone/configs/model_protocol.json",
   "workspace-backend/standalone/configs/tool_results.json", "workspace-backend/standalone/assets",
-  "package/plugin/dist/index.js", "package/plugin/dist/process_buffer.public.js",
-  "package/plugin/runtime/process_buffer.mjs",
   "host/runtime/target/release/hh-host-runtime.exe",
-  "host/runtime/runtime/execution_worker.mjs",
   "configs/model_protocol.json",
-  "configs/tool_results.json", "configs/extension.toml", "COMPACTION.md",
+  "configs/tool_results.json", "COMPACTION.md",
+  ...extensionPackages.flatMap(pkg => [pkg+"/direct-entry.mjs",pkg+"/extension.toml",pkg+"/icon.svg",pkg+"/dist/standalone-http.mjs"]),
 ];
 const requiredBin = ["homegrowth_harness.exe", "job_owner.exe", "node/node.exe",
   "tool_runtime_tools/src/_runtime/tool_host_operation.public.js", "computer_use_overlay", "cursors"];
@@ -71,13 +55,6 @@ export function audit(root = sourceRoot, nativeBin = releasePaths.nativeDir) {
   if (process.platform !== "win32") warnings.push("Windows x64 distribution must be built/tested on Windows");
   for (const name of [...requiredFiles, ...appPackages]) {
     if (!existsSync(join(root, name))) errors.push(`Missing app artifact: ${name}`);
-  }
-  for (const extension of extensions) {
-    const directory = join(root, "plugins", extension.directory ?? extension.id);
-    const artifacts = ["plugin.json", ...(extension.logic === "process" ? [extension.process_entry] : []),
-      ...(extension.view === "right.panel" ? [`dist/${extension.script}`, `dist/${extension.style}`] : [])];
-    for (const artifact of artifacts)
-      if (!existsSync(join(directory, artifact))) errors.push(`Missing extension artifact: ${extension.id}/${artifact}`);
   }
   for (const name of requiredBin) {
     if (!existsSync(join(nativeBin, name))) errors.push(`Missing native artifact: ${name}`);

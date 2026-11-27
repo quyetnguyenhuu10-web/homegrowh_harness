@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { plugin } from "../dist/index.mjs";
+import { application as plugin } from "../dist/index.mjs";
 import { runCodexSetupAction } from "../dist/backend/plugin.public.mjs";
 
 test("Codex setup status keeps DPAPI and OAuth decrypt outside the parent event loop", async () => {
   let ticks = 0;
   const timer = setInterval(() => { ticks++; }, 20);
   try {
-    const result = await plugin.invoke({ api: 17, input: {} });
+    const result = await plugin.request("setup_status", {});
     assert.equal(typeof result.running, "boolean");
     assert.equal(typeof result.hasKey, "boolean");
     assert.equal(typeof result.authenticated, "boolean");

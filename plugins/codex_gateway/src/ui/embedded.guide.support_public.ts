@@ -369,7 +369,12 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
         !url.searchParams.get("state") || !url.searchParams.get("code_challenge"))
         throw Error("Backend trả URL OAuth không hợp lệ")
       oauthUrl = url.href
+      if (document.body?.hasAttribute("data-hh-direct")) {
+        notice = "Liên kết OAuth đã sẵn sàng. Nhấn Mở trình duyệt để đăng nhập."
+        return
+      }
       try {
+        if (!window.hostViewRegistry?.openExternalUrl) throw Error("External browser port is unavailable; copy the authorization URL")
         await window.hostViewRegistry.openExternalUrl("codex-gateway", url.href)
         oauthLaunch = "requested"
         notice = "Đã yêu cầu hệ điều hành mở trình duyệt. Nếu cửa sổ không xuất hiện, sao chép liên kết bên dưới."
@@ -584,6 +589,11 @@ export function createGuide(root: HTMLElement, assetBase: string, errors: ErrorP
           }
         })()
       }, "cw-action cw-action--primary")
+      if (document.body?.hasAttribute("data-hh-direct")) {
+        const link = e("a", "cw-action cw-action--primary")
+        link.href = oauthUrl; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "Mở trình duyệt"
+        login.append(link)
+      }
       login.append(copy, button("Đóng liên kết", () => {
         oauthUrl = null; oauthLaunch = null; notice = ""; openMenu = null; paint()
       }))

@@ -2,7 +2,7 @@ type Repo = { id: string; name: string; path: string }
 type Snapshot = { activeId: string | null; repositories: Repo[]; runtime: { connected: boolean; nativeMcpRunning?: boolean; installed?: boolean; chatgptWebRunning?: boolean; managedByExtension?: boolean } }
 type Mount = { runtimeId: string; assetBase?: string }
 declare global { interface Window { hostViewRegistry: { register(value: { extensionId: string; viewIds: string[]; switchLifecycle: string; mount(context: Mount): () => void }): void } } }
-window.hostViewRegistry.register({
+const contribution: Parameters<Window["hostViewRegistry"]["register"]>[0] = {
   extensionId: "native-mcp", viewIds: ["native-mcp.manager"], switchLifecycle: "retain",
   mount({ runtimeId, assetBase }) {
     const outlet = document.getElementById(runtimeId)
@@ -86,5 +86,10 @@ window.hostViewRegistry.register({
     void command("status")
     return () => { disposed = true; abort.abort(); root.remove() }
   },
-})
+}
+if (document.body?.hasAttribute("data-hh-direct")) {
+  const dispose = contribution.mount({runtimeId:"hh-extension-view",assetBase:new URL("./",location.href).href});
+  window.addEventListener("pagehide",dispose,{once:true});
+} else window.hostViewRegistry?.register(contribution)
+
 export {}

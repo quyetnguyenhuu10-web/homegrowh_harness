@@ -5,12 +5,12 @@
   const frame = $("#workspace");
   const frames = $$("iframe");
   const files = [
-    { id: "tabs", name: "extension_tabs.css", path: "host/desktop/src/extension_tabs.css", lang: "CSS" },
+    { id: "tabs", name: "extension_tabs.css", path: "host/renderer/src/extension_tabs.css", lang: "CSS" },
     { id: "rail", name: "home_rail.css", path: "package/chat-ui-react/src/presentation/navigation/home_rail.css", lang: "CSS" },
     { id: "browser", name: "embedded.ts", path: "plugins/browser/src/panel/embedded.ts", lang: "TypeScript" },
     { id: "chat", name: "theme.css", path: "package/chat-ui-react/src/presentation/chat_container/theme.css", lang: "CSS" },
     { id: "review", name: "changes.public.tsx", path: "plugins/github/src/changes/changes.public.tsx", lang: "TSX" },
-    { id: "shell", name: "desktop_shell.css", path: "host/desktop/src/desktop_shell.css", lang: "CSS" },
+    { id: "shell", name: "desktop_shell.css", path: "host/renderer/src/desktop_shell.css", lang: "CSS" },
   ];
   const fileById = new Map(files.map(file => [file.id, file]));
   let mode = "taste";

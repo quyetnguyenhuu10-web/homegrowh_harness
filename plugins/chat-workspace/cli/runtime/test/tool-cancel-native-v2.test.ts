@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { join, relative, resolve, sep } from "node:path"
 import { normalize_error } from "@hh/error-contract"
-import type { HHError } from "@hh/plugin"
+import type { HHError } from "@hh/error-contract"
 
 import type { PreparedSessionConfig } from "../src/lib/session-config-api.js"
 import { runSessionModel, type SessionEvent, type SessionRunControl } from "../src/package/host_chat.public.js"

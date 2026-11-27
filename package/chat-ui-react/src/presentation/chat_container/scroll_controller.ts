@@ -43,7 +43,6 @@ export function isBottomResizeClamp(pinned: boolean, movement: number, readerMov
 }
 export function useChatScrollController(options: ChatScrollOptions, banner: ErrorBannerApi, mechanics: ChatScrollMechanics) {
   const {
-    createMonotonicHeight,
     createTranscriptLayout,
     createPageTransaction,
     createPageWheelGate,
@@ -58,6 +57,8 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   // Admission evidence belongs to this buffer commit, not to a Session flag.
   // Keep it through coalesced append/result updates, then consume at paint.
   const liveRowIds = useRef<ReadonlySet<string>>(new Set());
+  const liveTokenIds = useRef<ReadonlySet<string>>(new Set());
+  const windowRevision = useRef(0);
   const loading = useRef(options.transcriptLoading === true);
   loading.current = options.transcriptLoading === true;
   const [activePane, setActivePane] = useState(0);
@@ -107,7 +108,6 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   const pageAnchor = useRef<PageAnchor | null>(null);
   const pageCommitGeneration = useRef(0);
   const pageSetupFrame = useRef(0);
-  const resetHeightFloor = useRef(false);
   const scroll = useRef<HTMLDivElement | null>(null);
   const pinnedToBottom = useRef(true);
   // Loading the last available page is not an instruction to follow its tail:
@@ -127,7 +127,6 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   const intent = useRef<ScrollIntent | null>({ kind: "bottom" });
   const idByObject = useRef(new WeakMap<object, string>());
   const nextRowId = useRef(1);
-  const heightFloor = useRef<ReturnType<ChatScrollMechanics["createMonotonicHeight"]> | null>(null);
   const restingAnchor = useRef<ScrollAnchor | null>(null);
   const layout = useRef<ReturnType<ChatScrollMechanics["createTranscriptLayout"]> | null>(null);
   const measuredRows = useRef<readonly ChatRenderItem[]>([]);
@@ -491,6 +490,8 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   useEffect(() => {
     let previousRows = options.renderBuffer.snapshot();
     liveRowIds.current = new Set();
+    liveTokenIds.current = new Set();
+    windowRevision.current++;
     setRows(previousRows);
     const initial = options.renderBuffer.historyEdges?.();
     setEdgeProof(initial !== undefined);
@@ -535,8 +536,6 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
       const anchor = keepBottom || direction ? null : capture();
       const applyingPage = direction !== undefined && response?.rejected !== true
         && !!options.requestBuffer;
-      const replacesWindow = applyingPage || change?.type === "clear" || change?.type === "trim_start" || change?.type === "trim_end" || change?.type === "batch" && change.mutations.some((mutation) => mutation.type === "clear" || mutation.type === "trim_start" || mutation.type === "trim_end");
-      resetHeightFloor.current ||= replacesWindow;
       if (!applyingPage && intent.current?.kind !== "page")
         intent.current = keepBottom ? { kind: "bottom" } : anchor ? { kind: "anchor", anchor } : node ? { kind: "offset", scrollTop: node.scrollTop } : null;
       if (applyingPage) {
@@ -562,10 +561,38 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
       const receipt = "response" in change ? change.response : undefined;
       const page = change.type === "batch" && change.direction !== undefined;
       const mutations = change.type === "batch" ? change.mutations : [change];
-      if (receipt || page || loading.current || newer.current || stagedPageRef.current
-        || mutations.some(mutation => mutation.type === "clear")) {
+      // Root's bounded newest window rolls forward during live Sends. A
+      // receipt-free append + trim_start with retained ordered overlap is not
+      // a history navigation. Preserve the live owner's geometry receipts.
+      const removed = mutations.reduce((count, mutation) => count + (mutation.type === "trim_start" ? mutation.count : 0), 0);
+      const retained = previousRows.slice(removed);
+      const rollingTail = removed > 0 && retained.length > 0 && !receipt && !page && !newer.current
+        && mutations.some(mutation => mutation.type === "append" && mutation.items.length > 0)
+        && mutations.every(mutation => mutation.type === "append" || mutation.type === "trim_start" || mutation.type === "update")
+        && nextRows.length > retained.length && retained.every((row, index) => renderRowId(row) === renderRowId(nextRows[index]!));
+      const windowChanged = !!receipt || page || mutations.some(mutation => mutation.type === "clear" || mutation.type === "prepend" || mutation.type === "trim_start" && !rollingTail || mutation.type === "trim_end");
+      if (windowChanged) windowRevision.current++;
+      if (windowChanged || loading.current || newer.current || stagedPageRef.current) {
         liveRowIds.current = new Set();
+        liveTokenIds.current = new Set();
       } else {
+        const pendingTokens = new Set(liveTokenIds.current);
+        for (const mutation of mutations) {
+          if (mutation.type !== "update") continue;
+          const previous = previousRows.find(row => renderRowId(row) === mutation.id);
+          const next = mutation.item;
+          if (previous && (previous.type === "reply" || previous.type === "thinking")
+            && (next.type === "reply" || next.type === "thinking") && previous.type === next.type
+            && previous.tokenStream && (
+              next.tokenStream && previous.tokenStream.ownerId === next.tokenStream.ownerId && next.tokenStream.frame > previous.tokenStream.frame
+              // The Native text snapshot/EOF removes tokenStream even when
+              // replacing the same live stream's final Markdown geometry.
+              || !next.tokenStream && !!previous.streamId && previous.streamId === next.streamId
+                && previous.sendId === next.sendId && previous.activeSessionId === next.activeSessionId
+            )) pendingTokens.add(renderRowId(next));
+          else pendingTokens.delete(renderRowId(next));
+        }
+        liveTokenIds.current = pendingTokens;
         const inserted = mutations.flatMap(mutation => mutation.type === "append" || mutation.type === "splice"
           ? mutation.items : []);
         if (inserted.length) {
@@ -573,7 +600,7 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
           const pending = new Set(liveRowIds.current);
           for (const row of inserted) {
             const id = renderRowId(row);
-            if (row.type === "tool" && !known.has(id)) pending.add(id);
+            if ((row.type === "tool" || row.type === "reply" || row.type === "thinking") && !known.has(id)) pending.add(id);
           }
           liveRowIds.current = pending;
         }
@@ -604,6 +631,7 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   }, [options.renderBuffer, banner]);
   useLayoutEffect(() => {
     liveRowIds.current = new Set();
+    liveTokenIds.current = new Set();
     const node = scroll.current;
     const pendingIntent = intent.current;
     if (!node)
@@ -615,17 +643,10 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     });
     measuredRows.current = rows;
     pageTransaction.mounted(rows[0]?.id, rows.at(-1)?.id);
-    if (resetHeightFloor.current) {
-      heightFloor.current?.reset();
-      resetHeightFloor.current = false;
-    }
     if (structural) {
       const elements = Array.from(node.querySelectorAll<HTMLElement>(".transcript-inner > .transcript-row[data-row-id]"));
       layout.current?.sync(elements);
     }
-    heightFloor.current?.capture();
-    if (heightFloor.current)
-      layout.current?.measureViewport();
     if (pendingIntent) {
       intent.current = null;
       if (pendingIntent.kind === "bottom") {
@@ -759,23 +780,6 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
     restingAnchor.current = pinnedToBottom.current ? null : capture();
     refreshBottomFade(node);
   }, [options.transcriptLoading, rows]);
-  useLayoutEffect(() => {
-    if (!options.monotonicMinHeight)
-      return;
-    const content = scroll.current?.querySelector<HTMLElement>(".transcript-inner");
-    if (!content)
-      return;
-    const floor = createMonotonicHeight(content);
-    heightFloor.current = floor;
-    floor.capture();
-    const observer = new ResizeObserver(() => floor.capture());
-    observer.observe(content);
-    return () => {
-      observer.disconnect();
-      floor.reset();
-      heightFloor.current = null;
-    };
-  }, [options.monotonicMinHeight, activePane]);
   const requestPage = useCallback((direction: ChatPageDirection, origin: PageRequestOrigin = "scroll", repeat = false) => {
     if (!options.requestBuffer)
       return;
@@ -1018,6 +1022,8 @@ export function useChatScrollController(options: ChatScrollOptions, banner: Erro
   return {
     rows,
     liveRowIds: liveRowIds.current,
+    liveTokenIds: liveTokenIds.current,
+    windowRevision: windowRevision.current,
     scroll,
     activePane,
     stagedPage,

@@ -78,7 +78,7 @@ if (!process.versions.electron) {
   const directory = fs.mkdtempSync(path.join(root, '.verify-audit/sidebar-renderer-'))
   try {
     const fixture = `
-import {createExtensionTabs} from '${path.join(root,'host/desktop/src/extension_tabs.owner.ts').replaceAll('\\','/')}'
+import {createExtensionTabs} from '${path.join(root,'host/renderer/src/extension_tabs.owner.ts').replaceAll('\\','/')}'
 import '${path.join(root,'workspace-frontend/src/ui/runtime.public.tsx').replaceAll('\\','/')}'
 const conversations=['a','b','c'].map(id=>({id,title:'Conversation '+id,repositoryPath:'D:/fixture'}))
 const model={model_id:'m',name:'Fixture',provider:'openai',reasoning_efforts:[],context_limit:10000}

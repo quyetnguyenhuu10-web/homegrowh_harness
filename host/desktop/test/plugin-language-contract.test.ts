@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { createHostLanguageOwner } from "../src/language_owner.js"
+import { createHostLanguageOwner } from "../../renderer/src/language_owner.js"
 import { createPluginLanguage } from "../../../package/desktop_protocol/src/plugin_language.public.js"
 
 const uiPlugins = ["github", "codex_gateway", "agent-demo-spark"]

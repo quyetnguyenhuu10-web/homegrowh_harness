@@ -1,5 +1,5 @@
-import { installHostLayoutOwner } from "../../host/desktop/src/host_panel_layout.owner.js";
-import { installNavigationHistoryOwner } from "../../host/desktop/src/navigation_history.owner.js";
+import { installHostLayoutOwner } from "../../host/renderer/src/host_panel_layout.owner.js";
+import { installNavigationHistoryOwner } from "../../host/renderer/src/navigation_history.owner.js";
 
 // Keep diagnostic evidence for mock API gaps rather than treating them as a
 // production UI defect. No production bridge file is changed.

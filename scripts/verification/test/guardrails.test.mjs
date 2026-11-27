@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "smol-toml";
 import { checkOwnership } from "../../architecture/check_ownership.mjs";
-import { checkManifests } from "../../contracts/check_manifests.mjs";
+import { checkExtensions } from "../../contracts/check_extensions.mjs";
 import { checkConfig } from "../../contracts/check_config.mjs";
 import { checkSecrets } from "../../quality/check_secrets.mjs";
 
@@ -29,7 +29,8 @@ test("ownership rejects cross-library TypeScript imports, even when library incl
 }));
 
 test("ownership rejects upper-layer dependency and public CMake link", () => fixture(({ root, write }) => {
-  write("lib/a/src/a.ts", 'import { makeError } from "@hh/plugin";\n');
+  write("package/error_contract/package.json", JSON.stringify({name:"@hh/error-contract"}));
+  write("lib/a/src/a.ts", 'import { makeError } from "@hh/error-contract";\n');
   write("lib/a/CMakeLists.txt", "target_link_libraries(a PUBLIC b)\n");
   write("lib/b/CMakeLists.txt", "add_library(b INTERFACE)\n");
   assert.deepEqual(checkOwnership(root).violations.map((v) => v.code).sort(),
@@ -44,25 +45,18 @@ test("Host/extension imports are forbidden; only the Session rule permits integr
     ["EXTENSION_IMPORTS_HOST", "SESSION_DEPENDS_ON_HOST_OR_PLUGIN"]);
 }));
 
-test("manifests enforce schema, API uniqueness, required get_error, and path containment", () => fixture(({ root, write }) => {
-  fs.mkdirSync(path.join(root, "package/plugin/src"), { recursive: true });
-  fs.copyFileSync(path.join(repo, "package/plugin/src/plugin.schema.json"),
-    path.join(root, "package/plugin/src/plugin.schema.json"));
-  const original = JSON.parse(fs.readFileSync(path.join(repo, "package/plugin/plugin.json"), "utf8"));
-  write("package/plugin/src/api.ts", "export const plugin = {};\n");
-  const put = (value) => write("package/plugin/plugin.json", JSON.stringify(value));
-  put(original);
-  assert.deepEqual(checkManifests(root).violations, []);
-  put({ ...original, apis: [...original.apis, original.apis[0]] });
-  assert.ok(checkManifests(root).violations.some((v) => v.code === "INVALID_API_ID"));
-  put({ ...original, apis: [] });
-  assert.ok(checkManifests(root).violations.some((v) => v.code === "GET_ERROR_CONTRACT"));
-  put({ ...original, execution: { ...original.execution, entry: "../../secret.js" } });
-  assert.ok(checkManifests(root).violations.some((v) => v.code === "PLUGIN_ENTRY_ESCAPE"));
-  put({ ...original, extra: true });
-  assert.ok(checkManifests(root).violations.some((v) => v.code === "MANIFEST_SCHEMA"));
-  put({ ...original, apis: original.apis.map((api, i) => i === 0 ? { ...api, output: { type: "unreal" } } : api) });
-  assert.ok(checkManifests(root).violations.some((v) => v.code === "INVALID_API_SCHEMA"));
+test("obsolete framework and nonlocal endpoint declarations are rejected", () => fixture(({ root, write }) => {
+  write("package/plugin/package.json", "{}");
+  write("plugins/probe/plugin.json", "{}");
+  write("plugins/probe/extension.toml", "");
+  assert.deepEqual(checkExtensions(root).violations.map(v=>v.code).sort(), ["INVALID_ENDPOINT_DECLARATION","LEGACY_EXTENSION_MANIFEST","LEGACY_FRAMEWORK"]);
+}));
+test("each app may declare only its own local HTTP endpoints", () => fixture(({root,write})=>{
+  const declaration='id="probe"\nentry="direct-entry.mjs"\n[endpoints]\ninfo="/info"\nopen="/open"\nclose="/close"\n[operations.repo]\nmethod="POST"\npath="/repository"\n';
+  write("plugins/probe/extension.toml",declaration);
+  assert.deepEqual(checkExtensions(root).violations,[]);
+  write("plugins/probe/extension.toml",declaration.replace('path="/repository"','path="//127.0.0.1:9000/manager"'));
+  assert.equal(checkExtensions(root).violations[0]?.code,"INVALID_ENDPOINT_DECLARATION");
 }));
 
 test("config checker catches semantic errors but treats credential signatures as opaque", () => fixture(({ root, write }) => {

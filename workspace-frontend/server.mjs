@@ -91,7 +91,7 @@ function proxy(req, res, target) {
 }
 
 export async function startWorkspaceFrontend({ workspaceUrl, assets, port = 0, controlToken, ackTimeoutMs = 5000,
-  conversationId, surfaceId }) {
+  conversationId, surfaceId, vendorGrants = {} }) {
   const backend = new URL(workspaceUrl)
   if (backend.protocol !== "http:" || backend.hostname !== "127.0.0.1" || !backend.port
     || backend.username || backend.password || backend.search || backend.hash
@@ -99,6 +99,10 @@ export async function startWorkspaceFrontend({ workspaceUrl, assets, port = 0, c
     throw new Error("Workspace URL must be the exact loopback renderer origin or /chat/ document")
   if (!hex.test(controlToken ?? "")) throw new Error("Control token must be 64 lowercase hex characters")
   const childMode = conversationId !== undefined || surfaceId !== undefined
+  const grants=Object.entries(vendorGrants)
+  if (grants.some(([id,token])=>!["codex-gateway","antigravity"].includes(id)||!hex.test(token)||token===controlToken)
+      || new Set(grants.map(([,token])=>token)).size!==grants.length || (childMode&&grants.length))
+    throw new Error("Invalid vendor surface grants")
   if (childMode && (!validConversationId(conversationId) || !hex.test(surfaceId ?? "") || port !== 0))
     throw new Error("Invalid child surface identity")
   const root = await realpath(assets)
@@ -217,7 +221,12 @@ export async function startWorkspaceFrontend({ workspaceUrl, assets, port = 0, c
     const host = equals(req.headers.authorization, "Bearer " + controlToken) && req.headers.origin === undefined
     if (path === "/v1/surfaces" || path.startsWith("/v1/surfaces/")) {
       if (!surfaces) return fail(res, 404, "surface", "Surface allocation unavailable")
-      if (!host) return fail(res, 403, "surface", "Host capability required")
+      const vendor=req.headers.origin===undefined && req.headers["sec-fetch-site"]===undefined
+        ? grants.find(([,token])=>equals(req.headers.authorization,"Bearer "+token))?.[0] : undefined
+      if (!host && !vendor) return fail(res, 403, "surface", "Surface owner capability required")
+      const pageId=vendor?req.headers["x-hh-extension-page"]:null
+      if(vendor&&(typeof pageId!=="string"||!/^[a-zA-Z0-9_-]{1,160}$/.test(pageId)))
+        return fail(res,400,"surface","Exact vendor page identity required")
       if (url.search) return fail(res, 400, "surface", "Unexpected query")
       if (path === "/v1/surfaces") {
         if (method !== "POST") return fail(res, 405, "surface", "Unsupported method")
@@ -236,7 +245,7 @@ export async function startWorkspaceFrontend({ workspaceUrl, assets, port = 0, c
         res.once("close", cancel)
         if (res.destroyed) abort.abort()
         try {
-          descriptor = await surfaces.open(value.conversationId, abort.signal)
+          descriptor = await surfaces.open(value.conversationId, abort.signal, vendor??"desktop",pageId)
           if (abort.signal.aborted || res.destroyed) {
             await surfaces.remove(descriptor.surfaceId)
             return
@@ -249,8 +258,13 @@ export async function startWorkspaceFrontend({ workspaceUrl, assets, port = 0, c
       }
       const id = path.slice("/v1/surfaces/".length)
       if (!hex.test(id)) return fail(res, 404, "surface", "Unknown surface")
+      if (method === "GET") {
+        if (!host) return fail(res,403,"surface","Host capability required")
+        const descriptor=surfaces.describe(id)
+        return descriptor?json(res,200,descriptor):fail(res,404,"surface","Unknown surface")
+      }
       if (method !== "DELETE") return fail(res, 405, "surface", "Unsupported method")
-      if (!(await surfaces.remove(id))) return fail(res, 404, "surface", "Unknown surface")
+      if (!(await surfaces.remove(id,vendor??"desktop",pageId))) return fail(res, 404, "surface", "Unknown surface")
       res.writeHead(204, { "Cache-Control": "no-store" })
       return res.end()
     }
@@ -341,6 +355,15 @@ export async function startWorkspaceFrontend({ workspaceUrl, assets, port = 0, c
       }
       return fail(res, 404, "control", "Unknown control route")
     }
+    // A spawned Chat document can be mounted by an independent extension.
+    // Its own server, not an Electron preload or caller-supplied query,
+    // supplies the conversation identity after the URL capability bootstrap.
+    if (path === "/surface-context") {
+      if (!childMode || method !== "GET") return fail(res, 404, "surface", "Unknown surface context")
+      if (!browser || !hasCap || [...url.searchParams].length !== 1)
+        return fail(res, 403, "surface", "Surface document capability required")
+      return json(res, 200, { surfaceId, slotId: surfaceId, conversationId, kind: "vendor" })
+    }
     if (proxyAllowed(path, method)) {
       if (!browser) return fail(res, 403, "proxy", "Renderer session required")
       if (!["GET", "HEAD"].includes(method) && req.headers.origin !== origin)
@@ -405,12 +428,14 @@ async function main() {
   const args = process.argv.slice(2)
   const values = new Map()
   let supervised = false
+  let serviceReady = false
   while (args.length) {
     const key = args.shift()
     if (key === "--supervised" && !supervised) {
       supervised = true
       continue
     }
+    if (key === "--service-ready" && !serviceReady) { serviceReady=true;continue }
     if (!["--workspace-url", "--assets", "--port", "--control-token", "--conversation-id", "--surface-id"].includes(key)
       || values.has(key) || !args.length) throw new Error("Invalid CLI arguments")
     values.set(key, args.shift())
@@ -454,13 +479,15 @@ async function main() {
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void shutdown() })
   service = await startWorkspaceFrontend({ workspaceUrl: values.get("--workspace-url"),
     assets: values.get("--assets"), controlToken: values.get("--control-token"), port: Number(port),
-    conversationId, surfaceId })
+    conversationId, surfaceId, vendorGrants:childMode?{}:Object.fromEntries([
+      ["codex-gateway",process.env.HH_CODEX_FRONTEND_GRANT],["antigravity",process.env.HH_ANTIGRAVITY_FRONTEND_GRANT]
+    ].filter(([,token])=>token!==undefined)) })
   if (shutdownRequested) return shutdown()
   if (childMode) {
     if (!process.connected) return shutdown()
     process.send({ kind: "ready", conversationId, surfaceId, pid: process.pid, url: service.url },
       error => { if (error) void shutdown() })
-  } else process.stdout.write(JSON.stringify({ url: service.url, origin: service.origin, navigationUrl: service.navigationUrl }) + "\n")
+  } else process.stdout.write(JSON.stringify({ ...(serviceReady?{type:"workspace_frontend_ready"}:{}),url: service.url, origin: service.origin, navigationUrl: service.navigationUrl }) + "\n")
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   main().catch(cause => {

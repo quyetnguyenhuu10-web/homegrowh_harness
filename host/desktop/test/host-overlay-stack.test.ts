@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createHostOverlayStack, HOST_OVERLAY_LAYER } from "../src/host_overlay_stack.owner.js"
+import { createHostOverlayStack, HOST_OVERLAY_LAYER } from "../../renderer/src/host_overlay_stack.owner.js"
 
 function keyboardTarget() {
   const target = new EventTarget()

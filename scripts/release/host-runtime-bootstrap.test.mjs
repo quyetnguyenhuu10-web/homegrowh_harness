@@ -21,10 +21,10 @@ function fakeSupervisor(directory, { hostAddress = "http://127.0.0.1:8123/v1/hos
     const child = new EventEmitter();
     child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
     const index = children.length;
-    const kind = (includeVendor ? ["vendor", "root", "chat", "host"] : ["root", "chat", "host"])[index];
+    const kind = (includeVendor ? ["vendor", "root", "chat", "frontend", "host"] : ["root", "chat", "frontend", "host"])[index];
     if (kind === "host" && missingHost) throw Error("Missing packaged Rust Host executable");
-    const types = { vendor: "vendor_control_ready", root: "root_control_ready", chat: "chat_control_ready", host: "host_runtime_ready" };
-    const urls = { vendor: "http://127.0.0.1:20128", root: "http://127.0.0.1:8121", chat: "http://127.0.0.1:8122/v1/models", host: hostAddress };
+    const types = { vendor: "vendor_control_ready", root: "root_control_ready", chat: "chat_control_ready", frontend:"workspace_frontend_ready", host: "host_runtime_ready" };
+    const urls = { vendor: "http://127.0.0.1:20128", root: "http://127.0.0.1:8121", chat: "http://127.0.0.1:8122/v1/models",frontend:"http://127.0.0.1:8124/chat-container.html?hh_workspace_frontend=1&embedded=1&cap="+"d".repeat(64), host: hostAddress };
     const ready = () => child.stdout.write(JSON.stringify({ type: types[kind], url: urls[kind] }) + "\n");
     const record = { executable, args, options, child, ready };
     children.push(record);
@@ -51,8 +51,8 @@ test("missing Rust Host executable fails closed without starting a Node fallback
   try {
     const fixture = fakeSupervisor(directory, { missingHost: true });
     await assert.rejects(fixture.launch(), /Missing packaged Rust Host executable/);
-    assert.equal(fixture.children.length, 2);
-    assert.deepEqual(fixture.shutdown, ["chat", "root"]);
+    assert.equal(fixture.children.length, 3);
+    assert.deepEqual(fixture.shutdown, ["frontend","chat", "root"]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -65,10 +65,14 @@ test("installed supervisor waits for Host Runtime readiness, scopes grants, and 
     const starting = fixture.launch().then(value => { settled = true; return value; });
     await fixture.started;
     assert.equal(settled, false);
-    const [root, chat, host] = fixture.children;
+    const [root, chat, frontend, host] = fixture.children;
+    assert.equal(root.args[root.args.indexOf("--database-root") + 1], path.join(directory, "database"));
+    assert.equal(root.args[root.args.indexOf("--catalog-db") + 1], path.join(directory, "database", "catalog.sqlite"));
+    assert.ok(!chat.args.includes("--database-root"));
+    assert.equal(chat.options.env.HH_CHAT_WORKSPACE_ROOT, path.join(directory, "workspace-data"));
+    assert.equal(root.options.env.HH_CHAT_WORKSPACE_ROOT, undefined);
     assert.equal(host.executable, path.join(fixture.appRoot, "bin/hh-host-runtime.exe"));
     assert.deepEqual(host.args, ["--root", fixture.appRoot, "--node", path.join(fixture.bin, "node/node.exe"),
-      "--worker-script", path.join(fixture.appRoot, "host/runtime/runtime/execution_worker.mjs"),
       "--chat-model-url", "http://127.0.0.1:8122/v1/models", "--runtime-config", path.join(fixture.configRoot, "runtimev2.toml"),
       "--profile", fixture.profile]);
     assert.equal(root.options.env.HH_CHAT_EXTENSION_HOST_TOKEN, undefined);
@@ -77,6 +81,17 @@ test("installed supervisor waits for Host Runtime readiness, scopes grants, and 
     assert.equal(chat.options.env.HH_CHAT_EXTENSION_HOST_TOKEN, fixture.extensionToken);
     assert.equal(host.options.env.HH_ROOT_API_TOKEN, undefined);
     assert.equal(host.options.env.HH_HOST_RUNTIME_URL, undefined);
+    assert.equal(host.options.env.HH_VENDOR_CHAT_ORIGIN,undefined);
+    assert.equal(host.options.env.HH_VENDOR_FRONTEND_ORIGIN,"http://127.0.0.1:8124");
+    assert.equal(host.options.env.HH_VENDOR_FRONTEND_GRANT,undefined);
+    for(const key of ["HH_CODEX_FRONTEND_GRANT","HH_ANTIGRAVITY_FRONTEND_GRANT"]){
+      assert.match(host.options.env[key],/^[a-f0-9]{64}$/);
+      assert.equal(host.options.env[key],frontend.options.env[key]);
+      assert.equal(root.options.env[key],undefined);
+      assert.equal(chat.options.env[key],undefined);
+    }
+    assert.notEqual(host.options.env.HH_CODEX_FRONTEND_GRANT,host.options.env.HH_ANTIGRAVITY_FRONTEND_GRANT);
+    assert.equal(host.options.env.HH_WORKSPACE_FRONTEND_CONTROL_TOKEN,undefined);
     assert.equal(host.options.env.ELECTRON_RUN_AS_NODE, undefined);
     assert.equal(host.options.env.HH_CHAT_EXTENSION_HOST_TOKEN, fixture.extensionToken);
     assert.match(host.options.env.HH_HOST_RUNTIME_TOKEN, /^[0-9a-f]{64}$/);
@@ -89,7 +104,7 @@ test("installed supervisor waits for Host Runtime readiness, scopes grants, and 
     assert.equal(launched.hostRuntimeUrl, "http://127.0.0.1:8123/v1/host/request");
     assert.equal(launched.hostRuntimeToken, host.options.env.HH_HOST_RUNTIME_TOKEN);
     await Promise.all([launched.close(), launched.close()]);
-    assert.deepEqual(fixture.shutdown, ["host", "chat", "root"]);
+    assert.deepEqual(fixture.shutdown, ["host","frontend", "chat", "root"]);
   } finally { await launched?.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -99,12 +114,12 @@ test("installed Vendor is ready before Root and its grant reaches only Host Runt
   try {
     const fixture = fakeSupervisor(directory, { includeVendor: true });
     launched = await fixture.launch();
-    const [vendor, root, chat, host] = fixture.children;
+    const [vendor, root, chat, frontend, host] = fixture.children;
     assert.equal(vendor.executable, path.join(fixture.appRoot, "bin/hh-vendor-backend.exe"));
     assert.equal(launched.vendorUrl, "http://127.0.0.1:20128");
     assert.match(vendor.startup.control_grant, /^[0-9a-f]{64}$/);
     assert.equal(vendor.options.env.HH_VENDOR_CONTROL_GRANT, undefined);
-    for (const child of [root, chat]) {
+    for (const child of [root, chat,frontend]) {
       assert.equal(child.options.env.HH_VENDOR_CONTROL_GRANT, undefined);
       assert.equal(child.options.env.HH_VENDOR_URL, undefined);
     }
@@ -115,7 +130,7 @@ test("installed Vendor is ready before Root and its grant reaches only Host Runt
     assert.match(config, /listen = "127\.0\.0\.1:20128"/);
     assert.match(config, /database_path = "vendor\.sqlite"/);
     await launched.close();
-    assert.deepEqual(fixture.shutdown, ["host", "chat", "root", "vendor"]);
+    assert.deepEqual(fixture.shutdown, ["host","frontend", "chat", "root", "vendor"]);
   } finally { await launched?.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -124,7 +139,7 @@ test("invalid runtime readiness fails closed and releases all supervised childre
   try {
     const fixture = fakeSupervisor(directory, { hostAddress: "http://127.0.0.1:99999/v1/host/request" });
     await assert.rejects(fixture.launch(), /Invalid host_runtime_ready address/);
-    assert.deepEqual(fixture.shutdown, ["host", "chat", "root"]);
+    assert.deepEqual(fixture.shutdown, ["host","frontend", "chat", "root"]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -142,7 +157,7 @@ test("bootstrap grants trusted Desktop access only after supervisor readiness an
     "node:path": path, electron: { app }, "node:child_process": { spawn: () => { throw Error("Unexpected spawn"); } },
     "node:crypto": { randomBytes: () => Buffer.alloc(32, 7) },
     "node:fs": { existsSync: () => false, readFileSync: () => "fixture" },
-    "smol-toml": { parse: () => ({ storage: { conversation_db_directory: state } }) },
+    "smol-toml": { parse: () => ({ storage: { conversation_db_directory: state, workspace_db_directory: path.join(state, "selected workspace DB") } }) },
     "./first-run.cjs": { prepareUserState: () => ({ bin, args: [] }) },
     "./rust-backends.cjs": { startReleaseBackends: options => { startup = options; return pending; } },
   };
@@ -154,6 +169,8 @@ test("bootstrap grants trusted Desktop access only after supervisor readiness an
   assert.equal(desktopEnv, undefined);
   assert.equal(process.env.HH_CHAT_EXTENSION_HOST_TOKEN, undefined);
   assert.equal(startup.profile, path.join(state, "Homegrowh Harness", "profile"));
+  assert.equal(startup.databaseRoot, state);
+  assert.equal(startup.workspaceRoot, path.join(state, "selected workspace DB"));
   assert.equal(startup.extensionToken, "07".repeat(32));
   assert.equal(startup.vendorStateRoot, path.join(state, "Homegrowh Harness", "data", "vendor-backend"));
   releaseStartup({ chatModelUrl: "http://127.0.0.1:8122/v1/models", hostRuntimeUrl: "http://127.0.0.1:8123/v1/host/request",

@@ -12,7 +12,7 @@ type TerminalRegistry = {
 };
 
 declare global { interface Window { hostViewRegistry: TerminalRegistry } }
-window.hostViewRegistry.register({
+const contribution: EmbeddedViewContribution = {
   extensionId: "terminal", viewIds: ["terminal.panel"], switchLifecycle: "dispose", tabMode: "independent",
   mount({ runtimeId, assetBase }) {
     const outlet = document.getElementById(runtimeId);
@@ -23,10 +23,11 @@ window.hostViewRegistry.register({
     let destroyed = false, selectedKey: number | null = null;
     let activeRepositoryPath: string | null = null;
     let selectionMissing = false;
-    const unregister = window.hostViewRegistry.registerBuffer("terminal", value => {
+    const direct = document.body?.hasAttribute("data-hh-direct");
+    const unregister = direct ? (()=>{}) : window.hostViewRegistry?.registerBuffer("terminal", value => {
       activeRepositoryPath = value?.repositoryPath ?? null;
       selectionMissing = value === null;
-    });
+    }) ?? (()=>{});
     function createPage(hostTabKey: number) {
     const root = document.createElement("section");
     root.className = "hh-terminal";
@@ -210,7 +211,8 @@ window.hostViewRegistry.register({
     };
     window.addEventListener("hh:extension-tab-command", command);
     // The initial Host activation may predate embedded.js registration.
-    window.hostViewRegistry.activateTabs("terminal");
+    if (document.body?.hasAttribute("data-hh-direct")) activatePage(1);
+    else window.hostViewRegistry.activateTabs("terminal");
     return () => {
       if (destroyed) return;
       destroyed = true;
@@ -220,4 +222,8 @@ window.hostViewRegistry.register({
       pages.clear();
     };
   }
-});
+}
+if (document.body?.hasAttribute("data-hh-direct")) {
+  const dispose = contribution.mount({runtimeId:"hh-extension-view",slotIds:{},assetBase:new URL("./",location.href).href});
+  window.addEventListener("pagehide",dispose,{once:true});
+} else window.hostViewRegistry?.register(contribution)

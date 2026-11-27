@@ -2,7 +2,7 @@
 // Keeping the generated .mjs graph out of src/ prevents competing source
 // identities while preserving the runtime's relative import/worker layout.
 import { stripTypeScriptTypes } from "node:module";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile, rm } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 const sourceRoot = resolve(import.meta.dirname, "../src");
@@ -82,3 +82,4 @@ for (const [dest, path] of authored) {
   emitted++;
 }
 console.log("Codex Gateway Node backend:", emitted, checkOnly ? "modules verified" : "modules emitted");
+if(!checkOnly){await mkdir(outputRoot,{recursive:true});await writeFile(join(outputRoot,"vendor-projection.mjs"),await readFile(resolve(sourceRoot,"../../vendor-projection.mjs")));await rm(join(outputRoot,"vendor-chat-http.mjs"),{force:true});}

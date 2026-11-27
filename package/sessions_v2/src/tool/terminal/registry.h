@@ -71,6 +71,9 @@ class TerminalRegistry final
     bool owns_conversation_path(const std::filesystem::path& value) const;
     // Owner shutdown: stop all PTYs and remove their logs before the
     // parent Host Job Object is allowed to close.
+    // Thread-safe cancellation signal only; registry mutation/cleanup stays
+    // on the resident's serialized executor. Also wakes a blocked startup.
+    void request_shutdown() noexcept { owner_close_.request_stop(); }
     void shutdown();
     nlohmann::json execute(const nlohmann::json& plan, std::stop_token request_stop = {},
                            account_sandbox::network_access network = account_sandbox::network_access::none,

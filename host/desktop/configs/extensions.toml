@@ -1,0 +1,9 @@
+# Desktop-only surface policy. Extension Backend does not read this file.
+# Supported modes: "webview" and "webcontentsview".
+default = "webcontentsview"
+
+[extensions]
+open-file = "webview"
+browser = "webview"
+codex-gateway = "webview"
+antigravity = "webview"

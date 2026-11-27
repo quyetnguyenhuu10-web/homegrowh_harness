@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
-import type { HHError } from "@hh/plugin";
-import type { SandboxRegistryMode } from "../../plugins/session-api/src/commands.ts";
+import type { HHError } from "@hh/error-contract";
+// Historical option parsing tests only; not a live Session V2 config.
+type SandboxRegistryMode = "refresh" | "reconcile";
 
 export type Options = {
     workspace: string;

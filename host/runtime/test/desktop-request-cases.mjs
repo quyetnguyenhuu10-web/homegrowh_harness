@@ -1,6 +1,6 @@
 // Differential oracle for the unchanged public TS request validator.
 // No backend or plugin is started and no credentials are read.
-import { isRequest } from "@hh/desktop-protocol"
+import { isRequest } from "../../../package/desktop_protocol/dist/protocol.public.js"
 const c="conversation-1",v="view-1",s="send-1",id="01234567-89ab-cdef-0123-456789abcdef"
 const model={model_id:"fixture/model",name:"Fixture",active_endpoint:"https://example.invalid",credential_id:"fixture",provider_id:"fixture",protocol_id:"fixture",transport_id:"http_sse",context_limit:10000,compact_threshold:8000,include_thinking_in_history:false,reasoning_efforts:["low"],reasoning_effort:"low"}
 const issue={source:"fixture",operation:"test",type:"protocol_error",message:"fixture",data:[],causes:[]}

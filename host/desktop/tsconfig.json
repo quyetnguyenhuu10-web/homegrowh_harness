@@ -4,7 +4,7 @@
     "jsx": "react-jsx", "strict": true, "noEmit": true, "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx",
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../renderer/src/**/*.ts",
     "../../plugins/chat-workspace/src/assets.d.ts",
     "../../plugins/chat-workspace/src/chat_container/markdown_ins.d.ts",
     "../../plugins/chat-workspace/src/chat_container/markdown_task_lists.d.ts"]

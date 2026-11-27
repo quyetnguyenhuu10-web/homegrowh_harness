@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Window } from "happy-dom"
 import { chatWebviewReserve, chatWebviewSlot,
-  createChatSurfaceWebviewOwner, nativeFrameInterior } from "../src/chat_surface_webview.owner.js"
+  createChatSurfaceWebviewOwner, nativeFrameInterior } from "../../renderer/src/chat_surface_webview.owner.js"
 
 test("Demo B native view stays inside original Host borders at fractional DPI", () => {
   const guest = { left:338, top:88.8, right:1315.2, bottom:811.2 }

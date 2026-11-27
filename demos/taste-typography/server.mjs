@@ -23,12 +23,12 @@ function resolveAsset(path) {
   const direct = files.get(path);
   if (direct) return { filePath: join(root, direct[0]), type: direct[1] };
   if (path === "/source/desktop_shell.css")
-    return { filePath: join(production, "host/desktop/src/desktop_shell.css"), type: types[".css"] };
+    return { filePath: join(production, "host/renderer/src/desktop_shell.css"), type: types[".css"] };
   if (path === "/source/browser.css")
     return { filePath: join(production, "plugins/browser/src/panel/embedded.css"), type: types[".css"] };
   if (["/source/extension_tabs.css", "/source/extension_workspace.css", "/source/overview_panel.css",
     "/source/extension_panel.css", "/source/navigation_history.css"].includes(path))
-    return { filePath: join(production, "host/desktop/src", path.slice("/source/".length)), type: types[".css"] };
+    return { filePath: join(production, "host/renderer/src", path.slice("/source/".length)), type: types[".css"] };
   if (path === "/workspace/homegrowth_harness.svg")
     return { filePath: join(root, "homegrowth_harness.svg"), type: types[".svg"] };
   for (const plugin of ["workspace", "github", "browser", "host"]) {

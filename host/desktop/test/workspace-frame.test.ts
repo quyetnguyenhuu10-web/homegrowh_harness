@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { Window } from "happy-dom"
-import { installWorkspaceFrameOwner, WORKSPACE_FRAME_SLOTS } from "../src/workspace_frame.owner.js"
+import { installWorkspaceFrameOwner, WORKSPACE_FRAME_SLOTS } from "../../renderer/src/workspace_frame.owner.js"
 
 test("Host allocates persistent Home, chat, MCP and Personalization panel outlets", () => {
   const win = new Window()
@@ -76,9 +76,9 @@ test("Host allocates persistent Home, chat, MCP and Personalization panel outlet
 })
 
 test("Legacy Host frame owns its outer border and corner, without overlay or double separators", () => {
-  const root = new URL("../src/", import.meta.url)
+  const root = new URL("../../renderer/src/", import.meta.url)
   const css = readFileSync(new URL("workspace_frame.css", root), "utf8")
-  const preload = readFileSync(new URL("desktop_preload.public.ts", root), "utf8")
+  const preload = readFileSync(new URL("renderer_bootstrap.public.ts", root), "utf8")
   const pluginLayout = readFileSync(
     new URL("../../../package/chat-ui-react/src/presentation/navigation/navigation.public.tsx", import.meta.url), "utf8")
   expect(preload).toContain("installWorkspaceFrameOwner")
@@ -134,7 +134,7 @@ test("Host collapsed navigation restores New Chat in the chat header without sho
   try {
     const sdkCss = readFileSync(new URL("../../../package/chat-ui-react/src/presentation/chat_container/styles.css",
       import.meta.url), "utf8")
-    const hostCss = readFileSync(new URL("../src/workspace_frame.css", import.meta.url), "utf8")
+    const hostCss = readFileSync(new URL("../../renderer/src/workspace_frame.css", import.meta.url), "utf8")
     const sdkStyle = win.document.createElement("style")
     sdkStyle.textContent = sdkCss
     const hostStyle = win.document.createElement("style")

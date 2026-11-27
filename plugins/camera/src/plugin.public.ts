@@ -22,29 +22,30 @@ function getServer(): Promise<CameraServer> {
   return serverTask
 }
 
-export const plugin = {
-  async invoke(request: { api: number; input?: unknown }): Promise<unknown> {
-    if (request.api === 1) return errors.splice(0)
+export const application = {
+  async request(operation: string, inputValue?: unknown): Promise<unknown> {
+    const request = { input: inputValue }
+    if (operation === "get_error") return errors.splice(0)
     const input = record(request.input) ? request.input : {}
     try {
-      if (request.api === 2) return { pluginId: "camera", entry: "panel.html" }
-      if (request.api === 3) {
+      if (operation === "describe") return { pluginId: "camera", entry: "panel.html" }
+      if (operation === "open") {
         const id = text(input.instanceId)
         const origin = text(input.rendererOrigin)
-        if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin)) throw TypeError("Invalid renderer origin")
+        if (origin !== "self" && !/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin)) throw TypeError("Invalid renderer origin")
         if (openInstances.has(id)) throw Error("Panel instance already open")
         const server = await getServer()
         const result = server.open(id, origin)
         openInstances.add(id)
         return result
       }
-      if (request.api === 4) {
+      if (operation === "close") {
         const id = text(input.instanceId)
         openInstances.delete(id)
         if (serverTask) (await serverTask).closePage(id)
         return { closed: true }
       }
-      if (request.api === 5) {
+      if (operation === "uninstall") {
         openInstances.clear()
         const previous = serverTask
         serverTask = null
@@ -53,10 +54,16 @@ export const plugin = {
       }
       throw Error("Unsupported Camera API")
     } catch (cause) {
-      const error = normalize_error(cause, { source: "camera", operation: "api_" + request.api })
+      const error = normalize_error(cause, { source: "camera", operation: operation })
       errors.push(error)
       if (errors.length > 32) errors.shift()
       throw error
     }
   },
 }
+
+
+// Standalone app entry: concrete local lifecycle functions, not RPC.
+export function openApplicationPanel(input: unknown) { return application.request("open", input); }
+export function closeApplicationPanel(instanceId: string) { return application.request("close", {instanceId}); }
+export function stopApplication() { return application.request("uninstall", {}); }

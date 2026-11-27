@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { is_hh_error, normalize_error } from "@hh/error-contract"
-import type { HHError } from "@hh/plugin"
+import type { HHError } from "@hh/error-contract"
 import {
   isMissingTerminalRuntime, normalizeTerminalError, terminalBridgeError,
 } from "../src/package/terminal-bridge.js"

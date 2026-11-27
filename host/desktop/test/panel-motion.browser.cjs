@@ -31,9 +31,9 @@ async function run() {
     win.setPosition(-2000, -2000)
     win.showInactive()
     const css = [
-      "host/desktop/src/desktop_shell.css",
-      "host/desktop/src/extension_panel.css",
-      "host/desktop/src/extension_workspace.css",
+      "host/renderer/src/desktop_shell.css",
+      "host/renderer/src/extension_panel.css",
+      "host/renderer/src/extension_workspace.css",
       "package/chat-ui-react/src/presentation/navigation/split_layout.css",
       "package/chat-ui-react/src/presentation/navigation/styles.css",
     ].map(path => readFileSync(join(root, path), "utf8")).join("\n")

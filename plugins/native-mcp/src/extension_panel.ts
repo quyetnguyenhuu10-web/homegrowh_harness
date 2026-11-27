@@ -10,7 +10,7 @@ const actions = new Set(["status", "enable", "disable", "add", "remove", "select
 /** Per-instance capability URL and exact Origin guard. No filesystem or process
  * commands are accepted from HTTP except the Public manager's bounded operations. */
 export async function openManagerPanel(rendererOrigin: string, ports: Ports): Promise<Panel> {
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(rendererOrigin)) throw new TypeError("Invalid renderer origin")
+  if (rendererOrigin !== "self" && !/^http:\/\/127\.0\.0\.1:\d+$/.test(rendererOrigin)) throw new TypeError("Invalid renderer origin")
   const files = new Map(await Promise.all(Object.keys(assets).map(async name => [name, await readFile(new URL(name, ports.assets))] as const)))
   const prefix = "/" + randomBytes(32).toString("hex") + "/"
   const server = createServer((request, response) => {
@@ -41,6 +41,7 @@ export async function openManagerPanel(rendererOrigin: string, ports: Ports): Pr
   await new Promise<void>((done, fail) => { server.once("error", fail); server.listen(0, "127.0.0.1", () => { server.off("error", fail); done() }) })
   const address = server.address()
   if (!address || typeof address === "string") throw new Error("Invalid panel address")
+  if (rendererOrigin === "self") rendererOrigin = "http://127.0.0.1:" + address.port
   return { server, url: `http://127.0.0.1:${address.port}${prefix}panel.html` }
 }
 export async function closeManagerPanel(panel: Panel) {

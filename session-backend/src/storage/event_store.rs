@@ -250,8 +250,7 @@ impl ConversationEventStore {
         &self,
         chunks: &[SessionBatchChunk],
     ) -> Result<CommitCount, HHError> {
-        if chunks.len() > 256
-            || chunks.iter().any(|chunk| {
+        if chunks.iter().any(|chunk| {
                 chunk.deliveries.len() > MAX_BATCH_DELIVERIES
                     || chunk.terminals.len() > MAX_BATCH_TERMINALS
             })
@@ -1034,23 +1033,12 @@ impl ConversationEventStore {
             .map_err(|e| sqlite("read_canonical_events", e))?;
         let mut history = crate::history::CanonicalHistory::default();
         let mut changed = false;
-        let mut bytes = 0usize;
         while let Some(row) = rows
             .next()
             .map_err(|e| sqlite("read_canonical_events", e))?
         {
             let (event, fragment, row_changed) = Self::decode_canonical_row(row, rules)?;
             changed |= row_changed;
-            bytes = bytes
-                .saturating_add(event.to_string().len())
-                .saturating_add(fragment.as_ref().map_or(0, |v| v.to_string().len()));
-            if bytes > 128 * 1024 * 1024 || history.events.len() >= 262144 {
-                return Err(error(
-                    "read_canonical_events",
-                    "capacity",
-                    "Canonical history exceeds bounded replay capacity",
-                ));
-            }
             history.events.push(event);
             history.fragments.push(fragment);
         }

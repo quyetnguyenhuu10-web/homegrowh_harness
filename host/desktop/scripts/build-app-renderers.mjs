@@ -22,7 +22,7 @@ const resolvePublic = { name: "desktop-application-public-sdk", setup(build) {
 const output = resolve(desktop, "dist/applications")
 await mkdir(output, { recursive: true })
 for (const tab of ["home","mcp","personalization"]) {
-  const result = await build({ metafile:true, entryPoints: [resolve(desktop,"renderers",tab+".public.tsx")], bundle:true, platform:"browser", format:"iife", target:"chrome130", outdir:output, entryNames:tab,
+  const result = await build({ metafile:true, entryPoints: [resolve(root,"host/renderer/applications",tab+".public.tsx")], bundle:true, platform:"browser", format:"iife", target:"chrome130", outdir:output, entryNames:tab,
     assetNames:"assets/[name]-[hash]", loader:{".svg":"file",".png":"file",".woff":"file",".woff2":"file",".ttf":"file"}, plugins:[resolvePublic], define:{"process.env.NODE_ENV":JSON.stringify("production")} })
   for (const path of Object.keys(result.metafile.inputs)) if (/(^|[\\/])(?:workspace-frontend|plugins[\\/]chat-workspace)([\\/]|$)/.test(path)) throw Error("Application renderer crossed the Workspace Frontend boundary: " + path);
   await writeFile(resolve(output,tab+".html"), '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob:; font-src \'self\' data:; object-src \'none\'; frame-src \'none\'; base-uri \'none\'"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+tab+'</title><link rel="stylesheet" href="./'+tab+'.css"></head><body><div id="root"></div><script src="./'+tab+'.js"></script></body></html>')

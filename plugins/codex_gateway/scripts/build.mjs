@@ -53,7 +53,8 @@ async function collect(file){
     &&spec!=="@hh/desktop-protocol/plugin-language"
     &&spec!=="@hh/error-contract")
     throw Error("Non-local browser dependency: "+spec);
-  const path=spec.startsWith(".")?resolve(dirname(file),spec):resolvePackage.resolve(spec);
+  const path=spec.startsWith(".")?resolve(dirname(file),spec):spec==="@hh/vendor-tab-ui/canvas"
+    ?resolve(astryxRoot,"src/conversation_canvas.public.ts"):resolvePackage.resolve(spec);
   // The browser graph is authored in TypeScript. A previously generated .mjs
   // must never shadow a newer .mts, even when both paths exist on disk.
   const candidates=[path.replace(/\.mjs$/,".mts"),path.replace(/\.js$/,".ts"),
@@ -77,3 +78,7 @@ await writeFile(resolve(dist,"embedded.js"),astryxJS+"\n"+bundle);
 await writeFile(resolve(dist,"panel.html"),await readFile(resolve(root,"src/ui/panel.html")));
 await writeFile(resolve(dist,"embedded.css"),await readFile(resolve(root,"src/ui/embedded.css"),"utf8")+"\n"+await readFile(resolve(root,"src/presentation/error_banner/styles.css"),"utf8")+"\n"+astryxCSS);
 console.log("Codex Gateway Node build complete:",dist);
+
+await (await import("node:fs/promises")).copyFile(new URL("../../standalone-http.mjs", import.meta.url), new URL("../dist/standalone-http.mjs", import.meta.url));
+
+await (await import("node:fs/promises")).rm(new URL("../dist/direct-child.mjs",import.meta.url),{force:true});

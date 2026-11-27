@@ -129,7 +129,10 @@
   /* The timing group ends at the last glyph; the first button has 6px
    * internal padding, yielding the same 12px visual gap as between icons. */
   gap: 6px;
-  min-height: 23px;
+  /* Include the 28px action hit target and both 4px caption insets in
+   * every mode, even before the durable seal exposes those actions. */
+  box-sizing: border-box;
+  min-height: 36px;
   padding: 4px 0;
   font-family: var(--hh-interface-font);
   font-size: var(--chat-font-size);
@@ -631,6 +634,13 @@
   background: transparent;
 }
 .hh-chat-container .chat-composer-dock .composer-area > * { pointer-events: auto; }
+.hh-chat-container .chat-activity-unconfirmed {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: center;
+  padding: 4px 12px;
+  background: var(--background);
+}
 .hh-chat-container .page-control {
   border: 1px solid var(--md-edge) !important;
   border-radius: 20px;

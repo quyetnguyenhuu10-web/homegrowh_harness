@@ -39,7 +39,7 @@ import { LoadingRegion } from "@hh/chat-ui-react/loading"
 import * as composerSelection from "@hh/composer-selection-core/selection"
 import * as composerSearch from "@hh/composer-selection-core/search"
 import { createErrorBanner, ErrorBanner } from "@hh/chat-ui-react/error-banner"
-import { deliverHostErrorOnce, applyActivitySnapshot, pageRpcChange } from "@hh/chat-client/receipts"
+import { deliverHostErrorOnce, pageRpcChange } from "@hh/chat-client/receipts"
 import { menuItems } from "@hh/chat-ui-react/menu-data"
 import { filesystemPermissionOptions, hostLoopbackPermissionOptions } from "@hh/chat-ui-react/permissions"
 import { resolveVscodeIconsTreeIcon } from "@hh/file-explorer-icons"
@@ -54,7 +54,7 @@ import type { ClientRenderBuffer, ClientRow, ClientError } from "@hh/chat-client
 import { createConversationNavigationState } from "@hh/chat-ui-react/navigation/state"
 import type { ChatRenderItem } from "@hh/chat-ui-react/types"
 import { createChatRenderBuffer, createChatContextUsageBuffer } from "@hh/chat-presentation-core/buffers"
-import { createConversationActivityState } from "@hh/chat-presentation-core/activity"
+import { createConversationLifecycle } from "./conversation_lifecycle.js"
 import { composerAvailability, createResyncController, createHistoryReadiness } from "@hh/chat-client"
 import { createUiSendOwner, type RecoverableSend } from "./send_owner.js"
 import { ConversationLoading } from "./conversation_loading.js"
@@ -69,7 +69,7 @@ import { useLocale } from "@hh/chat-ui-react/locale"
 function createDesktopUiState(protocol: {
   error(operation: string, message: string, data?: unknown[]): ClientError
   isRenderItem(value: unknown): value is ClientRow
-}) {
+}, activity: ReturnType<typeof createConversationLifecycle>) {
   return assembleDesktopUiState({
     createClientState: createChatClientState,
     createRenderBuffer: () => {
@@ -77,7 +77,7 @@ function createDesktopUiState(protocol: {
       return buffer as typeof buffer & ClientRenderBuffer
     },
     navigation: createConversationNavigationState(),
-    activity: createConversationActivityState(),
+    activity,
     contextUsage: createChatContextUsageBuffer({ used: null, limit: 0 }),
     isRow: protocol.isRenderItem,
     error: protocol.error,
@@ -237,7 +237,13 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   const closingSurface = useRef(false)
   const { locale, t } = useLocale()
   useEffect(() => { if (!secondary) window.desktopNative?.setLanguage?.(locale) }, [locale])
-  const [ui] = useState(() => createDesktopUiState({ error, isRenderItem }))
+  const [lifecycle] = useState(() => createConversationLifecycle({
+    request: request => desktop.request(request), sendOwner, error,
+    receive(receipt): void { ui.receive({ type: "activity", activity: receipt }) },
+    report(cause): void { report(cause) },
+    recovered(): void { resyncCurrent.current() },
+  }))
+  const [ui] = useState(() => createDesktopUiState({ error, isRenderItem }, lifecycle))
   const [historyReadiness] = useState(createHistoryReadiness)
   // This renderer only consumes durable appearance preferences. A late
   // bootstrap/focus read must not roll back a newer backend event.
@@ -255,7 +261,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   const catalogRef = useRef<Conversation[]>([])
   const catalogRevision = useRef(0)
   const [repositoryPaths, setRepositoryPaths] = useState<string[]>([])
-  type NewChat = { intentId: string; repositoryPath: string; buffer: ReturnType<typeof createChatRenderBuffer<ChatRenderItem>>; pending: boolean;
+  type NewChat = { intentId: string; repositoryPath: string; buffer: ReturnType<typeof createChatRenderBuffer<ChatRenderItem>>;
     images: Map<string, { file: File; url: string }>; permissions: Record<string, string | boolean> }
   const newChatRef = useRef<NewChat | null>(null)
   const [newChat, setNewChat] = useState<NewChat | null>(null)
@@ -347,13 +353,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     setLoading(current => current?.viewId === viewId ? { ...current, failure } : current)
   }
   useEffect(() => { if (!secondary) { document.documentElement.dataset.desktopShellReady = "true"; onInitialFrame() } }, [])
-  const call = async (request: DesktopRequest) => {
-    const result = await desktop.request(request)
-    // The caller reports once at its async boundary. Reporting here as well
-    // duplicates the same backend failure in the banner.
-    if (result.error) throw result.error
-    return result.value
-  }
+  const call = lifecycle.request
   const releaseNativeView = useCallback(async () => {
     closingSurface.current = true
     await Promise.allSettled([...submissions.current])
@@ -414,59 +414,13 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     document.documentElement.dataset.desktopStartupError = String(!!startupError)
     document.documentElement.dataset.desktopReady = String(startupReady && !startupError)
   }, [startupError, startupReady])
-  const refreshNavigationActivities = async () => {
-    const snapshot = await call({ method: "activity_snapshot" })
-    // This is a Host-owned activity receipt, not a viewport history resync.
-    // Never select/open another chat to reconcile its navigation spinner.
-    let recoveredGuestTerminal = false
-    applyActivitySnapshot<Extract<HostEvent, { type: "activity" }>["activity"]>(snapshot, receipt => {
-      // An isolated WebContentsView owns only its mounted conversation. It
-      // must recover a missed terminal receipt without changing other views.
-      const guestOwner = ui.current()?.owner ?? secondaryConversationId
-      if (secondary && guestOwner && receipt.conversationId !== guestOwner) return
-      if (secondary && guestOwner && receipt.status !== "running"
-        && ui.activity.isRunning(guestOwner)) recoveredGuestTerminal = true
-      ui.receive({ type: "activity", activity: receipt })
-      if (receipt.status !== "running")
-        sendOwner.terminal(receipt.conversationId, receipt.sendId,
-          receipt.status, receipt.retractUserMessage === true)
-    }, { error, object })
-    // An SSE gap can also drop send_persisted and its completed duration row.
-    // Chat's resync restores the backend's durable seal and exact timeline row.
-    if (recoveredGuestTerminal) resyncCurrent.current()
-  }
-  useEffect(() => {
-    let disposed = false, timer: number | undefined
-    const hasRunningSend = () => secondary
-      ? !!ui.current() && ui.activity.isRunning(ui.current()!.owner)
-      : conversations.some(conversation => ui.activity.isRunning(conversation.id))
-    const schedule = () => {
-      if (timer !== undefined) window.clearTimeout(timer)
-      timer = undefined
-      if (disposed || !hasRunningSend()) return
-      // Native SSE events remain the immediate authority. This bounded check
-      // runs only while this viewport has a running Session and repairs missed
-      // terminal receipts, including in isolated WebContentsView guests.
-      timer = window.setTimeout(() => {
-        timer = undefined
-        void refreshNavigationActivities().catch(report).finally(() => {
-          if (!disposed) schedule()
-        })
-      }, 4000)
-    }
-    const unsubscribe = ui.activity.subscribe(schedule)
-    schedule()
-    return () => {
-      disposed = true
-      unsubscribe()
-      if (timer !== undefined) window.clearTimeout(timer)
-    }
-  }, [ui, secondaryConversationId, conversations])
+  // Activity reconciliation is event-driven, not a periodic inventory poll.
   useEffect(() => {
     // WebContentsView has a separate document.fonts; its ChatContainer must
     // restore uploaded faces independently of the Host renderer. Legacy
     // secondary portals still share the Host document and its font library.
-    if (secondary && !window.hhChatSurface) return
+    if (secondary && !window.hhChatSurface &&
+      !new URLSearchParams(location.search).has("hh_chat_surface")) return
     let live = true
     // Font loading cannot block chat/history startup. Failures remain visible
     // through the ordinary error banner; there is no remote-font fallback.
@@ -523,7 +477,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   const showNewChat = (repositoryPath: string) => {
     ui.closeView()
     const next: NewChat = { intentId: crypto.randomUUID(), repositoryPath,
-      buffer: ui.draftBuffer(), pending: false, images: new Map(), permissions: {} }
+      buffer: ui.draftBuffer(), images: new Map(), permissions: {} }
     setPromotedViewId(null)
     if (!secondary && panelSlots) {
       const grant = { intentId: next.intentId, repositoryPath }
@@ -648,6 +602,12 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       })
     }
     const receive = (event: HostEvent) => {
+      // The original native envelope is separate from the durable activity
+      // receipt; never send early evidence through the recovery ledger.
+      if (event.type === "send_lifecycle") {
+        lifecycle.observeLifecycle(event)
+        return
+      }
       if (event.type === "ui_preferences_changed") {
         appearanceVersion.current++
         if (event.preferences) applyUiPreferencesSnapshot(event.preferences, setMaxRequestRetries)
@@ -685,9 +645,6 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       // The same receipt is reapplied only to that row, without repainting the
       // transcript or changing its scroll anchoring/other tool groups.
       if (event.type === "render") applySealedSends(event.conversationId)
-      if (event.type === "activity" && event.activity.status !== "running")
-        sendOwner.terminal(event.activity.conversationId, event.activity.sendId,
-          event.activity.status, event.activity.retractUserMessage === true)
       if (event.type === "draft_queue") {
         try { acceptDrafts(event.conversationId, event.drafts) } catch (cause) { report(cause) }
       }
@@ -758,10 +715,12 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     // Resync tracks only the event/viewport fields it needs; retain the
     // complete Desktop protocol types for delivery to this UI adapter.
     let resyncCatalogRevision = catalogRevision.current
+    let resyncActivityFence = lifecycle.fence()
     const resync = createResyncController<HostEvent, DesktopResync>({
       current: () => primaryProjection.offloaded() ? null : ui.current(),
       async request(conversationId, viewId) {
         resyncCatalogRevision = catalogRevision.current
+        resyncActivityFence = lifecycle.fence()
         try {
           const value = await call({ method: "resync", conversationId, viewId })
           if (value === null) {
@@ -780,7 +739,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       apply(snapshot, changes) {
         if (primaryProjection.offloaded()) return
         try {
-          if (!ui.resync(snapshot, changes)) return
+          const activities = lifecycle.filter(snapshot.activities, resyncActivityFence, snapshot.conversationId)
+          if (!ui.resync({ ...snapshot, activities }, changes)) return
         } catch (cause) {
           if (historyReadiness.waitingFor(snapshot.viewId)) failHistory(snapshot.viewId, cause)
           throw cause
@@ -789,12 +749,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
           setLoading(current => current?.viewId === snapshot.viewId
             ? { ...current, historyReady: true, failure: undefined } : current)
         applySealedSends(snapshot.conversationId)
-        for (const activity of snapshot.activities)
-          if (activity.status !== "running")
-            sendOwner.terminal(activity.conversationId, activity.sendId, activity.status,
-              activity.retractUserMessage === true)
-        sendOwner.recoverOrphans(snapshot.conversationId, new Set(snapshot.activities
-          .filter(activity => activity.status === "running").map(activity => activity.sendId)))
+        lifecycle.recover(snapshot.conversationId)
         // Restore native/Send failures missed during an SSE gap. The same ID
         // is used by live events, so focus/resync never duplicates a banner.
         for (const notice of snapshot.errorNotices ?? [])
@@ -817,9 +772,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     const requestPending = async (method: "workspace_access_pending" | "extension_deploy_pending" | "terminal_unsandboxed_pending") => {
       // This refresh has its own one-shot reporter so a temporary network
       // failure is not painted repeatedly on every focus/reconnect attempt.
-      const result = await desktop.request({ method })
-      if (result.error) throw result.error
-      return result.value
+      return call({ method })
     }
     const refreshApprovals = async () => {
       const revision = ++approvalRevision
@@ -873,6 +826,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       catalogCatchup = task
     }
     const stop = desktop.subscribe(event => {
+      if (event.type === "error" && event.error.operation === "event_stream") lifecycle.connectionLost()
       if (event.type === "terminal_unsandboxed_requested"
         || event.type === "terminal_unsandboxed_resolved") receive(event)
       // resync.receive tracks every incoming row ID while reading. This is
@@ -885,7 +839,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       if (event.type === "resync_required") {
         void refreshApprovals(); refreshMcp(); recoverPreferences()
         catchupCatalog()
-        if (!secondary) void refreshNavigationActivities().catch(report)
+        void lifecycle.connectionRestored()
       }
     })
     const stopFolders = desktop.subscribeReadonlyFolderEvents?.(event => {
@@ -899,7 +853,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     })
     const onFocus = () => {
       resync.resync(); void refreshApprovals(); refreshMcp(); recoverPreferences()
-      if (!secondary) void refreshNavigationActivities().catch(report)
+      void lifecycle.refresh()
       const active = ui.current()
       if (active) void refreshDrafts(active.owner).catch(report)
     }
@@ -910,6 +864,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     refreshMcp()
     const bootstrapAppearanceVersion = appearanceVersion.current
     const bootstrapCatalogRevision = catalogRevision.current
+    const bootstrapActivityFence = lifecycle.fence()
     void call({ method: "bootstrap" }).then(async value => {
       if (!live) return undefined
       if (!isBootstrap(value)) throw error("bootstrap", "Desktop returned invalid menu data")
@@ -925,7 +880,8 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       setPendingWorkspaceAccess(value.pendingWorkspaceAccess)
       setPendingExtensionDeploy(value.pendingExtensionDeploy ?? [])
       setPendingTerminalUnsandboxed(value.pendingTerminalUnsandboxed ?? [])
-      for (const event of value.activeSends) ui.activity.observe(event)
+      lifecycle.reconcile(value.activeSends, bootstrapActivityFence)
+      void lifecycle.refresh()
       const model = value.models.find(item => item.model_id === value.activeModelId)
       ui.setDefaultContextLimit(model?.context_limit ?? 0)
       if (secondary && !secondaryConversationId && activation && "draftRepositoryPath" in activation
@@ -967,6 +923,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }).catch(shared.report)
       resyncCurrent.current = () => {}
       beginHistoryPage.current = () => () => {}
+      lifecycle.dispose()
       for (const timer of confirmedTimers.current.values()) window.clearTimeout(timer)
       confirmedTimers.current.clear()
       window.removeEventListener("focus", onFocus)
@@ -1040,6 +997,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       return
     }
     if (request.type === "delete_conversation") {
+      if (!lifecycle.available()) throw error("delete_conversation", "Conversation lifecycle is not confirmed")
       const deleted = conversations.find(item => item.id === request.conversationId)
       const result = await call({ method: "delete_conversation", conversationId: request.conversationId })
       if (!object(result) || result.deletedId !== request.conversationId || !Array.isArray(result.conversations))
@@ -1048,7 +1006,6 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       acceptCatalog(remaining, Array.isArray(result.repositoryPaths) ? result.repositoryPaths as string[] : undefined)
       const wasCurrent = ui.current()?.owner === request.conversationId
       ui.forget(request.conversationId)
-      sendOwner.forgetConversation(request.conversationId)
       setRecoveredSends(current => {
         const next = { ...current }; delete next[request.conversationId]; return next
       })
@@ -1104,6 +1061,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     return () => { stopPromotion?.(); window.removeEventListener("hh:chat-surface-navigation", receive) }
   }, [secondary, view?.viewId, conversations, shared])
   const send = (input: ChatInput, onPrepared?: () => void) => {
+    if (!input.conversationId || !lifecycle.canSubmit(input.conversationId)) return false
     const result = sendOwner.dispatch(input, {
     current: () => ui.current(),
     running: owner => ui.activity.running(owner),
@@ -1122,7 +1080,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     // continues through the durable activity receipts and native tool/retry
     // rows; these SDK callbacks remain no-op for wire compatibility.
     status: () => {},
-    clearStatus: () => {},
+    clearStatus: owner => lifecycle.submissionFailed(owner, input.id),
     onNewSend: owner => setRecoveredSends(previous => {
       if (!previous[owner]) return previous
       const next = { ...previous }; delete next[owner]; return next
@@ -1137,25 +1095,33 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     return result
   }
   const submitNewChatInternal = async (draft: NewChat, input: ChatInput, onPrepared?: () => void): Promise<boolean> => {
-    if (newChatRef.current !== draft || draft.pending) return false
+    if (newChatRef.current !== draft || !lifecycle.canSubmitDraft(draft.intentId)) return false
     const frozen = structuredClone(input)
     const permissions = { ...draft.permissions }
     const journal = "hh.chat_workspace.first_send." + draft.intentId
+    if (!lifecycle.beginDraft(draft.intentId)) return false
     try {
       // The local intent is never a conversation ID. Write recovery before
       // discarding the input; the backend durably binds this intent to one ID.
       window.localStorage.setItem(journal, JSON.stringify({
         intentId: draft.intentId, repositoryPath: draft.repositoryPath, input: frozen, permissions,
       }))
-    } catch (cause) { report(cause); return false }
-    draft.pending = true
-    draft.buffer.push({ type: "user", id: frozen.id, inputId: frozen.id,
-      content: frozen.text, images: frozen.images, timestampMs: Date.now() })
-    onPrepared?.()
+    } catch (cause) { lifecycle.finishDraft(draft.intentId); report(cause); return false }
     let dispatched = false
     let actual: Conversation | undefined
     let bound: ChatInput | undefined
+    const promote = async () => {
+      if (!actual || !bound || newChatRef.current !== draft || closingSurface.current) return
+      if (secondary) {
+        if (!window.hhChatSurface?.promote) throw error("promote", "Native draft promotion is unavailable")
+        await window.hhChatSurface.promote(actual.id)
+      }
+      await open(actual, !secondary, { draft, input: bound })
+    }
     try {
+      draft.buffer.push({ type: "user", id: frozen.id, inputId: frozen.id,
+        content: frozen.text, images: frozen.images, timestampMs: Date.now() })
+      onPrepared?.()
       const created = await call({ method: "create", repositoryPath: draft.repositoryPath,
         intentId: draft.intentId, select: false })
       if (!object(created) || typeof created.id !== "string" || !created.id
@@ -1178,6 +1144,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       }
       bound = { ...frozen, conversationId: actual.id, ...(images.length ? { images } : {}) }
       sendOwner.begin({ ...bound, conversationId: actual.id })
+      lifecycle.beginPending(actual.id, frozen.id)
       sendOwner.markDispatched(actual.id, frozen.id)
       dispatched = true
       const receipt = await call({ method: "send", input: bound })
@@ -1185,20 +1152,12 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         throw error("send", "Uncorrelated first Send receipt")
       if (!receipt.accepted) {
         dispatched = false
-        sendOwner.terminal(actual.id, frozen.id, "failed", true)
         throw error("send", "Native did not accept the first Send")
       }
       sendOwner.wasFailed(frozen.id, actual.id)
       window.localStorage.removeItem(journal)
-      if (newChatRef.current === draft && !closingSurface.current) {
-        try {
-          if (secondary) {
-            if (!window.hhChatSurface?.promote) throw error("promote", "Native draft promotion is unavailable")
-            await window.hhChatSurface.promote(actual.id)
-          }
-          await open(actual, !secondary, { draft, input: bound })
-        } catch (cause) { report(cause) }
-      }
+      try { await promote() } catch (cause) { report(cause) }
+      lifecycle.finishDraft(draft.intentId, newChatRef.current === draft)
       if (newChatRef.current !== draft || closingSurface.current) {
         for (const image of draft.images.values()) URL.revokeObjectURL(image.url)
         draft.images.clear()
@@ -1206,17 +1165,23 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
       return true
     } catch (cause) {
       const original = normalize_error(cause, { source: "chat_workspace", operation: "first_send" })
+      if (actual) lifecycle.submissionFailed(actual.id, frozen.id)
+      lifecycle.finishDraft(draft.intentId, dispatched)
       if (!dispatched) {
-        draft.pending = false
         draft.buffer.reconcileSnapshot(draft.buffer.snapshot().filter(row => row.id !== frozen.id))
         if (newChatRef.current === draft)
           setNewChatRecovery(previous => ({ revision: (previous?.revision ?? 0) + 1,
             input: { id: frozen.id, conversationId: draft.intentId, text: frozen.text,
               images: frozen.images, mcpMentions: frozen.mcpMentions } }))
       }
-      // An uncertain admission remains locked, never silently duplicated.
+      // An ambiguous admission belongs to the already created conversation,
+      // not a forever-pending draft. Preserve the journal and never replay it.
       draft.buffer.push({ type: "error", id: "first-send:" + frozen.id, sendId: frozen.id, error: original })
       report(original)
+      if (dispatched) {
+        try { await promote() } catch (promotionFailure) { report(promotionFailure) }
+        if (newChatRef.current !== draft) lifecycle.finishDraft(draft.intentId)
+      }
       return false
     }
   }
@@ -1310,16 +1275,16 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     } }}
     onUndoFiles={async (conversationId, sendId) => {
       setUndoLocked(current => ({ ...current, [conversationId]: sendId }))
-      const result = await desktop.request({ method: "undo_files", conversationId, sendId })
-      if (result.error !== null) {
+      try { await call({ method: "undo_files", conversationId, sendId }) }
+      catch (cause) {
         // These named rejections occur before the native batch is launched.
         // A transport/ambiguous process error NEVER unlocks the UI.
-        if (result.error.source === "chat_workspace" && result.error.operation === "file_undo"
-          && ["state_error", "validation_error", "permission_error", "storage_error", "filesystem_error"].includes(result.error.type))
+        if (object(cause) && cause.source === "chat_workspace" && cause.operation === "file_undo"
+          && typeof cause.type === "string" && ["state_error", "validation_error", "permission_error", "storage_error", "filesystem_error"].includes(cause.type))
           setUndoLocked(current => current[conversationId] === sendId
             ? Object.fromEntries(Object.entries(current).filter(([id]) => id !== conversationId))
             : current)
-        throw result.error
+        throw cause
       }
     }}
     onCopySession={async sendId => {
@@ -1424,7 +1389,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         try { await call({ method: "edit_draft", conversationId: view.owner, draftId, text }) }
         catch (cause) { report(cause); throw cause }
       },
-    }} canSend={(!waitingForView || promotedViewId !== view.viewId) && composerAvailabilityState.canSend && !undoLocked[view.owner]
+    }} canSend={(!waitingForView || promotedViewId !== view.viewId) && composerAvailabilityState.canSend && lifecycle.canSubmit(view.owner) && !undoLocked[view.owner]
       && !historyFailure && (!vendorId || selectionAvailable)}
     canCancel={composerAvailabilityState.canCancel}
      onPause={async () => {
@@ -1444,12 +1409,16 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
     onImageError={(_message, failure, operation) => report(normalize_error(failure,
       { source: "chat_workspace", operation }))}
     activeSession={ui.activity.running(view.owner)}
+    activityUnconfirmed={lifecycle.unconfirmed(view.owner)}
+    activityEnded={lifecycle.presentationEnded(view.owner)}
+    finalizingSend={lifecycle.finalizingSend(view.owner)}
+    isSendLive={sendId => lifecycle.isSendLive(view.owner, sendId)}
     pendingWorkspaceAccess={pendingWorkspaceAccess.filter(item => item.conversationId === view.owner
-      && !decidingWorkspaceAccess.has(item.requestId))}
+      && lifecycle.isKnownActive(item.conversationId, item.sendId) && !decidingWorkspaceAccess.has(item.requestId))}
     pendingExtensionDeploy={pendingExtensionDeploy.filter(item => item.conversationId === view.owner
-      && !decidingExtensionDeploy.has(item.requestId))}
+      && lifecycle.isKnownActive(item.conversationId, item.sendId) && !decidingExtensionDeploy.has(item.requestId))}
     pendingTerminalUnsandboxed={pendingTerminalUnsandboxed.filter(item => item.conversationId === view.owner
-      && !decidingTerminalUnsandboxed.has(item.requestId))}
+      && lifecycle.isKnownActive(item.conversationId, item.sendId) && !decidingTerminalUnsandboxed.has(item.requestId))}
     onTerminalUnsandboxedDecision={(requestId, allow) => {
       const selected = pendingTerminalUnsandboxed.find(item => item.requestId === requestId
         && item.conversationId === view.owner)
@@ -1569,7 +1538,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
         composerItems={composerItems} workspacePath={newChat.repositoryPath}
         inputBuffer={{ push: (input, prepared) => submitNewChat(newChat, input, prepared) }}
         onReady={onNativeReady} onLoadError={report} errorBanner={banner}
-        recoveredSend={newChatRecovery} canSend={!newChat.pending}
+        recoveredSend={newChatRecovery} canSend={lifecycle.canSubmitDraft(newChat.intentId)}
         connectedMcpServers={connectedMcpServers} onAddPanelOpen={refreshMcp}
         onPermissionSelectionChange={(field, value) => { newChat.permissions[field] = value }}
         onAccessSelectionChange={value => { newChat.permissions.access = value }}
@@ -1616,7 +1585,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
   headerNewChat.current = async () => {
     const selected = catalogRef.current.find(item => item.id === view?.owner)
     const path = selected?.repositoryPath ?? newChat?.repositoryPath
-    if (!path || newChat?.pending) return
+    if (!path || newChat && lifecycle.draftPending(newChat.intentId)) return
     await rememberNewChat(path)
   }
   useLayoutEffect(() => {
@@ -1683,7 +1652,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
           composerItems={composerItems} workspacePath={newChat.repositoryPath}
           inputBuffer={{ push: (input, prepared) => submitNewChat(newChat, input, prepared) }}
           onReady={() => setReadyView(newChat.intentId)} onLoadError={report}
-          recoveredSend={newChatRecovery} canSend={!newChat.pending}
+          recoveredSend={newChatRecovery} canSend={lifecycle.canSubmitDraft(newChat.intentId)}
           connectedMcpServers={connectedMcpServers} onAddPanelOpen={refreshMcp}
           onPermissionSelectionChange={(field, value) => { newChat.permissions[field] = value }}
           onAccessSelectionChange={value => { newChat.permissions.access = value }}
@@ -1697,7 +1666,7 @@ function App({ topbarSlotId, panelSlots, onInitialFrame, shared, desktop, second
           imageUrl={id => newChat.images.get(id)?.url ?? ""}
           onImageError={(_message, cause) => report(cause)}
           copyText={copyText}
-          onNewConversation={() => { if (!newChat.pending) void rememberNewChat(newChat.repositoryPath).catch(report) }}/>
+          onNewConversation={() => { if (!lifecycle.draftPending(newChat.intentId)) void rememberNewChat(newChat.repositoryPath).catch(report) }}/>
       : <ChatContainerSkeleton showHeader={!externalHeader}/>}
   </WorkspaceLayout>
   </NavigationReady>
@@ -1810,12 +1779,6 @@ function WorkspacePages({ topbarSlotId, panelSlots, onInitialFrame, desktop,
       setInlineSnapshot([...inlineViews.current.values()])
     },
   }), [])
-  // Keep terminal ownership and recovery alive even when the submitting page is gone.
-  useEffect(() => desktop.subscribe(event => {
-    if (event.type === "activity" && event.activity.status !== "running")
-      sendOwner.terminal(event.activity.conversationId, event.activity.sendId,
-        event.activity.status, event.activity.retractUserMessage === true)
-  }), [desktop, sendOwner])
   useEffect(() => desktop.subscribe(event => {
     if (event.type !== "catalog") return
     const ids = new Set(event.conversations.map(item => item.id))
@@ -1977,15 +1940,19 @@ if (frontendQuery.get("hh_workspace_frontend") === "1") {
   }
 }
 
-// The Host creates this document with an opaque token and a scoped preload.
-// A URL parameter only selects the boot path; preload supplies identity after
-// Host has validated the grant. No data is trusted from the query string.
+// The spawn endpoint returns an independent Chat document. Native embedding
+// can supply a scoped preload; an extension-owned guest instead obtains its
+// identity from the child HTTP server. The URL never supplies conversation ID.
 if (new URLSearchParams(window.location.search).has("hh_chat_surface")) {
   void (async () => {
-    if (!window.hhChatSurface?.context || !window.desktopNative?.copyText
-      || !window.desktopNative?.openRepository || !window.desktopNative?.chooseRepository)
-      throw error("native_chat_surface", "Native child bridge is unavailable")
-    const context = await window.hhChatSurface.context()
+    const native = window.hhChatSurface
+    const context = native?.context ? await native.context() : await (async () => {
+      const url = new URL("/surface-context", location.origin)
+      url.searchParams.set("cap", new URLSearchParams(location.search).get("cap") ?? "")
+      const response = await fetch(url, { credentials: "same-origin", redirect: "error" })
+      if (!response.ok) throw error("native_chat_surface", "Child surface context unavailable")
+      return await response.json() as ChatSurfaceContext
+    })()
     if (!context || typeof context.surfaceId !== "string" || !context.surfaceId
       || typeof context.slotId !== "string" || !context.slotId
       || typeof context.conversationId !== "string"
@@ -2001,9 +1968,9 @@ if (new URLSearchParams(window.location.search).has("hh_chat_surface")) {
     // remains its sole controller; its presentation is mirrored inside the
     // existing child, preserving the full-width scrollbar and Demo B renderer.
     const stopOverviewReserve = installNativeOverviewReserve(context.kind,
-      window.hhChatSurface.onOverviewReserve, document.documentElement)
+      native?.onOverviewReserve, document.documentElement)
     const stopOverviewMirror = installNativeOverviewMirror(context.kind,
-      window.hhChatSurface.onOverviewPresentation, window.hhChatSurface.overviewAction)
+      native?.onOverviewPresentation, native?.overviewAction)
     const previous = window.desktop
     const transport = createDesktopTransport(window.location.href,
       { error, object, isError: is_hh_error, normalizeError: normalize_error })
@@ -2024,7 +1991,7 @@ if (new URLSearchParams(window.location.search).has("hh_chat_surface")) {
     }
     root.render(<IsolatedSurfaceViewport context={context} desktop={transport}
       registerRelease={release => { releaseView = release }}/>)
-    window.hhChatSurface.onBeforeClose?.(async () => {
+    native?.onBeforeClose?.(async () => {
       try { await releaseView() } finally { dispose() }
     })
     window.addEventListener("pagehide", () => {

@@ -921,6 +921,34 @@ impl PresentationOwner {
                 }
                 return Ok(Some(Control::SendError));
             }
+            // These are UI lifecycle evidence, not durable Send receipts.
+            // In particular, process exit cannot release the executor lease.
+            Some("native_process_exited" | "send_aborted" | "send_cancel_requested" | "send_cancel_confirmed" | "send_cancel_failed") => {
+                let id = SendIdentity::from_frame(frame)?;
+                let kind = string(frame,"kind").expect("matched lifecycle kind");
+                let cancel = matches!(kind,"send_cancel_requested"|"send_cancel_confirmed"|"send_cancel_failed");
+                if !exact_keys(frame,&["kind","conversationId","sendId","occurrenceId","timestampMs","phase","trigger","operation","activity","activeRequestId","stage","cancelId","requestId","commandId","proof","error","processId","exitCode"])
+                    || ["occurrenceId","trigger","operation","activity"].iter().any(|k|nonempty(frame,k).is_none())
+                    || !matches!(string(frame,"phase"),Some("pre_native"|"native"|"post_native"))
+                    || frame.get("timestampMs").and_then(safe).is_none()
+                    || ["cancelId","requestId","activeRequestId"].iter().any(|k|frame.get(k).is_some() && nonempty(frame,k).is_none())
+                    || matches!(kind,"send_cancel_confirmed"|"send_cancel_failed") && !matches!(string(frame,"stage"),Some("submission"|"settlement"))
+                    || !matches!(kind,"send_cancel_confirmed"|"send_cancel_failed") && frame.get("stage").is_some()
+                    || frame.get("commandId").is_some_and(|v|!v.as_str().is_some_and(decimal))
+                    || cancel && nonempty(frame,"cancelId").is_none()
+                    || kind=="send_cancel_confirmed" && !matches!(string(frame,"proof"),Some("native_cancel_receipt"|"no_native_session"))
+                    || kind!="send_cancel_confirmed" && frame.get("proof").is_some()
+                    || matches!(kind,"send_aborted"|"send_cancel_failed"|"native_process_exited") && frame.get("error").is_none()
+                    || frame.get("error").is_some_and(|v| WireHhError::from_http_json(v.clone()).is_err())
+                    || kind=="native_process_exited" && (frame.get("processId").and_then(safe).is_none_or(|n|n==0) || !frame.get("exitCode").is_some_and(|v| matches!(v,W::Null) || v.as_number().is_some()))
+                {
+                    return Err(stream_fault("Malformed correlated Session lifecycle envelope"));
+                }
+                if self.hooks.owns_send(&id) {
+                    self.hooks.emit("send_lifecycle", frame.clone())?;
+                }
+                return Ok(None);
+            }
             Some("send_finished") => {
                 if !exact_keys(
                     frame,
@@ -946,7 +974,10 @@ impl PresentationOwner {
                 {
                     return Err(stream_fault("Malformed Send completion envelope"));
                 }
-                SendIdentity::from_frame(frame)?;
+                let id = SendIdentity::from_frame(frame)?;
+                if self.hooks.owns_send(&id) {
+                    self.hooks.emit("send_lifecycle", frame.clone())?;
+                }
                 return Ok(Some(Control::SendFinished));
             }
             Some("native_eof") => {
@@ -986,6 +1017,7 @@ impl PresentationOwner {
                 if !self.hooks.owns_send(&id) {
                     return Ok(None);
                 }
+                self.hooks.emit("send_lifecycle", frame.clone())?;
                 let transcript = state
                     .transcripts
                     .get_mut(&id)
@@ -1028,6 +1060,15 @@ impl PresentationOwner {
                 .is_some_and(|v| v.as_text().is_some() || v.as_number().is_some())
         {
             return Err(stream_fault("Malformed original EventPort event"));
+        }
+        // Forward lifecycle evidence before presentation projection. Keep
+        // provider/token/terminal byte streams on their existing data paths.
+        let event_source = string(event, "source");
+        let event_type = string(event, "type");
+        if event_source == Some("session_runtime")
+            || (event_source == Some("sessions_v2") && !matches!(event_type, Some("request_payload" | "terminal_output_delta")))
+            || (event_source == Some("provider") && matches!(event_type, Some("started" | "finished" | "failed" | "http_error"))) {
+            self.hooks.emit("send_lifecycle", frame.clone())?;
         }
         // File-change evidence is independent of transcript/usage decoding.
         self.hooks.observe_file_changes(&id, event)?;
@@ -2020,6 +2061,40 @@ mod tests {
             assert!(uuid::Uuid::parse_str(string(notice,"noticeId").unwrap()).is_ok());
             assert_eq!(notice.get("error").unwrap().to_json(),wire(&error.to_string()).to_json());
         }
+        owner.close().await.unwrap();
+    }
+    #[tokio::test]
+    async fn native_lifecycle_is_forwarded_without_durable_completion() {
+        let (owner, hooks, tx) = fixture();
+        owner.start().await.unwrap();
+        let id = SendIdentity::new("conv", "send").unwrap();
+        for (i, payload) in [
+            r#"{"conversationId":"conv","sendId":"send","event":{"kind":"event","source":"sessions_v2","type":"session_finished","sequence":1,"timestamp_ms":10,"level":2,"references":[],"data":{"turn_id":1,"loop_id":"loop"}}}"#,
+            r#"{"kind":"send_cancel_requested","conversationId":"conv","sendId":"send","occurrenceId":"root:1","timestampMs":11,"phase":"native","activity":"external_tool_wait","activeRequestId":"tool:request","trigger":"workspace_error","operation":"session_control","cancelId":"root:cancel","requestId":"chat:failure"}"#,
+            r#"{"kind":"send_cancel_failed","conversationId":"conv","sendId":"send","occurrenceId":"root:2","timestampMs":12,"phase":"native","activity":"cancel_session","stage":"submission","trigger":"workspace_error","operation":"session_control","cancelId":"root:cancel","requestId":"chat:failure","commandId":"7","error":{"source":"root","operation":"cancel","type":"system_error","message":"failed","data":[],"causes":[]}}"#,
+            r#"{"kind":"send_aborted","conversationId":"conv","sendId":"send","occurrenceId":"root:3","timestampMs":13,"phase":"native","activity":"request_status","trigger":"execution_failure","operation":"send","error":{"source":"root","operation":"send","type":"system_error","message":"failed","data":[],"causes":[]}}"#,
+            r#"{"kind":"native_process_exited","conversationId":"conv","sendId":"send","occurrenceId":"root:4","timestampMs":14,"phase":"native","activity":"request_status","trigger":"native_process_exit","operation":"runtime_process","processId":123,"exitCode":1,"error":{"source":"root","operation":"runtime_process","type":"process_error","message":"exited","data":[],"causes":[]}}"#,
+            r#"{"kind":"send_cancel_confirmed","conversationId":"conv","sendId":"send","occurrenceId":"root:5","timestampMs":15,"phase":"native","activity":"cancel_session","stage":"settlement","trigger":"workspace_error","operation":"session_control","cancelId":"root:cancel","requestId":"chat:failure","commandId":"7","proof":"native_cancel_receipt"}"#,
+        ].iter().enumerate() {
+            tx.send(Ok(frame((i+1) as u64, payload))).unwrap();
+        }
+        // Only original EventPort envelopes count towards the native barrier.
+        // A trailing raw event proves both preceding controls were accepted.
+        tx.send(Ok(frame(7,r#"{"conversationId":"conv","sendId":"send","event":{"kind":"event","source":"session_runtime","type":"ready","sequence":2,"timestamp_ms":16,"level":2,"references":[],"data":{"protocol_version":5}}}"#))).unwrap();
+        owner.checkpoint(&id, Some(2)).await.unwrap();
+        let lifecycle: Vec<_> = hooks.emitted.lock().unwrap().iter().filter(|(n,_)|n=="send_lifecycle").map(|(_,v)|v.clone()).collect();
+        assert_eq!(lifecycle.len(), 7);
+        assert_eq!(string(lifecycle[0].get("event").unwrap(),"type"), Some("session_finished"));
+        assert_eq!(string(&lifecycle[1],"kind"), Some("send_cancel_requested"));
+        assert_eq!(string(&lifecycle[2],"kind"), Some("send_cancel_failed"));
+        assert_eq!(string(&lifecycle[2],"requestId"), Some("chat:failure"));
+        assert_eq!(string(&lifecycle[2],"commandId"), Some("7"));
+        assert_eq!(string(&lifecycle[3],"kind"), Some("send_aborted"));
+        assert_eq!(string(&lifecycle[4],"kind"), Some("native_process_exited"));
+        assert_eq!(string(&lifecycle[5],"kind"), Some("send_cancel_confirmed"));
+        assert_eq!(string(&lifecycle[1],"activeRequestId"), Some("tool:request"));
+        assert_eq!(string(&lifecycle[5],"cancelId"), Some("root:cancel"));
+        assert!(hooks.controls.lock().unwrap().is_empty());
         owner.close().await.unwrap();
     }
     #[tokio::test]

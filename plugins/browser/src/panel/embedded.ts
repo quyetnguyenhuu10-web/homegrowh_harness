@@ -51,8 +51,6 @@
   function resolveAddress(input: string): string | null {
     const value = input.trim()
     if (!value) return null
-    if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^https?:\/\//i.test(value))
-      throw Error("Chỉ chấp nhận HTTP hoặc HTTPS")
     if (/^https?:\/\//i.test(value)) {
       const url = new URL(value)
       if (!url.hostname || url.username || url.password) throw Error("Địa chỉ URL không hợp lệ")
@@ -61,6 +59,8 @@
     const host = !/\s/.test(value) &&
       /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#].*)?$/i.test(value)
     if (host) return new URL("https://" + value).href
+    if (/^[a-z][a-z0-9+.-]*:/i.test(value))
+      throw Error("Chỉ chấp nhận HTTP hoặc HTTPS")
     return "https://www.google.com/search?q=" + encodeURIComponent(value)
   }
   const el = <K extends keyof HTMLElementTagNameMap>(
@@ -71,6 +71,9 @@
     return result
   }
   const browserWindow = window as unknown as BrowserWindow
+  const directDocument = document.body?.hasAttribute("data-hh-direct")
+  // Standalone documents use the Desktop-owned external website guest.
+  const supportsGuest = !directDocument
   // Electron webview content has its own document. Host/panel CSS cannot
   // style the native scrollbars inside that document.
   const guestScrollbarCSS = `
@@ -97,7 +100,7 @@
       }
     }
   `
-  browserWindow.hostViewRegistry.register({
+  const contribution: ViewSpec = {
     extensionId: "browser",
     viewIds: ["browser.root"],
     switchLifecycle: "dispose",
@@ -234,7 +237,7 @@
       startInput.addEventListener("keydown", event => {
         if (event.key === "Enter" && !event.isComposing && startInput.value.trim()) {
           createPage(selectedKey ?? 0, startInput.value)
-          recordTypedSearch(startInput.value)
+          if(supportsGuest) recordTypedSearch(startInput.value)
         }
       })
       let active: number | null = null
@@ -308,6 +311,19 @@
         }
       }
       const createPage = (key: number, query: string): void => {
+        if (!supportsGuest) {
+          try {
+            const url = resolveAddress(query)
+            if(url && assetBase) {
+              startInput.setCustomValidity("")
+              const intent=new URL("navigate/intent",assetBase)
+              intent.searchParams.set("query",query.trim())
+              window.location.assign(intent.href)
+            }
+          }
+          catch (cause) { startInput.setCustomValidity(cause instanceof Error ? cause.message : String(cause)); startInput.reportValidity() }
+          return
+        }
         const existing = pages.get(key)
         // The Host may replay the initial open after the new Browser view has
         // already restored this tab. Never navigate an existing guest from that
@@ -487,8 +503,22 @@
         }
       }
       window.addEventListener("hh:extension-tab-command", command)
-      browserWindow.hostViewRegistry.activateTabs?.("browser")
+      const direct = document.body?.hasAttribute("data-hh-direct")
+      let events: EventSource | undefined
+      if (direct) {
+        const initial = new URL(location.href).searchParams.get("query")
+        if (initial) createPage(0, initial)
+        if (supportsGuest) events = new EventSource(new URL("navigate-events",location.href))
+        if (events) events.onmessage = event => {
+          const query: unknown = JSON.parse(event.data)
+          if (typeof query !== "string") return
+          const page = pages.get(0)
+          if (page) navigate(page,query)
+          else createPage(0,query)
+        }
+      } else browserWindow.hostViewRegistry.activateTabs?.("browser")
       return () => {
+        events?.close()
         disposed = true
         if (viewportFrame) browserWindow.cancelAnimationFrame(viewportFrame)
         viewportResize?.disconnect()
@@ -499,5 +529,9 @@
         root.remove()
       }
     },
-  })
+  }
+  if (document.body?.hasAttribute("data-hh-direct")) {
+    const dispose = contribution.mount({runtimeId:"hh-extension-view",assetBase:new URL("./",location.href).href})
+    window.addEventListener("pagehide",dispose,{once:true})
+  } else browserWindow.hostViewRegistry?.register(contribution)
 })()

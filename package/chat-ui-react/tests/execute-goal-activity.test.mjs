@@ -70,7 +70,7 @@ test("actual production ChatContainer renders at most one waving Goal, even for 
     'const reply=(id)=>({type:"reply",id,content:"Phản hồi AI"})',
     'const think=(id)=>({type:"thinking",id,content:"Đang suy nghĩ"})',
     'const render=(rows)=>renderToStaticMarkup(createElement(ChatContainer,{showHeader:false,selectionCore:{},composerComponent:()=>null,renderBuffer:{snapshot:()=>rows,subscribe:()=>()=>{}},inputBuffer:{push(){}}}))',
-    'const extract=html=>[...html.matchAll(/data-execute-status-message="([^"]+)"[^>]*>[\\s\\S]*?<svg[^>]*data-goal-motion="([^"]+)"/g)].map(match=>({status:match[1],motion:match[2]}))',
+    'const extract=html=>[...html.matchAll(/data-execute-status-message="([^"]+)"[^>]*>([\\s\\S]*?)<button[^>]*class="execute-reason-label"/g)].flatMap(match=>{const motion=match[2].match(/<svg[^>]*data-goal-motion="([^"]+)"/);return motion?[{status:match[1],motion:motion[1]}]:[]})',
     'const a=parent("a","Kiểm tra mã"),b=parent("b","Chạy thử"),c=parent("c","Kiểm tra mã")',
     'const samples={',
     '  two:extract(render([reply("before"),a,child("a"),b,child("b")])),',
@@ -90,20 +90,14 @@ test("actual production ChatContainer renders at most one waving Goal, even for 
   assert.equal(result.status, 0, result.stderr || String(result.error))
   const samples = JSON.parse(result.stdout.trim())
   assert.deepEqual(samples.two, [
-    { status: "Kiểm tra mã", motion: "static" },
     { status: "Chạy thử", motion: "fabric" },
   ])
-  assert.deepEqual(samples.reply, [
-    { status: "Kiểm tra mã", motion: "static" },
-    { status: "Chạy thử", motion: "static" },
-  ])
+  assert.deepEqual(samples.reply, [])
   assert.deepEqual(samples.think, samples.reply)
   assert.deepEqual(samples.repeated, [
     { status: "Kiểm tra mã", motion: "fabric" },
-    { status: "Chạy thử", motion: "static" },
-  ], "The latest Execute may reuse a merged, earlier-visible statusMessage header")
+  ], "Only the latest Execute has a Goal, even when an older status has the same text")
   assert.deepEqual(samples.newRun, [
-    { status: "Kiểm tra mã", motion: "static" },
     { status: "Chạy thử", motion: "fabric" },
   ])
   assert.deepEqual(samples.noTool, [])
@@ -148,11 +142,12 @@ test("Goal entrance hands off to continuous orbit; static history does not enter
   assert.match(icon, /useState\(\(\) => animated && enterOnMount\)/)
   assert.match(icon, /event\.animationName === "hh-goal-flag-arrival"\) setEntrance\(false\)/)
   assert.match(css, /translateY\(-12px\)/)
+  assert.match(css, /hh-goal-flag-arrival 520ms cubic-bezier\(\.25,\.56,\.42,1\) 140ms both/)
   assert.match(css, /hh-goal-orbit-inner 3\.6s linear infinite/)
   assert.match(css, /hh-goal-orbit-outer 4\.2s linear infinite/)
   assert.match(css, /rotate\(360deg\)/)
   assert.match(css, /rotate\(-360deg\)/)
   assert.match(css, /transition: height 380ms cubic-bezier\(\.42,0,\.34,1\)/)
   assert.match(container, /new ResizeObserver\(resize\)/)
-  assert.match(container, /liveRun=\{active && \(\(activeExecuteCallId !== null/)
+  assert.match(container, /liveRun=\{active && !livePresentationSuspended && \(\(activeExecuteCallId !== null/)
 })

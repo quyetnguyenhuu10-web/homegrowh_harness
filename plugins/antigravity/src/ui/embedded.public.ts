@@ -1,6 +1,14 @@
 import { createConversationNavigationUI } from "@hh/vendor-tab-ui/canvas"
 import { normalize_error } from "@hh/error-contract"
 import type { VendorConversationAPI } from "@hh/desktop-protocol/types"
+import { connectVendorChat, type EmbeddingProjection } from "../../../vendor-projection-ui.js"
+type LocalVendorAPI = Omit<VendorConversationAPI,"ui"|"create"|"open"|"close"|"setPresentation"> & Partial<Pick<VendorConversationAPI,"ui"|"create"|"open"|"close">> & {
+  setPresentation(mode:"chat"|"overlay",conversationId?:string):void
+  requestOpen?(conversationId:string):void
+  requestCreate?(repositoryPath:string):void
+  requestClose?(conversationId:string):void
+  subscribeEmbeddings?(listener:(projection:EmbeddingProjection)=>void):()=>void
+}
 import type { VendorTabValue, VendorChatTab, MountedVendorTabs } from "@hh/vendor-tab-ui/types"
 import { createVendorConversationTabTitle } from "@hh/desktop-protocol/vendor-title"
 type HHError = { source: string; operation: string; type: string; message: string;
@@ -15,7 +23,7 @@ type State = { accounts?: Account[]; selectedAccountId?: string | null;
   running?: boolean; verified?: boolean; lastLoginError?: HHError | null;
   externallyManaged?: boolean }
 type Reply<T> = { value: T | null; error: HHError | null }
-type PanelContext = { runtimeId: string; assetBase: string; conversations?: VendorConversationAPI }
+type PanelContext = { runtimeId: string; assetBase: string; conversations?: LocalVendorAPI }
 type Action = "login" | "select" | "clear-selection" | "remove"
 type AccountPanelDispose = (() => void) & { dismissTransient(): void }
 type Icon = "more" | "refresh" | "login" | "logout" | "trash" | "quotaRefresh" | "copy" |
@@ -305,7 +313,8 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
         oauthUrl = url
         oauthLaunchFailed = false
         oauthBefore = new Set((state.accounts || []).map(account => account.id))
-        try {
+        if (!document.body?.hasAttribute("data-hh-direct")) try {
+          if (!window.hostViewRegistry?.openExternalUrl) throw Error("External browser port is unavailable; copy the authorization URL")
           await window.hostViewRegistry.openExternalUrl("antigravity", url)
         } catch {
           oauthLaunchFailed = true
@@ -385,7 +394,7 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
     box.append(field)
     const controls = element("div", "ag-oauth-actions")
     const copy = button("Sao chép liên kết", () => {
-      void navigator.clipboard.writeText(oauthUrl!).then(() => {
+      void Promise.resolve().then(()=>navigator.clipboard.writeText(oauthUrl!)).then(() => {
         if (!disposed) copy.textContent = "Đã sao chép"
       }).catch(() => {
         field.focus()
@@ -393,6 +402,10 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
         copy.textContent = "Đã chọn URL — nhấn Ctrl+C"
       })
     }, "ag-action ag-action--primary")
+    if (document.body?.hasAttribute("data-hh-direct")) {
+      const link = element("a", "ag-action ag-action--primary", "Mở trình duyệt")
+      link.href=oauthUrl!;link.target="_blank";link.rel="noopener noreferrer";controls.append(link)
+    }
     controls.append(copy, button("Đóng liên kết", () => {
       oauthUrl = null
       oauthBefore = null
@@ -626,7 +639,7 @@ export function createAntigravityPanel(outlet: HTMLElement, assetBase: string,
   })
 }
 
-window.hostViewRegistry.register({
+const contribution: Parameters<Window["hostViewRegistry"]["register"]>[0] = {
   extensionId: "antigravity",
   viewIds: ["antigravity.setup"],
   mount({ runtimeId, assetBase, conversations }) {
@@ -640,8 +653,8 @@ window.hostViewRegistry.register({
     // Web grants a single shared ChatContainer, not a vendor-owned chat panel.
     // Native Desktop continues to use its existing extension_panel workflow.
     const webOpen = conversations.web?.openInPrimaryChat
-    const canvasConversations: VendorConversationAPI = webOpen
-      ? { ...conversations, open: ({ conversationId }) => webOpen({ conversationId }) }
+    const canvasConversations = webOpen
+      ? { ...conversations, open: ({ conversationId }: {conversationId:string}) => webOpen({ conversationId }) }
       : conversations
     outlet.classList.add("ag-vendor-panel")
     const launcher = document.createElement("section")
@@ -664,6 +677,7 @@ window.hostViewRegistry.register({
     let openSelectionRevision = 0
     let nativeOpenQueue: Promise<void> = Promise.resolve()
     let openChats: VendorChatTab[] = []
+    let pendingLocalChat: string | undefined
     let knownTitles = new Map<string, string>()
     let knownRepositoryPaths = new Map<string, string>()
     let repositoryPaths = new Set<string>()
@@ -681,13 +695,14 @@ window.hostViewRegistry.register({
       astryxTabs?.setAccountIndicator({status: "loading"})
       disposeAccounts = createAntigravityPanel(content, assetBase, reflectIndicator)
     }
-    const tabTitle = createVendorConversationTabTitle(conversations, cause => {
+    // The title adapter uses only getTitle/subscribeTitles, not the legacy native UI lease.
+    const tabTitle = createVendorConversationTabTitle(conversations as VendorConversationAPI, cause => {
       if (!disposed) { status.setAttribute("role", "alert"); status.textContent =
         JSON.stringify(asError(cause, "conversation_title"), null, 2) }
     })
     const navigation = createConversationNavigationUI(outlet, canvasConversations, {
       vendorId: "antigravity", prefix: "ag", label: "Antigravity", onOpen(id) {
-        if (!webOpen) showChat(id)
+        if (!webOpen) { if(conversations.requestOpen)pendingLocalChat=id;showChat(id) }
       },
       onHide() {
         if (activeTab === "navigation" && openChats.length) selectTab(`chat:${openChats.at(-1)!.id}`)
@@ -707,7 +722,7 @@ window.hostViewRegistry.register({
       accountPanel.hidden = next !== "accounts"
       if (accountPanel.hidden) disposeAccounts?.dismissTransient()
       astryxTabs?.setState(next, openChats)
-      conversations.setPresentation(next.startsWith("chat:") ? "chat" : "overlay")
+      conversations.setPresentation(next.startsWith("chat:") ? "chat" : "overlay",next.startsWith("chat:")?next.slice(5):undefined)
       if (next === "accounts") startAccounts()
       if (next === "navigation") void navigation.show()
     }
@@ -728,11 +743,13 @@ window.hostViewRegistry.register({
       if (!next.startsWith("chat:") || next === activeTab) { activateTab(next); return }
       const id = next.slice("chat:".length)
       if (!openChats.some(chat => chat.id === id)) return
+      if (conversations.requestOpen) { pendingLocalChat=id;showChat(id);conversations.requestOpen(id);return }
+      if (!conversations.open) return
       // Serialize native rebinds. A stale completion cannot steal another tab.
       const intent = ++openSelectionRevision
       nativeOpenQueue = nativeOpenQueue.catch(() => {}).then(async () => {
         if (disposed || intent !== openSelectionRevision) return
-        await conversations.open({ conversationId: id, target: "extension_panel" })
+        await conversations.open!({ conversationId: id, target: "extension_panel" })
         if (!disposed && intent === openSelectionRevision) showChat(id)
       })
       void nativeOpenQueue.catch(reportChat)
@@ -740,7 +757,7 @@ window.hostViewRegistry.register({
     // Tab membership is derived exclusively from the live Workspace catalogs.
     // Removing a conversation or its repository removes its tab automatically.
     const reconcileTabs = () => {
-      if (disposed) return
+      if (disposed || conversations.subscribeEmbeddings) return
       const updated = openChats.filter(chat => knownTitles.has(chat.id) &&
         (!repositoriesReady || repositoryPaths.has(knownRepositoryPaths.get(chat.id) ?? "")))
         .map(chat => ({ ...chat, title: knownTitles.get(chat.id)! }))
@@ -769,12 +786,12 @@ window.hostViewRegistry.register({
     astryxTabs = window.hhVendorAstryxTabList.mount(tabs, {
       value:"navigation", chats:[], label:"Antigravity · Chế độ hiển thị", extensionId:"antigravity",
       onAccountDoubleClick: inspectAccounts,
-      nativeUI: (props, onAction) => conversations.ui.mount({
+      nativeUI: conversations.ui ? (props, onAction) => conversations.ui!.mount({
         id: "mode-switcher", placement: "chat.overlay", component: "mode-pill", props, onAction,
-      }), onChange: selectTab,
+      }) : undefined, onChange: selectTab,
     })
     const openChat = async () => {
-      if (disposed || busy) return
+      if (disposed || busy || !conversations.open) return
       if (webOpen) return // This extension never mounts a second Web chat viewport.
       const initialTabRevision = tabRevision
       busy = true; openButton.disabled = true
@@ -804,11 +821,43 @@ window.hostViewRegistry.register({
     activateTab("navigation")
     // Restore saved credentials and quota on mount, even while Accounts stays hidden.
     startAccounts()
+    // Desktop is the conversation owner. Its presentation snapshot is the
+    // only source of local Chat tabs and confirmed Chat selection.
+    let lastSelectionRevision = -1
+    const stopEmbeddings = conversations.subscribeEmbeddings?.(projection => {
+      if (disposed) return
+      const pending=pendingLocalChat
+      if(projection.error || (pending && pending===projection.selectedConversationId && projection.conversationIds.includes(pending)))pendingLocalChat=undefined
+      const ids=[...projection.conversationIds]
+      if(pendingLocalChat&&!ids.includes(pendingLocalChat))ids.push(pendingLocalChat)
+      openChats=ids.map(id=>({id,title:knownTitles.get(id)??"Hội thoại"}))
+      const changed=lastSelectionRevision!==projection.selectionRevision
+      lastSelectionRevision=projection.selectionRevision
+      const selected=projection.selectedConversationId
+      // A delayed receipt must not steal focus from a later local click.
+      if (changed && selected && !pending && projection.conversationIds.includes(selected)) showChat(selected)
+      else if (activeTab.startsWith("chat:") && !openChats.some(chat=>"chat:"+chat.id===activeTab)) activateTab("navigation")
+      else if (changed && !selected && !pendingLocalChat && activeTab.startsWith("chat:")) activateTab("navigation")
+      else astryxTabs?.setState(activeTab,openChats)
+    })
     if (conversations.initialConversationId) void openChat()
     return () => {
-      disposed = true; stopChats(); stopRepositories(); tabTitle.dispose(); navigation.dispose()
+      disposed = true; stopChats(); stopRepositories(); stopEmbeddings?.(); tabTitle.dispose(); navigation.dispose()
       releaseAccounts(); astryxTabs?.dispose()
       accountPanel.remove(); tabs.remove(); launcher.remove(); outlet.classList.remove("ag-vendor-panel")
     }
   },
-})
+}
+if (document.body?.hasAttribute("data-hh-direct")) {
+  const outlet=document.getElementById("hh-extension-view")!
+  const assetBase=new URL("./",location.href).href
+  let disposed=false,release:(()=>void)|undefined
+  window.addEventListener("pagehide",()=>{disposed=true;release?.()},{once:true})
+  void connectVendorChat(outlet,assetBase).then(local=>{
+    if(disposed){local?.dispose();return}
+    try {
+      const dispose=contribution.mount({runtimeId:"hh-extension-view",assetBase,conversations:local?.api})
+      release=()=>{dispose();local?.dispose()}
+    } catch(cause){local?.dispose();throw cause}
+  }).catch(cause=>{if(!disposed){const notice=document.createElement("div");notice.className="hh-vendor-chat-warning";notice.setAttribute("role","alert");notice.textContent=String(cause?.message??cause);outlet.append(notice)}})
+} else window.hostViewRegistry?.register(contribution)

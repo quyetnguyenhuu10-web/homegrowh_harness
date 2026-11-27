@@ -1,17 +1,16 @@
 import { createServer, type Server } from "node:http";
+import type { ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { app } from "electron";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
-// This module executes in Browser's own Electron main process, launched by
-// the generic extension process runtime. It is never loaded in Electron Host.
-if (!process.versions.electron) throw new Error("Browser requires an independent Electron process");
+// Browser's independent Node process owns its search and HTTP application.
+// Desktop owns external browsing guests; the app returns navigation intent.
 const ownProfile = process.env.HH_BROWSER_PROFILE_DIR ||
-  join(app.getPath("appData"), "homegrowh-harness", "extensions", "browser");
+  join(process.env.APPDATA ?? homedir(), "homegrowh-harness", "extensions", "browser");
 mkdirSync(ownProfile, { recursive: true });
-app.setPath("userData", ownProfile);
 const recentPath = join(ownProfile, "recent-searches.json");
 const recentLimit = 10;
 function recentSearches(): string[] {
@@ -50,8 +49,9 @@ type HHError = {
   data: unknown[];
   causes: HHError[];
 };
-type Input = { instanceId?: unknown; rendererOrigin?: unknown };
+type Input = { instanceId?: unknown; rendererOrigin?: unknown; query?: unknown };
 const panels = new Map<string, Server>();
+const navigationStreams = new Map<string,Set<ServerResponse>>();
 const errors: HHError[] = [];
 const assets: Record<string, string> = { "panel.html": "text/html; charset=utf-8", "embedded.js": "text/javascript; charset=utf-8",
   "embedded.css": "text/css; charset=utf-8" };
@@ -63,27 +63,45 @@ function normalize(operation: string, cause: unknown): HHError {
     data: [{ code: value?.code ?? null, syscall: value?.syscall ?? null, path: value?.path ?? null }],
     causes: value?.cause ? [normalize(operation, value.cause)] : [] };
 }
-export const plugin = {
-  async invoke({ api, input = {} }: { api: number; input?: Input }) {
-    if (api === 1) return errors.splice(0);
-    const operation = ({ 2: "describe", 3: "open", 4: "close", 5: "uninstall" } as Record<number, string>)[api] || "invoke";
+export const application = {
+  async request(operation: string, input: Input = {}) {
+    if (operation === "get_error") return errors.splice(0);
     try {
-      if (api === 2) return { pluginId: "browser", entry: "panel.html" };
-      if (api === 3) {
-        await app.whenReady();
-        const { instanceId, rendererOrigin } = input;
+      if (operation === "describe") return { pluginId: "browser", entry: "panel.html" };
+      if (operation === "recent_searches") return recentSearches();
+      if (operation === "navigate") {
+        if (typeof input.instanceId !== "string" || !panels.has(input.instanceId) || typeof input.query !== "string")
+          throw new TypeError("Navigation requires an open Browser instance and query");
+        const query = input.query.trim();
+        if (!query || query.length > 8192 || /[\x00-\x1f\x7f]/.test(query)) throw new TypeError("Invalid Browser query");
+        const isHost = !/\s/.test(query) && /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#].*)?$/i.test(query);
+        if (!isHost && /^[a-z][a-z0-9+.-]*:/i.test(query) && !/^https?:\/\//i.test(query)) throw new TypeError("Only HTTP(S) navigation is allowed");
+        const url = new URL(/^https?:\/\//i.test(query) ? query : isHost ? "https://" + query : "https://www.google.com/search?q=" + encodeURIComponent(query));
+        if (!url.hostname || url.username || url.password || !["http:","https:"].includes(url.protocol)) throw new TypeError("Invalid Browser URL");
+        if (!isHost && !/^https?:\/\//i.test(query) && query.length <= 256) rememberSearch(query);
+        for (const stream of navigationStreams.get(input.instanceId) ?? []) stream.write("data: "+JSON.stringify(query)+"\n\n");
+        return { url:url.href, title:query };
+      }
+      if (operation === "open") {
+        const { instanceId } = input; const suppliedOrigin = input.rendererOrigin;
         if (typeof instanceId !== "string" || !instanceId || panels.has(instanceId))
           throw new TypeError("Panel instance must be unique and nonempty");
-        if (typeof rendererOrigin !== "string" || !/^http:\/\/127\.0\.0\.1:\d+$/.test(rendererOrigin))
+        if (typeof suppliedOrigin !== "string" || (suppliedOrigin !== "self" && !/^http:\/\/127\.0\.0\.1:\d+$/.test(suppliedOrigin)))
           throw new TypeError("Invalid renderer origin");
+        let rendererOrigin: string = suppliedOrigin;
         const buffers = new Map(await Promise.all(Object.keys(assets).map(async (file): Promise<[string, Buffer]> =>
           [file, await readFile(new URL("./" + file, import.meta.url))])));
         const prefix = "/" + randomBytes(24).toString("hex") + "/";
+        const streams = new Set<ServerResponse>();
         const server = createServer(async (req, res) => {
           const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
           const file = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+          if (file === "navigate-events" && req.method === "GET") {
+            if (req.headers["sec-fetch-site"] !== "same-origin" || (req.headers.origin !== undefined && req.headers.origin !== rendererOrigin)) {res.writeHead(403);res.end();return;}
+            res.writeHead(200,{"Content-Type":"text/event-stream","Cache-Control":"no-store"});res.flushHeaders();streams.add(res);res.on("close",()=>{streams.delete(res)});return;
+          }
           if (file === "recent-searches") {
-            if (req.headers.origin !== rendererOrigin) {
+            if (req.headers.origin !== rendererOrigin && !(suppliedOrigin === "self" && req.method === "GET" && req.headers.origin === undefined && req.headers["sec-fetch-site"] === "same-origin")) {
               res.writeHead(403); res.end(); return;
             }
             if (req.method !== "GET" && req.method !== "POST") {
@@ -126,21 +144,25 @@ export const plugin = {
           server.listen(0, "127.0.0.1", () => done());
         });
         panels.set(instanceId, server);
+        navigationStreams.set(instanceId,streams);
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("Invalid panel server address");
+        if (rendererOrigin === "self") rendererOrigin = "http://127.0.0.1:" + address.port;
         return { ready: true, url: "http://127.0.0.1:" + address.port + prefix + "panel.html" };
       }
-      if (api === 4) {
+      if (operation === "close") {
         if (typeof input.instanceId !== "string" || !input.instanceId) throw new TypeError("Missing instanceId");
         const server = panels.get(input.instanceId);
         if (server) {
           panels.delete(input.instanceId);
+          for(const stream of navigationStreams.get(input.instanceId) ?? []) stream.end();
+          navigationStreams.delete(input.instanceId);
           server.closeAllConnections();
           await new Promise<void>((done, fail) => server.close(error => error ? fail(error) : done()));
         }
         return { closed: true };
       }
-      if (api === 5) {
+      if (operation === "uninstall") {
         if (panels.size) throw new Error("Browser panels must close before uninstall");
         // Browser owns its data policy. Uninstall only closes its resources;
         // persistent browsing data is retained for a future installation.
@@ -153,3 +175,10 @@ export const plugin = {
     }
   },
 };
+
+
+// Standalone app entry: concrete local lifecycle functions, not RPC.
+export function openApplicationPanel(input: Input) { return application.request("open", input); }
+export function closeApplicationPanel(instanceId: string) { return application.request("close", {instanceId}); }
+export function stopApplication() { return application.request("uninstall", {}); }
+export function browserNavigate(instanceId: string, query: string) { return application.request("navigate", {instanceId,query}); }

@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@hh/plugin": "file:../../package/plugin",
     "@hh/desktop-protocol": "file:../../package/desktop_protocol",
     "@hh/chat-ui-react": "file:../../package/chat-ui-react",
     "@hh/conversation-timeline": "file:../../package/conversation-timeline",

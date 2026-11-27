@@ -479,8 +479,21 @@ if(SESSIONS_V2_BUILD_TESTS)
     target_include_directories(sessions_v2_terminal_resident_probe PRIVATE src)
     target_link_libraries(sessions_v2_terminal_resident_probe PRIVATE sessions_v2 message_hub::message_hub terminal)
     add_dependencies(sessions_v2_terminal_resident_probe terminal_runtime_v2)
+    add_executable(sessions_v2_terminal_owner_probe tests/terminal_owner_probe.cpp)
+    target_include_directories(sessions_v2_terminal_owner_probe PRIVATE src)
+    target_compile_features(sessions_v2_terminal_owner_probe PRIVATE cxx_std_20)
+    target_compile_definitions(sessions_v2_terminal_owner_probe PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(sessions_v2_terminal_owner_probe PRIVATE message_hub::message_hub nlohmann_json::nlohmann_json Bcrypt)
+    add_dependencies(sessions_v2_terminal_owner_probe terminal_runtime_v2)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME sessions_v2_terminal_owner_lifetime
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminal_owner_lifetime_test.py"
+                "$<TARGET_FILE:sessions_v2_terminal_owner_probe>"
+                "$<TARGET_FILE:terminal_runtime_v2>"
+                "${CMAKE_SOURCE_DIR}/configs/runtimev2.toml")
+        set_tests_properties(sessions_v2_terminal_owner_lifetime PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 150 LABELS "native;psec;terminal;lifecycle")
         add_test(NAME sessions_v2_terminal_pipe_resident
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pipe_resident_test.py"
                 "$<TARGET_FILE:sessions_v2_terminal_resident_probe>"
